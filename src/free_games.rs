@@ -98,6 +98,14 @@ fn text(v: &Value) -> String {
     js::trimmed_str(v).unwrap_or("").to_string()
 }
 
+/// Adds the category `DLC` for add-ons, so `Filters` can keep or drop them.
+fn with_dlc(mut categories: Vec<String>, dlc: bool) -> Vec<String> {
+    if dlc {
+        categories.push("DLC".into());
+    }
+    categories
+}
+
 #[allow(clippy::too_many_arguments)]
 fn entry(
     id: String,
@@ -232,7 +240,10 @@ fn epic(json: &Value, now: i64) -> Vec<Value> {
                 iso(start),
                 json!({ "status": status, "starts": iso(start), "until": iso(end),
                         "price": (!normal.is_empty()).then_some(normal.clone()) }),
-                vec![status.into(), "Epic Games".into()],
+                with_dlc(
+                    vec![status.into(), "Epic Games".into()],
+                    matches!(text(get(game, "offerType")).as_str(), "ADD_ON" | "DLC"),
+                ),
             ));
         }
     }
@@ -309,7 +320,12 @@ fn steam(json: &Value) -> Vec<Value> {
                 json!({ "status": "Free now", "starts": Value::Null,
                         "until": until.map_or(Value::Null, iso),
                         "price": (!normal.is_empty()).then_some(normal) }),
-                vec!["Free now".into(), "Steam".into()],
+                // Steam's app type 4 is DLC (the two free items on
+                // 2026-12-16 were both DLC).
+                with_dlc(
+                    vec!["Free now".into(), "Steam".into()],
+                    get(item, "type").as_i64() == Some(4),
+                ),
             ))
         })
         .collect()
@@ -352,7 +368,10 @@ fn gog(json: &Value) -> Vec<Value> {
                 Value::Null,
                 json!({ "status": "Free now", "starts": Value::Null, "until": Value::Null,
                         "price": normal.trim() }),
-                vec!["Free now".into(), "GOG".into()],
+                with_dlc(
+                    vec!["Free now".into(), "GOG".into()],
+                    text(get(p, "productType")) == "dlc",
+                ),
             ))
         })
         .collect()
@@ -555,6 +574,33 @@ mod tests {
             json!("2026-12-17T09:00:00.000Z")
         );
         assert_eq!(items[0]["offer"]["price"], json!("12,49 zł"));
+        assert_eq!(items[0]["categories"], json!(["Free now", "Steam", "DLC"]));
+    }
+
+    #[test]
+    fn dlc_is_a_category() {
+        let epic_json = json!({ "data": { "Catalog": { "searchStore": { "elements": [{
+            "title": "Lost Castle: The Old Ones Awaken", "id": "4a88", "offerType": "ADD_ON",
+            "price": { "totalPrice": { "originalPrice": 1700, "discountPrice": 0 } },
+            "promotions": { "promotionalOffers": [
+                offer("2026-12-10T16:00:00.000Z", "2026-12-17T16:00:00.000Z", 0)] } }] } } } });
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-16T12:00:00Z")
+            .unwrap()
+            .timestamp();
+        let items = epic(&epic_json, now);
+        assert_eq!(items.len(), 1);
+        assert_eq!(
+            items[0]["categories"],
+            json!(["Free now", "Epic Games", "DLC"])
+        );
+        let gog_json = json!({ "products": [
+            { "id": "1", "title": "Base", "productType": "game", "storeLink": "https://www.gog.com/en/game/base",
+              "price": { "finalMoney": { "amount": "0.00" }, "baseMoney": { "amount": "9.99", "currency": "PLN" } } },
+            { "id": "2", "title": "Add-on", "productType": "dlc", "storeLink": "https://www.gog.com/en/game/addon",
+              "price": { "finalMoney": { "amount": "0.00" }, "baseMoney": { "amount": "4.99", "currency": "PLN" } } }] });
+        let items = gog(&gog_json);
+        assert_eq!(items[0]["categories"], json!(["Free now", "GOG"]));
+        assert_eq!(items[1]["categories"], json!(["Free now", "GOG", "DLC"]));
     }
 
     #[test]

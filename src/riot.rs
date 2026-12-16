@@ -100,6 +100,11 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                     .flatten()
                     .filter_map(|t| js::trimmed_str(get(t, "title")).map(str::to_string)),
             );
+            // TFT's patch-notes page also lists YouTube videos about the
+            // patch: `Video` lets `Filters` drop them.
+            if path(card, &["action", "type"]) == &json!("youtube_video") {
+                categories.push("Video".into());
+            }
             Some(json!({
                 "title": title.trim(),
                 "link": link,
@@ -163,6 +168,25 @@ mod tests {
             json!(["Game Updates", "Patch Notes"])
         );
         assert_eq!(items[0]["contentSnippet"], json!("Winter map returns."));
+    }
+
+    #[test]
+    fn video_cards_are_marked() {
+        let body = page(json!([
+            { "title": "Patch 16.2 Rundown", "publishedAt": "2026-11-17T19:00:00.000Z",
+              "action": { "type": "youtube_video", "payload": { "url": "https://www.youtube.com/watch?v=abc" } },
+              "category": { "title": "Game Updates" } },
+        ]));
+        let items = parse(
+            "https://teamfighttactics.leagueoflegends.com/en-us/news/tags/patch-notes/",
+            &body,
+        );
+        assert_eq!(items.len(), 1);
+        assert_eq!(
+            items[0]["link"],
+            json!("https://www.youtube.com/watch?v=abc")
+        );
+        assert_eq!(items[0]["categories"], json!(["Game Updates", "Video"]));
     }
 
     #[test]

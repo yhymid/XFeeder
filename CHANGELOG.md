@@ -15,7 +15,8 @@ section below as its description.
   docs/configuration.md.
 - Riot news pages as sources (`src/riot.rs`): League of Legends, TFT and Valorant patch notes
   (`https://www.leagueoflegends.com/en-us/news/tags/patch-notes/`), read from the page data
-  because Riot has no RSS.
+  because Riot has no RSS. Cards that are YouTube videos (TFT lists them among the patch
+  notes) get the category `Video`, so `Filters` can keep only the articles.
 
 ## 3.1 - Tracker Update (2026-11-28)
 

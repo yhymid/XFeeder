@@ -266,12 +266,20 @@ fn steam(json: &Value) -> Vec<Value> {
             if name.is_empty() {
                 return None;
             }
-            let until = get(option, "active_discounts")
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|d| get(d, "discount_end_date").as_i64())
-                .max();
+            // Free-to-keep promotions carry their end in `free_to_keep_ends`
+            // (checked 2026-12-16; `active_discounts` was absent); an older
+            // answer had it only in `active_discounts`.
+            let until = get(option, "free_to_keep_ends")
+                .as_i64()
+                .filter(|&t| t > 0)
+                .or_else(|| {
+                    get(option, "active_discounts")
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|d| get(d, "discount_end_date").as_i64())
+                        .max()
+                });
             let path_part = text(get(item, "store_url_path"));
             let link = if path_part.is_empty() {
                 format!("https://store.steampowered.com/app/{appid}/")
@@ -523,6 +531,30 @@ mod tests {
             "https://api.steampowered.com/IStoreQueryService/Query/v1/",
             &body(empty)
         ));
+    }
+
+    /// The shape Steam answered on 2026-12-16: the end of a free-to-keep
+    /// promotion only in `free_to_keep_ends`, no `active_discounts`.
+    #[test]
+    fn steam_free_to_keep_ends() {
+        let json = json!({ "response": { "store_items": [{
+            "item_type": 0, "id": 3_896_600, "appid": 3_896_600, "type": 4, "is_free": true,
+            "name": "Edge of Memories - Legacy Costume Pack",
+            "store_url_path": "app/3896600/Edge_of_Memories_Legacy_Costume_Pack",
+            "related_items": { "parent_appid": 2_738_170 },
+            "best_purchase_option": { "packageid": 1_949_180, "final_price_in_cents": "0",
+                "original_price_in_cents": "1249", "formatted_final_price": "0,00 zł",
+                "formatted_original_price": "12,49 zł", "discount_pct": 100, "is_free_to_keep": true,
+                "free_to_keep_ends": 1_797_498_000_i64 },
+            "is_free_temporarily": true }] } });
+        let items = steam(&json);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["guid"], json!("steam:3896600:1797498000"));
+        assert_eq!(
+            items[0]["offer"]["until"],
+            json!("2026-12-17T09:00:00.000Z")
+        );
+        assert_eq!(items[0]["offer"]["price"], json!("12,49 zł"));
     }
 
     #[test]

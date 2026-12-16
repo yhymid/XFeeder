@@ -1771,8 +1771,19 @@ mod tests {
             .trim()
             .parse()
             .unwrap();
-        // SAFETY: signal 0 only checks whether the process exists.
-        let alive = unsafe { libc::kill(child, 0) } == 0;
+        // A killed child that its new parent has not reaped yet is a zombie
+        // ("Z"), which signal 0 still finds: in a container whose PID 1 reaps
+        // late, the test failed with the child already dead. Its state in
+        // /proc tells the two apart.
+        let alive = match std::fs::read_to_string(format!("/proc/{child}/stat")) {
+            Ok(stat) => stat
+                .rsplit_once(')')
+                .and_then(|(_, rest)| rest.split_whitespace().next())
+                .is_some_and(|state| state != "Z" && state != "X"),
+            Err(_) if std::path::Path::new("/proc/self").exists() => false,
+            // SAFETY: signal 0 only checks whether the process exists.
+            Err(_) => unsafe { libc::kill(child, 0) == 0 },
+        };
         std::fs::remove_dir_all(&dir).ok();
         assert!(!alive, "the script's child survived the timeout");
     }

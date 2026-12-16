@@ -476,7 +476,10 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
                 js::to_string(js::or(&[get(merged, "title"), &json!("SteamDB build")]))
             ));
             c.buttons(&[("Open", link), ("SteamDB", get(merged, "link"))]);
-        } else if truthy(get(get(entry, "offer"), "status")) {
+        } else if truthy(get(get(entry, "offer"), "status"))
+            // An upcoming offer cannot be claimed yet.
+            && get(get(entry, "offer"), "status") != &json!("Upcoming")
+        {
             c.button("Claim", link);
         } else {
             c.button("Open", link);
@@ -1588,6 +1591,7 @@ mod tests {
             ),
             "{text}"
         );
+        assert!(text.contains(r#""label":"Claim""#), "{text}");
         let tg = telegram_text(&entry).unwrap();
         assert!(
             tg.contains(r#"🎁 <b>Free now</b> · until <tg-time unix="1796313600" format="Dt">2026-12-03 16:00 UTC</tg-time> · <s>PLN 63.00</s>"#),
@@ -1600,7 +1604,11 @@ mod tests {
             text.contains("⏳ **Upcoming** · from <t:1796313600:f>"),
             "{text}"
         );
-        assert!(text.contains(r#""label":"Claim""#), "{text}");
+        // Not claimable before it starts.
+        assert!(
+            !text.contains(r#""label":"Claim""#) && text.contains(r#""label":"Open""#),
+            "{text}"
+        );
         let plain = json!({ "title": "X", "link": "https://a/x" });
         let text = webhook_payload(&plain).0.to_string();
         assert!(

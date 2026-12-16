@@ -11,7 +11,7 @@ section below as its description.
   [GamerPower](https://www.gamerpower.com/api-read) for other stores (itch.io, GOG giveaways,
   Steam keys, Ubisoft, EA, Prime Gaming, …). Only games that are free and normally paid are
   posted. A post shows "🎁 Free now · until …" (Discord timestamps, Telegram `<tg-time>`), the
-  normal price struck through and a `Claim` button. See the sources table in
+  normal price struck through and a `Claim` button (`Open` for an offer that has not started). See the sources table in
   docs/configuration.md.
 - Riot news pages as sources (`src/riot.rs`): League of Legends, TFT and Valorant patch notes
   (`https://www.leagueoflegends.com/en-us/news/tags/patch-notes/`), read from the page data

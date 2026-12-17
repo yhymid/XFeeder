@@ -6,6 +6,12 @@ section below as its description.
 ## Unreleased
 
 ### Added
+- Blizzard news as a source (`src/blizzard.rs`): World of Warcraft, Diablo II: Resurrected,
+  Diablo III, Diablo IV, Diablo Immortal, StarCraft II, Heroes of the Storm and Overwatch news
+  from `news.blizzard.com/en-us/api/news/blizzard?feedCxpProductIds%5B%5D=<id>` (Blizzard has
+  no RSS). Articles are identified by `newsId` (`blizzard:<id>`), so edits are not posted
+  again; articles of another game than the one asked for are dropped (the Diablo III feed
+  mixes in Diablo IV). Shape checked against the live API on 17.12.2026.
 - `Settings.RepostGuard` (off by default): when a known feed suddenly lists many entries
   that all look new because its links or ids changed (25.11.2026: Mesa's release links
   moved to another host and 494 old releases were posted again), the pending entries older

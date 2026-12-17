@@ -42,13 +42,14 @@ impl Body {
 
 pub type Parser = fn(&str, &Body) -> Vec<Value>;
 
-pub const PARSERS: [(&str, Parser); 12] = [
+pub const PARSERS: [(&str, Parser); 13] = [
     ("parseYouTube", parse_youtube),
     ("parseGitHubAPI", crate::github_api::parse),
     ("parseSteamEvents", crate::steam_events::parse),
     ("parseMojang", crate::mojang::parse),
     ("parseFreeGames", crate::free_games::parse),
     ("parseRiot", crate::riot::parse),
+    ("parseBlizzard", crate::blizzard::parse),
     ("parseAtom", parse_atom),
     ("parseXML", parse_xml),
     ("parseJSON", parse_json),

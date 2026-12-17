@@ -1258,6 +1258,8 @@ impl Pipeline<'_> {
             Some("parseFreeGames")
         } else if crate::riot::is_page(url) {
             Some("parseRiot")
+        } else if crate::blizzard::is_api(url) {
+            Some("parseBlizzard")
         } else {
             None
         };

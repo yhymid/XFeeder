@@ -3,6 +3,7 @@
 
 mod adaptive;
 mod app;
+mod blizzard;
 mod clearance;
 mod config;
 mod dashboard;

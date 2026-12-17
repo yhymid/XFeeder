@@ -887,6 +887,55 @@ impl App {
         // Oldest first, so a long backlog (after downtime) loses nothing off
         // the end of a rolling feed; undated entries keep their feed place.
         oldest_first(&mut pending);
+        if let Some(guard) = RepostGuard::from_root(&self.config().root) {
+            let stale = stale_pending(&guard, &pending, kept, now);
+            if !stale.is_empty() {
+                for target in &kinds {
+                    let ids: Vec<Value> = stale
+                        .iter()
+                        .filter(|(id, _)| {
+                            Self::pending(cache, source, id, &[*target]).contains(target)
+                        })
+                        .map(|(id, _)| json!(id))
+                        .collect();
+                    if ids.is_empty() {
+                        continue;
+                    }
+                    let name = format!("{source}::{}", target.kind());
+                    let bucket = cache
+                        .get(&name)
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default();
+                    cache.insert(
+                        name,
+                        Value::Array(crate::state::push_cache_keeping(
+                            &bucket,
+                            &ids,
+                            CACHE_LIMIT,
+                            &keep,
+                        )),
+                    );
+                }
+                crate::warn!(
+                    "Channel",
+                    "{}{}: {} of {} entries of {} look new at once (changed links or ids?); {} older than {} h recorded as seen, not posted (Settings.RepostGuard)",
+                    if self.dry_run { "[Dry Run] " } else { "" },
+                    label,
+                    pending.len(),
+                    kept,
+                    sanitize_url(source),
+                    stale.len(),
+                    guard.max_age_ms / 3_600_000
+                );
+                expert(
+                    "channel.feed.repost_guard",
+                    json!({ "channel": label, "url": source, "pending": pending.len(), "kept": kept, "recordedAsSeen": stale.len() }),
+                );
+                pending.retain(|e| !stale.iter().any(|s| std::ptr::eq(*s, *e)));
+                self.persist(&bucket_key, cache).await?;
+            }
+        }
         expert(
             "channel.feed.pending",
             json!({ "channel": label, "url": source, "fetched": kept, "pending": pending.len() }),
@@ -1810,6 +1859,66 @@ fn sync_guid_aliases(
 
 /// Stable sort by `isoDate`, oldest first; undated entries stay right after
 /// the dated entry before them in the feed.
+/// `Settings.RepostGuard`: a known feed whose entries look new at once had
+/// its links or ids changed (Mesa, 2026-11-25: release links moved to a CI
+/// host and 494 old releases looked new). When at least `MinEntries` entries,
+/// and at least `Share` % of what the feed lists, are pending at once, the
+/// pending ones dated more than `MaxAgeHours` ago are recorded as seen instead
+/// of posted. Off unless `true` or an object; undated entries carry the
+/// fetch time, so they always count as recent.
+struct RepostGuard {
+    min_entries: usize,
+    share: usize,
+    max_age_ms: i64,
+}
+
+impl RepostGuard {
+    fn from_root(root: &Value) -> Option<Self> {
+        let raw = crate::js::get(crate::js::get(root, "Settings"), "RepostGuard");
+        let options = match raw {
+            Value::Bool(true) => &Map::new(),
+            Value::Object(options) if options.get("Enabled") != Some(&json!(false)) => options,
+            _ => return None,
+        };
+        let number = |key: &str, default: u64, range: std::ops::RangeInclusive<u64>| {
+            options
+                .get(key)
+                .and_then(Value::as_u64)
+                .filter(|n| range.contains(n))
+                .unwrap_or(default)
+        };
+        Some(Self {
+            min_entries: number("MinEntries", 10, 2..=10_000) as usize,
+            share: number("Share", 80, 1..=100) as usize,
+            max_age_ms: number("MaxAgeHours", 48, 1..=8_760) as i64 * 3_600_000,
+        })
+    }
+}
+
+/// The pending entries `RepostGuard` records as seen: none unless enough of
+/// the feed (`kept` entries pass the filter) looks new at once.
+fn stale_pending<'a>(
+    guard: &RepostGuard,
+    pending: &[&'a (String, Value)],
+    kept: usize,
+    now: i64,
+) -> Vec<&'a (String, Value)> {
+    if pending.len() < guard.min_entries || pending.len() * 100 < kept * guard.share {
+        return Vec::new();
+    }
+    let cutoff = now - guard.max_age_ms;
+    pending
+        .iter()
+        .copied()
+        .filter(|(_, entry)| {
+            crate::js::get(entry, "isoDate")
+                .as_str()
+                .and_then(|d| chrono::DateTime::parse_from_rfc3339(d).ok())
+                .is_some_and(|t| t.timestamp_millis() < cutoff)
+        })
+        .collect()
+}
+
 fn oldest_first(pending: &mut [&(String, Value)]) {
     let mut last = i64::MIN;
     let keys: Vec<i64> = pending
@@ -2222,5 +2331,45 @@ mod tests {
             until_next_due(std::iter::empty(), &schedules, &[], now, delay),
             delay
         );
+    }
+
+    #[test]
+    fn the_repost_guard_needs_a_whole_feed_turning_new() {
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-18T12:00:00Z")
+            .unwrap()
+            .timestamp_millis();
+        let entry = |n: usize, iso: &str| (format!("id{n}"), json!({ "isoDate": iso }));
+        let old: Vec<(String, Value)> = (0..12)
+            .map(|n| entry(n, "2025-03-01T00:00:00.000Z"))
+            .collect();
+        let fresh = entry(99, "2026-12-18T10:00:00.000Z");
+        let mut all: Vec<&(String, Value)> = old.iter().collect();
+        all.push(&fresh);
+        let guard =
+            RepostGuard::from_root(&json!({ "Settings": { "RepostGuard": true } })).unwrap();
+        // 13 of 13 listed entries new at once: the 12 old ones are recorded,
+        // the one from two hours ago is still posted.
+        let stale = stale_pending(&guard, &all, 13, now);
+        assert_eq!(stale.len(), 12);
+        assert!(!stale.iter().any(|e| e.0 == "id99"));
+        // Below MinEntries, or a small share of a long feed: nothing.
+        assert!(stale_pending(&guard, &all[..5], 5, now).is_empty());
+        assert!(stale_pending(&guard, &all, 100, now).is_empty());
+        // Off by default, and with "Enabled": false; options are read.
+        assert!(RepostGuard::from_root(&json!({})).is_none());
+        assert!(
+            RepostGuard::from_root(&json!({ "Settings": { "RepostGuard": { "Enabled": false } } }))
+                .is_none()
+        );
+        let custom = RepostGuard::from_root(
+            &json!({ "Settings": { "RepostGuard": { "MinEntries": 3, "Share": 50, "MaxAgeHours": 1 } } }),
+        )
+        .unwrap();
+        assert_eq!(
+            (custom.min_entries, custom.share, custom.max_age_ms),
+            (3, 50, 3_600_000)
+        );
+        // The entry from two hours ago is old for a one-hour limit.
+        assert_eq!(stale_pending(&custom, &all, 13, now).len(), 13);
     }
 }

@@ -15,6 +15,7 @@ mod feed;
 mod filter;
 mod free_games;
 mod github_api;
+mod hoyoverse;
 mod http;
 mod js;
 mod mojang;

@@ -6,6 +6,12 @@ section below as its description.
 ## Unreleased
 
 ### Added
+- HoYoverse news as a source (`src/hoyoverse.rs`): Genshin Impact and Honkai: Star Rail from
+  the content API behind their news pages
+  (`sg-public-api-static.hoyoverse.com/content_v2_user/app/<key>/getContentList`), one channel
+  per URL. Posts are sorted by date (the API lists pinned posts first), `dtStartTime` is read as
+  UTC+8, the link is the post on the official site, the image the banner from `sExt` (both of its
+  shapes), and posts are identified by `hoyo:<app key>:<iInfoId>`.
 - AMD drivers as a source (`src/amd.rs`): a product's page on
   `www.amd.com/…/support/downloads/drivers.html/…` (Radeon "AMD Software: Adrenalin Edition",
   Radeon Software for Linux, chipset drivers; also `previous-drivers.html`). AMD has no driver API

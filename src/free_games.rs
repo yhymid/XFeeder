@@ -194,13 +194,15 @@ fn epic(json: &Value, now: i64) -> Vec<Value> {
     let mut out = Vec::new();
     for game in games {
         let price = path(game, &["price", "totalPrice"]);
-        // A free-to-play game in the promo slot has no price to save.
-        if price
+        let priced = price
             .get("originalPrice")
             .and_then(Value::as_i64)
             .unwrap_or(0)
-            <= 0
-        {
+            > 0;
+        // A free-to-play game in the promo slot has no price to save; a
+        // mystery game of the holiday sale has no price either, but is one.
+        let mystery = epic_vault(game);
+        if !priced && !mystery {
             continue;
         }
         let id = text(get(game, "id"));
@@ -208,11 +210,18 @@ fn epic(json: &Value, now: i64) -> Vec<Value> {
         if id.is_empty() || title.is_empty() {
             continue;
         }
-        let link = epic_slug(game).map_or_else(
+        let slug = epic_slug(game);
+        let link = slug.as_ref().map_or_else(
             || "https://store.epicgames.com/en-US/free-games".to_string(),
             |slug| format!("https://store.epicgames.com/en-US/p/{slug}"),
         );
-        let normal = text(path(price, &["fmtPrice", "originalPrice"]));
+        // Not revealed yet: "Mystery Game 3 - Holiday Sale 2026", no slug.
+        let hidden = mystery && slug.is_none();
+        let normal = if priced {
+            text(path(price, &["fmtPrice", "originalPrice"]))
+        } else {
+            String::new()
+        };
         let current = epic_free(game, "promotionalOffers")
             .into_iter()
             .filter(|(start, end)| *start <= now && now < *end)
@@ -240,14 +249,40 @@ fn epic(json: &Value, now: i64) -> Vec<Value> {
                 iso(start),
                 json!({ "status": status, "starts": iso(start), "until": iso(end),
                         "price": (!normal.is_empty()).then_some(normal.clone()) }),
-                with_dlc(
-                    vec![status.into(), "Epic Games".into()],
-                    matches!(text(get(game, "offerType")).as_str(), "ADD_ON" | "DLC"),
+                with_mystery(
+                    with_dlc(
+                        vec![status.into(), "Epic Games".into()],
+                        matches!(text(get(game, "offerType")).as_str(), "ADD_ON" | "DLC"),
+                    ),
+                    hidden,
                 ),
             ));
         }
     }
     out
+}
+
+/// A game of Epic's holiday "mystery games" (December): an offer of the
+/// free-games vault (`freegames/vaulted`, `urlSlug`
+/// `holidaysale-mysterygame2-2026`) without a price. Once revealed it has
+/// the game's title and slug; before, a placeholder title and slug `"[]"`.
+fn epic_vault(game: &Value) -> bool {
+    let vaulted = get(game, "categories")
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|c| get(c, "path") == &json!("freegames/vaulted"));
+    vaulted
+        || js::trimmed_str(get(game, "urlSlug"))
+            .is_some_and(|slug| slug.to_ascii_lowercase().contains("mysterygame"))
+}
+
+/// Adds the category `Mystery` for a mystery game not revealed yet.
+fn with_mystery(mut categories: Vec<String>, hidden: bool) -> Vec<String> {
+    if hidden {
+        categories.push("Mystery".into());
+    }
+    categories
 }
 
 // --- Steam ----------------------------------------------------------------
@@ -519,6 +554,73 @@ mod tests {
         assert_eq!(items[1]["categories"][0], json!("Upcoming"));
         assert_ne!(items[0]["guid"], items[1]["guid"]);
         assert!(answered(EPIC, &body(json)));
+    }
+
+    #[test]
+    fn epic_holiday_mystery_games() {
+        // The answer of 17.12.2026, 16:30 UTC (trimmed): today's mystery
+        // game revealed, tomorrow's still a placeholder. Neither has a price.
+        let now = crate::text::parse_date_str("2026-12-17T16:30:00Z")
+            .unwrap()
+            .timestamp();
+        let vault = |title: &str,
+                     id: &str,
+                     slug: &str,
+                     url_slug: &str,
+                     promos: Value,
+                     upcoming: Value| {
+            json!({ "title": title, "id": id, "namespace": "d5241c76f178492ea1540fce45616757",
+                "description": title, "offerType": "OTHERS", "isCodeRedemptionOnly": true,
+                "keyImages": [{ "type": "OfferImageWide", "url": format!("https://cdn1.epicgames.com/{id}-wide") },
+                    { "type": "VaultClosed", "url": "https://cdn1.epicgames.com/vault-closed" }],
+                "seller": { "name": "Epic Dev Test Account" },
+                "productSlug": slug, "urlSlug": url_slug, "offerMappings": [],
+                "categories": [{ "path": "freegames/vaulted" }, { "path": "freegames" }, { "path": "games" }, { "path": "applications" }],
+                "price": { "totalPrice": { "discountPrice": 0, "originalPrice": 0,
+                    "fmtPrice": { "originalPrice": "0", "discountPrice": "0" } } },
+                "promotions": { "promotionalOffers": [promos], "upcomingPromotionalOffers": [upcoming] } })
+        };
+        let none = json!({ "promotionalOffers": [] });
+        let json = json!({ "data": { "Catalog": { "searchStore": { "elements": [
+            vault("My Time at Sandrock", "b5d4165634b946f2a40e5162a7b6288f", "my-time-at-sandrock",
+                "holidaysale-mysterygame2-2026",
+                offer("2026-12-17T16:00:00.000Z", "2026-12-18T16:00:00.000Z", 0), none.clone()),
+            vault("Mystery Game 3 - Holiday Sale 2026", "7b086ec5e2da42aa95a0197c4bea79e2", "[]",
+                "holidaysale-mysterygame3-2026",
+                none.clone(), offer("2026-12-18T16:00:00.000Z", "2026-12-19T16:00:00.000Z", 0)),
+        ] } } } });
+        let items = epic(&json, now);
+        assert_eq!(items.len(), 2, "{items:#?}");
+        assert_eq!(items[0]["title"], json!("My Time at Sandrock"));
+        assert_eq!(
+            items[0]["link"],
+            json!("https://store.epicgames.com/en-US/p/my-time-at-sandrock")
+        );
+        assert_eq!(items[0]["categories"], json!(["Free now", "Epic Games"]));
+        assert_eq!(
+            items[0]["offer"]["until"],
+            json!("2026-12-18T16:00:00.000Z")
+        );
+        // No normal price to show: not "0".
+        assert_eq!(items[0]["offer"]["price"], Value::Null);
+        assert_eq!(
+            items[1]["title"],
+            json!("Mystery Game 3 - Holiday Sale 2026")
+        );
+        assert_eq!(
+            items[1]["link"],
+            json!("https://store.epicgames.com/en-US/free-games")
+        );
+        assert_eq!(
+            items[1]["categories"],
+            json!(["Upcoming", "Epic Games", "Mystery"])
+        );
+        // A free-to-play game without a price is still left out.
+        let mut f2p = json["data"]["Catalog"]["searchStore"]["elements"][0].clone();
+        f2p["categories"] = json!([{ "path": "games" }]);
+        f2p["urlSlug"] = json!("some-f2p-game");
+        let json = json!({ "data": { "Catalog": { "searchStore": { "elements": [f2p] } } } });
+        assert!(epic(&json, now).is_empty());
     }
 
     #[test]

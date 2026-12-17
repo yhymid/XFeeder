@@ -115,6 +115,11 @@ section below as its description.
   builds the old way.
 
 ### Fixed
+- Epic's holiday mystery games were never posted: they have no price (`originalPrice` 0), and
+  every offer without a price was taken for a free-to-play game. An offer of the free-games vault
+  (`freegames/vaulted`, `urlSlug` `…-mysterygameN-…`) is now read: the revealed game as `Free
+  now` with its store page, the next one as `Upcoming` with the category `Mystery` while it is a
+  placeholder. On 17.12.2026 Epic's answer held only such offers, so the feed was empty.
 - A delivery-history save that had to wait for the write before it wrote the history it had
   read before waiting. With two channels sending at once, a newer send could drop out of
   `cache.json` until the next save, and a crash in between meant a repost. Each save now

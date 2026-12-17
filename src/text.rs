@@ -216,22 +216,37 @@ pub fn strip_html(input: &str) -> String {
         r"(?is)<!--.*?-->|<script(?-u:\b)[^>]*>.*?</script\s*>|<style(?-u:\b)[^>]*>.*?</style\s*>",
     )
     .replace_all(input, " ");
-    let text = re(
+    // Tags found without capture groups (a capture search per tag cost more
+    // than the scan) and named without a lowercase copy.
+    let tags = re(
         &TAG,
-        r"(?s)</?([A-Za-z][A-Za-z0-9:-]*)(?:\s[^>]*)?/?>|<![^>]*>",
-    )
-    .replace_all(&text, |caps: &regex::Captures| {
-        let tag = caps
-            .get(1)
-            .map(|m| m.as_str().to_ascii_lowercase())
-            .unwrap_or_default();
-        if BLOCK_TAGS.contains(&tag.as_str()) {
-            "\n"
-        } else {
-            ""
+        r"(?s)</?[A-Za-z][A-Za-z0-9:-]*(?:\s[^>]*)?/?>|<![^>]*>",
+    );
+    let mut stripped = String::with_capacity(text.len());
+    let mut last = 0;
+    for tag in tags.find_iter(&text) {
+        stripped.push_str(&text[last..tag.start()]);
+        last = tag.end();
+        let tag = tag.as_str();
+        let name = tag
+            .strip_prefix("</")
+            .or_else(|| tag.strip_prefix('<'))
+            .unwrap_or("");
+        let end = name
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == ':' || c == '-'))
+            .unwrap_or(name.len());
+        if BLOCK_TAGS
+            .iter()
+            .any(|block| block.eq_ignore_ascii_case(&name[..end]))
+        {
+            stripped.push('\n');
         }
-    });
-    let text = re(&SPACES, r"[ \t\u{a0}]*\n[ \t\n\u{a0}]*").replace_all(&text, "\n");
+    }
+    stripped.push_str(&text[last..]);
+    // Only a line break with spaces or more breaks around it changes; a
+    // bare "\n" is not a match (each was a match and a copy).
+    let text =
+        re(&SPACES, r"[ \t\u{a0}]+\n[ \t\n\u{a0}]*|\n[ \t\n\u{a0}]+").replace_all(&stripped, "\n");
     js::trim(&decode_entities(&text)).to_string()
 }
 

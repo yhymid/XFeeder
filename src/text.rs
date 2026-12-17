@@ -151,6 +151,12 @@ pub fn absolute_hrefs<'a>(html: &'a str, base: &Url) -> std::borrow::Cow<'a, str
 /// non-ASCII characters (🧑‍🎨, 🐈‍⬛ were split into two emoji) and a
 /// non-joiner between two letters (Persian).
 pub fn clean_invisible(text: &str) -> String {
+    // Most texts have none of these characters: nothing to drop or check.
+    if !text.contains(|c: char| {
+        matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
+    }) {
+        return text.to_string();
+    }
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     for (i, &c) in chars.iter().enumerate() {
@@ -258,12 +264,17 @@ pub fn html_to_text(input: &str) -> String {
     // WordPress feeds (blender.org) start every body with `<?xml encoding="utf-8"?>`.
     static PI: OnceLock<Regex> = OnceLock::new();
     let input = re(&PI, r"(?s)<\?.*?\?>").replace_all(&input, "");
-    let input: String = input.chars().filter(|c| *c != LIST_MARK).collect();
+    let input: String = if input.contains(LIST_MARK) {
+        input.chars().filter(|c| *c != LIST_MARK).collect()
+    } else {
+        input.into_owned()
+    };
     let marked = list_markers(&input, re(&LI, r"(?i)<(/?)(ul|ol|li)(?-u:\b)([^>]*)>"));
-    let text = clean_invisible(&strip_html(&marked))
-        // Steam escapes BBCode brackets in its HTML ("\[ MAPS ]").
-        .replace("\\[", "[")
-        .replace("\\]", "]");
+    let mut text = clean_invisible(&strip_html(&marked));
+    // Steam escapes BBCode brackets in its HTML ("\[ MAPS ]").
+    if text.contains('\\') {
+        text = text.replace("\\[", "[").replace("\\]", "]");
+    }
     let mut lines: Vec<String> = Vec::new();
     let mut bullet: Option<String> = None;
     for line in text.lines() {
@@ -323,6 +334,9 @@ const LIST_INDENT: char = '\u{2003}';
 /// indented one EM SPACE per level below the first (at most two).
 fn list_markers(input: &str, tags: &Regex) -> String {
     static START: OnceLock<Regex> = OnceLock::new();
+    if !tags.is_match(input) {
+        return input.to_string();
+    }
     let mut stack: Vec<Option<u64>> = Vec::new();
     let mut out = String::with_capacity(input.len() + 64);
     let mut last = 0;
@@ -384,11 +398,17 @@ pub fn html_to_rich(input: &str) -> String {
     static ANCHOR: OnceLock<Regex> = OnceLock::new();
     // The private-use characters below mark headings, links and kept bold
     // while a text is built; a feed must not be able to send them.
-    let cleaned: String = input
-        .chars()
-        .filter(|c| !('\u{E010}'..='\u{E022}').contains(c))
-        .collect();
-    let input = cleaned.as_str();
+    let private = |c: char| ('\u{E010}'..='\u{E022}').contains(&c);
+    let cleaned: std::borrow::Cow<str> = if input.contains(private) {
+        input
+            .chars()
+            .filter(|c| !private(*c))
+            .collect::<String>()
+            .into()
+    } else {
+        input.into()
+    };
+    let input = cleaned.as_ref();
     // Code keeps its lines and indent and is not escaped: each `<pre>` is
     // set aside and comes back as a fenced block.
     static PRE: OnceLock<Regex> = OnceLock::new();

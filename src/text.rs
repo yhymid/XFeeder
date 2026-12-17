@@ -240,7 +240,9 @@ pub fn html_to_text(input: &str) -> String {
     // feed breaks lines between every tag); only `<pre>` keeps them.
     let input = if input.contains('<') {
         let pre = re(&PRE, r"(?is)<pre(?-u:\b).*?</pre\s*>");
-        let ws = re(&WS, r"\s+");
+        // Only runs of two or more and whitespace other than a plain space
+        // change: replacing every single space rebuilt the whole text.
+        let ws = re(&WS, r"\s{2,}|[\s&&[^ ]]");
         let mut out = String::with_capacity(input.len());
         let mut last = 0;
         for m in pre.find_iter(input) {
@@ -273,7 +275,7 @@ pub fn html_to_text(input: &str) -> String {
             bullet = Some(format!("{label} "));
             continue;
         }
-        let line = re(&SPACE, r"\s+").replace_all(line, " ");
+        let line = re(&SPACE, r"\s{2,}|[\s&&[^ ]]").replace_all(line, " ");
         let line = line.trim();
         if line.is_empty() {
             continue;

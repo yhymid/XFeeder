@@ -1206,6 +1206,24 @@ struct Schedule {
     last_run_at: u64,
 }
 
+/// How long the queue may sleep when no channel is due: until the earliest
+/// planned run of a channel that is not running, at most `delay`. A fixed
+/// `delay` made a channel due 2 s into the sleep wait ~28 s more (15 s on
+/// average with the default 30 s).
+fn until_next_due<'a>(
+    keys: impl Iterator<Item = &'a str>,
+    schedules: &HashMap<String, Schedule>,
+    active: &[String],
+    now: u64,
+    delay: Duration,
+) -> Duration {
+    keys.filter(|key| !active.iter().any(|a| a == key))
+        .filter_map(|key| schedules.get(key))
+        .map(|s| Duration::from_millis(s.next_run_at.saturating_sub(now)))
+        .min()
+        .map_or(delay, |due| due.clamp(Duration::from_millis(10), delay))
+}
+
 /// A shorter `TimeChecker` (config reload) applies to runs that are
 /// already planned: next run = last run + new interval, if that is sooner.
 fn apply_interval(schedule: &mut Schedule, minutes: u64) {
@@ -1265,11 +1283,15 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
     // as that run ends (its reschedule would otherwise push the wake back).
     let mut rewake: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut first = true;
+    // How long to wait when nothing is due: until the next channel is due,
+    // at most `delay`.
+    let mut idle = delay;
     loop {
         if !first {
             // Something may have finished while the previous channel ran.
+            let wait = std::mem::replace(&mut idle, delay);
             tokio::select! {
-                () = tokio::time::sleep(delay) => {}
+                () = tokio::time::sleep(wait) => {}
                 // Live mode saw a Steam change: look at the steampics:// channels now.
                 () = crate::steam_pics::woken() => {}
                 () = app.stop.cancelled() => break,
@@ -1354,7 +1376,12 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
                     && schedules.get(key).is_none_or(|s| s.next_run_at <= now_ms())
             });
         let Some(index) = picked else {
-            expert("queue.wait", json!({ "reason": "no channel due" }));
+            let keys = channels.iter().map(|c| c.cache_key.as_str());
+            idle = until_next_due(keys, &schedules, &active, now_ms(), delay);
+            expert(
+                "queue.wait",
+                json!({ "reason": "no channel due", "waitMs": idle.as_millis() as u64 }),
+            );
             continue;
         };
         let channel = channels[index].clone();
@@ -2153,6 +2180,47 @@ mod tests {
         assert_eq!(
             App::pending(&mut cache, "https://f", "c", &[Target::Webhook]),
             vec![Target::Webhook]
+        );
+    }
+
+    #[test]
+    fn the_queue_sleeps_until_the_next_due_channel() {
+        let delay = Duration::from_secs(30);
+        let now = 1_000_000;
+        let at = |next_run_at| Schedule {
+            next_run_at,
+            ..Schedule::default()
+        };
+        let schedules: HashMap<String, Schedule> = [
+            ("a".to_string(), at(now + 2_000)),
+            ("b".to_string(), at(now + 60_000)),
+            ("c".to_string(), at(now + 500)),
+        ]
+        .into();
+        let keys = || ["a", "b", "c"].into_iter();
+        // The earliest channel that is not running decides.
+        assert_eq!(
+            until_next_due(keys(), &schedules, &[], now, delay),
+            Duration::from_millis(500)
+        );
+        let running = ["c".to_string()];
+        assert_eq!(
+            until_next_due(keys(), &schedules, &running, now, delay),
+            Duration::from_secs(2)
+        );
+        // Never longer than `delay`, never a busy loop, and no channels at all
+        // waits `delay` as before.
+        assert_eq!(
+            until_next_due(["b"].into_iter(), &schedules, &[], now, delay),
+            delay
+        );
+        assert_eq!(
+            until_next_due(["a"].into_iter(), &schedules, &[], now + 5_000, delay),
+            Duration::from_millis(10)
+        );
+        assert_eq!(
+            until_next_due(std::iter::empty(), &schedules, &[], now, delay),
+            delay
         );
     }
 }

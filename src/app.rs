@@ -963,15 +963,7 @@ impl App {
                         targets,
                         entry,
                     )
-                    .await;
-                if !self.dry_run {
-                    // Pace provider requests even after a failure.
-                    let pause = self.sleep(SEND_DELAY).await;
-                    if delivered.is_ok() {
-                        pause?;
-                    }
-                }
-                let delivered = delivered?;
+                    .await?;
                 if delivered == Sent::Yes {
                     self.observe_sent(channel, source, target, identity, entry);
                 }
@@ -1008,6 +1000,13 @@ impl App {
                         targets.mark_unreachable(target);
                         failed = true;
                     }
+                }
+                if !self.dry_run {
+                    // Pace provider requests even after a failure. The pause
+                    // comes after the history write: before it, a stop during
+                    // the pause dropped a confirmed send from cache.json, and
+                    // the entry was posted again after the restart.
+                    self.sleep(SEND_DELAY).await?;
                 }
             }
         }

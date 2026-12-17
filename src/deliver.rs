@@ -492,6 +492,72 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
     )
 }
 
+/// `Settings.DiscordPacing` (on unless `false`): webhook calls are paced by
+/// Discord's own rate-limit headers instead of a fixed pause after every
+/// post. With requests left in the webhook's bucket the next post goes at
+/// once; with none left it waits `X-RateLimit-Reset-After`; an answer
+/// without the headers keeps the old 500 ms gap. `false` = the fixed pause.
+static PACING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Per webhook (URL path), when its next call may go.
+static PACE: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<String, tokio::time::Instant>>,
+> = std::sync::LazyLock::new(Default::default);
+
+/// The gap kept after a webhook answer without rate-limit headers (and the
+/// fixed pause after every post when pacing is off).
+pub const FIXED_GAP: Duration = Duration::from_millis(500);
+
+pub fn set_pacing(root: &Value) {
+    let on = get(get(root, "Settings"), "DiscordPacing") != &Value::Bool(false);
+    PACING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether webhook calls pace themselves (no fixed pause needed after them).
+pub fn pacing() -> bool {
+    PACING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// How long to wait after an answer before the next call to the webhook.
+fn pace_after(response: &http::Response) -> Duration {
+    let number = |name: &str| {
+        response
+            .header(name)
+            .and_then(|v| v.trim().parse::<f64>().ok())
+            .filter(|n| n.is_finite() && *n >= 0.0)
+    };
+    match (
+        number("x-ratelimit-remaining"),
+        number("x-ratelimit-reset-after"),
+    ) {
+        (Some(left), _) if left >= 1.0 => Duration::ZERO,
+        (Some(_), Some(reset)) => Duration::from_secs_f64(reset.min(60.0)),
+        _ => FIXED_GAP,
+    }
+}
+
+async fn wait_turn(key: &str, cancel: &CancellationToken) -> Result<(), SendError> {
+    let at = PACE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(key)
+        .copied();
+    if let Some(at) = at.filter(|at| *at > tokio::time::Instant::now()) {
+        tokio::select! {
+            () = tokio::time::sleep_until(at) => {}
+            () = cancel.cancelled() => return Err(SendError::Cancelled),
+        }
+    }
+    Ok(())
+}
+
+fn note_turn(key: &str, response: &http::Response) {
+    let at = tokio::time::Instant::now() + pace_after(response);
+    PACE.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(key.to_string(), at);
+}
+
 fn discord_retry_ms(response: &http::Response, attempt: u32) -> u64 {
     let clamp = |ms: f64| ms.ceil().clamp(500.0, 15_000.0) as u64;
     let body: Value = serde_json::from_str(&response.body).unwrap_or(Value::Null);
@@ -569,12 +635,23 @@ async fn webhook_call(
     label: &str,
     cancel: &CancellationToken,
 ) -> Result<http::Response, SendError> {
+    let pacing = pacing();
     for attempt in 0..=MAX_429_RETRIES {
+        if pacing {
+            wait_turn(url.path(), cancel).await?;
+        }
         let result = if edit {
             http::patch_json(url.as_str(), payload, None, cancel).await
         } else {
             http::post_json(url.as_str(), payload, None, cancel).await
         };
+        if pacing {
+            match &result {
+                Ok(response) => note_turn(url.path(), response),
+                Err(HttpError::Status(response)) => note_turn(url.path(), response),
+                Err(_) => {}
+            }
+        }
         match result {
             Ok(response) => return Ok(response),
             Err(HttpError::Status(response))
@@ -1614,6 +1691,94 @@ mod tests {
         assert!(
             !text.contains("🎁") && text.contains(r#""label":"Open""#),
             "{text}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod pacing_tests {
+    use super::*;
+
+    fn answer(headers: &[(&str, &str)]) -> http::Response {
+        http::Response {
+            status: 200,
+            headers: headers
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), json!(v)))
+                .collect(),
+            body: String::new(),
+        }
+    }
+
+    #[test]
+    fn the_gap_follows_the_rate_limit_headers() {
+        let left = answer(&[
+            ("x-ratelimit-remaining", "4"),
+            ("x-ratelimit-reset-after", "2"),
+        ]);
+        assert_eq!(pace_after(&left), Duration::ZERO);
+        let empty = answer(&[
+            ("x-ratelimit-remaining", "0"),
+            ("x-ratelimit-reset-after", "1.25"),
+        ]);
+        assert_eq!(pace_after(&empty), Duration::from_millis(1250));
+        // No headers: the old fixed gap; a silly reset is capped at a minute.
+        assert_eq!(pace_after(&answer(&[])), FIXED_GAP);
+        let long = answer(&[
+            ("x-ratelimit-remaining", "0"),
+            ("x-ratelimit-reset-after", "900"),
+        ]);
+        assert_eq!(pace_after(&long), Duration::from_secs(60));
+    }
+
+    /// A local webhook that answers each call with the given headers.
+    async fn webhook(answers: Vec<(&'static str, &'static str)>) -> url::Url {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            for (remaining, reset) in answers {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = vec![0u8; 65_536];
+                let _ = socket.read(&mut request).await;
+                let body = r#"{"id":"1"}"#;
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nX-RateLimit-Remaining: {remaining}\r\nX-RateLimit-Reset-After: {reset}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(reply.as_bytes()).await;
+            }
+        });
+        url::Url::parse(&format!("http://{addr}/api/webhooks/1/token")).unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_empty_bucket_delays_the_next_call_and_a_full_one_does_not() {
+        let cancel = CancellationToken::new();
+        let payload = json!({ "content": "x" });
+        let url = webhook(vec![("4", "2"), ("0", "0.4"), ("3", "2")]).await;
+        let started = std::time::Instant::now();
+        webhook_call(&url, &payload, false, "a", &cancel)
+            .await
+            .unwrap();
+        webhook_call(&url, &payload, false, "b", &cancel)
+            .await
+            .unwrap();
+        // Requests were left after the first call: no wait before the second.
+        assert!(
+            started.elapsed() < Duration::from_millis(300),
+            "{:?}",
+            started.elapsed()
+        );
+        let second = std::time::Instant::now();
+        webhook_call(&url, &payload, false, "c", &cancel)
+            .await
+            .unwrap();
+        // The second answer emptied the bucket for 0.4 s.
+        assert!(
+            second.elapsed() >= Duration::from_millis(390),
+            "{:?}",
+            second.elapsed()
         );
     }
 }

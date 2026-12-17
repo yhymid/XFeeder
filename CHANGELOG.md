@@ -66,6 +66,12 @@ section below as its description.
   └───────────────────────────────┴──────────┴──────────┘
   ```
 
+- Discord posts are paced by the webhook's rate-limit headers instead of a fixed 500 ms
+  pause after every post (`Settings.DiscordPacing`, on by default, `false` = the fixed
+  pause): with requests left in the bucket the next post goes at once, with none left
+  XFeeder waits `X-RateLimit-Reset-After`, an answer without the headers keeps 500 ms.
+  Telegram is unchanged. 10 posts to a local webhook that allows 5 per 2 s: first to last
+  post 4.57 s -> 2.02 s, no 429 either way.
 - The queue sleeps until the next channel is due instead of a fixed 30 s, so a check no
   longer starts up to 30 s (on average ~15 s) after its time. In a dry run with two slow
   feeds, starts after the first pass were 7.0 / 14.0 / 7.0 s late before and 0.004 / 7.0 /

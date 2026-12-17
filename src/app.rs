@@ -173,6 +173,7 @@ impl App {
         crate::diag::set_expert(self.debug_expert || config.debug_expert());
         crate::diag::set_verbose(config.logs() || self.debug_expert);
         crate::deliver::set_post_text(&config.root);
+        crate::deliver::set_pacing(&config.root);
         crate::parsers::set_html_fallback(&config.root);
         if quiet {
             return;
@@ -1001,7 +1002,9 @@ impl App {
                         failed = true;
                     }
                 }
-                if !self.dry_run {
+                // Webhook calls pace themselves (`Settings.DiscordPacing`).
+                let paced = target == Target::Webhook && crate::deliver::pacing();
+                if !self.dry_run && !paced {
                     // Pace provider requests even after a failure. The pause
                     // comes after the history write: before it, a stop during
                     // the pause dropped a confirmed send from cache.json, and

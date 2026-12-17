@@ -2,6 +2,7 @@
 //! (Components V2) and Telegram, with an optional web dashboard.
 
 mod adaptive;
+mod amd;
 mod app;
 mod blizzard;
 mod clearance;

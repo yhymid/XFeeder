@@ -6,6 +6,13 @@ section below as its description.
 ## Unreleased
 
 ### Added
+- AMD drivers as a source (`src/amd.rs`): a product's page on
+  `www.amd.com/…/support/downloads/drivers.html/…` (Radeon "AMD Software: Adrenalin Edition",
+  Radeon Software for Linux, chipset drivers; also `previous-drivers.html`). AMD has no driver API
+  or RSS. The page is read as a sequence of text blocks and links, and a package is found by its
+  "Revision Number" label, its size and date by their shape, so a change of classes does not break
+  it. One entry per package and version (`amd:<name>:<version>`): Windows 10 and 11 listings and
+  the per-distribution Linux listings are merged, with the systems as categories.
 - NVIDIA drivers as a source (`src/nvidia.rs`): GeForce Game Ready, Studio and Linux x64 from
   the service behind NVIDIA's driver pages
   (`gfwsl.geforce.com/…/AjaxDriverService.php?func=DriverManualLookup&…`; NVIDIA has no driver

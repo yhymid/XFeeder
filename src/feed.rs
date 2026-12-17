@@ -1262,6 +1262,8 @@ impl Pipeline<'_> {
             Some("parseBlizzard")
         } else if crate::nvidia::is_api(url) {
             Some("parseNvidia")
+        } else if crate::amd::is_page(url) {
+            Some("parseAmd")
         } else {
             None
         };

@@ -19,6 +19,35 @@ section below as its description.
   because Riot has no RSS. Cards that are YouTube videos (TFT lists them among the patch
   notes) get the category `Video`, so `Filters` can keep only the articles.
 
+### Changed
+- Faster post text, same output: whitespace is collapsed only where it changes, clean-up
+  passes skip texts with nothing to change, and tags are stripped without a capture search
+  per tag (`src/text.rs`). Measured on a fixed corpus served from localhost (12 production
+  fixtures, 84 feed-rs fixtures, 10 real feeds grown to 300 KB and 1.5 MB), glibc build, 2
+  cores:
+
+  ```
+  ┌───────────────────────────────────────┬──────────┬──────────┐
+  │                                       │ before   │ after    │
+  ├───────────────────────────────────────┼──────────┼──────────┤
+  │ Instructions, 9 feeds (callgrind)     │ 1,140 M  │   789 M  │
+  │ Allocations, 9 feeds (DHAT)           │ 628 k    │   564 k  │
+  │ Bytes allocated, 9 feeds (DHAT)       │ 132.9 MB │ 115.1 MB │
+  │ CPU time, 106 feeds x 15 runs (user)  │ 8.18 s   │  6.19 s  │
+  │ Parse time, sum of 106 medians        │ 440 ms   │  312 ms  │
+  └───────────────────────────────────────┴──────────┴──────────┘
+  ```
+
+  `xfeeder preview --json --payload` over all 106 feeds is byte-identical before and after.
+- The queue sleeps until the next channel is due instead of a fixed 30 s, so a check no
+  longer starts up to 30 s (on average ~15 s) after its time. In a dry run with two slow
+  feeds, starts after the first pass were 7.0 / 14.0 / 7.0 s late before and 0.004 / 7.0 /
+  0.007 s after (the 7 s left is a channel waiting for a free slot).
+- Release builds use fat LTO in one codegen unit: 13,175,744 -> 11,441,064 bytes (glibc
+  build, -13.2 %), a 9-20 % longer clean build on 2 cores (140 -> 152 s; 122 -> 146 s in a
+  busier run), CPU time on the corpus -0.8 %. `CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=4`
+  builds the old way.
+
 ### Fixed
 - A delivery-history save that had to wait for the write before it wrote the history it had
   read before waiting. With two channels sending at once, a newer send could drop out of

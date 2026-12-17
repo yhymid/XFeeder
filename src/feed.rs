@@ -46,9 +46,25 @@ struct Download {
     headers: Map<String, Value>,
     data: String,
     not_modified: bool,
+    /// `body_key` of `data`, once computed (only with `SkipUnchangedBody`).
+    body_key: Option<[u8; 20]>,
     scrapling: bool,
     reason: Option<&'static str>,
     error: Option<String>,
+}
+
+/// Key of a downloaded body. The same key means the same parse result: the
+/// same feed, the same bytes and the same config (filters and parser options
+/// live there). Keys live in memory only, so a new program version starts
+/// with none.
+fn body_key(config: &Config, url: &str, body: &str) -> [u8; 20] {
+    use sha1::{Digest, Sha1};
+    let mut hash = Sha1::new();
+    hash.update(config.fingerprint);
+    hash.update(url.as_bytes());
+    hash.update([0]);
+    hash.update(body.as_bytes());
+    hash.finalize().into()
 }
 
 fn accept_auto() -> String {
@@ -973,10 +989,29 @@ impl Pipeline<'_> {
                     items,
                 )
                 .await?;
+            if let Some(key) = dl.body_key
+                && !items.is_empty()
+            {
+                self.state.remember_body(url, key);
+            }
         } else if dl.ok && dl.status != Some(304) {
             // Dry runs never persist snapshots.
         }
         Ok(())
+    }
+
+    /// `Settings.SkipUnchangedBody` (on unless `false`): a 200 whose body is
+    /// the one the saved snapshot was parsed from replays that snapshot like
+    /// a 304 instead of parsing again. Not in dry runs (no snapshots) and not
+    /// for the free-game APIs, whose entries also depend on the time (an
+    /// upcoming Epic offer becomes a current one with the same answer).
+    fn skip_unchanged(&self, url: &str) -> bool {
+        self.state.persist
+            && !crate::free_games::is_api(url)
+            && crate::js::get(
+                crate::js::get(&self.config.root, "Settings"),
+                "SkipUnchangedBody",
+            ) != &json!(false)
     }
 
     /// Returns the outcome and, when the feed failed, the circuit reason.
@@ -1105,6 +1140,31 @@ impl Pipeline<'_> {
                 },
                 None,
             ));
+        }
+        if dl.ok && self.skip_unchanged(url) {
+            let key = body_key(self.config, url, &dl.data);
+            dl.body_key = Some(key);
+            let items = if self.state.same_body(url, &key) {
+                self.state.feed_items(url)
+            } else {
+                Vec::new()
+            };
+            if !items.is_empty() {
+                expert(
+                    "feed.unchanged_body",
+                    json!({ "url": url, "replayedItems": items.len(), "bodyBytes": dl.data.len(), "durationMs": started.elapsed().as_millis() as u64 }),
+                );
+                // Keeps the validators of this answer.
+                self.save(url, &dl, &items).await?;
+                return Ok((
+                    Outcome {
+                        items,
+                        failure: None,
+                        source: None,
+                    },
+                    None,
+                ));
+            }
         }
         if !dl.ok && matches!(dl.reason, Some("INVALID_URL" | "UNSUPPORTED_PROTOCOL")) {
             crate::warn!(
@@ -1307,6 +1367,78 @@ static GITHUB_WARNED_RESET: std::sync::atomic::AtomicU64 = std::sync::atomic::At
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Answers one request per body, in order, then stops.
+    async fn serve(bodies: Vec<&'static str>) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            for body in bodies {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = [0u8; 4096];
+                let _ = socket.read(&mut request).await;
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/rss+xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(reply.as_bytes()).await;
+            }
+        });
+        format!("http://{addr}/feed.xml")
+    }
+
+    #[tokio::test]
+    async fn an_unchanged_body_replays_the_snapshot() {
+        const ONE: &str = r#"<?xml version="1.0"?><rss version="2.0"><channel><title>T</title><item><title>One</title><link>https://example.com/1</link></item></channel></rss>"#;
+        const TWO: &str = r#"<?xml version="1.0"?><rss version="2.0"><channel><title>T</title><item><title>Two</title><link>https://example.com/2</link></item></channel></rss>"#;
+        let url = serve(vec![ONE, ONE, ONE, TWO]).await;
+        let dir = std::env::temp_dir().join(format!("xfeeder-body-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let env = crate::config::Env::new();
+        let config = crate::config::from_value(&json!({}), &env).unwrap();
+        let off =
+            crate::config::from_value(&json!({ "Settings": { "SkipUnchangedBody": false } }), &env)
+                .unwrap();
+        let state = StateStore::open(&dir.join("cache.json"), true).unwrap();
+        let (circuit, cancel) = (Circuit::new(), CancellationToken::new());
+        let pipeline = Pipeline {
+            config: &config,
+            state: &state,
+            circuit: &circuit,
+            base: &dir,
+            cancel: &cancel,
+        };
+        let titles = |items: &[Value]| -> Vec<String> {
+            items
+                .iter()
+                .map(|i| i["title"].as_str().unwrap_or_default().to_string())
+                .collect()
+        };
+        let mut found = None;
+        let (first, _) = pipeline.fetch_core(&url, false, &mut found).await.unwrap();
+        assert_eq!(titles(&first.items), ["One"]);
+        // Mark the snapshot: a replay returns the mark, a parse does not.
+        let mut marked = first.items.clone();
+        marked[0]["title"] = json!("From the snapshot");
+        state
+            .set_feed_snapshot(&url, "", "", &marked)
+            .await
+            .unwrap();
+        let (second, _) = pipeline.fetch_core(&url, false, &mut found).await.unwrap();
+        assert_eq!(titles(&second.items), ["From the snapshot"]);
+        // `"SkipUnchangedBody": false` parses the same body again.
+        let parsing = Pipeline {
+            config: &off,
+            ..pipeline
+        };
+        let (third, _) = parsing.fetch_core(&url, false, &mut found).await.unwrap();
+        assert_eq!(titles(&third.items), ["One"]);
+        // A changed body is parsed.
+        let (fourth, _) = pipeline.fetch_core(&url, false, &mut found).await.unwrap();
+        assert_eq!(titles(&fourth.items), ["Two"]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn backoff_schedule() {

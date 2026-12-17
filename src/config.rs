@@ -661,6 +661,8 @@ pub struct Config {
     pub network: NetworkConfig,
     pub channels: Vec<Channel>,
     pub digest: String,
+    /// SHA-1 of `digest`: part of keys that must change with the config.
+    pub fingerprint: [u8; 20],
 }
 
 impl Config {
@@ -699,11 +701,13 @@ pub fn from_value(raw: &Value, env: &Env) -> Result<Config, String> {
     }
     let channels = collect_channels(&root);
     let digest = root.to_string();
+    let fingerprint = Sha1::digest(digest.as_bytes()).into();
     Ok(Config {
         root,
         network,
         channels,
         digest,
+        fingerprint,
     })
 }
 

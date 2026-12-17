@@ -249,6 +249,10 @@ pub struct StateStore {
     /// Feed snapshots and health changed since the feed store was written.
     feeds_dirty: std::sync::atomic::AtomicBool,
     feeds_saved: Mutex<std::time::Instant>,
+    /// Per feed, the key of the 200 body its snapshot was parsed from
+    /// (`feed::body_key`). Memory only: after a restart every feed is parsed
+    /// once before an unchanged body can replay its snapshot.
+    body_keys: Mutex<std::collections::HashMap<String, [u8; 20]>>,
 }
 
 /// The feed store (snapshots, validators, health) is written at most this
@@ -294,6 +298,7 @@ impl StateStore {
             persist,
             feeds_dirty: std::sync::atomic::AtomicBool::new(false),
             feeds_saved: Mutex::new(std::time::Instant::now()),
+            body_keys: Mutex::new(std::collections::HashMap::new()),
         };
         store.migrate_legacy_snapshots()?;
         if persist {
@@ -408,6 +413,23 @@ impl StateStore {
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default()
+    }
+
+    /// Whether the feed's snapshot was parsed from the body with this key.
+    pub fn same_body(&self, url: &str, key: &[u8; 20]) -> bool {
+        self.body_keys
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(url)
+            == Some(key)
+    }
+
+    /// Remember the body key of the snapshot just stored for this feed.
+    pub fn remember_body(&self, url: &str, key: [u8; 20]) {
+        self.body_keys
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(url.to_string(), key);
     }
 
     /// Store a 200 response snapshot, keeping health metadata.

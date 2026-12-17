@@ -39,6 +39,25 @@ section below as its description.
   ```
 
   `xfeeder preview --json --payload` over all 106 feeds is byte-identical before and after.
+- A feed that answers 200 with exactly the body its saved entries were parsed from reuses
+  those entries, like after a 304, instead of parsing again (`Settings.SkipUnchangedBody`,
+  on by default, `false` = always parse; same config required; memory only, so a restart
+  parses each feed once; never for the free-game APIs, whose entries depend on the time).
+  Two workers on the same 106 local feeds that answer 200 without `ETag`/`Last-Modified`,
+  5 checks each, 250 s:
+
+  ```
+  ┌───────────────────────────────┬──────────┬──────────┐
+  │                               │ false    │ true     │
+  ├───────────────────────────────┼──────────┼──────────┤
+  │ Feeds parsed                  │ 510      │ 102      │
+  │ Snapshots reused              │ 0        │ 408      │
+  │ CPU time, whole run           │ 3.43 s   │ 1.92 s   │
+  │ CPU per check after the first │ ~0.69 s  │ ~0.31 s  │
+  │ Peak RSS                      │ 117 MB   │ 90 MB    │
+  └───────────────────────────────┴──────────┴──────────┘
+  ```
+
 - The queue sleeps until the next channel is due instead of a fixed 30 s, so a check no
   longer starts up to 30 s (on average ~15 s) after its time. In a dry run with two slow
   feeds, starts after the first pass were 7.0 / 14.0 / 7.0 s late before and 0.004 / 7.0 /

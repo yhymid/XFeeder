@@ -6,6 +6,14 @@ section below as its description.
 ## Unreleased
 
 ### Added
+- `Settings.RepostGuard` (off by default): when a known feed suddenly lists many entries
+  that all look new because its links or ids changed (25.11.2026: Mesa's release links
+  moved to another host and 494 old releases were posted again), the pending entries older
+  than `MaxAgeHours` (48) are recorded as seen instead of posted, with a warning. It acts
+  when at least `MinEntries` (10) entries and `Share` (80) % of the feed are pending at once.
+  Reproduced with a 30-release feed whose links all moved after the first check: without the
+  guard all 30 were sent again, with it none (`30 of 30 entries ... look new at once ... 30
+  older than 48 h recorded as seen`).
 - Free games as sources (`src/free_games.rs`): Epic Games (free now and upcoming), Steam
   (free to keep), GOG (100 % off) from the stores' own backends, and
   [GamerPower](https://www.gamerpower.com/api-read) for other stores (itch.io, GOG giveaways,

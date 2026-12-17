@@ -1260,10 +1260,14 @@ impl Pipeline<'_> {
             Some("parseRiot")
         } else if crate::blizzard::is_api(url) {
             Some("parseBlizzard")
+        } else if crate::nvidia::is_api(url) {
+            Some("parseNvidia")
         } else {
             None
         };
         let empty_api = empty_api
+            // NVIDIA answers 200 with `"Success" : "0"` when nothing matches.
+            || (own == Some("parseNvidia") && crate::nvidia::found_nothing(&body))
             || (own == Some("parseFreeGames")
                 && crate::free_games::answered(url, &body)
                 && crate::free_games::parse(url, &body).is_empty());

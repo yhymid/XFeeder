@@ -17,6 +17,7 @@ mod github_api;
 mod http;
 mod js;
 mod mojang;
+mod nvidia;
 mod parsers;
 #[cfg(feature = "live-pics")]
 mod pics_live;

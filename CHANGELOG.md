@@ -6,6 +6,13 @@ section below as its description.
 ## Unreleased
 
 ### Added
+- NVIDIA drivers as a source (`src/nvidia.rs`): GeForce Game Ready, Studio and Linux x64 from
+  the service behind NVIDIA's driver pages
+  (`gfwsl.geforce.com/…/AjaxDriverService.php?func=DriverManualLookup&…`; NVIDIA has no driver
+  RSS, and `XFree86/Linux-x86_64/latest.txt` lags behind). Text fields are percent-decoded, the
+  title carries the version (Linux: `DisplayVersion`, the full one), the post has the release
+  notes and a download link, and drivers are identified by their id (`nvidia:<id>`). An answer
+  with `"Success" : "0"` is an empty feed, not an unknown format.
 - Blizzard news as a source (`src/blizzard.rs`): World of Warcraft, Diablo II: Resurrected,
   Diablo III, Diablo IV, Diablo Immortal, StarCraft II, Heroes of the Storm and Overwatch news
   from `news.blizzard.com/en-us/api/news/blizzard?feedCxpProductIds%5B%5D=<id>` (Blizzard has

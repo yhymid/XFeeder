@@ -41,6 +41,7 @@ mod steam_merge;
 mod steam_pics;
 mod telemetry;
 mod text;
+mod unity;
 mod xmltree;
 
 use std::path::PathBuf;

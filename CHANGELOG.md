@@ -6,6 +6,11 @@ section below as its description.
 ## Unreleased
 
 ### Added
+- Unity editor releases as a source (`src/unity.rs`):
+  `services.api.unity.com/unity/editor/release/v1/releases?…&stream=<LTS|SUPPORTED|BETA|ALPHA|TECH>`
+  (the archive page needs JavaScript). One entry per version (`unity:<version>`), linked to
+  `unity.com/releases/editor/whats-new/<version>` (`/beta/`, `/alpha/` for those streams), with
+  the stream and `Recommended` as categories and the release notes linked.
 - HoYoverse news as a source (`src/hoyoverse.rs`): Genshin Impact and Honkai: Star Rail from
   the content API behind their news pages
   (`sg-public-api-static.hoyoverse.com/content_v2_user/app/<key>/getContentList`), one channel

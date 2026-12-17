@@ -1266,12 +1266,15 @@ impl Pipeline<'_> {
             Some("parseAmd")
         } else if crate::hoyoverse::is_api(url) {
             Some("parseHoYoverse")
+        } else if crate::unity::is_api(url) {
+            Some("parseUnity")
         } else {
             None
         };
         let empty_api = empty_api
             // NVIDIA answers 200 with `"Success" : "0"` when nothing matches.
             || (own == Some("parseNvidia") && crate::nvidia::found_nothing(&body))
+            || (own == Some("parseUnity") && crate::unity::empty(&body))
             || (own == Some("parseHoYoverse")
                 && crate::hoyoverse::answered(&body)
                 && crate::hoyoverse::parse(url, &body).is_empty())

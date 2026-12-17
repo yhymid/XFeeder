@@ -19,6 +19,12 @@ section below as its description.
   because Riot has no RSS. Cards that are YouTube videos (TFT lists them among the patch
   notes) get the category `Video`, so `Filters` can keep only the articles.
 
+### Fixed
+- A delivery-history save that had to wait for the write before it wrote the history it had
+  read before waiting. With two channels sending at once, a newer send could drop out of
+  `cache.json` until the next save, and a crash in between meant a repost. Each save now
+  reads the history once it may write (`src/state.rs`).
+
 ## 3.1 - Tracker Update (2026-11-28)
 
 XFeeder 3.1 follows game updates the way patch trackers do: Steam builds and branches straight

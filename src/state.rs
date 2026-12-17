@@ -30,7 +30,8 @@ pub struct JsonStore {
     path: PathBuf,
     data: Mutex<Obj>,
     blocked: Mutex<Option<String>>,
-    /// Serializes writers so an older snapshot never overwrites a newer one.
+    /// Serializes writers; each takes its snapshot while holding it, so an
+    /// older snapshot never overwrites a newer one.
     write_lock: tokio::sync::Mutex<u64>,
     /// Indented JSON (people read `cache.json`); the feed store is compact.
     pretty: bool,
@@ -201,13 +202,16 @@ impl JsonStore {
         UnsafeState(message)
     }
 
-    /// Snapshot now, write in order; a failure latches the store as unsafe.
+    /// Write in order; a failure latches the store as unsafe. The snapshot is
+    /// taken once this writer holds the write lock: taken before, a writer
+    /// that waited (or was descheduled between the two) wrote state older
+    /// than the write before it, so a send could vanish from disk.
     pub async fn save(&self) -> Result<(), UnsafeState> {
         self.check()?;
-        let snapshot = self.snapshot();
         let mut guard = self.write_lock.lock().await;
         *guard += 1;
         self.check()?;
+        let snapshot = self.snapshot();
         let path = self.path.clone();
         let result =
             tokio::task::spawn_blocking(move || write_atomic(&path, &snapshot, 0o600)).await;
@@ -519,6 +523,41 @@ mod tests {
             StateStore::open(&cache, true).is_err(),
             "missing cache with quarantine present must block"
         );
+    }
+
+    /// A save that had to wait for an earlier write writes the state it finds
+    /// once it may write, never one taken before it waited: otherwise a
+    /// queued older snapshot could land after a newer one and drop a send
+    /// from disk (repost after a crash).
+    #[tokio::test]
+    async fn a_waiting_save_writes_the_state_it_finds() {
+        let dir = temp_dir("save-order");
+        let path = dir.join("cache.json");
+        let store = std::sync::Arc::new(JsonStore::open(&path).unwrap());
+        let held = store.write_lock.lock().await;
+        let first = store.clone();
+        let waiting = tokio::spawn(async move {
+            first.with(|root| {
+                root.insert("a".into(), json!(1));
+            })?;
+            first.save().await
+        });
+        // The spawned save runs until it waits for the held write lock.
+        tokio::task::yield_now().await;
+        store
+            .with(|root| {
+                root.insert("b".into(), json!(2));
+            })
+            .unwrap();
+        drop(held);
+        waiting.await.unwrap().unwrap();
+        let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            (&saved["a"], &saved["b"]),
+            (&json!(1), &json!(2)),
+            "{saved}"
+        );
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]

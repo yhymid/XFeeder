@@ -48,6 +48,13 @@ section below as its description.
   notes) get the category `Video`, so `Filters` can keep only the articles.
 
 ### Changed
+- Dates written out are read: "November 4, 2026", "Nov 19, 2026", "Tue Dec 01, 2026",
+  "4 November 2026" and "2026.11.19" (midnight UTC, like a bare `YYYY-MM-DD`), and JavaScript's
+  `Date.toString()` form ("Tue Nov 03 2026 10:30:00 GMT+0000 (Coordinated Universal Time)").
+  Such dates used to be unreadable, so the entry got the time of the check; the weekday rule
+  also read "November 4, 2026" as a weekday followed by "4, 2026". Ambiguous days such as
+  `9/25/2026` and days without a year are still not read. The 106 feeds of the test corpus
+  give the same output as before.
 - Faster post text, same output: whitespace is collapsed only where it changes, clean-up
   passes skip texts with nothing to change, and tags are stripped without a capture search
   per tag (`src/text.rs`). Measured on a fixed corpus served from localhost (12 production

@@ -1378,6 +1378,8 @@ pub fn parse_date(value: &Value) -> Option<String> {
 
 pub fn parse_date_str(text: &str) -> Option<DateTime<Utc>> {
     let text = text.trim();
+    // As written: the weekday rule below also eats a month ("November 4").
+    let written = text;
     // JavaScript ignores a wrong weekday ("Mon, 02 Jan 2024"); chrono rejects
     // it, and feeds get this wrong often enough to matter.
     static WEEKDAY: OnceLock<Regex> = OnceLock::new();
@@ -1438,12 +1440,51 @@ pub fn parse_date_str(text: &str) -> Option<DateTime<Utc>> {
             return Some(Utc.from_utc_datetime(&naive));
         }
     }
-    for format in ["%Y-%m-%d", "%Y/%m/%d"] {
-        if let Ok(date) = NaiveDate::parse_from_str(text, format) {
+    // JavaScript's `Date.toString()` (Ubisoft): "Tue Nov 03 2026 10:30:00
+    // GMT+0000 (Coordinated Universal Time)".
+    if let Some(stamp) = written
+        .rsplit_once(" (")
+        .filter(|(_, zone)| zone.ends_with(')'))
+        .map(|(stamp, _)| stamp.trim())
+        && let Ok(dt) = DateTime::parse_from_str(stamp, "%a %b %d %Y %H:%M:%S GMT%z")
+    {
+        return Some(dt.with_timezone(&Utc));
+    }
+    // Days written out (Intel, NVIDIA, help centers): "November 4, 2026",
+    // "Nov 4, 2026", "Tue Dec 01, 2026", "4 November 2026", and "2026.11.19".
+    // A day without a time is midnight UTC, like `YYYY-MM-DD`.
+    let day = match written.split_once(' ') {
+        Some((word, rest)) if is_weekday(word) => rest.trim(),
+        _ => written,
+    };
+    for format in [
+        "%Y-%m-%d",
+        "%Y/%m/%d",
+        "%Y.%m.%d",
+        "%B %d, %Y",
+        "%B %d %Y",
+        "%d %B %Y",
+    ] {
+        if let Ok(date) = NaiveDate::parse_from_str(day, format) {
             return Some(Utc.from_utc_datetime(&date.and_hms_opt(0, 0, 0)?));
         }
     }
     None
+}
+
+/// "Tue", "Tue,", "Tuesday": a weekday in front of a written-out day.
+fn is_weekday(word: &str) -> bool {
+    let word = word.trim_end_matches(',').to_ascii_lowercase();
+    ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+        .iter()
+        .any(|day| {
+            word.starts_with(day)
+                && (word.len() == 3
+                    || word.ends_with("day")
+                    || word == "tues"
+                    || word == "thur"
+                    || word == "thurs")
+        })
 }
 
 /// `new Date(iso).toLocaleString("en-US")` in the server time zone (UTC on the
@@ -1457,6 +1498,60 @@ pub fn discord_time(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn written_out_days_and_javascript_dates() {
+        let iso = |t: &str| parse_date_str(t).map(iso);
+        assert_eq!(
+            iso("November 4, 2026").as_deref(),
+            Some("2026-11-04T00:00:00.000Z")
+        );
+        assert_eq!(
+            iso("December 11, 2026").as_deref(),
+            Some("2026-12-11T00:00:00.000Z")
+        );
+        assert_eq!(
+            iso("Nov 19, 2026").as_deref(),
+            Some("2026-11-19T00:00:00.000Z")
+        );
+        assert_eq!(
+            iso("Tue Dec 01, 2026").as_deref(),
+            Some("2026-12-01T00:00:00.000Z")
+        );
+        assert_eq!(
+            iso("Tuesday, December 1, 2026").as_deref(),
+            Some("2026-12-01T00:00:00.000Z")
+        );
+        assert_eq!(
+            iso("4 November 2026").as_deref(),
+            Some("2026-11-04T00:00:00.000Z")
+        );
+        assert_eq!(
+            iso("2026.11.19").as_deref(),
+            Some("2026-11-19T00:00:00.000Z")
+        );
+        assert_eq!(
+            iso("Tue Nov 03 2026 10:30:00 GMT+0000 (Coordinated Universal Time)").as_deref(),
+            Some("2026-11-03T10:30:00.000Z")
+        );
+        assert_eq!(
+            iso("Tue Nov 03 2026 12:30:00 GMT+0200 (Central European Summer Time)").as_deref(),
+            Some("2026-11-03T10:30:00.000Z")
+        );
+        // Still not read: ambiguous or yearless days.
+        assert_eq!(iso("9/25/2026"), None);
+        assert_eq!(iso("Nov 19"), None);
+        assert_eq!(iso("Monday"), None);
+        // The forms read before are unchanged.
+        assert_eq!(
+            iso("Mon, 02 Jan 2024 10:00:00 +0000").as_deref(),
+            Some("2024-01-02T10:00:00.000Z")
+        );
+        assert_eq!(
+            iso("2026-11-19").as_deref(),
+            Some("2026-11-19T00:00:00.000Z")
+        );
+    }
 
     #[test]
     fn guid_fragments_keep_link_less_entries_apart() {

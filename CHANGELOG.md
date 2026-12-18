@@ -254,6 +254,13 @@ section below as its description.
   builds the old way.
 
 ### Fixed
+- Undated entries of one feed now get one check time for the whole parse instead of the
+  moment each was read. Two undated posts that share a link and a guid but differ in title or
+  text are told apart by which is older, and that came down to whether they were read in the
+  same millisecond: now and then the other one kept the plain identity, and a post could go
+  out again. The last in the feed (the oldest) keeps it, as intended. Sending order of an
+  undated backlog follows the feed the same way every time (oldest first), instead of
+  mostly so. Three preview runs over the 106 corpus feeds are now identical.
 - Epic's holiday mystery games were never posted: they have no price (`originalPrice` 0), and
   every offer without a price was taken for a free-to-play game. An offer of the free-games vault
   (`freegames/vaulted`, `urlSlug` `…-mysterygameN-…`) is now read: the revealed game as `Free

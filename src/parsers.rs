@@ -320,11 +320,15 @@ fn text_or(value: &Value, fallback: &str) -> String {
     }
 }
 
-fn date_or_now(value: &Value) -> Value {
+/// The entry's date, or `now` for an undated one. `now` is taken once per
+/// parse: every undated entry of a feed gets the same time, so which of
+/// them counts as older (`mark_same_link_and_guid`, `oldest_first`) is the
+/// feed's order, not which millisecond each was read in.
+fn date_or_now(value: &Value, now: &std::cell::OnceCell<String>) -> Value {
     let value = if truthy(value) {
         value.clone()
     } else {
-        Value::String(now_iso())
+        Value::String(now.get_or_init(now_iso).clone())
     };
     parse_date(&value).map_or(Value::Null, Value::String)
 }
@@ -666,6 +670,7 @@ fn without_title(text: &str, title: &str) -> String {
 // --------------------------------------------------------------- YouTube --
 
 pub fn parse_youtube(url: &str, body: &Body) -> Vec<Value> {
+    let now = std::cell::OnceCell::new();
     if !url.contains("youtube.com/feeds/") && !url.contains("youtu") {
         return Vec::new();
     }
@@ -682,7 +687,7 @@ pub fn parse_youtube(url: &str, body: &Body) -> Vec<Value> {
         .into_iter()
         .map(|e| {
             let title = strip_html(&text_or(get(e, "title"), "No title"));
-            let iso = date_or_now(or(&[get(e, "published"), get(e, "updated")]));
+            let iso = date_or_now(or(&[get(e, "published"), get(e, "updated")]), &now);
             let author = or(&[path(e, &["author", "name"]), path(e, &["author", "VALUE"])]);
             let author = if truthy(author) {
                 string_value(author)
@@ -946,6 +951,7 @@ pub fn parse_atom(url: &str, body: &Body) -> Vec<Value> {
 // ------------------------------------------------------------------- XML --
 
 pub fn parse_xml(url: &str, body: &Body) -> Vec<Value> {
+    let now = std::cell::OnceCell::new();
     let Some(doc) = xml_doc(body) else {
         crate::info!(
             "XML Parser",
@@ -1048,7 +1054,7 @@ pub fn parse_xml(url: &str, body: &Body) -> Vec<Value> {
                     title,
                     link,
                     snippet(&raw, 500),
-                    date_or_now(pub_date),
+                    date_or_now(pub_date, &now),
                     image,
                     author,
                     string_value(&guid),
@@ -1240,7 +1246,7 @@ pub fn parse_json(url: &str, body: &Body) -> Vec<Value> {
 
 // ------------------------------------------------------------------ ApiX --
 
-fn standardize(raw: &Value) -> Option<Value> {
+fn standardize(raw: &Value, now: &std::cell::OnceCell<String>) -> Option<Value> {
     if !raw.is_object() {
         return None;
     }
@@ -1343,7 +1349,7 @@ fn standardize(raw: &Value) -> Option<Value> {
         js::to_string(&title),
         link,
         content,
-        date_or_now(&date),
+        date_or_now(&date, now),
         image,
         author,
         guid,
@@ -1387,7 +1393,11 @@ pub fn parse_api_x(url: &str, body: &Body) -> Vec<Value> {
         }
         _ => Vec::new(),
     };
-    items = items.iter().filter_map(standardize).collect();
+    let now = std::cell::OnceCell::new();
+    items = items
+        .iter()
+        .filter_map(|raw| standardize(raw, &now))
+        .collect();
     if items.is_empty() {
         crate::info!("ApiX", "No entries in {}", crate::diag::sanitize_url(url));
     }
@@ -1526,6 +1536,7 @@ fn sitemap_title(link: &str) -> Option<String> {
 }
 
 pub fn parse_rss(url: &str, body: &Body) -> Vec<Value> {
+    let now = std::cell::OnceCell::new();
     if body.json.is_some() || body.text.is_empty() {
         return Vec::new();
     }
@@ -1599,7 +1610,7 @@ pub fn parse_rss(url: &str, body: &Body) -> Vec<Value> {
                 strip_html(if title.is_empty() { "No title" } else { &title }),
                 json!(link),
                 snippet(&description, 500),
-                date_or_now(&pub_date.map_or(Value::Null, Value::String)),
+                date_or_now(&pub_date.map_or(Value::Null, Value::String), &now),
                 image.map_or(Value::Null, Value::String),
                 json!(author),
                 json!(guid),
@@ -1859,6 +1870,7 @@ pub fn parse_fallback(url: &str, body: &Body) -> Vec<Value> {
 }
 
 fn parse_html_page(url: &str, body: &Body) -> Vec<Value> {
+    let now = std::cell::OnceCell::new();
     if html_too_deep(&body.text) {
         crate::warn!(
             "Fallback Parser",
@@ -1919,7 +1931,7 @@ fn parse_html_page(url: &str, body: &Body) -> Vec<Value> {
         title,
         json!(link),
         description,
-        date_or_now(&date.map_or(Value::Null, Value::String)),
+        date_or_now(&date.map_or(Value::Null, Value::String), &now),
         image.map_or(Value::Null, Value::String),
         author.map_or(Value::Null, Value::String),
         json!(link),
@@ -2106,6 +2118,36 @@ mod tests {
             removed += usize::from(before != text);
         }
         assert!(removed > 500, "{removed}");
+    }
+
+    #[test]
+    fn undated_entries_of_one_feed_share_the_check_time() {
+        // Two undated posts that share link and guid: the last in the feed
+        // keeps the plain identity on every run (their "now" dates used to
+        // differ by a millisecond now and then, and the holder flipped).
+        let mut items = Vec::new();
+        for _ in 0..3 {
+            for title in ["Two", "One"] {
+                items.push(format!(
+                    "<item><title>{title}</title><link>https://a/x</link><guid>g</guid></item>"
+                ));
+            }
+        }
+        let xml = format!("<rss><channel>{}</channel></rss>", items.concat());
+        for _ in 0..50 {
+            let parsed = finish(
+                "https://a/feed",
+                parse_xml("https://a/feed", &Body::new(xml.clone())),
+            );
+            let dates: Vec<&Value> = parsed.iter().map(|i| &i["isoDate"]).collect();
+            assert!(dates.iter().all(|d| *d == dates[0]), "{dates:?}");
+            let plain: Vec<&str> = parsed
+                .iter()
+                .filter(|i| i.get("identityKey").is_none())
+                .map(|i| i["title"].as_str().unwrap())
+                .collect();
+            assert_eq!(plain, ["One", "One", "One"]);
+        }
     }
 
     #[test]

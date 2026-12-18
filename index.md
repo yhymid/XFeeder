@@ -7,6 +7,7 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 "XFeeder today" was tested on **2026-11-23** with `xfeeder preview` on the best source of each row (Beta branch, commit 3da345e; ❓ rows researched again the same day):
 
 - ✅: the parser returns real entries. Steam games use the store events JSON, which XFeeder reads since Beta 3da345e (the store RSS still works as the way back).
+- ✅ adapter `x.rs` (Beta abc1234): an adapter for this source is on the Beta branch since that commit (2026-12-17/18), not yet in a release.
 - 🔧: the source works, but XFeeder sees only the whole page as one entry, or nothing. It needs an adapter (JSON, `__NEXT_DATA__`, HTML list or Markdown).
 - ❌: no usable official source; see the row in the linked file for the fallback.
 - ❓: not researched yet.
@@ -22,8 +23,8 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | AION 2 | [games/steam.md](games/steam.md) | Steam 3393110 | ✅ events JSON / RSS |
 | AION 2 | [games/publishers.md](games/publishers.md) | publisher | ❌ no official source (JS site; use Steam) |
 | Albion Online | [games/steam.md](games/steam.md) | Steam 761890 | ✅ events JSON / RSS |
-| AMD Chipset | [drivers.md](drivers.md) | driver | 🔧 adapter needed |
-| AMD Radeon (Adrenalin) | [drivers.md](drivers.md) | driver | 🔧 adapter needed |
+| AMD Chipset | [drivers.md](drivers.md) | driver | ✅ adapter `amd.rs` (Beta 6e15575) |
+| AMD Radeon (Adrenalin) | [drivers.md](drivers.md) | driver | ✅ adapter `amd.rs` (Beta 6e15575) |
 | American Truck Simulator | [games/steam.md](games/steam.md) | Steam 270880 | ✅ events JSON / RSS |
 | Among Us | [games/steam.md](games/steam.md) | Steam 945360 | ✅ events JSON / RSS |
 | Aniimo | [games/steam.md](games/steam.md) | Steam 4126040 | ✅ events JSON / RSS |
@@ -52,10 +53,10 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | Brighter Shores | [games/steam.md](games/steam.md) | Steam 2791440 | ✅ events JSON / RSS |
 | Call of Duty / Warzone | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
 | Call of Duty: Modern Warfare 4 | [games/steam.md](games/steam.md) | Steam 4435490 | ✅ events JSON / RSS |
-| ChatGPT | [ai.md](ai.md) | AI tool | 🔧 adapter needed |
+| ChatGPT | [ai.md](ai.md) | AI tool | ✅ adapter `helpcenter.rs` (Beta 6b7f53f) |
 | Cities: Skylines II | [games/steam.md](games/steam.md) | Steam 949230 | ✅ events JSON / RSS |
 | Claude (API / platform) | [ai.md](ai.md) | AI tool | ✅ RSS/Atom |
-| Claude (apps) | [ai.md](ai.md) | AI tool | 🔧 adapter needed |
+| Claude (apps) | [ai.md](ai.md) | AI tool | ✅ RSS: moved to claude.com/changelog (`rss.xml`) |
 | Claude Code | [ai.md](ai.md) | AI tool | ✅ Atom |
 | Company of Heroes 3 | [games/steam.md](games/steam.md) | Steam 1677280 | ✅ events JSON / RSS |
 | Conan Exiles | [games/steam.md](games/steam.md) | Steam 440900 | ✅ events JSON / RSS |
@@ -74,11 +75,11 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | Delta Force | [games/steam.md](games/steam.md) | Steam 2507950 | ✅ events JSON / RSS |
 | Destiny 2 | [games/steam.md](games/steam.md) | Steam 1085660 | ✅ events JSON / RSS |
 | Destiny 2 | [games/publishers.md](games/publishers.md) | publisher | ✅ RSS/Atom |
-| Diablo II: Resurrected | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
-| Diablo III | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
-| Diablo Immortal | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
+| Diablo II: Resurrected | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `blizzard.rs` (Beta 40a4c59) |
+| Diablo III | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `blizzard.rs` (Beta 40a4c59) |
+| Diablo Immortal | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `blizzard.rs` (Beta 40a4c59) |
 | Diablo IV | [games/steam.md](games/steam.md) | Steam 2344520 | ✅ events JSON / RSS |
-| Diablo IV | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
+| Diablo IV | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `blizzard.rs` (Beta 40a4c59) |
 | Don't Starve Together | [games/steam.md](games/steam.md) | Steam 322330 | ✅ events JSON / RSS |
 | Dota 2 | [games/steam.md](games/steam.md) | Steam 570 | ✅ events JSON / RSS |
 | Dune: Awakening | [games/steam.md](games/steam.md) | Steam 1172710 | ✅ events JSON / RSS |
@@ -114,15 +115,15 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | Garry's Mod | [games/steam.md](games/steam.md) | Steam 4000 | ✅ events JSON / RSS |
 | Gemini (app) | [ai.md](ai.md) | AI tool | 🔧 adapter needed |
 | Gemini (blog) | [ai.md](ai.md) | AI tool | ✅ RSS/Atom |
-| Gemini API | [ai.md](ai.md) | AI tool | 🔧 adapter needed |
-| Genshin Impact | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
+| Gemini API | [ai.md](ai.md) | AI tool | ✅ adapter `md_changelog.rs` (Beta 541bb2c) |
+| Genshin Impact | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `hoyoverse.rs` (Beta 40bee27) |
 | GitHub Copilot | [ai.md](ai.md) | AI tool | ✅ RSS/Atom |
 | Godot | [game-dev.md](game-dev.md) | game dev | ✅ Atom |
 | GamerPower (itch.io, IndieGala, GOG giveaways, Steam keys, …) | [free-stuff.md](free-stuff.md) | free games | ✅ parseFreeGames (Beta 95be43f) |
 | GOG | [free-stuff.md](free-stuff.md) | free games | ✅ parseFreeGames (Beta 95be43f) |
 | Grand Theft Auto V | [games/steam.md](games/steam.md) | Steam 271590 | ✅ events JSON / RSS |
 | Gray Zone Warfare | [games/steam.md](games/steam.md) | Steam 2479810 | ✅ events JSON / RSS |
-| Grok / xAI (API) | [ai.md](ai.md) | AI tool | 🔧 adapter needed |
+| Grok / xAI (API) | [ai.md](ai.md) | AI tool | ✅ adapter `md_changelog.rs` (Beta 541bb2c) |
 | Grok / xAI (news) | [ai.md](ai.md) | AI tool | 🔧 adapter needed |
 | Grounded 2 | [games/steam.md](games/steam.md) | Steam 2661300 | ✅ events JSON / RSS |
 | gry-wideo.pl | [tracked.md](tracked.md) | news / video | ✅ RSS |
@@ -140,8 +141,8 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | Hell Let Loose: Vietnam | [games/steam.md](games/steam.md) | Steam 3079210 | ✅ events JSON / RSS |
 | HELLDIVERS 2 | [games/steam.md](games/steam.md) | Steam 553850 | ✅ events JSON / RSS |
 | Heroes of Might and Magic: Olden Era | [games/steam.md](games/steam.md) | Steam 3105440 | ✅ events JSON / RSS |
-| Heroes of the Storm | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
-| Honkai: Star Rail | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
+| Heroes of the Storm | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `blizzard.rs` (Beta 40a4c59) |
+| Honkai: Star Rail | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `hoyoverse.rs` (Beta 40bee27) |
 | How to Fish | [games/steam.md](games/steam.md) | Steam 4001890 | ✅ events JSON / RSS |
 | Hunt: Showdown 1896 | [games/steam.md](games/steam.md) | Steam 594650 | ✅ events JSON / RSS |
 | Hytale | [games/publishers.md](games/publishers.md) | publisher | ✅ RSS |
@@ -183,21 +184,21 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | New World: Aeternum | [games/steam.md](games/steam.md) | Steam 1063730 | ✅ events JSON / RSS |
 | No Man's Sky | [games/steam.md](games/steam.md) | Steam 275850 | ✅ events JSON / RSS |
 | No More Room in Hell 2 | [games/steam.md](games/steam.md) | Steam 292000 | ✅ events JSON / RSS |
-| NVIDIA GeForce Game Ready | [drivers.md](drivers.md) | driver | 🔧 adapter needed |
-| NVIDIA Linux x64 | [drivers.md](drivers.md) | driver | 🔧 adapter needed |
-| NVIDIA Studio | [drivers.md](drivers.md) | driver | 🔧 adapter needed |
+| NVIDIA GeForce Game Ready | [drivers.md](drivers.md) | driver | ✅ adapter `nvidia.rs` (Beta 60dca95) |
+| NVIDIA Linux x64 | [drivers.md](drivers.md) | driver | ✅ adapter `nvidia.rs` (Beta 60dca95) |
+| NVIDIA Studio | [drivers.md](drivers.md) | driver | ✅ adapter `nvidia.rs` (Beta 60dca95) |
 | OBS Studio | [game-dev.md](game-dev.md) | game dev | ✅ Atom |
 | Old School RuneScape | [games/publishers.md](games/publishers.md) | publisher | ✅ RSS/Atom |
 | Ollama | [ai.md](ai.md) | AI tool | ✅ Atom |
 | Once Human | [games/steam.md](games/steam.md) | Steam 2139460 | ✅ events JSON / RSS |
 | Onet Wiadomości | [tracked.md](tracked.md) | news / video | ✅ RSS |
-| OpenAI API changelog | [ai.md](ai.md) | AI tool | 🔧 adapter needed |
-| OpenAI models | [ai.md](ai.md) | AI tool | 🔧 adapter needed |
+| OpenAI API changelog | [ai.md](ai.md) | AI tool | ✅ adapter `md_changelog.rs` (Beta 541bb2c) |
+| OpenAI models | [ai.md](ai.md) | AI tool | ✅ adapter `helpcenter.rs` (Beta 6b7f53f) |
 | OpenAI news | [ai.md](ai.md) | AI tool | ✅ RSS/Atom |
 | OpenClaw | [ai.md](ai.md) | AI tool | ✅ Atom |
-| osu! | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
+| osu! | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `osu.rs` (Beta eea40b6) |
 | Overwatch 2 | [games/steam.md](games/steam.md) | Steam 2357570 | ✅ events JSON / RSS |
-| Overwatch 2 | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
+| Overwatch 2 | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `overwatch.rs` (Beta 93f0af8) |
 | Paladins | [games/steam.md](games/steam.md) | Steam 444090 | ✅ events JSON / RSS |
 | Palia | [games/steam.md](games/steam.md) | Steam 2707930 | ✅ events JSON / RSS |
 | Palworld | [games/steam.md](games/steam.md) | Steam 1623730 | ✅ events JSON / RSS |
@@ -255,7 +256,7 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | Star Citizen | [games/publishers.md](games/publishers.md) | publisher | ❌ no official source |
 | Star Trek Online | [games/steam.md](games/steam.md) | Steam 9900 | ✅ events JSON / RSS |
 | STAR WARS: The Old Republic | [games/steam.md](games/steam.md) | Steam 1286830 | ✅ events JSON / RSS |
-| StarCraft II | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
+| StarCraft II | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `blizzard.rs` (Beta 40a4c59) |
 | Stardew Valley | [games/steam.md](games/steam.md) | Steam 413150 | ✅ events JSON / RSS |
 | Starfield | [games/steam.md](games/steam.md) | Steam 1716740 | ✅ events JSON / RSS |
 | StarRupture | [games/steam.md](games/steam.md) | Steam 1631270 | ✅ events JSON / RSS |
@@ -285,7 +286,7 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | THRONE AND LIBERTY | [games/steam.md](games/steam.md) | Steam 2429640 | ✅ events JSON / RSS |
 | Total War: WARHAMMER III | [games/steam.md](games/steam.md) | Steam 1142710 | ✅ events JSON / RSS |
 | Ubisoft / EA freebies | [free-stuff.md](free-stuff.md) | free games | ❌ no official source |
-| Unity | [game-dev.md](game-dev.md) | game dev | 🔧 adapter needed |
+| Unity | [game-dev.md](game-dev.md) | game dev | ✅ adapter `unity.rs` (Beta 20128d9) |
 | Unreal Engine | [game-dev.md](game-dev.md) | game dev | ✅ RSS |
 | Unturned | [games/steam.md](games/steam.md) | Steam 304930 | ✅ events JSON / RSS |
 | V Rising | [games/steam.md](games/steam.md) | Steam 1604030 | ✅ events JSON / RSS |
@@ -304,11 +305,11 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | Windrose | [games/steam.md](games/steam.md) | Steam 3041230 | ✅ events JSON / RSS |
 | World of Tanks | [games/steam.md](games/steam.md) | Steam 1407200 | ✅ events JSON / RSS |
 | World of Tanks | [games/publishers.md](games/publishers.md) | publisher | ✅ RSS/Atom |
-| World of Warcraft (+ Classic) | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
+| World of Warcraft (+ Classic) | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `blizzard.rs` (Beta 40a4c59) |
 | World of Warships | [games/steam.md](games/steam.md) | Steam 552990 | ✅ events JSON / RSS |
 | World of Warships | [games/publishers.md](games/publishers.md) | publisher | ✅ RSS/Atom |
 | Wuthering Waves | [games/steam.md](games/steam.md) | Steam 3513350 | ✅ events JSON / RSS |
-| Wuthering Waves | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
+| Wuthering Waves | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `kuro.rs` (Beta 8a76739) |
 | Xbox PC Game Pass | [free-stuff.md](free-stuff.md) | free games | 🔧 adapter needed |
 | YouTube channels (4) | [tracked.md](tracked.md) | news / video | ✅ Atom |
 | Yu-Gi-Oh! Master Duel | [games/steam.md](games/steam.md) | Steam 1449850 | ✅ events JSON / RSS |

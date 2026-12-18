@@ -13,7 +13,7 @@ Checked **2026-11-23**. No source here needs a headless browser.
 | Tool | Best official source | Format | Status | Split / filter | Fallback |
 |---|---|---|---|---|---|
 | Claude (API / platform) | https://platform.claude.com/docs/en/release-notes/feed.xml | **RSS** | ✅ 200 (173 items) | one item per date + anchor | overview page |
-| Claude (apps) | https://support.claude.com/en/articles/12138966-release-notes | HTML | ✅ 200 | `h2` month → `h3` date → `p > b` title | — (no RSS) |
+| Claude (apps) | https://claude.com/changelog/rss.xml | RSS | ✅ (2026-12-18: the help-center article now answers 302 to https://claude.com/changelog, which links this feed) | RSS items | — |
 | Claude Code | https://github.com/anthropics/claude-code/releases.atom | **Atom** | ✅ 200 | — (bodies ~29 KB, cut them) | https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md (1.4 MB, do not poll often) |
 | ChatGPT | https://help.openai.com/en/articles/6825453-chatgpt-release-notes | HTML | ✅ 200 | `h1` date → `h2` title → `p` body | — |
 | OpenAI models | https://help.openai.com/en/articles/9624314-model-release-notes | HTML | ✅ 200 | same structure | — |

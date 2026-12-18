@@ -108,7 +108,7 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | Final Fantasy XIV | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ Atom |
 | FMHY tracker | [tracked.pl.md](tracked.pl.md) | news / video | ✅ RSS |
 | For Honor | [games/steam.pl.md](games/steam.pl.md) | Steam 304390 | ✅ JSON wydarzeń / RSS |
-| Fortnite | [games/publishers.pl.md](games/publishers.pl.md) | publisher | 🔧 potrzebny adapter |
+| Fortnite | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ adapter `epic_news.rs` (Beta 234d147) |
 | Forza Horizon 5 | [games/steam.pl.md](games/steam.pl.md) | Steam 1551360 | ✅ JSON wydarzeń / RSS |
 | Forza Horizon 6 | [games/steam.pl.md](games/steam.pl.md) | Steam 2483190 | ✅ JSON wydarzeń / RSS |
 | FragPunk | [games/steam.pl.md](games/steam.pl.md) | Steam 2943650 | ✅ JSON wydarzeń / RSS |
@@ -227,7 +227,7 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | RoadCraft | [games/steam.pl.md](games/steam.pl.md) | Steam 2104890 | ✅ JSON wydarzeń / RSS |
 | Roblox | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ RSS/Atom |
 | Roblox | [game-dev.pl.md](game-dev.pl.md) | game dev | ✅ RSS/Atom |
-| Rocket League | [games/publishers.pl.md](games/publishers.pl.md) | publisher | 🔧 potrzebny adapter |
+| Rocket League | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ adapter `epic_news.rs` (Beta 234d147) |
 | RuneScape | [games/steam.pl.md](games/steam.pl.md) | Steam 1343400 | ✅ JSON wydarzeń / RSS |
 | RuneScape | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ RSS/Atom |
 | RuneScape: Dragonwilds | [games/steam.pl.md](games/steam.pl.md) | Steam 1374490 | ✅ JSON wydarzeń / RSS |

@@ -40,9 +40,9 @@ Legenda formatów:
 | EA SPORTS FC | https://www.ea.com/games/ea-sports-fc/fc-27/news (**slug zmienia się co roku**) | NEXT | tytuł `/Title Update\|Pitch Notes/i` | ✅ 200 | Steam 4080220 (FC 27) |
 | Call of Duty / Warzone | https://www.callofduty.com/patchnotes | HTML | linki `/patchnotes/YYYY/MM/<slug>` | ✅ 200 | — (strony to żywe dokumenty) |
 | Rainbow Six Siege | https://www.ubisoft.com/en-us/game/rainbow-six/siege/news-updates | HTML + `window.__PRELOADED_STATE__` | tytuł `/patch notes/i` | ✅ 200 | Steam 359550 |
-| Fortnite | https://www.fortnite.com/news | HTML (kruchy strumień Reacta) | heurystyki na tytule; Epic rzadko publikuje teraz patch notes | ⚠️ 200 z UA czytnika feedów, **403 z UA Chrome** | RSS statusu https://status.epicgames.com/history.rss (tylko awarie) |
-| Rocket League | https://www.rocketleague.com/news?lang=en | HTML (kruche) | tytuł `/Patch Notes/` (strona tagu jest nieaktualna) | ⚠️ 200 | — |
-| Fall Guys | https://www.fallguys.com/news?lang=en-US | NEXT | tytuł `/update/i` | ✅ 200 | — (rzadkie posty) |
+| Fortnite | https://www.fortnite.com/news.data?lang=en-US (bliźniacza strona danych; strony tagów `/news/tag/<tag>.data`) | JSON (turbo-stream React Routera) | heurystyki na tytule albo strona tagu; Epic rzadko publikuje teraz patch notes | ✅ 200 w przeglądarce w chmurze (2026-12-18; strona HTML dała 403 dla UA Chrome z domu 2026-11-23, nie sprawdzano ponownie) | RSS statusu https://status.epicgames.com/history.rss (tylko awarie) |
+| Rocket League | https://www.rocketleague.com/news.data?lang=en (bliźniacza strona danych) | JSON (turbo-stream React Routera) | tytuł `/Patch Notes/` (artykuły nie mają tagów) | ✅ 200 (2026-12-18) | — |
+| Fall Guys | https://www.fallguys.com/news?lang=en-US | NEXT (bez bliźniaczego `.data`: 404 2026-12-18) | tytuł `/update/i` | ✅ 200 | — (rzadkie posty) |
 | Destiny 2 | https://www.bungie.net/en/rss/News | **RSS** | tytuł `^Destiny 2 (Update\|Hotfix)` (feed miesza z Marathonem) | ✅ 200 | Steam 1085660 |
 | Marathon | https://www.bungie.net/en/rss/News | **RSS** | tytuł zawiera `Marathon` | ✅ 200 | Steam 3065800 |
 | Path of Exile | https://www.pathofexile.com/forum/view-forum/patch-notes | HTML | całe forum = patch notes | ✅ 200 | Steam 238960; https://www.pathofexile.com/news/rss (ogłoszenia) |

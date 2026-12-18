@@ -108,7 +108,7 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | Final Fantasy XIV | [games/publishers.md](games/publishers.md) | publisher | ✅ Atom |
 | FMHY tracker | [tracked.md](tracked.md) | news / video | ✅ RSS |
 | For Honor | [games/steam.md](games/steam.md) | Steam 304390 | ✅ events JSON / RSS |
-| Fortnite | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
+| Fortnite | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `epic_news.rs` (Beta 234d147) |
 | Forza Horizon 5 | [games/steam.md](games/steam.md) | Steam 1551360 | ✅ events JSON / RSS |
 | Forza Horizon 6 | [games/steam.md](games/steam.md) | Steam 2483190 | ✅ events JSON / RSS |
 | FragPunk | [games/steam.md](games/steam.md) | Steam 2943650 | ✅ events JSON / RSS |
@@ -227,7 +227,7 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | RoadCraft | [games/steam.md](games/steam.md) | Steam 2104890 | ✅ events JSON / RSS |
 | Roblox | [games/publishers.md](games/publishers.md) | publisher | ✅ RSS/Atom |
 | Roblox | [game-dev.md](game-dev.md) | game dev | ✅ RSS/Atom |
-| Rocket League | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
+| Rocket League | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `epic_news.rs` (Beta 234d147) |
 | RuneScape | [games/steam.md](games/steam.md) | Steam 1343400 | ✅ events JSON / RSS |
 | RuneScape | [games/publishers.md](games/publishers.md) | publisher | ✅ RSS/Atom |
 | RuneScape: Dragonwilds | [games/steam.md](games/steam.md) | Steam 1374490 | ✅ events JSON / RSS |

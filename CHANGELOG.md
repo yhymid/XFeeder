@@ -6,6 +6,14 @@ section below as its description.
 ## Unreleased
 
 ### Added
+- Steam free weekends of chosen games: an `IStoreBrowseService/GetItems` URL with the appids to
+  watch (example in the configuration docs) gives one post per free weekend, read from the
+  item's `free_weekend` (`start_time`, `end_time`, `text`; field names from Steam's own protobuf
+  definitions, since no free weekend was live to check): `Upcoming` with `Free weekend` before
+  it starts, else `Free weekend`, "🎁 Free weekend · until …", an `Open` button and no price
+  struck through, since the game stays paid. Identified by the app and the start, so the next
+  free weekend of the same game is posted again. Not `Free now`: giveaway channels filtered on
+  it do not get them. Discovery of free weekends store-wide is not included.
 - A feed that answers only through permanent redirects (301/308) is reported once in the log
   with its new address ("… has moved permanently to …: put the new address in config.json"),
   since every check pays a request per hop and old addresses tend to stop working (seen with

@@ -9,7 +9,11 @@
 //! https://api.steampowered.com/IStoreQueryService/Query/v1/?input_json={"query":{"start":0,"count":50,"filters":{"price_filters":{"min_discount_percent":99},"type_filters":{"include_apps":true,"include_dlc":true}}},"context":{"language":"english","country_code":"PL","steam_realm":1},"data_request":{"include_basic_info":true,"include_assets":true,"include_all_purchase_options":true}}
 //! https://catalog.gog.com/v1/catalog?limit=48&price=between:0,0&discounted=eq:true&productType=in:game,pack,dlc&countryCode=PL&locale=en-US&currencyCode=PLN&order=desc:trending&page=1
 //! https://www.gamerpower.com/api/giveaways?type=game
+//! https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json={"ids":[{"appid":236390}],"context":{"language":"english","country_code":"PL","steam_realm":1},"data_request":{"include_basic_info":true,"include_assets":true}}
 //! ```
+//!
+//! The last one watches chosen Steam games for free weekends (the game stays
+//! paid: `Free weekend`, not `Free now`).
 //!
 //! Only offers that are free **and** normally paid become entries: sales,
 //! demos and free-to-play games are left out. Every entry carries `offer`
@@ -42,7 +46,10 @@ fn store(url: &str) -> Option<Store> {
     }
     match (u.host_str()?, u.path()) {
         ("store-site-backend-static.ak.epicgames.com", "/freeGamesPromotions") => Some(Store::Epic),
-        ("api.steampowered.com", p) if p.starts_with("/IStoreQueryService/Query/") => {
+        ("api.steampowered.com", p)
+            if p.starts_with("/IStoreQueryService/Query/")
+                || p.starts_with("/IStoreBrowseService/GetItems/") =>
+        {
             Some(Store::Steam)
         }
         ("catalog.gog.com", "/v1/catalog") => Some(Store::Gog),
@@ -81,7 +88,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
     let now = chrono::Utc::now().timestamp();
     match store(url) {
         Some(Store::Epic) => epic(json, now),
-        Some(Store::Steam) => steam(json),
+        Some(Store::Steam) => steam(json, now),
         Some(Store::Gog) => gog(json),
         Some(Store::GamerPower) => gamerpower(json),
         None => Vec::new(),
@@ -300,7 +307,82 @@ fn cents(v: &Value) -> Option<i64> {
     v.as_i64().or_else(|| v.as_str()?.parse().ok())
 }
 
-fn steam(json: &Value) -> Vec<Value> {
+/// A free weekend of a Steam game (`StoreItem.free_weekend`: `start_time`,
+/// `end_time`, `text`, `appid`, from Steam's own protobuf definitions,
+/// `steammessages_storebrowse.steamclient.proto`, 16.12.2026). Steam lists
+/// them on the item when the store is asked for it (`GetItems` with the
+/// app's id); the game stays paid, so it is not `Free now` and has no
+/// `Claim`. One post per free weekend: before it starts as `Upcoming`,
+/// otherwise as `Free weekend`.
+fn steam_free_weekend(item: &Value, now: i64) -> Option<Value> {
+    let weekend = get(item, "free_weekend");
+    let (start, end) = (
+        get(weekend, "start_time").as_i64()?,
+        get(weekend, "end_time").as_i64()?,
+    );
+    if end <= now || end <= start {
+        return None;
+    }
+    let appid = get(item, "appid")
+        .as_i64()
+        .or_else(|| get(item, "id").as_i64())?;
+    let name = text(get(item, "name"));
+    if name.is_empty() {
+        return None;
+    }
+    let status = if start > now {
+        "Upcoming"
+    } else {
+        "Free weekend"
+    };
+    let mut categories: Vec<String> = vec![status.into(), "Steam".into()];
+    if status == "Upcoming" {
+        categories.insert(1, "Free weekend".into());
+    }
+    let description = js::trimmed_str(get(weekend, "text"))
+        .map(str::to_string)
+        .unwrap_or_else(|| text(path(item, &["basic_info", "short_description"])));
+    let mut entry = entry(
+        format!("steam:{appid}:fw:{start}"),
+        name,
+        steam_link(item, appid),
+        &description,
+        steam_image(item),
+        iso(start),
+        json!({ "status": status, "starts": iso(start), "until": iso(end) }),
+        categories,
+    );
+    // The store page is the link of every offer of the game: the free
+    // weekend is identified by its start, so the next one is posted too.
+    entry["identityKey"] = json!(format!("steam:{appid}:fw:{start}"));
+    Some(entry)
+}
+
+fn steam_link(item: &Value, appid: i64) -> String {
+    let path_part = text(get(item, "store_url_path"));
+    if path_part.is_empty() {
+        format!("https://store.steampowered.com/app/{appid}/")
+    } else {
+        format!("https://store.steampowered.com/{path_part}")
+    }
+}
+
+fn steam_image(item: &Value) -> Option<String> {
+    let assets = get(item, "assets");
+    js::trimmed_str(get(assets, "asset_url_format"))
+        .zip(
+            js::trimmed_str(get(assets, "header"))
+                .or_else(|| js::trimmed_str(get(assets, "main_capsule"))),
+        )
+        .map(|(format, file)| {
+            format!(
+                "https://shared.akamai.steamstatic.com/store_item_assets/{}",
+                format.replace("${FILENAME}", file)
+            )
+        })
+}
+
+fn steam(json: &Value, now: i64) -> Vec<Value> {
     let Some(items) = path(json, &["response", "store_items"]).as_array() else {
         return Vec::new();
     };
@@ -308,6 +390,9 @@ fn steam(json: &Value) -> Vec<Value> {
         .iter()
         .filter_map(|item| {
             let option = get(item, "best_purchase_option");
+            if let Some(weekend) = steam_free_weekend(item, now) {
+                return Some(weekend);
+            }
             // Free to keep: nothing to pay now, but normally paid.
             if cents(get(option, "final_price_in_cents"))? != 0
                 || cents(get(option, "original_price_in_cents")).unwrap_or(0) <= 0
@@ -335,24 +420,8 @@ fn steam(json: &Value) -> Vec<Value> {
                         .filter_map(|d| get(d, "discount_end_date").as_i64())
                         .max()
                 });
-            let path_part = text(get(item, "store_url_path"));
-            let link = if path_part.is_empty() {
-                format!("https://store.steampowered.com/app/{appid}/")
-            } else {
-                format!("https://store.steampowered.com/{path_part}")
-            };
-            let assets = get(item, "assets");
-            let image = js::trimmed_str(get(assets, "asset_url_format"))
-                .zip(
-                    js::trimmed_str(get(assets, "header"))
-                        .or_else(|| js::trimmed_str(get(assets, "main_capsule"))),
-                )
-                .map(|(format, file)| {
-                    format!(
-                        "https://shared.akamai.steamstatic.com/store_item_assets/{}",
-                        format.replace("${FILENAME}", file)
-                    )
-                });
+            let link = steam_link(item, appid);
+            let image = steam_image(item);
             let normal = text(get(option, "formatted_original_price"));
             Some(entry(
                 format!("steam:{appid}:{}", until.unwrap_or(0)),
@@ -687,6 +756,85 @@ mod tests {
     }
 
     #[test]
+    fn steam_free_weekends() {
+        let url = r#"https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json={"ids":[{"appid":236390},{"appid":1172470}],"context":{"language":"english","country_code":"PL","steam_realm":1},"data_request":{"include_basic_info":true,"include_assets":true}}"#;
+        assert!(is_api(url));
+        let start = 1_797_699_600; // 2026-12-19T17:00:00Z
+        let end = start + 3 * 86_400 + 3_600;
+        let item = |appid: i64, weekend: Value| {
+            json!({ "item_type": 0, "id": appid, "success": 1, "visible": true, "name": format!("Game {appid}"),
+                "store_url_path": format!("app/{appid}/Game_{appid}/"), "appid": appid, "type": 0,
+                "basic_info": { "short_description": "A game." },
+                "assets": { "asset_url_format": format!("steam/apps/{appid}/${{FILENAME}}?t=1"), "header": "header.jpg" },
+                "best_purchase_option": { "final_price_in_cents": "5999", "original_price_in_cents": "5999",
+                    "formatted_final_price": "59,99zł" },
+                "free_weekend": weekend })
+        };
+        let weekend = json!({ "start_time": start, "end_time": end, "text": "Play for free this weekend!", "appid": 236390 });
+        let json = json!({ "response": { "store_items": [item(236390, weekend.clone()), item(1172470, Value::Null)] } });
+        // Before it starts: one Upcoming entry; the game without one: nothing.
+        let items = steam(&json, start - 3_600);
+        assert_eq!(items.len(), 1, "{items:#?}");
+        assert_eq!(items[0]["title"], json!("Game 236390"));
+        assert_eq!(
+            items[0]["link"],
+            json!("https://store.steampowered.com/app/236390/Game_236390/")
+        );
+        assert_eq!(
+            items[0]["categories"],
+            json!(["Upcoming", "Free weekend", "Steam"])
+        );
+        assert_eq!(
+            items[0]["identityKey"],
+            json!(format!("steam:236390:fw:{start}"))
+        );
+        assert_eq!(items[0]["offer"]["status"], json!("Upcoming"));
+        assert_eq!(
+            items[0]["offer"]["starts"],
+            json!("2026-12-19T17:00:00.000Z")
+        );
+        assert_eq!(
+            items[0]["offer"]["until"],
+            json!("2026-12-22T18:00:00.000Z")
+        );
+        assert_eq!(
+            items[0]["offer"].get("price"),
+            None,
+            "a free weekend shows no price to save"
+        );
+        assert_eq!(
+            items[0]["contentSnippet"],
+            json!("Play for free this weekend!")
+        );
+        assert_eq!(
+            items[0]["enclosure"],
+            json!(
+                "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/236390/header.jpg?t=1"
+            )
+        );
+        // Running: the same identity, so a post made before it started stays the only one.
+        let items = steam(&json, start + 60);
+        assert_eq!(items[0]["categories"], json!(["Free weekend", "Steam"]));
+        assert_eq!(items[0]["offer"]["status"], json!("Free weekend"));
+        assert_eq!(
+            items[0]["identityKey"],
+            json!(format!("steam:236390:fw:{start}"))
+        );
+        // Over, or broken: nothing (the game is paid).
+        assert!(steam(&json, end).is_empty());
+        let backwards = json!({ "start_time": end, "end_time": start });
+        let json = json!({ "response": { "store_items": [item(236390, backwards)] } });
+        assert!(steam(&json, start).is_empty());
+        // The next free weekend of the same game is another entry.
+        let later = json!({ "start_time": start + 30 * 86_400, "end_time": end + 30 * 86_400 });
+        let json = json!({ "response": { "store_items": [item(236390, later)] } });
+        assert_ne!(
+            steam(&json, start)[0]["identityKey"],
+            json!(format!("steam:236390:fw:{start}"))
+        );
+    }
+
+    #[test]
     fn steam_free_to_keep_only() {
         let item = |appid: i64, fin: &str, orig: &str| {
             json!({ "appid": appid, "name": format!("Game {appid}"), "store_url_path": format!("app/{appid}/Game"),
@@ -696,7 +844,7 @@ mod tests {
                     "formatted_original_price": "45,99 zł", "active_discounts": [{ "discount_end_date": 1_796_061_600 }] } })
         };
         let json = json!({ "response": { "store_items": [item(1, "0", "4599"), item(2, "873", "4599"), item(3, "0", "0")] } });
-        let items = steam(&json);
+        let items = steam(&json, 0);
         assert_eq!(items.len(), 1);
         assert_eq!(
             items[0]["link"],
@@ -710,7 +858,7 @@ mod tests {
         );
         assert_eq!(items[0]["offer"]["price"], json!("45,99 zł"));
         let empty = json!({ "response": {} });
-        assert!(steam(&empty).is_empty());
+        assert!(steam(&empty, 0).is_empty());
         assert!(answered(
             "https://api.steampowered.com/IStoreQueryService/Query/v1/",
             &body(empty)
@@ -731,7 +879,7 @@ mod tests {
                 "formatted_original_price": "12,49 zł", "discount_pct": 100, "is_free_to_keep": true,
                 "free_to_keep_ends": 1_797_498_000_i64 },
             "is_free_temporarily": true }] } });
-        let items = steam(&json);
+        let items = steam(&json, 0);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0]["guid"], json!("steam:3896600:1797498000"));
         assert_eq!(

@@ -477,8 +477,11 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
             ));
             c.buttons(&[("Open", link), ("SteamDB", get(merged, "link"))]);
         } else if truthy(get(get(entry, "offer"), "status"))
-            // An upcoming offer cannot be claimed yet.
-            && get(get(entry, "offer"), "status") != &json!("Upcoming")
+            // An upcoming offer cannot be claimed yet, a free weekend at all.
+            && !matches!(
+                get(get(entry, "offer"), "status").as_str(),
+                Some("Upcoming" | "Free weekend")
+            )
         {
             c.button("Claim", link);
         } else {
@@ -1682,6 +1685,18 @@ mod tests {
             "{text}"
         );
         // Not claimable before it starts.
+        assert!(
+            !text.contains(r#""label":"Claim""#) && text.contains(r#""label":"Open""#),
+            "{text}"
+        );
+        // A free weekend: played for free until it ends, never claimed.
+        let weekend = json!({ "title": "X", "link": "https://store.steampowered.com/app/1/X/",
+            "offer": { "status": "Free weekend", "starts": "2026-12-03T16:00:00.000Z", "until": "2026-12-07T18:00:00.000Z" } });
+        let text = webhook_payload(&weekend).0.to_string();
+        assert!(
+            text.contains("🎁 **Free weekend** · until <t:1796666400:f> (<t:1796666400:R>)"),
+            "{text}"
+        );
         assert!(
             !text.contains(r#""label":"Claim""#) && text.contains(r#""label":"Open""#),
             "{text}"

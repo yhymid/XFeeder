@@ -1284,6 +1284,8 @@ impl Pipeline<'_> {
             Some("parseMarkdownChangelog")
         } else if crate::helpcenter::is_page(url) {
             Some("parseHelpCenter")
+        } else if crate::overwatch::is_page(url) {
+            Some("parseOverwatch")
         } else {
             None
         };

@@ -6,6 +6,10 @@ section below as its description.
 ## Unreleased
 
 ### Added
+- Overwatch patch notes as a source (`src/overwatch.rs`):
+  `overwatch.blizzard.com/<lang>/news/patch-notes/…`. One entry per patch block (day, `<h3>`
+  title, notes, "Top of post" anchor), id `overwatch:<day>:<title>` since two patches of one day
+  share the anchor.
 - OpenAI's help-center release notes as a source (`src/helpcenter.rs`): ChatGPT and model release
   notes on `help.openai.com/<lang>/articles/<id>-…release-notes`. One entry per `<h2>` note under
   a day's `<h1>`, dated by the day, id `help.openai.com:<article>:<day>:<title>`; the newest 30.

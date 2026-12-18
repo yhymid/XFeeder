@@ -1,0 +1,228 @@
+//! Overwatch patch notes from the official patch-notes pages.
+//!
+//! ```text
+//! https://overwatch.blizzard.com/en-us/news/patch-notes/
+//! https://overwatch.blizzard.com/en-us/news/patch-notes/live/2026/12/
+//! ```
+//!
+//! Blizzard's news API (read by `blizzard.rs`) has news only; the patch
+//! notes are one page per month. Each patch is a block holding its day
+//! ("December 17, 2026"), an `<h3>` title ("Overwatch Retail Patch Notes –
+//! December 17, 2026"), the notes (`<h4>` sections, `<h5>` heroes, lists)
+//! and a "Top of post" link to `#patch-2026-12-17`. Two patches on one day
+//! (a technical test and a retail patch on 17.12.2026) share that anchor,
+//! so an entry is identified by the day and the title. The page is edited
+//! in place: a changed patch keeps its id and is not posted again.
+use std::sync::LazyLock;
+
+use regex::Regex;
+use scraper::{ElementRef, Html, Selector};
+use serde_json::{Value, json};
+
+use crate::parsers::Body;
+
+pub fn is_page(url: &str) -> bool {
+    url::Url::parse(url).ok().is_some_and(|u| {
+        u.host_str() == Some("overwatch.blizzard.com") && u.path().contains("/news/patch-notes")
+    })
+}
+
+fn text(el: &ElementRef<'_>) -> String {
+    el.text()
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn slug(text: &str) -> String {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .take(12)
+        .map(str::to_lowercase)
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+static ANCHOR_DAY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^#patch-(\d{4}-\d{2}-\d{2})").unwrap());
+
+fn kind(title: &str) -> &'static str {
+    let lower = title.to_lowercase();
+    if lower.contains("experimental") {
+        "Experimental"
+    } else if lower.contains("technical test") {
+        "Technical test"
+    } else if lower.contains("retail") {
+        "Retail"
+    } else {
+        "Patch notes"
+    }
+}
+
+pub fn parse(url: &str, body: &Body) -> Vec<Value> {
+    if !is_page(url) {
+        return Vec::new();
+    }
+    static H3: LazyLock<Selector> = LazyLock::new(|| Selector::parse("h3").unwrap());
+    static TOP: LazyLock<Selector> =
+        LazyLock::new(|| Selector::parse("a[href^='#patch-']").unwrap());
+    let doc = Html::parse_document(&body.text);
+    let page = url.split(['?', '#']).next().unwrap_or(url);
+    let mut out = Vec::new();
+    for title_el in doc.select(&H3) {
+        let Some(block) = title_el.parent().and_then(ElementRef::wrap) else {
+            continue;
+        };
+        let title = text(&title_el);
+        if title.is_empty() {
+            continue;
+        }
+        let anchor = block
+            .select(&TOP)
+            .next()
+            .and_then(|a| a.value().attr("href"))
+            .map(str::to_string);
+        // The day before the title; the anchor's day if there is none.
+        let mut day = None;
+        let mut html = String::new();
+        let mut before_title = true;
+        for child in block.children().filter_map(ElementRef::wrap) {
+            if child.id() == title_el.id() {
+                before_title = false;
+                continue;
+            }
+            if before_title {
+                if day.is_none() {
+                    day = crate::text::parse_date_str(&text(&child));
+                }
+                continue;
+            }
+            // The "Top of post" link is not part of the notes.
+            let is_top = child.value().name() == "a"
+                && child
+                    .value()
+                    .attr("href")
+                    .is_some_and(|h| h.starts_with("#patch-"));
+            if !is_top {
+                html.push_str(&child.html());
+            }
+        }
+        let day = day.or_else(|| {
+            let found = anchor.as_deref().and_then(|a| ANCHOR_DAY.captures(a))?;
+            crate::text::parse_date_str(&found[1])
+        });
+        // Not a patch block: an h3 elsewhere on the page.
+        if day.is_none() && anchor.is_none() {
+            continue;
+        }
+        let iso = day.map(crate::text::iso);
+        let day_key = iso
+            .as_deref()
+            .map_or_else(|| "undated".to_string(), |d| d[..10].to_string());
+        let link = match &anchor {
+            Some(anchor) => format!("{page}{anchor}"),
+            None => page.to_string(),
+        };
+        out.push(json!({
+            "title": title,
+            "link": link,
+            "identityKey": format!("overwatch:{day_key}:{}", slug(&title)),
+            "contentSnippet": crate::parsers::snippet(&html, 500),
+            "contentText": crate::parsers::rich(&html),
+            "isoDate": iso,
+            "author": "Overwatch",
+            "guid": link,
+            "categories": ["Patch notes", kind(&title)],
+        }));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PAGE: &str = "https://overwatch.blizzard.com/en-us/news/patch-notes/live/2026/12/";
+
+    fn body(html: &str) -> Body {
+        Body {
+            text: html.to_string(),
+            json: None,
+            xml: Default::default(),
+        }
+    }
+
+    // The layout of the December 2026 page as read on 18.12.2026.
+    fn page() -> String {
+        let patch = |day: &str, anchor: &str, title: &str, notes: &str| {
+            format!(
+                "<div class=\"PatchNotes-patch\"><div class=\"PatchNotes-date\">{day}</div>\
+                 <h3 class=\"PatchNotes-patchTitle\">{title}</h3>{notes}\
+                 <a class=\"PatchNotes-top\" href=\"#patch-{anchor}\">Top of post<span><img src=\"/up.svg\"></span></a></div>"
+            )
+        };
+        [
+            "<html><body><header><h3>Overwatch</h3></header><main><h1>Patch Notes</h1>",
+            "<div class=\"PatchNotes-live\"><h3>Live Patch Notes</h3><p>These patch notes represent general changes.</p></div>",
+            &patch("December 17, 2026", "2026-12-17", "Technical Test Notes – December 17, 2026",
+                "<div><h4>About this Technical Test</h4><p>Hello, Heroes! We'd like your help testing.</p></div>"),
+            &patch("December 17, 2026", "2026-12-17", "Overwatch Retail Patch Notes – December 17, 2026",
+                "<div><h4>Bug Fix Update</h4><p>This is a bug fix update.</p></div><div><h4>Bug Fixes</h4><ul><li>Fixed missing images.</li></ul></div>"),
+            &patch("December 11, 2026", "2026-12-11", "Overwatch Retail Patch Notes – December 11, 2026",
+                "<div><h4>Bug Fixes</h4><ul><li>Fixed Roughhouse.</li></ul></div>"),
+            "</main><footer><h3>Blizzard</h3></footer></body></html>",
+        ]
+        .concat()
+    }
+
+    #[test]
+    fn one_entry_per_patch_block() {
+        let items = parse(PAGE, &body(&page()));
+        assert_eq!(items.len(), 3, "{items:#?}");
+        assert_eq!(
+            items[0]["title"],
+            "Technical Test Notes – December 17, 2026"
+        );
+        assert_eq!(
+            items[0]["categories"],
+            json!(["Patch notes", "Technical test"])
+        );
+        assert_eq!(
+            items[1]["title"],
+            "Overwatch Retail Patch Notes – December 17, 2026"
+        );
+        assert_eq!(items[1]["categories"], json!(["Patch notes", "Retail"]));
+        assert_eq!(items[1]["isoDate"], "2026-12-17T00:00:00.000Z");
+        assert_eq!(
+            items[1]["link"],
+            "https://overwatch.blizzard.com/en-us/news/patch-notes/live/2026/12/#patch-2026-12-17"
+        );
+        // Same day and anchor, different titles: different ids.
+        assert_ne!(items[0]["identityKey"], items[1]["identityKey"]);
+        assert_eq!(
+            items[1]["identityKey"],
+            "overwatch:2026-12-17:overwatch-retail-patch-notes-december-17-2026"
+        );
+        let text = items[1]["contentText"].as_str().unwrap();
+        assert!(
+            text.contains("Bug Fix Update") && text.contains("Fixed missing images"),
+            "{text}"
+        );
+        assert!(!text.contains("Top of post"), "{text}");
+        assert!(!text.contains("December 17, 2026\n"), "{text}");
+        assert_eq!(items[2]["isoDate"], "2026-12-11T00:00:00.000Z");
+    }
+
+    #[test]
+    fn the_anchor_dates_a_block_without_a_day_and_other_pages_are_not_read() {
+        let html = "<div><h3>Overwatch Retail Patch Notes – December 3, 2026</h3><p>Hotfix.</p><a href=\"#patch-2026-12-03\">Top of post</a></div>";
+        let items = parse(PAGE, &body(html));
+        assert_eq!(items[0]["isoDate"], "2026-12-03T00:00:00.000Z");
+        assert!(is_page(
+            "https://overwatch.blizzard.com/en-us/news/patch-notes/"
+        ));
+        assert!(!is_page("https://overwatch.blizzard.com/en-us/news/"));
+        assert!(parse("https://example.com/news/patch-notes/", &body(&page())).is_empty());
+    }
+}

@@ -124,7 +124,7 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | Grand Theft Auto V | [games/steam.md](games/steam.md) | Steam 271590 | ✅ events JSON / RSS |
 | Gray Zone Warfare | [games/steam.md](games/steam.md) | Steam 2479810 | ✅ events JSON / RSS |
 | Grok / xAI (API) | [ai.md](ai.md) | AI tool | ✅ adapter `md_changelog.rs` (Beta 541bb2c) |
-| Grok / xAI (news) | [ai.md](ai.md) | AI tool | 🔧 adapter needed |
+| Grok / xAI (news) | [ai.md](ai.md) | AI tool | ✅ sitemap `parseSitemap` (Beta 57e4396): `https://x.ai/sitemap.xml` + filter on `link` `/\/news\/./`; titles from the address |
 | Grounded 2 | [games/steam.md](games/steam.md) | Steam 2661300 | ✅ events JSON / RSS |
 | gry-wideo.pl | [tracked.md](tracked.md) | news / video | ✅ RSS |
 | GTA V / GTA Online | [games/publishers.md](games/publishers.md) | publisher | ❌ no official source |

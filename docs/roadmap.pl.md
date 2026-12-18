@@ -25,6 +25,12 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 | `xfeeder preview` i profile feedów | – | Co daje feed, czasy, testy na zapisanych kopiach. |
 | Dashboard: logi, wykresy, strona kanału, sprawdzanie webhooków, historia wysyłek z *Zapomnij*, *Sprawdź teraz*, feedy z problemami | – | Zob. [przewodnik po dashboardzie](dashboard.pl.md). Pokrywa część kandydata o psujących się feedach (niżej), bez wyłączania feedów. |
 
+## Zrobione po 3.1 (Beta)
+
+| Funkcja | Skąd pomysł | Uwagi |
+|---|---|---|
+| Pomijanie parsowania, gdy treść się nie zmieniła (`Settings.SkipUnchangedBody`) | ifnmg-news-bot (`content_hash`) | Domyślnie włączone, `false` = zawsze parsuj. Klucz treści jest zapisany z kopią feedu, więc restart tej samej wersji też z niego korzysta. 106 lokalnych feedów bez `ETag`/`Last-Modified`, 5 sprawdzeń: 510 -> 102 parsowania, CPU 3,43 -> 1,92 s. |
+
 ## Kandydaci
 
 | Funkcja | Źródło | Dlaczego / koszt |
@@ -44,7 +50,6 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 | Skrót `rsshub://ścieżka` z konfigurowalną instancją | RSSHub, RSSWorker | Wygoda dla stron bez feedów. Mały. |
 | Reddit jako źródło (OAuth, `.json`) | discord-feed-bot | RSS Reddita ma limity dla anonimowych klientów. Średni. |
 | Osie czasu Mastodona/Misskey | cf-fedi-timeline-rss-worker | Publiczne konta Mastodona mają już `/@user.rss`; API potrzebne tylko dla osi domowych. Niski priorytet. |
-| Pomijanie parsowania, gdy hash treści się nie zmienił | ifnmg-news-bot (`content_hash`) | Oszczędza CPU dla feedów bez ETag/Last-Modified. Mały, najpierw zmierzyć. |
 
 ### Druga runda (26 kolejnych projektów)
 

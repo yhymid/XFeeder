@@ -25,6 +25,12 @@ rejected, so the review does not have to be repeated.
 | `xfeeder preview` and feed profiles | – | What a feed gives, timings, snapshot tests. |
 | Dashboard: logs, charts, channel page, webhook check, delivery history with *Forget*, *Check now*, feeds with problems | – | See [dashboard guide](dashboard.md). Covers part of the failing-feeds candidate below, without disabling feeds. |
 
+## Implemented after 3.1 (Beta)
+
+| Feature | Source of the idea | Notes |
+|---|---|---|
+| Skip parsing when the body is unchanged (`Settings.SkipUnchangedBody`) | ifnmg-news-bot (`content_hash`) | On by default, `false` = always parse. The body key is saved with the feed snapshot, so a restart of the same build reuses it. 106 local feeds without `ETag`/`Last-Modified`, 5 checks: 510 -> 102 parses, CPU 3.43 -> 1.92 s. |
+
 ## Candidates
 
 | Feature | Source | Why / cost |
@@ -44,7 +50,6 @@ rejected, so the review does not have to be repeated.
 | `rsshub://route` shorthand with a configurable instance | RSSHub, RSSWorker | Convenience for sites without feeds. Small. |
 | Reddit as a source (OAuth, `.json`) | discord-feed-bot | Reddit RSS is rate-limited for anonymous clients. Medium. |
 | Mastodon/Misskey timelines | cf-fedi-timeline-rss-worker | Public Mastodon accounts already have `/@user.rss`; only home timelines need the API. Low priority. |
-| Skip parsing when the body hash is unchanged | ifnmg-news-bot (`content_hash`) | Saves CPU for feeds without ETag/Last-Modified. Small, measure first. |
 
 ### Second review (26 more projects)
 

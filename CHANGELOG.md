@@ -7,6 +7,15 @@ section below as its description.
 
 ### Added
 
+- Bluesky as a source (`src/bluesky.rs`): the public API's `getAuthorFeed`, `getFeed` and
+  `getListFeed` (`https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=…&filter=posts_no_replies`),
+  no sign-in. A post's first line is its title; links (facets) are written out, the first image
+  (else the video's or the link card's picture) is the image, and a link card or quoted post goes
+  under the text. A repost is its own entry (`bluesky:<repost uri>`, the time of the repost, the
+  reposter in the author line). Categories `Repost`, `Reply`, `Quote`, `Pinned`, `Video` and
+  `Sensitive` (a moderation label: no image) for `Filters`. Accounts labelled
+  `!no-unauthenticated` are skipped and left out of quotes. Checked against the live answer of
+  18.12.2026 (`xfeeder preview` on a local copy: 3 entries, parser `parseBluesky`).
 - Slack, Mattermost and JSON webhooks as channel destinations (`src/hooks.rs`): channel
   `Slack` and `Mattermost` (a webhook URL or `{ "Webhook", "Username", "IconUrl" }`) post one
   attachment per entry; `JsonWebhook` POSTs the entry as plain JSON (`title`, `link`, `date`,

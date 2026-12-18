@@ -5,6 +5,7 @@ mod adaptive;
 mod amd;
 mod app;
 mod blizzard;
+mod bluesky;
 mod clearance;
 mod config;
 mod dashboard;

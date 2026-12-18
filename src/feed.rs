@@ -676,6 +676,11 @@ impl Ctx<'_> {
             .await;
         }
         let allow = !public_only && allow_scrapling;
+        if let Ok(response) = &result
+            && let Some(target) = &response.moved
+        {
+            moved_permanently(url, target);
+        }
         match result {
             Ok(response) => {
                 if response.status == 304 {
@@ -1445,6 +1450,29 @@ impl Pipeline<'_> {
             None,
         ))
     }
+}
+
+/// A feed that answers through permanent redirects (301/308) costs a
+/// request per hop on every check, and the old address may stop working:
+/// say once per feed and address where it moved.
+fn moved_permanently(url: &str, target: &str) {
+    static TOLD: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+        std::sync::LazyLock::new(Default::default);
+    if url == target
+        || !TOLD
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(format!("{url} {target}"))
+    {
+        return;
+    }
+    crate::info!(
+        "Feed pipeline",
+        "{} has moved permanently to {}: put the new address in config.json (one request less per check)",
+        sanitize_url(url),
+        sanitize_url(target)
+    );
+    expert("feed.moved", json!({ "url": url, "movedTo": target }));
 }
 
 /// Unix seconds until which no api.github.com request is sent.

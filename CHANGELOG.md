@@ -6,6 +6,11 @@ section below as its description.
 ## Unreleased
 
 ### Added
+- A feed that answers only through permanent redirects (301/308) is reported once in the log
+  with its new address ("… has moved permanently to …: put the new address in config.json"),
+  since every check pays a request per hop and old addresses tend to stop working (seen with
+  WordPress `/rss` → `/feed/`, Mesa dropping `www.`). A chain with a temporary redirect is not
+  reported.
 - Xbox Game Pass lists (`catalog.gamepass.com/sigls/v2?id=…`): Recently added, Coming to Game
   Pass, Leaving soon and EA Play Games. A list has only product ids; names and pictures come
   from Microsoft's catalog (20 per request, kept in `gamepass.json`, so each product is looked

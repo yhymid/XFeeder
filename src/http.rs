@@ -110,6 +110,9 @@ pub struct Response {
     /// Lower-cased header names.
     pub headers: Map<String, Value>,
     pub body: String,
+    /// Where the request ended when every redirect on the way was permanent
+    /// (301 or 308): the address to use instead of the one asked for.
+    pub moved: Option<String>,
 }
 
 impl Response {
@@ -184,6 +187,23 @@ impl std::fmt::Display for HttpError {
 
 tokio::task_local! {
     static FORCED_PUBLIC: bool;
+    /// The redirects of the request being sent: (status, next address).
+    static REDIRECTS: std::cell::RefCell<Vec<(u16, String)>>;
+}
+
+fn note_redirect(attempt: &reqwest::redirect::Attempt) {
+    let _ = REDIRECTS.try_with(|chain| {
+        chain
+            .borrow_mut()
+            .push((attempt.status().as_u16(), attempt.url().to_string()));
+    });
+}
+
+/// The final address of a redirect chain made only of permanent redirects.
+fn permanent_target(chain: &[(u16, String)]) -> Option<String> {
+    (!chain.is_empty() && chain.iter().all(|(status, _)| matches!(status, 301 | 308)))
+        .then(|| chain.last().map(|(_, url)| url.clone()))
+        .flatten()
 }
 
 /// Runs `future` with every request limited to public addresses, whatever
@@ -204,6 +224,7 @@ pub fn forced_public() -> bool {
 /// stop loops by itself).
 fn public_redirects() -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(|attempt| {
+        note_redirect(&attempt);
         if attempt.previous().len() >= 10 {
             attempt.error("too many redirects")
         } else if validate_public_url(attempt.url()).is_err() {
@@ -321,7 +342,15 @@ impl Net {
             .redirect(if public {
                 public_redirects()
             } else {
-                reqwest::redirect::Policy::limited(21)
+                // `Policy::limited(21)`, noting each redirect.
+                reqwest::redirect::Policy::custom(|attempt| {
+                    note_redirect(&attempt);
+                    if attempt.previous().len() > 21 {
+                        attempt.error("too many redirects")
+                    } else {
+                        attempt.follow()
+                    }
+                })
             })
             .pool_idle_timeout(Duration::from_secs(30));
         if config.setup_timeout_ms > 0 {
@@ -710,22 +739,26 @@ async fn once_inner(
     } else {
         config.setup_timeout_ms
     });
-    let send = async {
-        match tokio::time::timeout(setup, request.send()).await {
+    let send = REDIRECTS.scope(std::cell::RefCell::new(Vec::new()), async {
+        let sent = match tokio::time::timeout(setup, request.send()).await {
             Ok(result) => result.map_err(|e| classify(&e)),
             Err(_) => Err(HttpError::Timeout(format!(
                 "setup timeout of {}ms exceeded",
                 config.setup_timeout_ms
             ))),
-        }
-    };
-    let response = tokio::select! {
+        };
+        let chain = REDIRECTS.with(|chain| chain.take());
+        sent.map(|response| (response, permanent_target(&chain)))
+    });
+    let (response, moved) = tokio::select! {
         r = send => r?,
         () = get.cancel.cancelled() => return Err(HttpError::Cancelled),
         () = net.shutdown.cancelled() => return Err(HttpError::Cancelled),
     };
     *phases = Some((permitted, Instant::now()));
-    read_body(response, &config, get.cancel).await
+    let mut response = read_body(response, &config, get.cancel).await?;
+    response.moved = moved;
+    Ok(response)
 }
 
 async fn read_body(
@@ -791,6 +824,7 @@ async fn read_body(
         status,
         headers,
         body: text,
+        moved: None,
     };
     if status == 304 || (200..300).contains(&status) {
         Ok(response)
@@ -1146,5 +1180,56 @@ mod tests {
         );
         assert_eq!(decode_body(b"caf\xe9".to_vec(), Some("latin1")), "café");
         assert_eq!(decode_body(b"caf\xe9".to_vec(), None), "caf\u{FFFD}");
+    }
+
+    #[tokio::test]
+    async fn permanent_redirects_report_where_the_feed_moved() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    return;
+                };
+                let mut request = vec![0u8; 4096];
+                let n = socket.read(&mut request).await.unwrap_or(0);
+                let path = String::from_utf8_lossy(&request[..n])
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("/")
+                    .to_string();
+                let reply = match path.as_str() {
+                    "/old" => "HTTP/1.1 301 Moved Permanently\r\nLocation: /older\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
+                    "/older" => "HTTP/1.1 308 Permanent Redirect\r\nLocation: /new\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
+                    "/temp" => "HTTP/1.1 302 Found\r\nLocation: /new\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
+                    "/mixed" => "HTTP/1.1 301 Moved Permanently\r\nLocation: /temp\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
+                    _ => "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".to_string(),
+                };
+                let _ = socket.write_all(reply.as_bytes()).await;
+            }
+        });
+        let cancel = CancellationToken::new();
+        let fetch = |path: &str| {
+            let url = format!("http://{addr}{path}");
+            let cancel = &cancel;
+            async move {
+                get(Get {
+                    url: &url,
+                    headers: Vec::new(),
+                    cancel,
+                    timeout_ms: Some(5_000),
+                })
+                .await
+                .unwrap()
+            }
+        };
+        let moved = fetch("/old").await;
+        assert_eq!(moved.body, "ok");
+        assert_eq!(moved.moved, Some(format!("http://{addr}/new")));
+        // A temporary hop anywhere: no move to report.
+        assert_eq!(fetch("/temp").await.moved, None);
+        assert_eq!(fetch("/mixed").await.moved, None);
+        assert_eq!(fetch("/new").await.moved, None);
     }
 }

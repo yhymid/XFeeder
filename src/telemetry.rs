@@ -6,6 +6,7 @@ use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -299,7 +300,7 @@ pub(crate) fn event_text(mut event: Value) -> String {
 /// The activity file: what `json!({ "schemaVersion": 1, "updatedAt",
 /// "events", "metrics" }).to_string()` wrote, with the events joined from
 /// their saved texts.
-fn activity_payload(events: &VecDeque<String>, updated_at: &str, metrics: &Value) -> String {
+fn activity_payload(events: &VecDeque<String>, updated_at: &str, metrics: &str) -> String {
     let size: usize = events.iter().map(|e| e.len() + 1).sum();
     let mut out = String::with_capacity(size + 256);
     out.push_str("{\"schemaVersion\":1,\"updatedAt\":");
@@ -312,7 +313,7 @@ fn activity_payload(events: &VecDeque<String>, updated_at: &str, metrics: &Value
         out.push_str(event);
     }
     out.push_str("],\"metrics\":");
-    out.push_str(&metrics.to_string());
+    out.push_str(metrics);
     out.push('}');
     out
 }
@@ -338,19 +339,45 @@ pub fn network_signature(config: &crate::config::NetworkConfig) -> String {
     ))
 }
 
+/// With `Settings.SkipUnchangedTelemetry`, a file whose content did not change
+/// is rewritten (with a new `updatedAt`) only once it is this old: the
+/// dashboard counts a file older than 6.5 s as stale, and with the 2 s tick an
+/// idle worker writes every 4 s instead of every 2 s.
+const UNCHANGED_EVERY: Duration = Duration::from_secs(3);
+
 pub struct Publisher {
     pub config_path: PathBuf,
     pub worker_id: String,
+    /// What each file last got, without its `updatedAt`, and when.
+    pub written: Mutex<Written>,
+}
+
+#[derive(Default)]
+pub struct Written {
+    runtime: Option<(String, Instant)>,
+    /// The event sequence number and the metrics text.
+    activity: Option<(u64, String, Instant)>,
 }
 
 impl Publisher {
-    pub fn publish(&self, ready: bool, stopping: bool) {
+    pub fn new(config_path: PathBuf, worker_id: String) -> Self {
+        Self {
+            config_path,
+            worker_id,
+            written: Mutex::new(Written::default()),
+        }
+    }
+
+    /// Writes the network and activity files. `skip_unchanged`: a file whose
+    /// content is what it last got is left alone until it is
+    /// `UNCHANGED_EVERY` old (never when `stopping`).
+    pub fn publish(&self, ready: bool, stopping: bool, skip_unchanged: bool) {
         let config = net().config();
         let snapshot = json!({
             "schemaVersion": 1,
             "workerId": self.worker_id,
             "pid": std::process::id(),
-            "updatedAt": crate::text::now_iso(),
+            "updatedAt": null,
             "configSignature": network_signature(&config),
             "workerReady": ready,
             "metrics": network_metrics(stopping),
@@ -358,24 +385,45 @@ impl Publisher {
                 json!({ "remaining": remaining, "limit": limit, "reset": reset })
             }),
         });
-        let _ = crate::state::write_atomic(
-            &runtime_path(&self.config_path),
-            snapshot.to_string().as_bytes(),
-            0o600,
-        );
-        let metrics = metrics_snapshot();
-        let payload = {
+        let metrics = metrics_snapshot().to_string();
+        self.write(snapshot, metrics, stopping, skip_unchanged);
+    }
+
+    /// `snapshot`: the network file with `updatedAt: null`; `metrics`: the
+    /// metrics of the activity file as text.
+    fn write(&self, mut snapshot: Value, metrics: String, stopping: bool, skip_unchanged: bool) {
+        let mut written = self.written.lock().expect("lock");
+        let fresh = |at: &Instant| skip_unchanged && !stopping && at.elapsed() < UNCHANGED_EVERY;
+        let content = snapshot.to_string();
+        let kept =
+            (written.runtime.as_ref()).is_some_and(|(last, at)| *last == content && fresh(at));
+        if !kept {
+            snapshot["updatedAt"] = json!(crate::text::now_iso());
+            let path = runtime_path(&self.config_path);
+            if crate::state::write_atomic(&path, snapshot.to_string().as_bytes(), 0o600).is_ok() {
+                written.runtime = Some((content, Instant::now()));
+            }
+        }
+        let (sequence, payload) = {
             let guard = STATE.lock().expect("lock");
+            let sequence = guard.as_ref().map_or(0, |state| state.sequence);
+            let kept = (written.activity.as_ref())
+                .is_some_and(|(seq, last, at)| *seq == sequence && *last == metrics && fresh(at));
+            if kept {
+                return;
+            }
             let none = VecDeque::new();
             let events = guard.as_ref().map_or(&none, |state| &state.events);
-            activity_payload(events, &crate::text::now_iso(), &metrics)
+            (
+                sequence,
+                activity_payload(events, &crate::text::now_iso(), &metrics),
+            )
         };
-        if payload.len() <= 2 * 1024 * 1024 {
-            let _ = crate::state::write_atomic(
-                &activity_path(&self.config_path),
-                payload.as_bytes(),
-                0o600,
-            );
+        let path = activity_path(&self.config_path);
+        if payload.len() <= 2 * 1024 * 1024
+            && crate::state::write_atomic(&path, payload.as_bytes(), 0o600).is_ok()
+        {
+            written.activity = Some((sequence, metrics, Instant::now()));
         }
     }
 
@@ -410,12 +458,12 @@ mod tests {
         let old = json!({ "schemaVersion": 1, "updatedAt": "2026-12-18T12:00:02.000Z", "events": events, "metrics": metrics })
             .to_string();
         assert_eq!(
-            activity_payload(&texts, "2026-12-18T12:00:02.000Z", &metrics),
+            activity_payload(&texts, "2026-12-18T12:00:02.000Z", &metrics.to_string()),
             old
         );
         let empty = json!({ "schemaVersion": 1, "updatedAt": "t", "events": [], "metrics": null })
             .to_string();
-        assert_eq!(activity_payload(&VecDeque::new(), "t", &Value::Null), empty);
+        assert_eq!(activity_payload(&VecDeque::new(), "t", "null"), empty);
     }
 
     #[test]
@@ -429,5 +477,49 @@ mod tests {
         );
         let dry = json!({ "id": 8, "dryRun": true, "httpStatus": 0 });
         assert_eq!(event_text(dry), r#"{"id":8,"dryRun":true,"httpStatus":0}"#);
+    }
+
+    #[test]
+    fn unchanged_files_are_rewritten_only_when_they_get_old() {
+        let dir = std::env::temp_dir().join(format!("xfeeder-publish-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = dir.join("config.json");
+        let publisher = Publisher::new(config.clone(), "w".into());
+        let read = || {
+            [runtime_path(&config), activity_path(&config)].map(|path| {
+                let text = std::fs::read_to_string(path).unwrap();
+                serde_json::from_str::<Value>(&text).unwrap()["updatedAt"].clone()
+            })
+        };
+        let age = |seconds| {
+            Instant::now()
+                .checked_sub(Duration::from_secs(seconds))
+                .unwrap()
+        };
+        let mut stamps = vec![];
+        let mut step = |ready: bool, stopping: bool, skip: bool, older: Option<u64>| {
+            if let Some(seconds) = older {
+                let mut written = publisher.written.lock().unwrap();
+                written.runtime.as_mut().unwrap().1 = age(seconds);
+                written.activity.as_mut().unwrap().2 = age(seconds);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+            let snapshot = json!({ "schemaVersion": 1, "updatedAt": null, "workerReady": ready });
+            publisher.write(snapshot, r#"{"counters":{}}"#.into(), stopping, skip);
+            stamps.push(read());
+        };
+        step(true, false, true, None); // first: both written
+        step(true, false, true, None); // unchanged and fresh: both kept
+        step(true, false, false, None); // the switch off: both written
+        step(true, false, true, Some(4)); // unchanged but 4 s old: both written
+        step(false, false, true, None); // runtime changed (workerReady): only it written
+        step(false, true, true, None); // stopping: both written
+        let same = |a: usize, b: usize, file: usize| stamps[a][file] == stamps[b][file];
+        assert!(same(0, 1, 0) && same(0, 1, 1));
+        assert!(!same(1, 2, 0) && !same(1, 2, 1));
+        assert!(!same(2, 3, 0) && !same(2, 3, 1));
+        assert!(!same(3, 4, 0) && same(3, 4, 1));
+        assert!(!same(4, 5, 0) && !same(4, 5, 1));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

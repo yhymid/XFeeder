@@ -307,6 +307,20 @@ section below as its description.
   bytes written by the worker (wchar)                           49.2 MB     40.6 MB
   CPU (user + system)                                           1.17 s      1.18 s
   ```
+- An idle worker rewrites its dashboard files half as often (`Settings.SkipUnchangedTelemetry`,
+  on by default, `false` = every 2 s as before). They are still checked every 2 s and written
+  as soon as something in them changes; one that did not change is rewritten with a new
+  `updatedAt` once it is 3 s old, so the dashboard, which counts a file older than 6.5 s as
+  stale, sees it at most about 4 s old.
+
+  ```
+  worker, 106 corpus feeds every 5 minutes, 330 s, side by side    before      after
+  network file writes                                              166         85
+  activity file writes                                             166         85
+  oldest activity file seen (polled every 0.25 s)                  2.00 s      4.00 s
+  bytes written by the worker (wchar)                              28.95 MB    24.95 MB
+  CPU user / system                                                0.76/0.21 s 0.83/0.10 s
+  ```
 
 ### Fixed
 - Undated entries of one feed now get one check time for the whole parse instead of the

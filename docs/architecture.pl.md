@@ -35,7 +35,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `deliver.rs` | Payloady webhooków Discorda (Components V2), obsługa 429; wiadomości HTML na Telegram; odczyt kanału Discorda jako źródła; edycja wysłanych wiadomości. |
 | `state.rs` | Magazyny JSON z atomowym zapisem, kwarantanną uszkodzonych plików i blokadą „unsafe”; stan feedów (walidatory, zrzuty, zdrowie). |
 | `diagnostics.rs` | Opcjonalny stały rejestrator: pliki zdarzeń JSON-lines i okresowy raport opóźnień w Markdown (`Settings.Diagnostics`). |
-| `telemetry.rs` | Ograniczone, pseudonimizowane zdarzenia aktywności i metryki, publikowane co 2 s dla dashboardu. |
+| `telemetry.rs` | Ograniczone, pseudonimizowane zdarzenia aktywności i metryki, publikowane co 2 s dla dashboardu (pliki bez zmian co 4 s). |
 | `dashboard.rs` | API JSON, sesje z hasłem, sprawdzanie Host/Origin, rewizje `If-Match`, sterowanie workerem. |
 | `dashboard/ui.rs` | Strony HTML renderowane po stronie serwera i formularze (bez JavaScriptu; CSP `default-src 'none'`), zapis ze sprawdzaniem rewizji, wykresy SVG, odczyt dziennika, sprawdzanie webhooków Discorda tylko do odczytu. |
 | `dashboard/i18n.rs` | Tłumaczenie gotowego HTML z angielskiego na polski (dokładne teksty i wzorce), wybierane ciasteczkiem `xf_lang`. |

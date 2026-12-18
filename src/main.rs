@@ -382,10 +382,10 @@ async fn run_worker(options: Options) -> ExitCode {
         };
     }
 
-    let publisher = Arc::new(telemetry::Publisher {
-        config_path: options.config.clone(),
-        worker_id: hex::encode(rand::random::<[u8; 16]>()),
-    });
+    let publisher = Arc::new(telemetry::Publisher::new(
+        options.config.clone(),
+        hex::encode(rand::random::<[u8; 16]>()),
+    ));
     let telemetry_task = {
         let app = app.clone();
         let publisher = publisher.clone();
@@ -400,10 +400,17 @@ async fn run_worker(options: Options) -> ExitCode {
                 if let Err(error) = app.state.save_feeds_if_due().await {
                     crate::error!("Cache", "{error}");
                 }
-                let ready =
-                    !app.stopping() && app.state.usable() && !app.config().channels.is_empty();
+                let config = app.config();
+                let ready = !app.stopping() && app.state.usable() && !config.channels.is_empty();
+                // `Settings.SkipUnchangedTelemetry` (on unless `false`).
+                let skip = crate::js::get(
+                    crate::js::get(&config.root, "Settings"),
+                    "SkipUnchangedTelemetry",
+                ) != &json!(false);
+                drop(config);
                 let publisher = publisher.clone();
-                let _ = tokio::task::spawn_blocking(move || publisher.publish(ready, false)).await;
+                let _ = tokio::task::spawn_blocking(move || publisher.publish(ready, false, skip))
+                    .await;
             }
         })
     };
@@ -437,7 +444,7 @@ async fn run_worker(options: Options) -> ExitCode {
     }
     diagnostics::flush();
     let _ = tokio::task::spawn_blocking(move || {
-        publisher.publish(false, true);
+        publisher.publish(false, true, false);
         publisher.retire();
     })
     .await;

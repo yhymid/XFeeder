@@ -35,7 +35,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `deliver.rs` | Discord Components V2 webhook payloads, 429 handling; Telegram HTML messages; Discord-channel source reader. |
 | `state.rs` | JSON stores with atomic writes, corrupt-file quarantine and an "unsafe" latch; feed state (validators, snapshots, health). |
 | `diagnostics.rs` | Optional always-on recorder: JSON-lines event files and a periodic Markdown latency report (`Settings.Diagnostics`). |
-| `telemetry.rs` | Bounded, pseudonymised activity events and metrics, published every 2 s for the dashboard. |
+| `telemetry.rs` | Bounded, pseudonymised activity events and metrics, published every 2 s for the dashboard (unchanged files every 4 s). |
 | `dashboard.rs` | JSON API, password sessions, Host/Origin checks, `If-Match` revisions, worker control. |
 | `dashboard/ui.rs` | Server-rendered HTML pages and form posts (no JavaScript; CSP `default-src 'none'`), revision-checked saves, SVG charts, journal reader, read-only Discord webhook check. |
 | `dashboard/i18n.rs` | English → Polish translation of finished HTML (exact strings and patterns), chosen by the `xf_lang` cookie. |

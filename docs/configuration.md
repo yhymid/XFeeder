@@ -392,6 +392,8 @@ other settings (e.g. `Webhook`) must come from [`ChannelDefaults`](#3-channeldef
 | `RSS` / `Feeds` / `URLs` / `Sources` | a list of URLs (or one URL) | – | The channel's feeds. The four names mean the same; if you use several, the lists are joined and duplicates removed. |
 | `Webhook`      | text                   | –         | The Discord webhook entries go to. |
 | `Thread`       | text or number         | –         | ID of the thread or forum post the webhook writes to (the thread must be in the webhook's channel). |
+| `Slack` / `Mattermost` | URL or object | – | A Slack or Mattermost incoming webhook the entries also go to, see [2.5](#25-slack-mattermost-and-a-json-webhook). |
+| `JsonWebhook`  | URL                    | –         | Every entry is also POSTed as plain JSON to this address, see [2.5](#25-slack-mattermost-and-a-json-webhook). |
 | `TimeChecker`  | number (minutes)       | `30`      | How often to check the channel. A value ≤ 0 or an invalid one = 30. |
 | `RequestSend`  | number                 | `5`       | At most how many entries to send per check and per feed. The rest waits for the next check. |
 | `FirstRunSend` | number ≥ 0             | from `Settings.FirstRunSend`, else `0` | How many of the newest entries to send when a feed is seen for the first time. The rest are only marked as seen. |
@@ -550,6 +552,54 @@ only for a new public build of Counter-Strike 2:
 
 `Feeds` compares text, so `steampics://730` would also match `steampics://7300`; list such
 feeds in another channel or use `Include` to tell them apart.
+
+### 2.5 Slack, Mattermost and a JSON webhook
+
+A channel can post its feed entries to these besides (or instead of) Discord and Telegram.
+Each one has its own history: one that is added to an existing channel marks what is already
+there as seen (as on the first check, `FirstRunSend` counts) and sends only new entries. The
+channel's history key does not change. Messages read from a Discord channel (section 6) are not
+passed on to them.
+
+| Setting | Value | What it does |
+|---|---|---|
+| `Slack` | `"https://hooks.slack.com/services/…"` or `{ "Webhook", "Username", "IconUrl" }` | One attachment per entry: the title linked to the article, the summary, the image, the author, the feed and the time. |
+| `Mattermost` | `"https://chat.example.com/hooks/…"` or `{ "Webhook", "Username", "IconUrl" }` | The same message; Mattermost reads Slack's attachment format. |
+| `JsonWebhook` | `"https://…"` | The entry as JSON, for n8n, Home Assistant or your own script. Any 2xx answer is a delivery. |
+
+```json
+"games": {
+  "RSS": ["https://example.com/feed"],
+  "Slack": "${SLACK_WEBHOOK}",
+  "Mattermost": { "Webhook": "${MATTERMOST_WEBHOOK}", "Username": "XFeeder" },
+  "JsonWebhook": "${N8N_WEBHOOK}"
+}
+```
+
+What `JsonWebhook` sends:
+
+```json
+{ "title": "…", "link": "https://…", "date": "2026-12-18T10:00:00.000Z", "author": "…",
+  "summary": "…", "image": "https://…", "categories": ["…"],
+  "feed": "https://example.com/feed", "channel": "games" }
+```
+
+- Keep the webhook addresses in `.env`: the address is the password. Logs and diagnostics hide
+  the secret part (Slack's path, Mattermost's `/hooks/<id>`, `/webhook/…` of n8n and Home
+  Assistant) and the dashboard shows only the host.
+- Neither Slack nor Mattermost has Discord's `allowed_mentions`, so feed text cannot ping
+  anyone: a zero-width space goes after an `@` that starts a word (`@all`, `@channel`,
+  `@here`, `@name`) and inside Slack's `<!channel>` and `<@U…>`. The text looks the same.
+  Slack text is also sent with `&`, `<` and `>` as entities, as Slack asks; Mattermost text as
+  written.
+- `Username` and `IconUrl` change the sender's name and picture. Slack app webhooks ignore
+  them; Mattermost uses them only when its "Enable integrations to override usernames /
+  profile picture icons" settings are on.
+- A webhook that is gone (HTTP 403/404/410, Slack's `no_service`, `channel_not_found`,
+  `channel_is_archived`, `action_prohibited`, Mattermost's invalid or disabled hook) is
+  skipped for the rest of the check, and its entries are tried again on the next check. On
+  HTTP 429 XFeeder waits as long as `Retry-After` says (30 s at most, twice).
+- `Ping` mentions are Discord only.
 
 ## 3. `ChannelDefaults`: shared channel settings
 

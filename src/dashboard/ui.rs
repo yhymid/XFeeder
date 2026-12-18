@@ -2485,6 +2485,16 @@ fn destination(channel: &config::Channel) -> String {
     if channel.telegram.as_ref().is_some_and(|t| t.is_target()) {
         out.push("Telegram".into());
     }
+    for hook in [&channel.slack, &channel.mattermost].into_iter().flatten() {
+        out.push(format!(
+            "{} ({})",
+            hook.chat.key(),
+            crate::hooks::display(&hook.webhook)
+        ));
+    }
+    if let Some(hook) = &channel.json_webhook {
+        out.push(format!("JSON ({})", crate::hooks::display(hook)));
+    }
     if out.is_empty() {
         "none".into()
     } else {
@@ -2864,6 +2874,14 @@ async fn channels(server: &Server, req: &Req<'_>) -> Response {
         }
         if telegram {
             dest.push("Telegram".into());
+        }
+        for chat in [crate::hooks::Chat::Slack, crate::hooks::Chat::Mattermost] {
+            if crate::hooks::ChatHook::from_channel(raw, chat).is_some() {
+                dest.push(chat.key().into());
+            }
+        }
+        if crate::hooks::json_webhook(raw).is_some() {
+            dest.push("JSON".into());
         }
         let q = format!("group={}&amp;key={}", esc(&enc(group)), esc(&enc(key)));
         let dest_html = format!(

@@ -464,7 +464,9 @@ fn channel_projection(config: &Value) -> Vec<Value> {
                 "intervalMinutes": channel.time_checker,
                 "maxEntriesPerCycle": channel.request_send,
                 "sources": { "feedCount": channel.feeds.len(), "discord": channel.discord.is_some() },
-                "destinations": { "webhook": channel.has_webhook(), "telegram": channel.has_telegram() },
+                "destinations": { "webhook": channel.has_webhook(), "telegram": channel.has_telegram(),
+                                  "slack": channel.slack.is_some(), "mattermost": channel.mattermost.is_some(),
+                                  "json": channel.json_webhook.is_some() },
             })
         })
         .collect()

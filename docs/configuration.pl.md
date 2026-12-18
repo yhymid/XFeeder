@@ -392,6 +392,8 @@ pozostałe ustawienia (np. `Webhook`) muszą przyjść z [`ChannelDefaults`](#3-
 | `RSS` / `Feeds` / `URLs` / `Sources` | lista adresów (lub jeden adres) | – | Feedy kanału. Cztery nazwy znaczą to samo; jeśli użyjesz kilku, listy są łączone, a duplikaty usuwane. |
 | `Webhook`      | tekst                  | –         | Webhook Discorda, do którego idą wpisy. |
 | `Thread`       | tekst lub liczba       | –         | ID wątku albo posta na forum, do którego webhook ma pisać (wątek musi być w kanale webhooka). |
+| `Slack` / `Mattermost` | adres albo obiekt | – | Webhook przychodzący Slacka albo Mattermosta, do którego wpisy też idą, zob. [2.5](#25-slack-mattermost-i-webhook-json). |
+| `JsonWebhook`  | adres                  | –         | Każdy wpis idzie też jako zwykły JSON (POST) na ten adres, zob. [2.5](#25-slack-mattermost-i-webhook-json). |
 | `TimeChecker`  | liczba (minuty)        | `30`      | Co ile minut sprawdzać kanał. Wartość ≤ 0 lub niepoprawna = 30. |
 | `RequestSend`  | liczba                 | `5`       | Ile najwyżej wpisów wysłać na jedno sprawdzenie i jeden feed. Reszta poczeka na kolejne sprawdzenie. |
 | `FirstRunSend` | liczba ≥ 0             | z `Settings.FirstRunSend`, inaczej `0` | Ile najnowszych wpisów wysłać, gdy feed jest widziany pierwszy raz. Pozostałe są tylko oznaczane jako widziane. |
@@ -551,6 +553,54 @@ przy nowym buildzie publicznym Counter-Strike 2:
 
 `Feeds` porównuje tekst, więc `steampics://730` pasowałoby też do `steampics://7300`; takie
 feedy umieść w innym kanale albo rozróżnij je przez `Include`.
+
+### 2.5 Slack, Mattermost i webhook JSON
+
+Kanał może wysyłać wpisy z feedów także tam (obok Discorda i Telegrama albo zamiast nich).
+Każdy z tych celów ma własną historię: dodany do istniejącego kanału oznacza to, co już jest,
+jako widziane (jak przy pierwszym sprawdzeniu, liczy się `FirstRunSend`) i wysyła tylko nowe
+wpisy. Klucz historii kanału się nie zmienia. Wiadomości czytane z kanału Discorda (sekcja 6)
+tam nie idą.
+
+| Ustawienie | Wartość | Co robi |
+|---|---|---|
+| `Slack` | `"https://hooks.slack.com/services/…"` albo `{ "Webhook", "Username", "IconUrl" }` | Jeden załącznik na wpis: tytuł z linkiem do artykułu, streszczenie, obrazek, autor, feed i czas. |
+| `Mattermost` | `"https://chat.example.com/hooks/…"` albo `{ "Webhook", "Username", "IconUrl" }` | Ta sama wiadomość; Mattermost czyta format załączników Slacka. |
+| `JsonWebhook` | `"https://…"` | Wpis jako JSON, dla n8n, Home Assistanta albo własnego skryptu. Każda odpowiedź 2xx to dostarczenie. |
+
+```json
+"games": {
+  "RSS": ["https://example.com/feed"],
+  "Slack": "${SLACK_WEBHOOK}",
+  "Mattermost": { "Webhook": "${MATTERMOST_WEBHOOK}", "Username": "XFeeder" },
+  "JsonWebhook": "${N8N_WEBHOOK}"
+}
+```
+
+Co wysyła `JsonWebhook`:
+
+```json
+{ "title": "…", "link": "https://…", "date": "2026-12-18T10:00:00.000Z", "author": "…",
+  "summary": "…", "image": "https://…", "categories": ["…"],
+  "feed": "https://example.com/feed", "channel": "games" }
+```
+
+- Adresy webhooków trzymaj w `.env`: adres jest hasłem. Logi i diagnostyka ukrywają tajną
+  część (ścieżkę Slacka, `/hooks/<id>` Mattermosta, `/webhook/…` n8n i Home Assistanta), a
+  dashboard pokazuje tylko host.
+- Ani Slack, ani Mattermost nie mają `allowed_mentions` z Discorda, więc tekst z feedu nie może
+  nikogo oznaczyć: po `@` na początku słowa (`@all`, `@channel`, `@here`, `@nazwa`) i wewnątrz
+  `<!channel>` oraz `<@U…>` Slacka idzie spacja o zerowej szerokości. Tekst wygląda tak samo.
+  Do Slacka tekst idzie też z `&`, `<` i `>` jako encjami, jak Slack wymaga; do Mattermosta tak,
+  jak jest.
+- `Username` i `IconUrl` zmieniają nazwę i obrazek nadawcy. Webhooki aplikacji Slacka je
+  pomijają; Mattermost używa ich tylko przy włączonych ustawieniach „Enable integrations to
+  override usernames / profile picture icons”.
+- Webhook, którego już nie ma (HTTP 403/404/410, `no_service`, `channel_not_found`,
+  `channel_is_archived`, `action_prohibited` Slacka, nieważny albo wyłączony hook
+  Mattermosta), jest pomijany do końca sprawdzenia, a jego wpisy idą przy następnym. Przy HTTP
+  429 XFeeder czeka tyle, ile mówi `Retry-After` (najwyżej 30 s, dwa razy).
+- Wzmianki `Ping` są tylko dla Discorda.
 
 ## 3. `ChannelDefaults`: wspólne ustawienia kanałów
 

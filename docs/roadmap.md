@@ -29,6 +29,7 @@ rejected, so the review does not have to be repeated.
 
 | Feature | Source of the idea | Notes |
 |---|---|---|
+| Slack, Mattermost and JSON webhooks (channel `Slack`, `Mattermost`, `JsonWebhook`) | MultiNotify | Each with its own history, so adding one sends nothing old. Feed text cannot ping anyone (zero-width space after `@`, Slack escaping). |
 | `rsshub://route` with your instance (`Settings.RssHub`) | RSSHub, RSSWorker | No default instance; the feed keeps its `rsshub://` address. |
 | Image relay for hotlink-protected images (`Settings.ImageProxy`) | rsstt-img-relay | Off by default; a prefix with or without `{url}`, optional hosts, per channel too. |
 | `og:image` for entries without an image (channel `OgImage`) | FeedCord `ImageParserService` | Off by default; public addresses only, the first 256 KB of the page, remembered 6 h. |
@@ -44,7 +45,6 @@ rejected, so the review does not have to be repeated.
 | Site extensions: Steam, YouTube details, WordPress API | TheLovinator1/discord-rss-bot | Richer posts for common sources. Medium per source. |
 | Bluesky source | DiscordNewsBot, Tausendsassa | Public AT Protocol API, no login needed for public posts. Medium. |
 | Quiet hours and digest mode | MultiNotify | Collect entries at night and post one summary. Medium. |
-| Slack/Mattermost/generic webhooks | MultiNotify | Mattermost accepts Slack-style payloads. Small–medium. |
 | Full-text content (fetch the article) | morss, rss-proxy | Better snippets and images for feeds with only titles. Medium; one request per entry. |
 | TLS-impersonating HTTP client | curl-impersonate-rs, warpsock, cuimp | Only if `Solver`/Scrapling are not enough; adds native dependencies. |
 | OPML import/export in the dashboard | rss-to-telegram-worker, FreshRSS | Bulk add feeds (e.g. from plenaryapp/awesome-rss-feeds). Medium (dashboard UI). |

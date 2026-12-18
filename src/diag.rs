@@ -100,6 +100,30 @@ pub fn sanitize_url(input: &str) -> String {
         let path = parsed.path().to_string();
         let path = re(&BOT, r"(?i)/bot[^/]+/").replace(&path, "/bot[REDACTED]/");
         let path = re(&HOOK, r"(?i)(/webhooks/\d+/)[^/]+").replace(&path, "${1}[REDACTED]");
+        // Slack keeps the secret in the path, Mattermost in a 26-character
+        // id, n8n and Home Assistant after /webhook/.
+        static SLACK: OnceLock<Regex> = OnceLock::new();
+        static HOOKS: OnceLock<Regex> = OnceLock::new();
+        let path = if parsed
+            .host_str()
+            .is_some_and(|h| h.eq_ignore_ascii_case("hooks.slack.com"))
+        {
+            re(&SLACK, r"^(/[^/]+/).+$").replace(&path, "${1}[REDACTED]")
+        } else {
+            path
+        };
+        let path = re(
+            &HOOKS,
+            r"(?i)(/hooks/)[a-z0-9]{26}\b|(/webhook(?:-test)?/)[^/]+",
+        )
+        .replace_all(&path, |caps: &regex::Captures| {
+            format!(
+                "{}[REDACTED]",
+                caps.get(1)
+                    .or_else(|| caps.get(2))
+                    .map_or("", |m| m.as_str())
+            )
+        });
         parsed.set_path(&path);
         return format!("{parsed}{trailing}");
     }
@@ -262,6 +286,26 @@ mod tests {
         assert_eq!(
             sanitize_text("password=hunter2 ok"),
             "password=[REDACTED] ok"
+        );
+        assert_eq!(
+            sanitize_url("https://hooks.slack.com/services/T0001/B0001/abcdefSECRET"),
+            "https://hooks.slack.com/services/[REDACTED]"
+        );
+        assert_eq!(
+            sanitize_url("https://chat.example.com/hooks/abcdefghijklmnopqrstuvwxyz"),
+            "https://chat.example.com/hooks/[REDACTED]"
+        );
+        assert_eq!(
+            sanitize_url("https://n8n.example.com/webhook/7c1e-secret?x=1"),
+            "https://n8n.example.com/webhook/[REDACTED]?x=1"
+        );
+        assert_eq!(
+            sanitize_url("https://ha.example.com/api/webhook/xfeeder-secret"),
+            "https://ha.example.com/api/webhook/[REDACTED]"
+        );
+        assert_eq!(
+            sanitize_url("https://example.com/blog/hooks/feed.xml"),
+            "https://example.com/blog/hooks/feed.xml"
         );
     }
 }

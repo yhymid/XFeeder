@@ -29,6 +29,7 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 
 | Funkcja | Skąd pomysł | Uwagi |
 |---|---|---|
+| Webhooki Slacka, Mattermosta i JSON (kanał `Slack`, `Mattermost`, `JsonWebhook`) | MultiNotify | Każdy z własną historią, więc dodanie go nie wysyła starych wpisów. Tekst z feedu nikogo nie oznaczy (spacja o zerowej szerokości po `@`, escaping Slacka). |
 | `rsshub://ścieżka` z własną instancją (`Settings.RssHub`) | RSSHub, RSSWorker | Bez domyślnej instancji; feed zachowuje adres `rsshub://`. |
 | Przekaźnik obrazków blokujących hotlinki (`Settings.ImageProxy`) | rsstt-img-relay | Domyślnie wyłączone; prefiks z `{url}` albo bez, opcjonalne hosty, także na kanał. |
 | `og:image` dla wpisów bez obrazka (`OgImage` kanału) | FeedCord `ImageParserService` | Domyślnie wyłączone; tylko adresy publiczne, pierwsze 256 KB strony, zapamiętane 6 h. |
@@ -44,7 +45,6 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 | Rozszerzenia stron: Steam, szczegóły YouTube, API WordPressa | TheLovinator1/discord-rss-bot | Bogatsze posty dla popularnych źródeł. Średni na źródło. |
 | Bluesky jako źródło | DiscordNewsBot, Tausendsassa | Publiczne API AT Protocol, bez logowania dla publicznych postów. Średni. |
 | Godziny ciszy i tryb podsumowania | MultiNotify | Zbieranie wpisów w nocy i jeden post z podsumowaniem. Średni. |
-| Webhooki Slack/Mattermost/ogólne | MultiNotify | Mattermost przyjmuje payloady w stylu Slacka. Mały–średni. |
 | Pełna treść (pobranie artykułu) | morss, rss-proxy | Lepsze fragmenty i obrazki dla feedów z samymi tytułami. Średni; jedno zapytanie na wpis. |
 | Klient HTTP podszywający się pod TLS przeglądarki | curl-impersonate-rs, warpsock, cuimp | Tylko jeśli `Solver`/Scrapling nie wystarczą; dodaje natywne zależności. |
 | Import/eksport OPML w dashboardzie | rss-to-telegram-worker, FreshRSS | Hurtowe dodawanie feedów (np. z plenaryapp/awesome-rss-feeds). Średni (interfejs dashboardu). |

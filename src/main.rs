@@ -18,6 +18,7 @@ mod free_games;
 mod gamepass;
 mod github_api;
 mod helpcenter;
+mod hooks;
 mod hoyoverse;
 mod html_list;
 mod http;

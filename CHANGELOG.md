@@ -7,6 +7,18 @@ section below as its description.
 
 ### Added
 
+- Slack, Mattermost and JSON webhooks as channel destinations (`src/hooks.rs`): channel
+  `Slack` and `Mattermost` (a webhook URL or `{ "Webhook", "Username", "IconUrl" }`) post one
+  attachment per entry; `JsonWebhook` POSTs the entry as plain JSON (`title`, `link`, `date`,
+  `author`, `summary`, `image`, `categories`, `feed`, `channel`). Each target has its own
+  history bucket (`::slack`, `::mattermost`, `::json`), so adding one to a channel marks the
+  existing entries as seen; the channel's cache key does not change. Feed text cannot ping
+  anyone: a zero-width space goes after an `@` that starts a word and inside Slack's
+  `<!channel>`/`<@U…>` (Mattermost notifies for `@all` in attachment text); Slack text is
+  entity-escaped. A webhook that is gone (403/404/410, `no_service`, `channel_is_archived`, …)
+  is skipped for the rest of the run; 429 waits for `Retry-After` (at most 30 s, twice). Logs
+  hide the secret part of Slack, Mattermost (`/hooks/<id>`), n8n and Home Assistant
+  (`/webhook/…`) addresses; the dashboard shows the host only.
 - `rsshub://<route>` feed URLs (`src/rsshub.rs`), fetched from `Settings.RssHub` (your RSSHub
   instance, an http(s) address without a query): only the download and the parsers see
   `<RssHub>/<route>`; history, snapshot, dashboard and logs keep the `rsshub://` address, so a

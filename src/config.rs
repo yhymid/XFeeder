@@ -714,7 +714,7 @@ pub fn from_value(raw: &Value, env: &Env) -> Result<Config, String> {
 // -------------------------------------------------------------- channels --
 
 const FEED_FIELDS: [&str; 4] = ["RSS", "Feeds", "URLs", "Sources"];
-const CHANNEL_HINTS: [&str; 14] = [
+const CHANNEL_HINTS: [&str; 17] = [
     "RSS",
     "Feeds",
     "URLs",
@@ -728,6 +728,9 @@ const CHANNEL_HINTS: [&str; 14] = [
     "ID",
     "Key",
     "CacheKey",
+    "Slack",
+    "Mattermost",
+    "JsonWebhook",
     "Matrix",
 ];
 const RESERVED_ROOT: [&str; 9] = [
@@ -756,7 +759,7 @@ fn looks_like_channel(value: &Value) -> bool {
         Value::Array(items) => items.iter().all(|item| item.as_str().is_some_and(is_http)),
         Value::Object(map) => map
             .keys()
-            .any(|key| CHANNEL_HINTS[..13].contains(&key.as_str())),
+            .any(|key| CHANNEL_HINTS[..16].contains(&key.as_str())),
         _ => false,
     }
 }
@@ -830,6 +833,12 @@ pub struct Channel {
     /// Normalized Discord source configuration (raw JSON shape kept).
     pub discord: Option<Value>,
     pub telegram: Option<Telegram>,
+    /// `Slack`: a Slack incoming webhook.
+    pub slack: Option<crate::hooks::ChatHook>,
+    /// `Mattermost`: a Mattermost incoming webhook.
+    pub mattermost: Option<crate::hooks::ChatHook>,
+    /// `JsonWebhook`: entries POSTed as plain JSON.
+    pub json_webhook: Option<String>,
     pub raw: Value,
     /// Identity used for delivery state (3.0 fingerprint unless overridden).
     pub cache_key: String,
@@ -850,6 +859,10 @@ impl Channel {
     }
     pub fn has_telegram(&self) -> bool {
         self.telegram.as_ref().is_some_and(Telegram::is_target)
+    }
+    /// A Slack, Mattermost or JSON webhook destination.
+    pub fn has_hooks(&self) -> bool {
+        self.slack.is_some() || self.mattermost.is_some() || self.json_webhook.is_some()
     }
     pub fn discord_webhook(&self) -> String {
         let local = self
@@ -1159,6 +1172,12 @@ pub fn collect_channels(root: &Value) -> Vec<Channel> {
                 adaptive: crate::adaptive::from_config(&raw, root),
                 discord: normalize_discord(js::get(&raw, "Discord"), &auth),
                 telegram: merge_telegram(js::get(root, "Telegram"), js::get(&raw, "Telegram")),
+                slack: crate::hooks::ChatHook::from_channel(&raw, crate::hooks::Chat::Slack),
+                mattermost: crate::hooks::ChatHook::from_channel(
+                    &raw,
+                    crate::hooks::Chat::Mattermost,
+                ),
+                json_webhook: crate::hooks::json_webhook(&raw),
                 source_key,
                 raw,
                 cache_key: String::new(),
@@ -1184,9 +1203,9 @@ pub fn validate_channels(channels: &[Channel]) -> Vec<String> {
     let mut seen: HashMap<&str, String> = HashMap::new();
     for channel in channels {
         let label = channel.label();
-        if !channel.has_webhook() && !channel.has_telegram() {
+        if !channel.has_webhook() && !channel.has_telegram() && !channel.has_hooks() {
             warnings.push(format!(
-                "[Config] {label}: missing delivery target (Webhook or complete Telegram config)."
+                "[Config] {label}: missing delivery target (Webhook, Slack, Mattermost, JsonWebhook or complete Telegram config)."
             ));
         }
         if channel.feeds.is_empty() && channel.discord.is_none() {
@@ -1410,6 +1429,26 @@ mod tests {
         assert_eq!(channel.time_checker, 30);
         assert_eq!(channel.request_send, 5);
         assert_eq!(channel.thread.as_deref(), Some("42"));
+    }
+
+    #[test]
+    fn hook_destinations_do_not_change_the_cache_key() {
+        let plain = json!({ "channels": [{ "Webhook": "https://discord.com/api/webhooks/1/x",
+            "RSS": ["https://a.example/feed"] }] });
+        let mut hooked = plain.clone();
+        hooked["channels"][0]["Slack"] = json!("https://hooks.slack.com/services/T/B/x");
+        hooked["channels"][0]["Mattermost"] =
+            json!({ "Webhook": "https://mm.example.com/hooks/x" });
+        hooked["channels"][0]["JsonWebhook"] = json!("https://n8n.example.com/webhook/x");
+        let (a, b) = (&collect_channels(&plain)[0], &collect_channels(&hooked)[0]);
+        assert_eq!(a.cache_key, b.cache_key);
+        assert_eq!(a.legacy_cache_key, b.legacy_cache_key);
+        assert!(b.slack.is_some() && b.mattermost.is_some() && b.json_webhook.is_some());
+        assert!(!a.has_hooks() && b.has_hooks());
+        // A channel with only a hook is complete.
+        let only = json!({ "channels": [{ "JsonWebhook": "https://n8n.example.com/webhook/x",
+            "RSS": ["https://a.example/feed"] }] });
+        assert!(validate_channels(&collect_channels(&only)).is_empty());
     }
 
     #[test]

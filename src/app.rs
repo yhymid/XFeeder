@@ -26,16 +26,28 @@ const CACHE_LIMIT: usize = 2000;
 enum Target {
     Webhook,
     Telegram,
+    Slack,
+    Mattermost,
+    Json,
 }
 
 impl Target {
     /// Every target (a new one goes here and in `kind`).
-    const ALL: [Self; 2] = [Self::Webhook, Self::Telegram];
+    const ALL: [Self; 5] = [
+        Self::Webhook,
+        Self::Telegram,
+        Self::Slack,
+        Self::Mattermost,
+        Self::Json,
+    ];
 
     fn kind(self) -> &'static str {
         match self {
             Self::Webhook => "webhook",
             Self::Telegram => "telegram",
+            Self::Slack => "slack",
+            Self::Mattermost => "mattermost",
+            Self::Json => "json",
         }
     }
 }
@@ -44,6 +56,9 @@ struct Targets {
     webhook: String,
     thread: Option<String>,
     telegram: Option<config::Telegram>,
+    slack: Option<crate::hooks::ChatHook>,
+    mattermost: Option<crate::hooks::ChatHook>,
+    json_webhook: Option<String>,
     /// Channel `Ping` (Discord posts only).
     ping: Option<crate::ping::Ping>,
     /// Destinations found unreachable during this channel run.
@@ -68,9 +83,20 @@ impl Targets {
             webhook,
             thread,
             telegram,
+            slack: None,
+            mattermost: None,
+            json_webhook: None,
             ping,
             unreachable: Mutex::new(Vec::new()),
         }
+    }
+
+    /// The channel's Slack, Mattermost and JSON webhooks too.
+    fn with_hooks(mut self, channel: &Channel) -> Self {
+        self.slack = channel.slack.clone();
+        self.mattermost = channel.mattermost.clone();
+        self.json_webhook = channel.json_webhook.clone();
+        self
     }
 
     fn is_unreachable(&self, target: Target) -> bool {
@@ -95,6 +121,15 @@ impl Targets {
             .is_some_and(config::Telegram::is_target)
         {
             out.push(Target::Telegram);
+        }
+        if self.slack.is_some() {
+            out.push(Target::Slack);
+        }
+        if self.mattermost.is_some() {
+            out.push(Target::Mattermost);
+        }
+        if self.json_webhook.is_some() {
+            out.push(Target::Json);
         }
         out
     }
@@ -212,6 +247,9 @@ impl App {
                 channel.has_webhook().then_some("webhook"),
                 channel.discord.is_some().then_some("discord-source"),
                 channel.has_telegram().then_some("telegram"),
+                channel.slack.is_some().then_some("slack"),
+                channel.mattermost.is_some().then_some("mattermost"),
+                channel.json_webhook.is_some().then_some("json"),
             ]
             .into_iter()
             .flatten()
@@ -579,7 +617,9 @@ impl App {
                     .and_then(|p| p.mention(entry, source))
                     .map(|m| format!(" (ping {})", m.line))
                     .unwrap_or_default(),
-                Target::Telegram => String::new(),
+                Target::Telegram | Target::Slack | Target::Mattermost | Target::Json => {
+                    String::new()
+                }
             };
             println!(
                 "[Dry Run] {label}: {} -> {}{ping}: {}",
@@ -616,6 +656,21 @@ impl App {
             }),
             Target::Telegram => match &targets.telegram {
                 Some(tg) => deliver::send_telegram(tg, entry, &self.cancel).await,
+                None => Ok(()),
+            },
+            Target::Slack | Target::Mattermost => {
+                let hook = if target == Target::Slack {
+                    &targets.slack
+                } else {
+                    &targets.mattermost
+                };
+                match hook {
+                    Some(hook) => crate::hooks::send_chat(hook, entry, source, &self.cancel).await,
+                    None => Ok(()),
+                }
+            }
+            Target::Json => match &targets.json_webhook {
+                Some(url) => crate::hooks::send_json(url, entry, source, label, &self.cancel).await,
                 None => Ok(()),
             },
         };
@@ -1207,7 +1262,8 @@ impl App {
             channel.thread.clone(),
             channel.telegram.clone(),
             channel.ping.clone(),
-        );
+        )
+        .with_hooks(channel);
         let mut next_due: Option<u64> = None;
         let max_ms = channel.time_checker * 60_000;
         for url in &channel.feeds {
@@ -2522,6 +2578,32 @@ mod tests {
         let backoff = failing.next_run_at;
         apply_interval(&mut failing, 1);
         assert_eq!(failing.next_run_at, backoff, "backoff is kept");
+    }
+
+    #[test]
+    fn chat_and_json_hooks_are_targets_with_their_own_history() {
+        let root = json!({ "channels": [{ "RSS": ["https://f"],
+            "Slack": "https://hooks.slack.com/services/T/B/x",
+            "Mattermost": "https://mm.example.com/hooks/x",
+            "JsonWebhook": "https://n8n.example.com/webhook/x" }] });
+        let channel = &config::collect_channels(&root)[0];
+        let targets = Targets::new(String::new(), None, None, None).with_hooks(channel);
+        assert_eq!(
+            targets.list(),
+            vec![Target::Slack, Target::Mattermost, Target::Json]
+        );
+        let kinds: Vec<&str> = Target::ALL.iter().map(|t| t.kind()).collect();
+        let unique: std::collections::HashSet<&str> = kinds.iter().copied().collect();
+        assert_eq!(unique.len(), kinds.len());
+        // A legacy bucket seeds the new kinds too: adding a hook sends nothing old.
+        let mut cache = Map::new();
+        cache.insert("https://f".into(), json!(["a"]));
+        assert!(App::pending(&mut cache, "https://f", "a", &targets.list()).is_empty());
+        assert_eq!(cache["https://f::mattermost"], json!(["a"]));
+        assert_eq!(
+            App::pending(&mut cache, "https://f", "b", &targets.list()),
+            targets.list()
+        );
     }
 
     #[test]

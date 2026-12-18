@@ -20,6 +20,7 @@ mod http;
 mod js;
 mod mojang;
 mod nvidia;
+mod osu;
 mod parsers;
 #[cfg(feature = "live-pics")]
 mod pics_live;

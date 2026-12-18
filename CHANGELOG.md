@@ -6,6 +6,10 @@ section below as its description.
 ## Unreleased
 
 ### Added
+- osu! changelog as a source (`src/osu.rs`): `osu.ppy.sh/home/changelog?stream=<stream>`. The
+  page carries osu-web's index JSON in `<script id="json-index">`; it is read from there, or
+  from the whole answer when `Accept: application/json` is set. One entry per build
+  (`osu:<stream>:<id>`) with its changes by category.
 - `Settings.RequestHeaders`: per-URL request headers, by URL prefix (the longest match wins):
   `User-Agent`, `Accept` and `Accept-Language` only, for sites that answer differently than to
   XFeeder's browser User-Agent and RSS-first Accept (osu!'s changelog gives JSON only for

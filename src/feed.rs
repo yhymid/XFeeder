@@ -1276,6 +1276,8 @@ impl Pipeline<'_> {
             Some("parseHoYoverse")
         } else if crate::unity::is_api(url) {
             Some("parseUnity")
+        } else if crate::osu::is_page(url) {
+            Some("parseOsu")
         } else {
             None
         };

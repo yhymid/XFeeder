@@ -29,7 +29,7 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | Among Us | [games/steam.md](games/steam.md) | Steam 945360 | ✅ events JSON / RSS |
 | Aniimo | [games/steam.md](games/steam.md) | Steam 4126040 | ✅ events JSON / RSS |
 | Apex Legends | [games/steam.md](games/steam.md) | Steam 1172470 | ✅ events JSON / RSS |
-| Apex Legends | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
+| Apex Legends | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `ea_news.rs` (Beta c852a18) |
 | ARC Raiders | [games/steam.md](games/steam.md) | Steam 1808500 | ✅ events JSON / RSS |
 | Arena Breakout: Infinite | [games/steam.md](games/steam.md) | Steam 2073620 | ✅ events JSON / RSS |
 | ARK: Survival Ascended | [games/steam.md](games/steam.md) | Steam 2399830 | ✅ events JSON / RSS |
@@ -83,7 +83,7 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | Don't Starve Together | [games/steam.md](games/steam.md) | Steam 322330 | ✅ events JSON / RSS |
 | Dota 2 | [games/steam.md](games/steam.md) | Steam 570 | ✅ events JSON / RSS |
 | Dune: Awakening | [games/steam.md](games/steam.md) | Steam 1172710 | ✅ events JSON / RSS |
-| EA SPORTS FC | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
+| EA SPORTS FC | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `ea_news.rs` (Beta c852a18) |
 | EA SPORTS FC 27 | [games/steam.md](games/steam.md) | Steam 4080220 | ✅ events JSON / RSS |
 | ELDEN RING | [games/steam.md](games/steam.md) | Steam 1245620 | ✅ events JSON / RSS |
 | ELDEN RING NIGHTREIGN | [games/steam.md](games/steam.md) | Steam 2622380 | ✅ events JSON / RSS |
@@ -97,7 +97,7 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | Europa Universalis V | [games/steam.md](games/steam.md) | Steam 3450310 | ✅ events JSON / RSS |
 | EVE Online | [games/steam.md](games/steam.md) | Steam 8500 | ✅ events JSON / RSS |
 | Factorio | [games/steam.md](games/steam.md) | Steam 427520 | ✅ events JSON / RSS |
-| Fall Guys | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
+| Fall Guys | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `epic_news.rs` (Beta 25d560f) |
 | Fallout 76 | [games/steam.md](games/steam.md) | Steam 1151340 | ✅ events JSON / RSS |
 | FANTASY LIFE i: The Girl Who Steals Time | [games/steam.md](games/steam.md) | Steam 2993780 | ✅ events JSON / RSS |
 | Far West | [games/steam.md](games/steam.md) | Steam 3124540 | ✅ events JSON / RSS |

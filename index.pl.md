@@ -29,7 +29,7 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | Among Us | [games/steam.pl.md](games/steam.pl.md) | Steam 945360 | ✅ JSON wydarzeń / RSS |
 | Aniimo | [games/steam.pl.md](games/steam.pl.md) | Steam 4126040 | ✅ JSON wydarzeń / RSS |
 | Apex Legends | [games/steam.pl.md](games/steam.pl.md) | Steam 1172470 | ✅ JSON wydarzeń / RSS |
-| Apex Legends | [games/publishers.pl.md](games/publishers.pl.md) | publisher | 🔧 potrzebny adapter |
+| Apex Legends | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ adapter `ea_news.rs` (Beta c852a18) |
 | ARC Raiders | [games/steam.pl.md](games/steam.pl.md) | Steam 1808500 | ✅ JSON wydarzeń / RSS |
 | Arena Breakout: Infinite | [games/steam.pl.md](games/steam.pl.md) | Steam 2073620 | ✅ JSON wydarzeń / RSS |
 | ARK: Survival Ascended | [games/steam.pl.md](games/steam.pl.md) | Steam 2399830 | ✅ JSON wydarzeń / RSS |
@@ -83,7 +83,7 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | Don't Starve Together | [games/steam.pl.md](games/steam.pl.md) | Steam 322330 | ✅ JSON wydarzeń / RSS |
 | Dota 2 | [games/steam.pl.md](games/steam.pl.md) | Steam 570 | ✅ JSON wydarzeń / RSS |
 | Dune: Awakening | [games/steam.pl.md](games/steam.pl.md) | Steam 1172710 | ✅ JSON wydarzeń / RSS |
-| EA SPORTS FC | [games/publishers.pl.md](games/publishers.pl.md) | publisher | 🔧 potrzebny adapter |
+| EA SPORTS FC | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ adapter `ea_news.rs` (Beta c852a18) |
 | EA SPORTS FC 27 | [games/steam.pl.md](games/steam.pl.md) | Steam 4080220 | ✅ JSON wydarzeń / RSS |
 | ELDEN RING | [games/steam.pl.md](games/steam.pl.md) | Steam 1245620 | ✅ JSON wydarzeń / RSS |
 | ELDEN RING NIGHTREIGN | [games/steam.pl.md](games/steam.pl.md) | Steam 2622380 | ✅ JSON wydarzeń / RSS |
@@ -97,7 +97,7 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | Europa Universalis V | [games/steam.pl.md](games/steam.pl.md) | Steam 3450310 | ✅ JSON wydarzeń / RSS |
 | EVE Online | [games/steam.pl.md](games/steam.pl.md) | Steam 8500 | ✅ JSON wydarzeń / RSS |
 | Factorio | [games/steam.pl.md](games/steam.pl.md) | Steam 427520 | ✅ JSON wydarzeń / RSS |
-| Fall Guys | [games/publishers.pl.md](games/publishers.pl.md) | publisher | 🔧 potrzebny adapter |
+| Fall Guys | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ adapter `epic_news.rs` (Beta 25d560f) |
 | Fallout 76 | [games/steam.pl.md](games/steam.pl.md) | Steam 1151340 | ✅ JSON wydarzeń / RSS |
 | FANTASY LIFE i: The Girl Who Steals Time | [games/steam.pl.md](games/steam.pl.md) | Steam 2993780 | ✅ JSON wydarzeń / RSS |
 | Far West | [games/steam.pl.md](games/steam.pl.md) | Steam 3124540 | ✅ JSON wydarzeń / RSS |

@@ -6,6 +6,11 @@ section below as its description.
 ## Unreleased
 
 ### Added
+- Wuthering Waves news as a source (`src/kuro.rs`): Kuro's article list
+  (`hw-media-cdn-mingchao.kurogame.com/…/json/G152/<lang>/ArticleMenu.json`), the whole archive
+  in `sortingMark` order; the 30 newest articles by `startTime` (UTC+8) are read, as title and
+  link (`kuro:G152:<articleId>`, the article page on the official site), with `Patch notes` /
+  `Maintenance` / `News` from the title.
 - Steam news events of type 31 (a free trial, a "Play for Free" weekend of the game) get the
   category `Free trial` besides `News` and `event_type:31`, so a channel can pick or drop them;
   a channel that includes `News` keeps getting them.

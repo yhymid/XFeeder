@@ -1278,6 +1278,8 @@ impl Pipeline<'_> {
             Some("parseUnity")
         } else if crate::osu::is_page(url) {
             Some("parseOsu")
+        } else if crate::kuro::is_api(url) {
+            Some("parseKuro")
         } else {
             None
         };

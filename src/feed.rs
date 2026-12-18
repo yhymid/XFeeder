@@ -1280,6 +1280,8 @@ impl Pipeline<'_> {
             Some("parseOsu")
         } else if crate::kuro::is_api(url) {
             Some("parseKuro")
+        } else if crate::md_changelog::is_doc(url) {
+            Some("parseMarkdownChangelog")
         } else {
             None
         };

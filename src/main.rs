@@ -19,6 +19,7 @@ mod hoyoverse;
 mod http;
 mod js;
 mod kuro;
+mod md_changelog;
 mod mojang;
 mod nvidia;
 mod osu;

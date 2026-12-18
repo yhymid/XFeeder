@@ -6,6 +6,12 @@ section below as its description.
 ## Unreleased
 
 ### Added
+- Markdown changelogs as a source (`src/md_changelog.rs`): the OpenAI API
+  (`developers.openai.com/api/docs/changelog.md`), the Gemini API
+  (`aistudio.google.com/docs/changelog.md`) and the xAI API
+  (`docs.x.ai/developers/release-notes.md`, now redirected to docs.grok.com). Headings are split
+  outside code fences; one entry per item with an id made from its date and first words / section
+  id and title / title; the Markdown is kept with relative links made absolute.
 - Wuthering Waves news as a source (`src/kuro.rs`): Kuro's article list
   (`hw-media-cdn-mingchao.kurogame.com/…/json/G152/<lang>/ArticleMenu.json`), the whole archive
   in `sortingMark` order; the 30 newest articles by `startTime` (UTC+8) are read, as title and

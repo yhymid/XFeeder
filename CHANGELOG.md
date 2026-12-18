@@ -295,6 +295,18 @@ section below as its description.
   CPU (user + system)                  1.58 s      1.14 s     (-27.8 %)
   RSS at the end                       68.5 MB     65.0 MB
   ```
+- The activity file is about half as big: events are kept and written without their empty
+  fields (`null`, and `dryRun: false`). The dashboard reads a missing field as the `null` it
+  was, so its pages and `/api/activity` answer the same (a test compares the two forms). With
+  2,000 events (the limit, reached on any busy worker) the file goes from about 506 KB to
+  about 276 KB, and it is written every 2 s: about 10 GB less written to disk a day.
+
+  ```
+  worker, 106 corpus feeds every minute, 240 s, side by side    before      after
+  activity file (968 events)                                    245,099     133,531 bytes
+  bytes written by the worker (wchar)                           49.2 MB     40.6 MB
+  CPU (user + system)                                           1.17 s      1.18 s
+  ```
 
 ### Fixed
 - Undated entries of one feed now get one check time for the whole parse instead of the

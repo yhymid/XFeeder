@@ -1639,6 +1639,103 @@ mod tests {
         );
     }
 
+    #[test]
+    fn events_without_empty_fields_read_as_before() {
+        let dir = std::env::temp_dir().join(format!("xfeeder-activity-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = dir.join("config.json");
+        let at = |s: i64| {
+            (chrono::Utc::now() - chrono::Duration::seconds(s))
+                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+        };
+        let full = |id: u64, s: i64, kind: &str, level: &str, extra: Value| {
+            let mut event = json!({ "id": id, "time": at(s), "level": level, "type": kind,
+                "channelId": null, "sourceId": null, "destination": null, "durationMs": null,
+                "httpStatus": null, "itemCount": null, "errorCode": null, "dryRun": false, "origin": null });
+            for (k, v) in extra.as_object().unwrap() {
+                event[k] = v.clone();
+            }
+            event
+        };
+        let events = vec![
+            full(1, 90_000, "worker.started", "info", json!({})),
+            full(
+                2,
+                80_000,
+                "channel.started",
+                "info",
+                json!({ "channelId": "0123456789abcdef", "origin": "queue" }),
+            ),
+            full(
+                3,
+                70_000,
+                "feed.fetch.completed",
+                "info",
+                json!({ "sourceId": "316e68010bfe0a65", "durationMs": 98, "httpStatus": 200 }),
+            ),
+            full(
+                4,
+                60_000,
+                "feed.parse.completed",
+                "info",
+                json!({ "sourceId": "316e68010bfe0a65", "itemCount": 5 }),
+            ),
+            full(
+                5,
+                50_000,
+                "delivery.sent",
+                "info",
+                json!({ "channelId": "0123456789abcdef", "destination": "webhook", "durationMs": 310 }),
+            ),
+            full(
+                6,
+                40_000,
+                "delivery.failed",
+                "error",
+                json!({ "destination": "telegram", "httpStatus": 429, "errorCode": "RATE_LIMITED" }),
+            ),
+            full(
+                7,
+                30_000,
+                "delivery.sent",
+                "info",
+                json!({ "destination": "webhook", "dryRun": true }),
+            ),
+            full(
+                8,
+                20_000,
+                "feed.failed",
+                "error",
+                json!({ "sourceId": "0123456789abcdef", "httpStatus": 0, "itemCount": 0 }),
+            ),
+            full(9, 10_000, "scrapling.used", "warn", json!({})),
+        ];
+        let compact: Vec<Value> = events
+            .iter()
+            .map(|e| serde_json::from_str(&crate::telemetry::event_text(e.clone())).unwrap())
+            .collect();
+        assert!(compact[0].get("sourceId").is_none() && compact[6]["dryRun"] == json!(true));
+        let metrics = json!({ "counters": {}, "gauges": {}, "durations": {} });
+        let mut results = Vec::new();
+        for list in [&events, &compact] {
+            for e in list.iter() {
+                assert!(public_event(e).is_some());
+            }
+            let file = json!({ "schemaVersion": 1, "updatedAt": at(0), "events": list, "metrics": metrics });
+            std::fs::write(telemetry::activity_path(&config), file.to_string()).unwrap();
+            let activity = structured_activity(&config, 100);
+            assert_eq!(activity["items"].as_array().map(Vec::len), Some(9));
+            results.push((
+                activity,
+                list.iter()
+                    .map(|e| public_event(e).unwrap())
+                    .collect::<Vec<_>>(),
+            ));
+        }
+        assert_eq!(results[0], results[1]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     fn test_server(dir: &Path, password: &str) -> Arc<Server> {
         Arc::new(Server {
             host: "127.0.0.1".into(),

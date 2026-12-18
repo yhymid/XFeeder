@@ -39,6 +39,7 @@ mod render_tests;
 mod requests;
 mod rerender;
 mod riot;
+mod rockstar;
 mod scrapling;
 mod sent;
 mod solver;

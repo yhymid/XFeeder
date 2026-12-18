@@ -1339,6 +1339,8 @@ impl Pipeline<'_> {
             Some("parseHelpCenter")
         } else if crate::overwatch::is_page(url) {
             Some("parseOverwatch")
+        } else if crate::rockstar::is_api(url) {
+            Some("parseRockstar")
         } else {
             None
         };
@@ -1349,6 +1351,9 @@ impl Pipeline<'_> {
             || (own == Some("parseHoYoverse")
                 && crate::hoyoverse::answered(&body)
                 && crate::hoyoverse::parse(url, &body).is_empty())
+            || (own == Some("parseRockstar")
+                && crate::rockstar::answered(&body)
+                && crate::rockstar::parse(url, &body).is_empty())
             || (own == Some("parseFreeGames")
                 && crate::free_games::answered(url, &body)
                 && crate::free_games::parse(url, &body).is_empty());

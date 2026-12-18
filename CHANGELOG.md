@@ -47,6 +47,15 @@ section below as its description.
   (`docs.x.ai/developers/release-notes.md`, now redirected to docs.grok.com). Headings are split
   outside code fences; one entry per item with an id made from its date and first words / section
   id and title / title; the Markdown is kept with relative links made absolute.
+- Rockstar Newswire as a source (`src/rockstar.rs`): the GraphQL API behind
+  `www.rockstargames.com/newswire` answers a GET with the query in the URL
+  (`graph.rockstargames.com/?query={posts(…tagId:702){results{…}}}`), so one feed URL per game
+  tag: 666 Grand Theft Auto VI, 702 GTA Online, 736 Red Dead Online, 591 Grand Theft Auto V,
+  40 Red Dead Redemption. A post is its title, article link and tags; `created` ("12/10/26,
+  3:00 PM") is read as UTC (the posts move from 2:00 PM to 3:00 PM when the US clocks go back,
+  one New York hour in UTC), posts are sorted by date (a pinned post comes first) and identified
+  by `rockstar:<id_hash>`. Checked live on 18.12.2026. GTA Online, GTA V and Red Dead
+  Redemption 2 had no official source in the URL index before (Steam mirrors only).
 - Wuthering Waves news as a source (`src/kuro.rs`): Kuro's article list
   (`hw-media-cdn-mingchao.kurogame.com/…/json/G152/<lang>/ArticleMenu.json`), the whole archive
   in `sortingMark` order; the 30 newest articles by `startTime` (UTC+8) are read, as title and

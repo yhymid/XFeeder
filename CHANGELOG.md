@@ -47,6 +47,14 @@ section below as its description.
   (`docs.x.ai/developers/release-notes.md`, now redirected to docs.grok.com). Headings are split
   outside code fences; one entry per item with an id made from its date and first words / section
   id and title / title; the Markdown is kept with relative links made absolute.
+- Fortnite and Rocket League news as a source (`src/epic_news.rs`): the news pages are React
+  Router apps without RSS whose data twin (`www.fortnite.com/news.data?lang=en-US`, tag pages
+  `/news/tag/<tag>.data`, `www.rocketleague.com/news.data?lang=en`) answers in the turbo-stream
+  encoding (a flat array of values referenced by index). Only the news route is decoded (the
+  answer is 80-200 KB, most of it translations and redirects). A post is the title, the article
+  link, the day and the card image, with Fortnite's tags as categories; identified by the CMS id
+  (`fortnite:<originId>`) or the slug (`rocketleague:<slug>`); sorted by date. Checked live on
+  18.12.2026 (Fall Guys' site answers 404 for `.data`).
 - Rockstar Newswire as a source (`src/rockstar.rs`): the GraphQL API behind
   `www.rockstargames.com/newswire` answers a GET with the query in the URL
   (`graph.rockstargames.com/?query={posts(…tagId:702){results{…}}}`), so one feed URL per game

@@ -1341,6 +1341,8 @@ impl Pipeline<'_> {
             Some("parseOverwatch")
         } else if crate::rockstar::is_api(url) {
             Some("parseRockstar")
+        } else if crate::epic_news::is_page(url) {
+            Some("parseEpicNews")
         } else {
             None
         };
@@ -1354,6 +1356,9 @@ impl Pipeline<'_> {
             || (own == Some("parseRockstar")
                 && crate::rockstar::answered(&body)
                 && crate::rockstar::parse(url, &body).is_empty())
+            || (own == Some("parseEpicNews")
+                && crate::epic_news::answered(&body)
+                && crate::epic_news::parse(url, &body).is_empty())
             || (own == Some("parseFreeGames")
                 && crate::free_games::answered(url, &body)
                 && crate::free_games::parse(url, &body).is_empty());

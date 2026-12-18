@@ -11,6 +11,7 @@ mod dashboard;
 mod deliver;
 mod diag;
 mod diagnostics;
+mod epic_news;
 mod feed;
 mod filter;
 mod free_games;

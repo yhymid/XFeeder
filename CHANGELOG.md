@@ -95,6 +95,28 @@ section below as its description.
   notes) get the category `Video`, so `Filters` can keep only the articles.
 
 ### Changed
+- Less memory and start-up time for the text rules, same output: five regexes with long bounded
+  repeats (`.{1,400}` twice for WordPress' "The post … appeared first on …", `[^*]{0,300}` for
+  bold, `{0,98}`/`{1,80}` for kept bold and code, `[^<]{1,100}` for bold lines, Unicode `\d` on
+  WordPress thumbnail paths) compiled to large automata. They are now written unbounded and
+  the lengths are checked after a match; a match that is too long is treated as no match at
+  its start, so the search goes on from the next character, as before. Tests compare the new
+  code with the old patterns on 30,000 and 20,000 generated texts (600,000 and 400,000 in a
+  one-off run: no difference).
+
+  ```
+  ┌──────────────────────────────────────────────────┬──────────┬──────────┐
+  │                                                  │ before   │ after    │
+  ├──────────────────────────────────────────────────┼──────────┼──────────┤
+  │ Compiled size of these regexes                   │ 1,719 KB │    68 KB │
+  │ Their search caches (each thread that uses them) │   886 KB │    25 KB │
+  │ Compile time of these regexes                    │  4.8 ms  │  0.8 ms  │
+  │ Instructions, 9 feeds (callgrind)                │ 779.4 M  │ 727.2 M  │
+  │ Peak RSS, 9-feed preview (median of 18 runs)     │ 18.98 MB │ 17.93 MB │
+  └──────────────────────────────────────────────────┴──────────┴──────────┘
+  ```
+
+  `xfeeder preview --json --payload` over the 106 corpus feeds is byte-identical.
 - A feed that is not one of the source adapters' URLs (free games, Riot, Blizzard, NVIDIA, AMD,
   HoYoverse, Unity, osu!, Kuro, Markdown changelogs, help centers, Overwatch) no longer runs
   through those parsers, which only checked the URL and said no:

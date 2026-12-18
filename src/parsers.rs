@@ -235,14 +235,47 @@ fn without_trailers(text: &str) -> String {
 
 /// Links back to the article ("Czytaj więcej »", "Read more", "The post …
 /// appeared first on …") are already the "Open" button.
+/// "The post <title> appeared first on <site>." as WordPress ends a post:
+/// a title and a site of 1 to 400 characters each, then an optional `.`
+/// and `*` (the line was found with unbounded `.+`).
+fn wordpress_trailer(line: &str) -> bool {
+    static HEAD: OnceLock<Regex> = OnceLock::new();
+    static SEP: OnceLock<Regex> = OnceLock::new();
+    let Some(head) = re(&HEAD, r"(?i)^\*?The post ").find(line) else {
+        return false;
+    };
+    let rest = &line[head.end()..];
+    let fits = |text: &str, cut: usize| {
+        let n = text.chars().count();
+        n > cut && n - cut <= 400
+    };
+    re(&SEP, r"(?i) appeared first on ")
+        .find_iter(rest)
+        .any(|sep| {
+            let (title, site) = (&rest[..sep.start()], &rest[sep.end()..]);
+            fits(title, 0)
+                && (fits(site, 0)
+                    || (site.ends_with(['.', '*']) && fits(site, 1))
+                    || (site.ends_with(".*") && fits(site, 2)))
+        })
+}
+
 fn without_read_more(text: &str) -> String {
     static TAIL: OnceLock<Regex> = OnceLock::new();
     static POST: OnceLock<Regex> = OnceLock::new();
-    let text = re(
-        &POST,
-        r"(?im)^\*?The post .{1,400} appeared first on .{1,400}\.?\*?$",
-    )
-    .replace_all(text, "");
+    // `(?im)^\*?The post .{1,400} appeared first on .{1,400}\.?\*?$` cost
+    // 836 KB and 2.6 ms to compile: lines are found unbounded and the
+    // lengths checked in `wordpress_trailer`.
+    let text = re(&POST, r"(?im)^\*?The post .+ appeared first on .+$").replace_all(
+        text,
+        |c: &regex::Captures| {
+            if wordpress_trailer(&c[0]) {
+                String::new()
+            } else {
+                c[0].to_string()
+            }
+        },
+    );
     let text = re(
         &TAIL,
         r"(?i)\s*(?:czytaj (?:więcej|dalej|całość)|read more|continue reading|read the full (?:article|story))\s*(?:[»›→…]|\.\.\.|&raquo;)?\s*$",
@@ -1961,6 +1994,52 @@ pub fn is_blocked_page(body: &str, status: u16, headers: &serde_json::Map<String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wordpress_trailers_as_the_bounded_pattern_found_them() {
+        let old =
+            Regex::new(r"(?im)^\*?The post .{1,400} appeared first on .{1,400}\.?\*?$").unwrap();
+        let new = Regex::new(r"(?im)^\*?The post .+ appeared first on .+$").unwrap();
+        let pieces = [
+            "The post ",
+            "the POST ",
+            "*The post ",
+            "**The post ",
+            " appeared first on ",
+            " APPEARED FIRST ON ",
+            " appeared firſt on ",
+            "\n",
+            ".",
+            "*",
+            ".*",
+            "*.",
+            "x",
+            "é",
+            " ",
+            "\r",
+            "The post {} appeared first on {}",
+            "\nThe post {} appeared first on {}.\n",
+            "*The post {} appeared first on {} appeared first on {}.*",
+        ];
+        let mut seed = 0x0123_4567_89ab_cdef;
+        let mut removed = 0;
+        for _ in 0..20_000 {
+            let text = crate::text::tests::random_text(&mut seed, &pieces, &[398, 400, 402]);
+            let before = old.replace_all(&text, "").into_owned();
+            let after = new
+                .replace_all(&text, |c: &regex::Captures| {
+                    if wordpress_trailer(&c[0]) {
+                        String::new()
+                    } else {
+                        c[0].to_string()
+                    }
+                })
+                .into_owned();
+            assert_eq!(before, after, "{text:?}");
+            removed += usize::from(before != text);
+        }
+        assert!(removed > 500, "{removed}");
+    }
 
     #[test]
     fn sitemaps_as_feeds() {

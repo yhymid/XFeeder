@@ -16,6 +16,39 @@ fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
     cell.get_or_init(|| Regex::new(pattern).expect("static regex"))
 }
 
+/// The matches a bounded pattern would find, from an unbounded `regex` and
+/// a length check: `x{0,300}` over a Unicode class compiles to hundreds of
+/// kilobytes (and milliseconds), `x*` to almost nothing. A match that does
+/// not fit is no match at its start, so the search goes on from the next
+/// character, as the bounded pattern's would. For patterns that never
+/// match an empty string.
+pub(crate) fn bounded_matches<'h>(
+    regex: &'static Regex,
+    haystack: &'h str,
+    fits: impl Fn(&str) -> bool,
+) -> impl Iterator<Item = regex::Match<'h>> {
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        loop {
+            let found = regex.find_at(haystack, at)?;
+            if fits(found.as_str()) {
+                at = found.end().max(found.start() + 1);
+                return Some(found);
+            }
+            at = found.start()
+                + haystack[found.start()..]
+                    .chars()
+                    .next()
+                    .map_or(1, char::len_utf8);
+        }
+    })
+}
+
+/// At most `max` characters (bytes first: no more bytes, no more chars).
+pub(crate) fn at_most_chars(text: &str, max: usize) -> bool {
+    text.len() <= max || text.chars().count() <= max
+}
+
 pub fn decode_entities(text: &str) -> String {
     if !text.contains('&') {
         return text.to_string();
@@ -460,18 +493,18 @@ pub fn html_to_rich(input: &str) -> String {
         let text = c.get(1).or_else(|| c.get(2)).map_or("", |m| m.as_str());
         format!("<p>{HEAD_OPEN}{text}{HEAD_CLOSE}</p>")
     });
+    // The bold text is `[^<]{1,100}`, checked after the match (see
+    // [`bounded_matches`]).
     let bold = re(
         &BOLD_LINE,
-        r"(?is)(^|<br\s*/?>|<p(?-u:\b)[^>]*>|</p>|\n)\s*<(?:b|strong)>([^<]{1,100})</(?:b|strong)>\s*(<br\s*/?>|</p>|\n|$)",
+        r"(?is)(^|<br\s*/?>|<p(?-u:\b)[^>]*>|</p>|\n)\s*<(?:b|strong)>([^<]+)</(?:b|strong)>\s*(<br\s*/?>|</p>|\n|$)",
     );
     // Twice: two bold lines in a row share the break between them.
     let mut html = html.into_owned();
     for _ in 0..2 {
-        html = bold
-            .replace_all(&html, |c: &regex::Captures| {
-                format!("{}{HEAD_OPEN}{}{HEAD_CLOSE}{}", &c[1], &c[2], &c[3])
-            })
-            .into_owned();
+        if let Some(marked) = bold_lines(bold, &html) {
+            html = marked;
+        }
     }
     // Spoilers stay hidden, struck-through text stays struck through.
     static SPOILER: OnceLock<Regex> = OnceLock::new();
@@ -551,6 +584,39 @@ pub fn html_to_rich(input: &str) -> String {
         out.push(line);
     }
     out.join("\n")
+}
+
+/// One pass of the bold-line rule: each `<b>` line whose text has at most
+/// 100 characters becomes a heading; `None` when there is none.
+fn bold_lines(bold: &Regex, html: &str) -> Option<String> {
+    let mut out = String::new();
+    let (mut last, mut at) = (0, 0);
+    while let Some(c) = bold.captures_at(html, at) {
+        let whole = c.get(0).expect("match");
+        if !at_most_chars(&c[2], 100) {
+            at = whole.start()
+                + html[whole.start()..]
+                    .chars()
+                    .next()
+                    .map_or(1, char::len_utf8);
+            continue;
+        }
+        if out.is_empty() {
+            out.reserve(html.len() + 16);
+        }
+        out.push_str(&html[last..whole.start()]);
+        out.push_str(&c[1]);
+        out.push(HEAD_OPEN);
+        out.push_str(&c[2]);
+        out.push(HEAD_CLOSE);
+        out.push_str(&c[3]);
+        (last, at) = (whole.end(), whole.end());
+    }
+    if last == 0 && out.is_empty() {
+        return None;
+    }
+    out.push_str(&html[last..]);
+    Some(out)
 }
 
 /// Tables as lines Discord can show (it has no tables; every cell was its
@@ -828,10 +894,13 @@ pub fn escape_markdown(text: &str) -> String {
     static URL: OnceLock<Regex> = OnceLock::new();
     static KEEP: OnceLock<Regex> = OnceLock::new();
     let url = re(&URL, r"https?://[^\s<>]+[^\s<>.,;:!?)\]]");
-    let keep = re(
-        &KEEP,
-        r"\*\*[^*\s](?:[^*\n]{0,98}[^*\s])?\*\*|`[^`\n]{1,80}`",
-    );
+    // `\*\*[^*\s](?:[^*\n]{0,98}[^*\s])?\*\*|`[^`\n]{1,80}`` (bold of at most
+    // 100 characters, code of at most 80), see [`bounded_matches`].
+    let keep = re(&KEEP, r"\*\*[^*\s](?:[^*\n]*[^*\s])?\*\*|`[^`\n]+`");
+    let fits = |span: &str| match span.strip_prefix('`') {
+        Some(code) => at_most_chars(&code[..code.len() - 1], 80),
+        None => at_most_chars(&span[2..span.len() - 2], 100),
+    };
     let fake_link = text.contains("](");
     let mut out = String::with_capacity(text.len() + 8);
     let mut last = 0;
@@ -841,7 +910,7 @@ pub fn escape_markdown(text: &str) -> String {
         // boundary ("C***p, q***q" is not "**p, q**").
         let edge =
             |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric() && c != '*' && c != '\\');
-        for span in keep.find_iter(part).filter(|m| {
+        for span in bounded_matches(keep, part, fits).filter(|m| {
             edge(part[..m.start()].chars().next_back()) && edge(part[m.end()..].chars().next())
         }) {
             escape_plain(&part[kept..span.start()], fake_link, out);
@@ -932,13 +1001,12 @@ fn rich_line_body(line: &str) -> Option<String> {
     // become a marker that escaping leaves alone.
     static AUTHOR_BOLD: OnceLock<Regex> = OnceLock::new();
     let edge = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric() && c != '*' && c != '\\');
-    let bold = re(
-        &AUTHOR_BOLD,
-        r"\*\*[^*\s][^*]{0,300}?[^*\s]\*\*|\*\*[^*\s]\*\*",
-    );
+    // `\*\*[^*\s][^*]{0,300}?[^*\s]\*\*|\*\*[^*\s]\*\*`: at most 302
+    // characters between the stars, see [`bounded_matches`].
+    let bold = re(&AUTHOR_BOLD, r"\*\*[^*\s](?:[^*]*[^*\s])?\*\*");
     let mut marked = String::with_capacity(line.len());
     let mut last = 0;
-    for m in bold.find_iter(line) {
+    for m in bounded_matches(bold, line, |m| at_most_chars(&m[2..m.len() - 2], 302)) {
         if !(edge(line[..m.start()].chars().next_back()) && edge(line[m.end()..].chars().next())) {
             continue;
         }
@@ -1246,9 +1314,14 @@ pub fn upgrade_image(input: &str) -> Option<String> {
             &caps[1]
         ));
     } else if url.path().contains("/wp-content/uploads/") {
-        let path = re(&WP, r"(?i)-\d{2,4}x\d{2,4}(\.(?:jpe?g|png|webp|gif))$")
-            .replace(url.path(), "$1")
-            .into_owned();
+        // `[0-9]`, not `\d`: a parsed URL's path is ASCII (and Unicode
+        // `\d` cost 259 KB).
+        let path = re(
+            &WP,
+            r"(?i)-[0-9]{2,4}x[0-9]{2,4}(\.(?:jpe?g|png|webp|gif))$",
+        )
+        .replace(url.path(), "$1")
+        .into_owned();
         url.set_path(&path);
     } else {
         return None;
@@ -1523,7 +1596,7 @@ pub fn discord_time(value: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -2066,5 +2139,132 @@ mod tests {
         let text =
             html_to_text(r#"<?xml encoding="utf-8"?><html><body><p>Blender 5.3</p></body></html>"#);
         assert_eq!(text.trim(), "Blender 5.3");
+    }
+
+    /// Random text from pieces, with runs whose lengths sit around the
+    /// bounds being checked; `{}` in a piece is such a run, or a word
+    /// (deterministic: xorshift64*).
+    pub(crate) fn random_text(seed: &mut u64, pieces: &[&str], bounds: &[usize]) -> String {
+        let mut next = || {
+            *seed ^= *seed >> 12;
+            *seed ^= *seed << 25;
+            *seed ^= *seed >> 27;
+            seed.wrapping_mul(0x2545_f491_4f6c_dd1d)
+        };
+        let run = |next: &mut dyn FnMut() -> u64| -> String {
+            if next().is_multiple_of(3) {
+                return ["x", "a b", " x", "x ", "é"][(next() % 5) as usize].to_string();
+            }
+            let bound = bounds[(next() % bounds.len() as u64) as usize];
+            let n = (bound + (next() % 7) as usize).saturating_sub(3);
+            let unit = ["a", "é", "a b", "ż "][(next() % 4) as usize];
+            let mut text: String = std::iter::repeat_n(unit, n / unit.chars().count()).collect();
+            text.extend(std::iter::repeat_n('a', n % unit.chars().count()));
+            text
+        };
+        let mut out = String::new();
+        for _ in 0..(next() % 10) {
+            let piece = if next().is_multiple_of(5) {
+                "{}"
+            } else {
+                pieces[(next() % pieces.len() as u64) as usize]
+            };
+            let mut parts = piece.split("{}");
+            out.push_str(parts.next().unwrap_or(""));
+            for part in parts {
+                out.push_str(&run(&mut next));
+                out.push_str(part);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn unbounded_patterns_match_as_the_bounded_ones() {
+        // The patterns as they were, compiled here only.
+        let old_keep = Regex::new(r"\*\*[^*\s](?:[^*\n]{0,98}[^*\s])?\*\*|`[^`\n]{1,80}`").unwrap();
+        let old_bold = Regex::new(r"\*\*[^*\s][^*]{0,300}?[^*\s]\*\*|\*\*[^*\s]\*\*").unwrap();
+        let old_line = Regex::new(r"(?is)(^|<br\s*/?>|<p(?-u:\b)[^>]*>|</p>|\n)\s*<(?:b|strong)>([^<]{1,100})</(?:b|strong)>\s*(<br\s*/?>|</p>|\n|$)").unwrap();
+        static KEEP: OnceLock<Regex> = OnceLock::new();
+        static BOLD: OnceLock<Regex> = OnceLock::new();
+        static LINE: OnceLock<Regex> = OnceLock::new();
+        let keep = re(&KEEP, r"\*\*[^*\s](?:[^*\n]*[^*\s])?\*\*|`[^`\n]+`");
+        let bold = re(&BOLD, r"\*\*[^*\s](?:[^*]*[^*\s])?\*\*");
+        let line = re(
+            &LINE,
+            r"(?is)(^|<br\s*/?>|<p(?-u:\b)[^>]*>|</p>|\n)\s*<(?:b|strong)>([^<]+)</(?:b|strong)>\s*(<br\s*/?>|</p>|\n|$)",
+        );
+        let spans = |it: &mut dyn Iterator<Item = regex::Match>| -> Vec<(usize, usize)> {
+            it.map(|m| (m.start(), m.end())).collect()
+        };
+        let pieces = [
+            "**",
+            "*",
+            "***",
+            "`",
+            "``",
+            " ",
+            "\n",
+            "x",
+            "é",
+            "\\",
+            "a**b",
+            "** ",
+            " **",
+            "<b>",
+            "</b>",
+            "<strong>",
+            "</STRONG>",
+            "<br>",
+            "<br />",
+            "<p>",
+            "<p class=x>",
+            "</p>",
+            "<i>",
+            "\t",
+            "**{}**",
+            "`{}`",
+            "**{}**{}**",
+            "<b>{}</b>",
+            "\n<b>{}</b>\n",
+            "<p><b>{}</b></p>",
+            "<br><strong>{}</strong><br>",
+            "<B>{}</B>\n",
+        ];
+        let mut seed = 0x9e37_79b9_7f4a_7c15;
+        let mut checked = 0;
+        for _ in 0..30_000 {
+            let text = random_text(&mut seed, &pieces, &[80, 100, 300, 302]);
+            let fits_keep = |span: &str| match span.strip_prefix('`') {
+                Some(code) => at_most_chars(&code[..code.len() - 1], 80),
+                None => at_most_chars(&span[2..span.len() - 2], 100),
+            };
+            assert_eq!(
+                spans(&mut old_keep.find_iter(&text)),
+                spans(&mut bounded_matches(keep, &text, fits_keep)),
+                "keep: {text:?}"
+            );
+            assert_eq!(
+                spans(&mut old_bold.find_iter(&text)),
+                spans(&mut bounded_matches(bold, &text, |m| at_most_chars(
+                    &m[2..m.len() - 2],
+                    302
+                ))),
+                "bold: {text:?}"
+            );
+            let old = old_line
+                .replace_all(&text, |c: &regex::Captures| {
+                    format!("{}{HEAD_OPEN}{}{HEAD_CLOSE}{}", &c[1], &c[2], &c[3])
+                })
+                .into_owned();
+            assert_eq!(
+                old,
+                bold_lines(line, &text).unwrap_or(text.clone()),
+                "line: {text:?}"
+            );
+            checked += usize::from(old != text);
+        }
+        // The generator reaches the rule (not only texts it leaves alone).
+        assert!(checked > 1_000, "{checked}");
     }
 }

@@ -1282,6 +1282,8 @@ impl Pipeline<'_> {
             Some("parseKuro")
         } else if crate::md_changelog::is_doc(url) {
             Some("parseMarkdownChangelog")
+        } else if crate::helpcenter::is_page(url) {
+            Some("parseHelpCenter")
         } else {
             None
         };

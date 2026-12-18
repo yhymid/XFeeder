@@ -6,6 +6,9 @@ section below as its description.
 ## Unreleased
 
 ### Added
+- OpenAI's help-center release notes as a source (`src/helpcenter.rs`): ChatGPT and model release
+  notes on `help.openai.com/<lang>/articles/<id>-…release-notes`. One entry per `<h2>` note under
+  a day's `<h1>`, dated by the day, id `help.openai.com:<article>:<day>:<title>`; the newest 30.
 - Markdown changelogs as a source (`src/md_changelog.rs`): the OpenAI API
   (`developers.openai.com/api/docs/changelog.md`), the Gemini API
   (`aistudio.google.com/docs/changelog.md`) and the xAI API

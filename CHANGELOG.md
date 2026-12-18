@@ -6,6 +6,11 @@ section below as its description.
 ## Unreleased
 
 ### Added
+- Xbox Game Pass lists (`catalog.gamepass.com/sigls/v2?id=…`): Recently added, Coming to Game
+  Pass, Leaving soon and EA Play Games. A list has only product ids; names and pictures come
+  from Microsoft's catalog (20 per request, kept in `gamepass.json`, so each product is looked
+  up once). One entry per product with its store link, the list and `Game Pass` as categories
+  and `Add-on` for DLC; dated when first seen; identified by list and product.
 - Pages without a feed as lists of cards (`Settings.HtmlLists`): for URLs that start with a
   configured prefix, CSS selectors pick the cards (`itemSelector`) and in each one the title,
   link (or the card's own `href`), date (`datetime` or the text), picture and, optionally, the

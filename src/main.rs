@@ -14,6 +14,7 @@ mod diagnostics;
 mod feed;
 mod filter;
 mod free_games;
+mod gamepass;
 mod github_api;
 mod helpcenter;
 mod hoyoverse;

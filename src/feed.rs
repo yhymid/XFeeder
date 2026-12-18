@@ -1054,6 +1054,25 @@ impl Pipeline<'_> {
                 report,
             ));
         }
+        // A Game Pass list: the list, then names from Microsoft's catalog.
+        if crate::gamepass::is_list(url) {
+            let got = crate::gamepass::fetch(self.base, url, self.state.persist, self.cancel).await;
+            if got.cancelled {
+                return Err(Stop::Cancelled);
+            }
+            let report = got
+                .failure
+                .as_ref()
+                .map(|_| ("GAMEPASS_FAILED".to_string(), false));
+            return Ok((
+                Outcome {
+                    items: got.items,
+                    failure: got.failure,
+                    source: None,
+                },
+                report,
+            ));
+        }
         let started = Instant::now();
         let validator = self.state.validator(url);
         expert(

@@ -1,5 +1,5 @@
-//! HoYoverse news (Genshin Impact, Honkai: Star Rail) from the content API
-//! behind the games' official news pages.
+//! HoYoverse news (Genshin Impact, Honkai: Star Rail, Zenless Zone Zero)
+//! from the content API behind the games' official news pages.
 //!
 //! The official sites have no RSS; their news pages read one JSON API per
 //! game ("app key") and channel:
@@ -7,6 +7,7 @@
 //! ```text
 //! https://sg-public-api-static.hoyoverse.com/content_v2_user/app/a1b1f9d3315447cc/getContentList?iAppId=32&iChanId=397&iPageSize=5&iPage=1&sLangKey=en-us
 //! https://sg-public-api-static.hoyoverse.com/content_v2_user/app/113fe6d3b4514cdd/getContentList?iPage=1&iPageSize=5&sLangKey=en-us&isPreview=0&iChanId=250
+//! https://sg-public-api-static.hoyoverse.com/content_v2_user/app/3e9196a4b9274bd7/getContentList?iPageSize=5&iPage=1&sLangKey=en-us&iChanId=296
 //! ```
 //!
 //! The answer is `{retcode: 0, data: {iTotal, list: [...]}}`; a post has
@@ -17,7 +18,10 @@
 //! its text). The list is not in date order (pinned posts come first), so
 //! the entries are sorted. `sUrl` is empty: the link is built for the known
 //! games (Genshin `genshin.hoyoverse.com/en/news/detail/<id>`, Star Rail
-//! `hsr.hoyoverse.com/en-us/news/<id>`, both checked on 17.12.2026).
+//! `hsr.hoyoverse.com/en-us/news/<id>`, both checked on 17.12.2026;
+//! Zenless Zone Zero `zenless.hoyoverse.com/en-us/news/<id>`, checked on
+//! 18.12.2026, its channels 295 News, 296 Notices, 297 Events as the tabs of
+//! its news page).
 use chrono::{Duration, NaiveDateTime};
 use serde_json::{Value, json};
 
@@ -26,6 +30,7 @@ use crate::parsers::Body;
 
 const GENSHIN: &str = "a1b1f9d3315447cc";
 const STAR_RAIL: &str = "113fe6d3b4514cdd";
+const ZENLESS: &str = "3e9196a4b9274bd7";
 
 pub fn is_api(url: &str) -> bool {
     app_key(url).is_some()
@@ -86,13 +91,18 @@ fn web_link(key: &str, language: &str, id: &str) -> Option<String> {
                 "https://genshin.hoyoverse.com/{site}/news/detail/{id}"
             ))
         }
-        STAR_RAIL => {
+        STAR_RAIL | ZENLESS => {
             let site = if language.is_empty() {
                 "en-us"
             } else {
                 language.as_str()
             };
-            Some(format!("https://hsr.hoyoverse.com/{site}/news/{id}"))
+            let host = if key == STAR_RAIL {
+                "hsr.hoyoverse.com"
+            } else {
+                "zenless.hoyoverse.com"
+            };
+            Some(format!("https://{host}/{site}/news/{id}"))
         }
         _ => None,
     }
@@ -102,6 +112,7 @@ fn game(key: &str) -> Option<&'static str> {
     match key {
         GENSHIN => Some("Genshin Impact"),
         STAR_RAIL => Some("Honkai: Star Rail"),
+        ZENLESS => Some("Zenless Zone Zero"),
         _ => None,
     }
 }
@@ -115,20 +126,26 @@ fn channel(key: &str, id: &str) -> Option<&'static str> {
         (STAR_RAIL, "249") => Some("News"),
         (STAR_RAIL, "250") => Some("Notices"),
         (STAR_RAIL, "251") => Some("Events"),
+        (ZENLESS, "295") => Some("News"),
+        (ZENLESS, "296") => Some("Notices"),
+        (ZENLESS, "297") => Some("Events"),
         _ => None,
     }
 }
 
-/// The banner in `sExt`: `{"banner": [{url}]}` (Genshin) or
-/// `{"news-poster": [{url}]}` (Star Rail).
+/// The banner in `sExt`: `{"banner": [{url}]}` (Genshin),
+/// `{"news-poster": [{url}]}` (Star Rail) or `{"news-banner": [{url}]}`
+/// (Zenless Zone Zero).
 fn banner(ext: &Value) -> Option<String> {
     let ext: Value = serde_json::from_str(ext.as_str()?).ok()?;
-    ["banner", "news-poster"].iter().find_map(|key| {
-        get(&ext, key)
-            .as_array()?
-            .iter()
-            .find_map(|b| js::trimmed_str(get(b, "url")).map(str::to_string))
-    })
+    ["banner", "news-poster", "news-banner"]
+        .iter()
+        .find_map(|key| {
+            get(&ext, key)
+                .as_array()?
+                .iter()
+                .find_map(|b| js::trimmed_str(get(b, "url")).map(str::to_string))
+        })
 }
 
 pub fn parse(url: &str, body: &Body) -> Vec<Value> {
@@ -292,6 +309,43 @@ mod tests {
         );
         assert_eq!(items[0]["categories"], json!(["Notices", "Outfit"]));
         assert_eq!(items[0]["author"], "Honkai: Star Rail");
+    }
+
+    #[test]
+    fn reads_zenless_zone_zero_notices_with_their_banner_and_site() {
+        // The answer of 18.12.2026 (texts shortened): a pinned post from 2024
+        // comes first, the newest event after it.
+        let json = json!({ "retcode": 0, "message": "OK", "data": { "iTotal": 468, "list": [
+            { "sChanId": ["296"], "sTitle": "Signal Search Probability Details", "sIntro": "", "sUrl": "",
+              "sAuthor": "", "sContent": "",
+              "sExt": "{\"news-banner\":[{\"name\":\"EN.jpg\",\"url\":\"https://fastcdn.hoyoverse.com/content-v2/nap/123483/209321ca7d3b8b9666d422aa5932da64_5475751007942044126.jpg\"}],\"news-self-path\":\"-public\"}",
+              "dtStartTime": "2024-07-04 10:00:00", "dtEndTime": "2035-01-01 00:00:00", "dtCreateTime": "2024-04-26 14:15:16",
+              "iInfoId": 123483, "sTagName": [], "sCategoryName": "", "sSign": "" },
+            { "sChanId": ["296"], "sTitle": "\"Unbelievable Heart!\" Event Details",
+              "sIntro": "\"Unbelievable Heart!\" Event Details", "sUrl": "", "sAuthor": "",
+              "sContent": "<h4>Event Duration</h4><p>2026/12/16 10:00 (server time) – 2027/01/04 03:59 (server time)</p>",
+              "sExt": "{\"news-banner\":[{\"name\":\"EN-1920.png\",\"url\":\"https://fastcdn.hoyoverse.com/content-v2/nap/168282/ea513f556d9cccd4ad27167a81dbfb4c_2854737657889221143.png\"}],\"news-self-path\":\"\"}",
+              "dtStartTime": "2026-12-14 12:00:00", "dtEndTime": "2035-01-01 00:00:00", "dtCreateTime": "2026-12-10 15:07:48",
+              "iInfoId": 168282, "sTagName": [], "sCategoryName": "", "sSign": "" }
+        ] } });
+        let url = "https://sg-public-api-static.hoyoverse.com/content_v2_user/app/3e9196a4b9274bd7/getContentList?iPageSize=5&iPage=1&sLangKey=en-us&iChanId=296";
+        let items = parse(url, &body(json));
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["title"], "\"Unbelievable Heart!\" Event Details");
+        assert_eq!(
+            items[0]["link"],
+            "https://zenless.hoyoverse.com/en-us/news/168282"
+        );
+        assert_eq!(items[0]["identityKey"], "hoyo:3e9196a4b9274bd7:168282");
+        // 12:00 at UTC+8; the site shows it as 2026/12/14.
+        assert_eq!(items[0]["isoDate"], "2026-12-14T04:00:00.000Z");
+        assert_eq!(
+            items[0]["enclosure"],
+            "https://fastcdn.hoyoverse.com/content-v2/nap/168282/ea513f556d9cccd4ad27167a81dbfb4c_2854737657889221143.png"
+        );
+        assert_eq!(items[0]["categories"], json!(["Notices"]));
+        assert_eq!(items[0]["author"], "Zenless Zone Zero");
+        assert_eq!(items[1]["identityKey"], "hoyo:3e9196a4b9274bd7:123483");
     }
 
     #[test]

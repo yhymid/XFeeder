@@ -70,11 +70,13 @@ section below as its description.
   (the archive page needs JavaScript). One entry per version (`unity:<version>`), linked to
   `unity.com/releases/editor/whats-new/<version>` (`/beta/`, `/alpha/` for those streams), with
   the stream and `Recommended` as categories and the release notes linked.
-- HoYoverse news as a source (`src/hoyoverse.rs`): Genshin Impact and Honkai: Star Rail from
+- HoYoverse news as a source (`src/hoyoverse.rs`): Genshin Impact, Honkai: Star Rail and
+  Zenless Zone Zero (app key `3e9196a4b9274bd7`, channels 295/296/297, links to
+  `zenless.hoyoverse.com/<lang>/news/<id>`, checked live on 18.12.2026) from
   the content API behind their news pages
   (`sg-public-api-static.hoyoverse.com/content_v2_user/app/<key>/getContentList`), one channel
   per URL. Posts are sorted by date (the API lists pinned posts first), `dtStartTime` is read as
-  UTC+8, the link is the post on the official site, the image the banner from `sExt` (both of its
+  UTC+8, the link is the post on the official site, the image the banner from `sExt` (all three of its
   shapes), and posts are identified by `hoyo:<app key>:<iInfoId>`.
 - AMD drivers as a source (`src/amd.rs`): a product's page on
   `www.amd.com/…/support/downloads/drivers.html/…` (Radeon "AMD Software: Adrenalin Edition",

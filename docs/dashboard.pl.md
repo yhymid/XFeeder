@@ -73,7 +73,9 @@ zmian.
 - Wykresy **posty dziennie** (ostatnie 30 dni) i **posty na kanał** (ostatnie 7 dni).
 - **Ostatnie posty** z linkami do wiadomości na Discordzie oraz **ostatnie problemy**.
 - **Feedy z problemami**: feedy, które zwracają błędy, są blokowane albo odpowiadają
-  wolno.
+  wolno, z tym, co worker z każdym robi: ponawia przy następnym sprawdzeniu, wstrzymuje do
+  danej godziny (po 3 błędach z rzędu przerwa podwaja się, do 6 h) albo wyłącza
+  (`Settings.DisableAfterFailures`).
 - **Buildy Steama (steampics://)**, tylko przy takich źródłach: stan (tryb na żywo +
   SteamCMD, tylko SteamCMD albo błąd), ile gier jest czytanych z konta Steam, gry, dla których
   Steam nie pokazuje depotów (bez buildów i gałęzi), ostatni przebieg SteamCMD i błąd, przerwa
@@ -105,7 +107,9 @@ rzeczywistym odstępem sprawdzania i feedami.
 Otwierana z linku feedu: gdzie feed jest używany, jego rzeczywisty odstęp (także z
 `AdaptivePolling`), stan, czy używana jest przeglądarka (Scrapling) lub solver, ostatnie
 zapisane wpisy i podpowiedzi. **Testuj teraz** pobiera feed raz i pokazuje wpisy tak, jak
-czyta je XFeeder; nic nie wysyła i nic nie zapisuje.
+czyta je XFeeder; nic nie wysyła i nic nie zapisuje. Wstrzymany albo wyłączony feed ma
+**Pobieraj znowu**: worker zdejmuje przerwę albo wyłączenie i pobiera feed od następnego
+sprawdzenia (najpóźniej po 30 s).
 
 ### Posty
 

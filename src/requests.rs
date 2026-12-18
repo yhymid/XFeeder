@@ -24,6 +24,9 @@ pub enum Request {
         feed: String,
         id: String,
     },
+    /// Fetch the feed (`url`) again: clears what
+    /// `Settings.DisableAfterFailures` or the retry pause set.
+    Enable { feed: String },
 }
 
 const MAX_FILE: u64 = 64 * 1024;

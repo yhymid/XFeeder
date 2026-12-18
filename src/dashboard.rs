@@ -2090,23 +2090,43 @@ mod tests {
             &auth,
         )
         .await;
+        call(
+            &server,
+            Method::POST,
+            "/feed/enable",
+            "url=https%3A%2F%2Fa.example%2Ffeed",
+            &auth,
+        )
+        .await;
+        // Not an http(s) URL: nothing queued.
+        call(
+            &server,
+            Method::POST,
+            "/feed/enable",
+            "url=file%3A%2F%2Fx",
+            &auth,
+        )
+        .await;
         let queued: Vec<crate::requests::Request> = crate::requests::pending(&dir.join("requests"))
             .into_iter()
             .map(|(_, r)| r)
             .collect();
-        assert_eq!(
-            queued,
-            [
-                crate::requests::Request::Forget {
-                    bucket: key_now.clone(),
-                    feed: "https://a.example/feed::webhook".into(),
-                    id: "https://a.example/2".into()
-                },
-                crate::requests::Request::Check {
-                    channel: key_now.clone()
-                }
-            ]
-        );
+        // Files queued in the same millisecond sort by their random part.
+        let expected = [
+            crate::requests::Request::Forget {
+                bucket: key_now.clone(),
+                feed: "https://a.example/feed::webhook".into(),
+                id: "https://a.example/2".into(),
+            },
+            crate::requests::Request::Check {
+                channel: key_now.clone(),
+            },
+            crate::requests::Request::Enable {
+                feed: "https://a.example/feed".into(),
+            },
+        ];
+        assert_eq!(queued.len(), expected.len(), "{queued:?}");
+        assert!(expected.iter().all(|r| queued.contains(r)), "{queued:?}");
 
         // Saved clearances: listed without the cookie, forgotten one by one.
         std::fs::write(

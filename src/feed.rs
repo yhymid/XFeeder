@@ -803,6 +803,9 @@ pub struct Health {
     pub scrapling_cooldown_until: u64,
     pub last_failure_at: u64,
     pub last_success_at: u64,
+    /// When `Settings.DisableAfterFailures` disabled the feed (0 = never):
+    /// it is not fetched until it is enabled on the dashboard.
+    pub disabled_at: u64,
 }
 
 fn health_of(state: &Value) -> Health {
@@ -820,7 +823,16 @@ fn health_of(state: &Value) -> Health {
         scrapling_cooldown_until: field("scraplingCooldownUntil"),
         last_failure_at: field("lastFailureAt"),
         last_success_at: field("lastSuccessAt"),
+        disabled_at: field("disabledAt"),
     }
+}
+
+/// `Settings.DisableAfterFailures`: failures in a row after which a feed is
+/// no longer fetched (off when absent or 0).
+pub fn disable_after(root: &Value) -> Option<u64> {
+    crate::js::get(crate::js::get(root, "Settings"), "DisableAfterFailures")
+        .as_u64()
+        .filter(|n| *n > 0)
 }
 
 pub fn poll_delay_ms(streak: u64) -> u64 {
@@ -860,6 +872,7 @@ impl Circuit {
             && health.browser_failures == 0
             && health.next_retry_at == 0
             && health.scrapling_cooldown_until == 0
+            && health.disabled_at == 0
         {
             return Ok(());
         }
@@ -868,6 +881,7 @@ impl Circuit {
             browser_failures: 0,
             next_retry_at: 0,
             scrapling_cooldown_until: 0,
+            disabled_at: 0,
             last_success_at: now_ms(),
             ..health
         };
@@ -879,11 +893,30 @@ impl Circuit {
         Ok(())
     }
 
+    /// Fetched again from the next check on: a disabled feed is enabled, a
+    /// paused one retried. `false` when it was neither.
+    pub async fn enable(state: &StateStore, url: &str) -> Result<bool, UnsafeState> {
+        let health = health_of(&state.feed_state(url));
+        if health.disabled_at == 0 && health.next_retry_at == 0 {
+            return Ok(false);
+        }
+        let updated = Health {
+            consecutive_failures: 0,
+            next_retry_at: 0,
+            disabled_at: 0,
+            ..health
+        };
+        Self::store(state, url, updated).await?;
+        expert("feed.circuit.enabled", json!({ "url": url }));
+        Ok(true)
+    }
+
     async fn failed(
         state: &StateStore,
         url: &str,
         reason: &str,
         scrapling: bool,
+        disable_after: Option<u64>,
     ) -> Result<(), UnsafeState> {
         let health = health_of(&state.feed_state(url));
         let at = now_ms();
@@ -909,15 +942,28 @@ impl Circuit {
         } else {
             0
         };
+        let disabled_now = health.disabled_at == 0 && disable_after.is_some_and(|n| streak >= n);
         let updated = Health {
             consecutive_failures: streak,
             browser_failures,
             next_retry_at: if delay > 0 { at + delay } else { 0 },
             scrapling_cooldown_until: health.scrapling_cooldown_until.max(cooldown),
             last_failure_at: at,
+            disabled_at: if disabled_now { at } else { health.disabled_at },
             ..health
         };
         Self::store(state, url, updated).await?;
+        if disabled_now {
+            crate::warn!(
+                "Feed pipeline",
+                "{} failed {streak} times in a row and is disabled (Settings.DisableAfterFailures); enable it on its page in the dashboard",
+                sanitize_url(url)
+            );
+            expert(
+                "feed.circuit.disabled",
+                json!({ "url": url, "streak": streak }),
+            );
+        }
         if delay > 0 {
             expert(
                 "retry.scheduled",
@@ -954,6 +1000,20 @@ impl Pipeline<'_> {
     pub async fn fetch(&self, url: &str) -> Result<Outcome, Stop> {
         let health = health_of(&self.state.feed_state(url));
         let at = now_ms();
+        let disable_after = disable_after(&self.config.root);
+        // Without the setting a disabled mark is ignored (the old behaviour);
+        // the next success clears it.
+        if disable_after.is_some() && health.disabled_at > 0 {
+            expert(
+                "feed.circuit.suppressed",
+                json!({ "url": url, "status": "Disabled", "disabledAt": health.disabled_at }),
+            );
+            return Ok(Outcome {
+                items: Vec::new(),
+                failure: None,
+                source: None,
+            });
+        }
         let probe = health.consecutive_failures >= FAILURE_THRESHOLD;
         {
             let mut probes = self.circuit.probes.lock().expect("lock");
@@ -982,7 +1042,7 @@ impl Pipeline<'_> {
         outcome.source = discovered;
         match report {
             Some((reason, scrapling)) => {
-                Circuit::failed(self.state, url, &reason, scrapling).await?
+                Circuit::failed(self.state, url, &reason, scrapling, disable_after).await?
             }
             None => Circuit::succeeded(self.state, url).await?,
         }
@@ -1685,6 +1745,105 @@ mod tests {
             "{}",
             seen[1]
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_feed_failing_too_often_is_disabled_until_enabled() {
+        const ONE: &str = r#"<?xml version="1.0"?><rss version="2.0"><channel><title>T</title><item><title>One</title><link>https://example.com/1</link></item></channel></rss>"#;
+        let url = serve(vec![ONE]).await;
+        let dir = std::env::temp_dir().join(format!("xfeeder-disable-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let env = crate::config::Env::new();
+        let on =
+            crate::config::from_value(&json!({ "Settings": { "DisableAfterFailures": 3 } }), &env)
+                .unwrap();
+        let off = crate::config::from_value(&json!({}), &env).unwrap();
+        assert_eq!(disable_after(&on.root), Some(3));
+        assert_eq!(disable_after(&off.root), None);
+        assert_eq!(
+            disable_after(&json!({ "Settings": { "DisableAfterFailures": 0 } })),
+            None
+        );
+        let state = StateStore::open(&dir.join("cache.json"), true).unwrap();
+        let (circuit, cancel) = (Circuit::new(), CancellationToken::new());
+        for _ in 0..2 {
+            Circuit::failed(&state, &url, "HTTP 500", false, Some(3))
+                .await
+                .unwrap();
+        }
+        assert_eq!(health_of(&state.feed_state(&url)).disabled_at, 0);
+        Circuit::failed(&state, &url, "HTTP 500", false, Some(3))
+            .await
+            .unwrap();
+        let health = health_of(&state.feed_state(&url));
+        assert!(health.disabled_at > 0);
+        assert!(health.next_retry_at > 0, "the backoff still runs");
+        // Disabled while the setting is on: not fetched, even with the pause
+        // over.
+        Circuit::store(
+            &state,
+            &url,
+            Health {
+                next_retry_at: 0,
+                ..health
+            },
+        )
+        .await
+        .unwrap();
+        let pipeline = Pipeline {
+            config: &on,
+            state: &state,
+            circuit: &circuit,
+            base: &dir,
+            cancel: &cancel,
+        };
+        let outcome = pipeline.fetch(&url).await.unwrap();
+        assert!(outcome.items.is_empty() && outcome.failure.is_none());
+        assert_eq!(health_of(&state.feed_state(&url)).consecutive_failures, 3);
+        // Enabled from the dashboard: fetched again, and a success clears
+        // the rest.
+        assert!(Circuit::enable(&state, &url).await.unwrap());
+        assert!(!Circuit::enable(&state, &url).await.unwrap());
+        let health = health_of(&state.feed_state(&url));
+        assert_eq!(
+            (
+                health.disabled_at,
+                health.consecutive_failures,
+                health.next_retry_at
+            ),
+            (0, 0, 0)
+        );
+        // Without the setting a mark left behind is ignored (the old way).
+        Circuit::store(
+            &state,
+            &url,
+            Health {
+                disabled_at: 1,
+                consecutive_failures: 1,
+                ..health
+            },
+        )
+        .await
+        .unwrap();
+        let plain = Pipeline {
+            config: &off,
+            state: &state,
+            circuit: &circuit,
+            base: &dir,
+            cancel: &cancel,
+        };
+        let outcome = plain.fetch(&url).await.unwrap();
+        assert_eq!(outcome.items.len(), 1);
+        let health = health_of(&state.feed_state(&url));
+        assert_eq!((health.disabled_at, health.consecutive_failures), (0, 0));
+        // Never disabled without the setting.
+        for _ in 0..5 {
+            Circuit::failed(&state, &url, "HTTP 500", false, None)
+                .await
+                .unwrap();
+        }
+        assert_eq!(health_of(&state.feed_state(&url)).disabled_at, 0);
         std::fs::remove_dir_all(&dir).ok();
     }
 

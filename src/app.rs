@@ -148,8 +148,8 @@ impl App {
         let settings = crate::js::get(&config.root, "Settings");
         let compact = crate::js::get(settings, "CompactHistory") != &json!(false);
         let packed_load = compact && crate::js::get(settings, "PackedLoad") != &json!(false);
-        let state = StateStore::open_with(cache_path, !dry_run, packed_load)
-            .map_err(|e| e.to_string())?;
+        let state =
+            StateStore::open_with(cache_path, !dry_run, packed_load).map_err(|e| e.to_string())?;
         if compact && !packed_load {
             state.pack_history().map_err(|e| e.to_string())?;
         }
@@ -1612,6 +1612,24 @@ async fn apply_requests(
                         crate::requests::done(&path);
                     }
                     Err(error) => crate::error!("Requests", "Cannot forget the entry: {error}"),
+                }
+            }
+            crate::requests::Request::Enable { feed } => {
+                match crate::feed::Circuit::enable(&app.state, &feed).await {
+                    Ok(changed) => {
+                        crate::info!(
+                            "Requests",
+                            "{} {} (dashboard)",
+                            if changed {
+                                "Enabled again:"
+                            } else {
+                                "Already enabled:"
+                            },
+                            sanitize_text(&feed)
+                        );
+                        crate::requests::done(&path);
+                    }
+                    Err(error) => crate::error!("Requests", "Cannot enable the feed: {error}"),
                 }
             }
         }

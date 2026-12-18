@@ -484,6 +484,7 @@ pub(super) async fn handle(server: &Server, req: &Req<'_>) -> Response {
         (false, "/logs") => logs_page(req).await,
         (false, "/feed") => feed_page(server, req),
         (true, "/feed/test") => feed_test(server, req).await,
+        (true, "/feed/enable") => feed_enable(server, req),
         (false, "/posts") => posts_page(server, req),
         (true, "/posts/rerender") => post_rerender(server, req).await,
         (false, "/diagnostics") => diagnostics(server, req),
@@ -925,6 +926,7 @@ fn steam_status_html(server: &Server) -> String {
 }
 
 fn failing_feeds_html(server: &Server) -> String {
+    let disable_after = crate::feed::disable_after(&read_json(&server.paths.config));
     let mut rows = String::new();
     for (url, snapshot) in feed_snapshots(server) {
         let health = &snapshot["health"];
@@ -934,19 +936,35 @@ fn failing_feeds_html(server: &Server) -> String {
         }
         let _ = write!(
             rows,
-            "<tr><td><a href=\"/feed?url={}\">{}</a></td><td class=\"num\">{failures}</td><td>{}</td><td>{}</td></tr>",
+            "<tr><td><a href=\"/feed?url={}\">{}</a></td><td class=\"num\">{failures}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
             esc(&enc(&url)),
             esc(&short_url(&url)),
             esc(&ms_time(health["lastFailureAt"].as_u64().unwrap_or(0))),
             esc(&ms_time(health["lastSuccessAt"].as_u64().unwrap_or(0))),
+            esc(&circuit_state(health, disable_after)),
         );
     }
     if rows.is_empty() {
         return String::new();
     }
     format!(
-        "<section><h2>Feeds with problems</h2><table><thead><tr><th>Feed</th><th>Failures in a row</th><th>Last failure</th><th>Last success</th></tr></thead><tbody>{rows}</tbody></table></section>"
+        "<section><h2>Feeds with problems</h2><table><thead><tr><th>Feed</th><th>Failures in a row</th><th>Last failure</th><th>Last success</th><th>State</th></tr></thead><tbody>{rows}</tbody></table></section>"
     )
+}
+
+/// What the worker does with a failing feed: disabled
+/// (`Settings.DisableAfterFailures`, only while that setting is on), paused
+/// until a time, or retried at its next check.
+fn circuit_state(health: &Value, disable_after: Option<u64>) -> String {
+    let disabled = health["disabledAt"].as_u64().unwrap_or(0);
+    let retry = health["nextRetryAt"].as_u64().unwrap_or(0);
+    if disabled > 0 && disable_after.is_some() {
+        "Disabled".into()
+    } else if retry > chrono::Utc::now().timestamp_millis() as u64 {
+        format!("Paused until {}", ms_time(retry))
+    } else {
+        "Retried at the next check".into()
+    }
 }
 
 fn feed_page(server: &Server, req: &Req) -> Response {
@@ -1041,9 +1059,20 @@ fn feed_page(server: &Server, req: &Req) -> Response {
             )
         },
     );
+    let disable_after = crate::feed::disable_after(&config);
+    let failures = health["consecutiveFailures"].as_u64().unwrap_or(0);
+    let state = if failures > 0 || health["disabledAt"].as_u64().unwrap_or(0) > 0 {
+        circuit_state(health, disable_after)
+    } else {
+        "Fetched at every check".into()
+    };
+    let can_enable = (health["disabledAt"].as_u64().unwrap_or(0) > 0 && disable_after.is_some())
+        || health["nextRetryAt"].as_u64().unwrap_or(0)
+            > chrono::Utc::now().timestamp_millis() as u64;
     let _ = write!(
         body,
         "<h2>State</h2><table><tbody>\
+         <tr><td>Now</td><td>{}{}</td></tr>\
          <tr><td>Failures in a row</td><td>{}</td></tr>\
          <tr><td>Last failure</td><td>{}</td></tr>\
          <tr><td>Last success after a failure</td><td>{}</td></tr>\
@@ -1051,7 +1080,16 @@ fn feed_page(server: &Server, req: &Req) -> Response {
          <tr><td>Saved Cloudflare clearance</td><td>{}</td></tr>\
          <tr><td>ETag / Last-Modified</td><td><code>{}</code> / <code>{}</code></td></tr>\
          </tbody></table>",
-        health["consecutiveFailures"].as_u64().unwrap_or(0),
+        esc(&state),
+        if can_enable {
+            format!(
+                " <form method=\"post\" action=\"/feed/enable\" class=\"inline\">{}<button>Fetch again</button></form>",
+                hidden("url", url)
+            )
+        } else {
+            String::new()
+        },
+        failures,
         esc(&ms_time(health["lastFailureAt"].as_u64().unwrap_or(0))),
         esc(&ms_time(health["lastSuccessAt"].as_u64().unwrap_or(0))),
         esc(browser),
@@ -1116,6 +1154,32 @@ fn entries_table(items: &[Value], limit: usize) -> String {
     }
     out.push_str("</tbody></table>");
     out
+}
+
+/// Ask the worker to fetch a disabled or paused feed again
+/// (`requests::Request::Enable`).
+fn feed_enable(server: &Server, req: &Req) -> Response {
+    let url = req.f("url").trim();
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return redirect("/", "Not an http(s) URL.", true);
+    }
+    let back = format!("/feed?url={}", enc(url));
+    let request = crate::requests::Request::Enable {
+        feed: url.to_string(),
+    };
+    match crate::requests::submit(&requests_dir(server), &request) {
+        Ok(()) if worker_ready(&server.paths.config) => redirect(
+            &back,
+            "Queued: the worker fetches this feed again from its next check.",
+            false,
+        ),
+        Ok(()) => redirect(
+            &back,
+            "Queued, but the worker is not running: it fetches the feed again once it starts.",
+            true,
+        ),
+        Err(e) => redirect(&back, &sanitize_text(&e.to_string()), true),
+    }
 }
 
 static TEST_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

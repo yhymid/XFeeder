@@ -797,6 +797,25 @@ const EXACT: &[(&str, &str)] = &[
     ("All posts →", "Wszystkie posty →"),
     ("Feeds with problems", "Feedy z problemami"),
     ("Failures in a row", "Błędy z rzędu"),
+    ("Disabled", "Wyłączony"),
+    (
+        "Retried at the next check",
+        "Ponowiony przy następnym sprawdzeniu",
+    ),
+    (
+        "Fetched at every check",
+        "Pobierany przy każdym sprawdzeniu",
+    ),
+    ("Fetch again", "Pobieraj znowu"),
+    ("Now", "Teraz"),
+    (
+        "Queued: the worker fetches this feed again from its next check.",
+        "W kolejce: worker pobierze ten feed znowu od następnego sprawdzenia.",
+    ),
+    (
+        "Queued, but the worker is not running: it fetches the feed again once it starts.",
+        "W kolejce, ale worker nie działa: pobierze feed znowu po starcie.",
+    ),
     ("Last failure", "Ostatni błąd"),
     ("Last success", "Ostatni sukces"),
     ("Last success after a failure", "Ostatni sukces po błędzie"),
@@ -936,6 +955,9 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
                 "{} · XFeeder",
                 translate_text(&c[1]).unwrap_or_else(|| c[1].to_string())
             )
+        }),
+        rule(r"^Paused until (.+)$", |c| {
+            format!("Wstrzymany do {}", &c[1])
         }),
         rule(r"^(\d+) s ago$", |c| format!("{} s temu", &c[1])),
         rule(r"^(\d+) min ago$", |c| format!("{} min temu", &c[1])),

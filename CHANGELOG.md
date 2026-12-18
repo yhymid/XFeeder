@@ -6,6 +6,14 @@ section below as its description.
 ## Unreleased
 
 ### Added
+
+- `Settings.DisableAfterFailures` (off unless set): after that many failed checks in a row a
+  feed is disabled and no longer fetched (the existing pause from the 3rd failure, doubling to
+  6 h, keeps running until then); the log says so once. The dashboard shows each failing feed's
+  state (retried at the next check, paused until a time, disabled) and the feed page has
+  **Fetch again**, a request the worker applies on its next tick (`requests::Request::Enable`):
+  it clears the pause and the disabled mark. Without the setting a disabled mark is ignored and
+  the next success clears it. Nothing is removed from `config.json`.
 - Steam free weekends of chosen games: an `IStoreBrowseService/GetItems` URL with the appids to
   watch (example in the configuration docs) gives one post per free weekend, read from the
   item's `free_weekend` (`start_time`, `end_time`, `text`; field names from Steam's own protobuf

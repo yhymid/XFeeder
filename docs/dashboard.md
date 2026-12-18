@@ -71,7 +71,9 @@ as they are.
 - Counters since the worker started: checks, posts, errors, durations.
 - **Posts per day** (last 30 days) and **posts per channel** (last 7 days) charts.
 - **Recent posts** with links to the Discord messages, and **Recent problems**.
-- **Feeds with problems**: feeds that fail, are blocked or answer slowly.
+- **Feeds with problems**: feeds that fail, are blocked or answer slowly, with what the
+  worker does with each: retried at the next check, paused until a time (after 3 failures in
+  a row the wait doubles, up to 6 h), or disabled (`Settings.DisableAfterFailures`).
 - **Steam builds (steampics://)**, only with such sources: the state (live mode + SteamCMD,
   SteamCMD only, or an error), how many games are read with the Steam account, games Steam
   shows no depots for (no builds or branches for them), the last SteamCMD run and error, a
@@ -103,7 +105,9 @@ warning), the real check interval and the feeds.
 Opened from a feed link: where the feed is used, its real interval (also with
 `AdaptivePolling`), health, whether the browser (Scrapling) or a solver is used, the last
 saved entries, and hints. **Test now** downloads the feed once and shows the entries as
-XFeeder reads them; it sends and saves nothing.
+XFeeder reads them; it sends and saves nothing. A paused or disabled feed has **Fetch
+again**: the worker clears the pause or the disabled mark and fetches the feed from its next
+check (at most 30 s).
 
 ### Posts
 

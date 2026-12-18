@@ -1431,34 +1431,47 @@ impl Pipeline<'_> {
         } else {
             None
         };
+        // An own parser that can tell "nothing new" from "not understood"
+        // reads the answer once: its entries go to the parser loop below,
+        // and only an empty result asks whether the source answered at all
+        // (three full reads of a 500 KB page became one).
+        type Answered = fn(&str, &Body) -> bool;
+        let checked: Option<(parsers::Parser, Answered)> = match own {
+            Some("parseHoYoverse") => Some((crate::hoyoverse::parse, |_, b| {
+                crate::hoyoverse::answered(b)
+            })),
+            Some("parseRockstar") => {
+                Some((crate::rockstar::parse, |_, b| crate::rockstar::answered(b)))
+            }
+            Some("parseEpicNews") => Some((crate::epic_news::parse, |_, b| {
+                crate::epic_news::answered(b)
+            })),
+            Some("parseBluesky") => {
+                Some((crate::bluesky::parse, |_, b| crate::bluesky::answered(b)))
+            }
+            Some("parseRuneterra") => Some((crate::runeterra::parse, |_, b| {
+                crate::runeterra::answered(b)
+            })),
+            Some("parseEaNews") => {
+                Some((crate::ea_news::parse, |_, b| crate::ea_news::answered(b)))
+            }
+            Some("parseUbisoftNews") => Some((crate::ubisoft_news::parse, |_, b| {
+                crate::ubisoft_news::answered(b)
+            })),
+            Some("parseFreeGames") => Some((crate::free_games::parse, crate::free_games::answered)),
+            _ => None,
+        };
+        let mut own_items: Option<Vec<Value>> = None;
         let empty_api = empty_api
             // NVIDIA answers 200 with `"Success" : "0"` when nothing matches.
             || (own == Some("parseNvidia") && crate::nvidia::found_nothing(&body))
             || (own == Some("parseUnity") && crate::unity::empty(&body))
-            || (own == Some("parseHoYoverse")
-                && crate::hoyoverse::answered(&body)
-                && crate::hoyoverse::parse(url, &body).is_empty())
-            || (own == Some("parseRockstar")
-                && crate::rockstar::answered(&body)
-                && crate::rockstar::parse(url, &body).is_empty())
-            || (own == Some("parseEpicNews")
-                && crate::epic_news::answered(&body)
-                && crate::epic_news::parse(url, &body).is_empty())
-            || (own == Some("parseBluesky")
-                && crate::bluesky::answered(&body)
-                && crate::bluesky::parse(url, &body).is_empty())
-            || (own == Some("parseRuneterra")
-                && crate::runeterra::answered(&body)
-                && crate::runeterra::parse(url, &body).is_empty())
-            || (own == Some("parseEaNews")
-                && crate::ea_news::answered(&body)
-                && crate::ea_news::parse(url, &body).is_empty())
-            || (own == Some("parseUbisoftNews")
-                && crate::ubisoft_news::answered(&body)
-                && crate::ubisoft_news::parse(url, &body).is_empty())
-            || (own == Some("parseFreeGames")
-                && crate::free_games::answered(url, &body)
-                && crate::free_games::parse(url, &body).is_empty());
+            || checked.is_some_and(|(parse, answered)| {
+                let items = parse(url, &body);
+                let empty = items.is_empty() && answered(url, &body);
+                own_items = Some(items);
+                empty
+            });
         // A GitHub API answer is read by the GitHub parser only: what it does
         // not map (a draft release, `releases/latest`'s assets, an unknown
         // endpoint) must not become entries with API links (F04 M2).
@@ -1472,10 +1485,18 @@ impl Pipeline<'_> {
             .filter(|(name, _)| own.is_some() || !parsers::OWN_ONLY.contains(name))
         {
             expert("feed.parser.begin", json!({ "url": url, "parser": name }));
-            let items = match steam_items.take() {
-                Some(items) if *name == "parseSteamEvents" => items,
-                other => {
-                    steam_items = other;
+            let items = match (steam_items.take(), own_items.take()) {
+                (Some(items), own_read) if *name == "parseSteamEvents" => {
+                    own_items = own_read;
+                    items
+                }
+                (steam_read, Some(items)) if own == Some(*name) => {
+                    steam_items = steam_read;
+                    items
+                }
+                (steam_read, own_read) => {
+                    steam_items = steam_read;
+                    own_items = own_read;
                     parser(&fetch_url, &body)
                 }
             };

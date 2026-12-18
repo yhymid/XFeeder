@@ -209,6 +209,21 @@ section below as its description.
 
 ### Changed
 
+- Own parsers that tell an empty answer from one they do not understand (HoYoverse, Rockstar,
+  Epic news, Bluesky, Legends of Runeterra, EA, Ubisoft, free games) read the answer once:
+  their entries go on to the parser loop, and only an empty result asks whether the source
+  answered at all. Before, the answer was read three times (check, check's parse, parse).
+  Same entries; release build, live pages, `xfeeder preview --bench 7`, parse ms:
+
+  ```text
+  page                           size    before (min/median/max)   after
+  EA SPORTS FC 27 news           509 KB  47 / 48 / 49              15 / 15 / 17
+  Apex Legends game updates      433 KB  36 / 37 / 37              12 / 12 / 13
+  Fall Guys news                 137 KB   6 /  6 /  7               2 /  2 /  2
+  Rainbow Six Siege news         258 KB   1 /  2 /  2               0 /  0 /  0
+  League of Legends (not such)   431 KB  15 / 15 / 17              15 / 15 / 16
+  ```
+
 - `cache.json` is packed while it is read (`Settings.PackedLoad`, on by default with
   `Settings.CompactHistory`; `false` = read the file, then pack, as before): each channel's
   arrays of strings go straight into packed buckets through a serde `DeserializeSeed`, so the

@@ -7,6 +7,12 @@ section below as its description.
 
 ### Added
 
+- Legends of Runeterra news (`src/runeterra.rs`): the article list the news page loads,
+  `https://playruneterra.com/api/articles?locale=en-us&offset=0&limit=10` (the page is a
+  JavaScript app with no data in its HTML; the request was found by loading the page in headless
+  Chrome). Links go to `/<locale><url>/`, or to the external post an article only points to;
+  categories are the category and tags, YouTube videos also `Video`. Live on 19.12.2026:
+  10 entries, parser `parseRuneterra`.
 - Bluesky as a source (`src/bluesky.rs`): the public API's `getAuthorFeed`, `getFeed` and
   `getListFeed` (`https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=…&filter=posts_no_replies`),
   no sign-in. A post's first line is its title; links (facets) are written out, the first image

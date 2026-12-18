@@ -46,6 +46,7 @@ mod rerender;
 mod riot;
 mod rockstar;
 mod rsshub;
+mod runeterra;
 mod scrapling;
 mod sent;
 mod solver;

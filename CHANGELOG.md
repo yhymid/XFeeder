@@ -321,6 +321,15 @@ section below as its description.
   bytes written by the worker (wchar)                              28.95 MB    24.95 MB
   CPU user / system                                                0.76/0.21 s 0.83/0.10 s
   ```
+- Each feed's entries were copied in full on every check for the diagnostics, which only read
+  them (and return at once when diagnostics are off); they are now passed by reference.
+
+  ```
+  worker, 106 corpus feeds every minute, callgrind 300 s side by side    before     after
+  instructions per channel-feed pass (process, 639 passes each)          9,435 K    8,904 K
+  JSON value copies                                                      84,130     55,265
+  malloc calls                                                           5.70 M     5.07 M
+  ```
 
 ### Fixed
 - Undated entries of one feed now get one check time for the whole parse instead of the

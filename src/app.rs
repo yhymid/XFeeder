@@ -618,7 +618,7 @@ impl App {
 
     /// Diagnostics: remember first-fetch times and report feed freshness and
     /// data anomalies (future dates, duplicate or missing identities).
-    fn observe_entries(&self, channel: &Channel, source: &str, identified: &[(String, Value)]) {
+    fn observe_entries(&self, channel: &Channel, source: &str, identified: &[&(String, Value)]) {
         if !crate::diagnostics::enabled() {
             return;
         }
@@ -855,11 +855,11 @@ impl App {
                 json!({ "channel": label, "url": source, "fetched": fetched, "kept": kept }),
             );
         }
-        let shown: Vec<(String, Value)> = identified
+        let shown: Vec<&(String, Value)> = identified
             .iter()
             .zip(&accepted)
             .filter(|(_, a)| **a)
-            .map(|(e, _)| e.clone())
+            .map(|(e, _)| e)
             .collect();
         self.observe_entries(channel, source, &shown);
         let ids = FetchIds { aliases, keep };

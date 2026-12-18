@@ -467,6 +467,13 @@ impl serde::Serialize for RawItems<'_> {
     }
 }
 
+/// The build a saved body key belongs to: version and commit (`None` for a
+/// build without a known commit, whose keys are neither saved nor read).
+fn body_key_build() -> Option<String> {
+    let commit = env!("XFEEDER_GIT_COMMIT");
+    (commit != "unknown").then(|| format!("{}+{commit}", env!("CARGO_PKG_VERSION")))
+}
+
 pub fn feed_state_path(cache_path: &Path) -> PathBuf {
     let stem = cache_path
         .file_stem()
@@ -540,6 +547,7 @@ impl StateStore {
             }
         })?;
         store.migrate_legacy_snapshots()?;
+        store.load_body_keys();
         if persist {
             let channels = store
                 .delivery
@@ -673,6 +681,32 @@ impl StateStore {
     }
 
     /// Whether the feed's snapshot was parsed from the body with this key.
+    /// Body keys saved with the snapshots by this build (`body_key_build`)
+    /// are trusted again after a restart; another build may parse the same
+    /// body differently, so its keys are not.
+    fn load_body_keys(&self) {
+        let Some(build) = body_key_build() else {
+            return;
+        };
+        let keys: Vec<(String, [u8; 20])> = self.feeds.read(|map| {
+            map.get(META_KEY)
+                .and_then(|m| m.get("feedSnapshots"))
+                .and_then(Value::as_object)
+                .into_iter()
+                .flatten()
+                .filter(|(_, snapshot)| snapshot["bodyKeyBuild"].as_str() == Some(build.as_str()))
+                .filter_map(|(url, snapshot)| {
+                    let key = hex::decode(snapshot["bodyKey"].as_str()?).ok()?;
+                    Some((url.clone(), <[u8; 20]>::try_from(key).ok()?))
+                })
+                .collect()
+        });
+        self.body_keys
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .extend(keys);
+    }
+
     pub fn same_body(&self, url: &str, key: &[u8; 20]) -> bool {
         self.body_keys
             .lock()
@@ -681,29 +715,44 @@ impl StateStore {
             == Some(key)
     }
 
-    /// Remember the body key of the snapshot just stored for this feed.
-    pub fn remember_body(&self, url: &str, key: [u8; 20]) {
-        self.body_keys
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(url.to_string(), key);
-    }
-
     /// Store a 200 response snapshot, keeping health metadata.
+    /// `body_key`: the key of the body `items` were parsed from (`None`: not
+    /// known). It is kept with the snapshot (and in memory, `same_body`) only
+    /// when there are items; any other snapshot drops the key it replaces.
     pub async fn set_feed_snapshot(
         &self,
         url: &str,
         etag: &str,
         last_modified: &str,
         items: &[Value],
+        body_key: Option<[u8; 20]>,
     ) -> Result<(), UnsafeState> {
+        let body_key = body_key.filter(|_| !items.is_empty());
+        {
+            let mut keys = self
+                .body_keys
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match body_key {
+                Some(key) => keys.insert(url.to_string(), key),
+                None => keys.remove(url),
+            };
+        }
         let old = self.feed_state(url);
         let mut next = old.as_object().cloned().unwrap_or_default();
         next.insert("etag".into(), json!(etag));
         next.insert("lastModified".into(), json!(last_modified));
+        next.remove("bodyKey");
+        next.remove("bodyKeyBuild");
+        if let (Some(key), Some(build)) = (body_key, body_key_build()) {
+            next.insert("bodyKey".into(), json!(hex::encode(key)));
+            next.insert("bodyKeyBuild".into(), json!(build));
+        }
         let text = serde_json::to_string(items).unwrap_or_else(|_| "[]".into());
         let unchanged = crate::js::to_string_or_empty(&old["etag"]) == etag
             && crate::js::to_string_or_empty(&old["lastModified"]) == last_modified
+            && old.get("bodyKey") == next.get("bodyKey")
+            && old.get("bodyKeyBuild") == next.get("bodyKeyBuild")
             && match old.get("items") {
                 Some(Value::String(old_text)) => *old_text == text,
                 Some(Value::Array(list)) => list.as_slice() == items,
@@ -1020,6 +1069,68 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn body_keys_are_kept_with_their_snapshots() {
+        let dir = temp_dir("bodykeys");
+        let cache = dir.join("cache.json");
+        let store = StateStore::open(&cache, true).unwrap();
+        let items = vec![json!({ "title": "a", "link": "https://f/1" })];
+        let key = [7u8; 20];
+        store
+            .set_feed_snapshot("https://f", "e", "", &items, Some(key))
+            .await
+            .unwrap();
+        store
+            .set_feed_snapshot("https://g", "", "", &items, None)
+            .await
+            .unwrap();
+        store
+            .set_feed_snapshot("https://h", "", "", &[], Some([9u8; 20]))
+            .await
+            .unwrap();
+        assert!(store.same_body("https://f", &key));
+        assert!(!store.same_body("https://g", &key));
+        assert!(
+            !store.same_body("https://h", &[9u8; 20]),
+            "no items, no key"
+        );
+        store.flush().await.unwrap();
+        drop(store);
+        // A build without a known commit neither saves nor reads keys.
+        let Some(build) = body_key_build() else {
+            return;
+        };
+        // After a restart of the same build the key is trusted again.
+        let again = StateStore::open(&cache, true).unwrap();
+        assert!(again.same_body("https://f", &key));
+        assert!(!again.same_body("https://g", &key));
+        let record = again.feed_state("https://f");
+        assert_eq!(record["bodyKey"], json!(hex::encode(key)));
+        assert_eq!(record["bodyKeyBuild"], json!(build));
+        assert!(again.feed_state("https://h").get("bodyKey").is_none());
+        // A snapshot without a key drops the old one, in memory and on disk.
+        again
+            .set_feed_snapshot("https://f", "e2", "", &items, None)
+            .await
+            .unwrap();
+        assert!(!again.same_body("https://f", &key));
+        assert!(again.feed_state("https://f").get("bodyKey").is_none());
+        // The keys of another build are not trusted.
+        again
+            .set_feed_snapshot("https://f", "e", "", &items, Some(key))
+            .await
+            .unwrap();
+        again.flush().await.unwrap();
+        drop(again);
+        let path = feed_state_path(&cache);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains(&build));
+        std::fs::write(&path, text.replace(&build, "0.0.0+0000000")).unwrap();
+        let other = StateStore::open(&cache, true).unwrap();
+        assert!(!other.same_body("https://f", &key));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
     async fn snapshots_are_kept_as_text_and_written_as_before() {
         let dir = temp_dir("rawitems");
         let cache = dir.join("cache.json");
@@ -1049,7 +1160,7 @@ mod tests {
         );
         // A new snapshot: same file as serde_json writes for the array.
         store
-            .set_feed_snapshot("https://g", "e2", "lm", &items[1..])
+            .set_feed_snapshot("https://g", "e2", "lm", &items[1..], None)
             .await
             .unwrap();
         store.flush().await.unwrap();

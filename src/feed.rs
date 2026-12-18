@@ -1000,13 +1000,9 @@ impl Pipeline<'_> {
                     &header(&dl.headers, "etag"),
                     &header(&dl.headers, "last-modified"),
                     items,
+                    dl.body_key,
                 )
                 .await?;
-            if let Some(key) = dl.body_key
-                && !items.is_empty()
-            {
-                self.state.remember_body(url, key);
-            }
         } else if dl.ok && dl.status != Some(304) {
             // Dry runs never persist snapshots.
         }
@@ -1535,10 +1531,17 @@ mod tests {
         let (first, _) = pipeline.fetch_core(&url, false, &mut found).await.unwrap();
         assert_eq!(titles(&first.items), ["One"]);
         // Mark the snapshot: a replay returns the mark, a parse does not.
+        // Saved with the body's key, as `save` does; a snapshot saved
+        // without one drops the key, and the next body is parsed.
         let mut marked = first.items.clone();
         marked[0]["title"] = json!("From the snapshot");
         state
-            .set_feed_snapshot(&url, "", "", &marked)
+            .set_feed_snapshot(&url, "", "", &marked, None)
+            .await
+            .unwrap();
+        assert!(!state.same_body(&url, &body_key(&config, &url, ONE)));
+        state
+            .set_feed_snapshot(&url, "", "", &marked, Some(body_key(&config, &url, ONE)))
             .await
             .unwrap();
         let (second, _) = pipeline.fetch_core(&url, false, &mut found).await.unwrap();

@@ -256,9 +256,21 @@ section below as its description.
   `xfeeder preview --json --payload` over all 106 feeds is byte-identical before and after.
 - A feed that answers 200 with exactly the body its saved entries were parsed from reuses
   those entries, like after a 304, instead of parsing again (`Settings.SkipUnchangedBody`,
-  on by default, `false` = always parse; same config required; memory only, so a restart
-  parses each feed once; never for the free-game APIs, whose entries depend on the time).
-  Two workers on the same 106 local feeds that answer 200 without `ETag`/`Last-Modified`,
+  on by default, `false` = always parse; same config required; never for the free-game APIs,
+  whose entries depend on the time). The body's key is saved with the entries in the feed
+  store (`bodyKey`, `bodyKeyBuild`), so a restart of the same build with the same config
+  reuses them too; after an update or a config change each feed is parsed once. First minute
+  after a restart, 106 feeds with 2,000-id histories, side by side:
+
+  ```
+                                   before      after
+  feeds parsed                     102         0
+  CPU, musl build                  0.88 s      0.45 s
+  CPU, glibc build                 0.52 s      0.22 s
+  peak RSS, glibc / musl           110.6/59.2  87.9/59.2 MB
+  ```
+
+  The skip itself, two workers on the same 106 local feeds that answer 200 without `ETag`/`Last-Modified`,
   5 checks each, 250 s:
 
   ```

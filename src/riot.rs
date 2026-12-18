@@ -41,7 +41,7 @@ pub fn is_page(url: &str) -> bool {
     })
 }
 
-fn next_data(text: &str) -> Option<Value> {
+pub(crate) fn next_data(text: &str) -> Option<Value> {
     static SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"(?s)<script[^>]*\bid="__NEXT_DATA__"[^>]*>(.*?)</script>"#).unwrap()
     });

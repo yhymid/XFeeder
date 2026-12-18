@@ -7,6 +7,10 @@ section below as its description.
 
 ### Added
 
+- Fall Guys news (`src/epic_news.rs`): `https://www.fallguys.com/news?lang=en-US` holds its 20
+  newest posts in `__NEXT_DATA__` (`newsList`: title, path, date and time, card image, author).
+  Live on 19.12.2026: 20 entries, all with an image. Also found: Rocket League's `news.data`
+  answers HTTP 403 to clients that are not a browser, so it needs Scrapling (documented).
 - Legends of Runeterra news (`src/runeterra.rs`): the article list the news page loads,
   `https://playruneterra.com/api/articles?locale=en-us&offset=0&limit=10` (the page is a
   JavaScript app with no data in its HTML; the request was found by loading the page in headless

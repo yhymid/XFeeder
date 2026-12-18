@@ -30,6 +30,13 @@
 //!
 //! A whole answer is 80-200 KB, most of it the site's translations and
 //! redirects; only the route is decoded.
+//!
+//! Fall Guys' news page is a Next.js page instead (checked on 19.12.2026):
+//! `https://www.fallguys.com/news?lang=en-US` holds `newsList` (20 per
+//! page, newest first) in `__NEXT_DATA__`. An item has `id`, `path`
+//! (`/news/<name>`), `activeDate` and a `header` with `title`,
+//! `description`, `dateStr` ("Team Fall Guys / March 10, 2026") and
+//! `image.imageAsset.url`.
 use chrono::NaiveDate;
 use serde_json::{Map, Value, json};
 
@@ -54,8 +61,90 @@ fn site(url: &str) -> Option<(&'static str, &'static str)> {
     .then_some(*site)
 }
 
+const FALL_GUYS: &str = "www.fallguys.com";
+
+fn fall_guys_page(url: &str) -> bool {
+    url::Url::parse(url).ok().is_some_and(|u| {
+        u.scheme() == "https"
+            && u.host_str() == Some(FALL_GUYS)
+            && u.path().trim_end_matches('/') == "/news"
+    })
+}
+
 pub fn is_page(url: &str) -> bool {
-    site(url).is_some()
+    site(url).is_some() || fall_guys_page(url)
+}
+
+fn fall_guys_list(body: &Body) -> Option<Vec<Value>> {
+    let data = crate::riot::next_data(&body.text)?;
+    match path(&data, &["props", "pageProps", "newsList"]) {
+        Value::Array(list) => Some(list.clone()),
+        _ => None,
+    }
+}
+
+/// A Fall Guys image: `imageAsset.url` or `src.url`.
+fn picture(image: &Value) -> Option<&str> {
+    js::trimmed_str(path(image, &["imageAsset", "url"]))
+        .or_else(|| js::trimmed_str(path(image, &["src", "url"])))
+        .filter(|src| src.starts_with("https://"))
+}
+
+fn fall_guys(url: &str, body: &Body) -> Vec<Value> {
+    let Some(list) = fall_guys_list(body) else {
+        return Vec::new();
+    };
+    let language = query(url, "lang").filter(|l| !l.trim().is_empty());
+    let mut news: Vec<(String, Value)> = list
+        .iter()
+        .filter_map(|item| {
+            let id = js::trimmed_str(get(item, "id"))?;
+            let header = get(item, "header");
+            let title = js::trimmed_str(get(header, "title"))
+                .or_else(|| js::trimmed_str(get(item, "contentTitle")))?;
+            let page = js::trimmed_str(get(item, "path")).filter(|p| p.starts_with('/'))?;
+            let link = match &language {
+                Some(language) => format!("https://{FALL_GUYS}{page}?lang={language}"),
+                None => format!("https://{FALL_GUYS}{page}"),
+            };
+            let date = js::trimmed_str(get(item, "activeDate"))
+                .and_then(|d| chrono::DateTime::parse_from_rfc3339(d).ok())
+                .map(|d| {
+                    d.with_timezone(&chrono::Utc)
+                        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
+                        .to_string()
+                });
+            let author = js::trimmed_str(get(header, "dateStr"))
+                .and_then(|s| s.split(" / ").next())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Fall Guys");
+            let about = js::trimmed_str(get(header, "description")).unwrap_or_default();
+            // The card's picture, else the header's.
+            let image = path(item, &["newsLandingConfig", "options"])
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find_map(|option| picture(get(option, "image")))
+                .or_else(|| picture(get(header, "image")));
+            Some((
+                date.clone().unwrap_or_default(),
+                json!({
+                    "title": js::collapse_ws(title).trim(),
+                    "link": link,
+                    "identityKey": format!("fallguys:{id}"),
+                    "contentSnippet": crate::parsers::snippet(about, 500),
+                    "isoDate": date,
+                    "enclosure": image,
+                    "author": author,
+                    "guid": link,
+                    "categories": [],
+                }),
+            ))
+        })
+        .collect();
+    news.sort_by(|a, b| b.0.cmp(&a.0));
+    news.into_iter().map(|(_, entry)| entry).collect()
 }
 
 /// The value at `index` of a turbo-stream array, as plain JSON.
@@ -135,7 +224,7 @@ fn news_data(body: &Body) -> Option<Value> {
 
 /// The page answered with its news list: no news is an empty feed.
 pub fn answered(body: &Body) -> bool {
-    news_data(body).is_some()
+    news_data(body).is_some() || fall_guys_list(body).is_some()
 }
 
 /// "Dec 17, 2026" (Fortnite) or "2026-12-14" (Rocket League) → midnight UTC.
@@ -156,6 +245,9 @@ fn query(url: &str, name: &str) -> Option<String> {
 }
 
 pub fn parse(url: &str, body: &Body) -> Vec<Value> {
+    if fall_guys_page(url) {
+        return fall_guys(url, body);
+    }
     let Some((host, name)) = site(url) else {
         return Vec::new();
     };
@@ -245,6 +337,69 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fall_guys_news_from_the_next_page() {
+        const NEWS: &str = "https://www.fallguys.com/news?lang=en-US";
+        // The page of 19.12.2026 (two items, shortened).
+        let data = json!({ "props": { "pageProps": { "newsList": [
+            { "id": "cmme04vd07qbf07n0wdbzdxap", "contentTitle": "Price Increases",
+              "slug": "price-increases-for-fall-guys-show-bucks-coming-april-8",
+              "path": "/news/price-increases-for-fall-guys-show-bucks-coming-april-8",
+              "activeDate": "2026-03-10T04:00:00+00:00",
+              "header": { "title": "Price Increases for Fall Guys Show-Bucks Coming April 8",
+                "description": "Read the exact changes.", "dateStr": "Team Fall Guys / March 10, 2026",
+                "image": { "imageAsset": { "url": "https://cms-assets.unrealengine.com/ATvR/show-bucks" } } } },
+            { "id": "c2", "contentTitle": "Falloween-2024-update", "path": "/news/falloween-2024-update",
+              "activeDate": "2024-10-04T13:00:00+00:00",
+              "header": { "description": "<p>Stumble, stumble, toil and tumble…</p>" },
+              "newsLandingConfig": { "options": [{ "image": { "src": {
+                "url": "https://cdn2.unrealengine.com/fall-guys-falloween-3840x2160-4ba5d201befb.png" } } }] } }
+        ], "total": 131 } } });
+        let body = Body {
+            text: format!(
+                "<html><script id=\"__NEXT_DATA__\" type=\"application/json\">{data}</script></html>"
+            ),
+            json: None,
+            xml: Default::default(),
+        };
+        assert!(is_page(NEWS) && is_page("https://www.fallguys.com/news/"));
+        assert!(!is_page(
+            "https://www.fallguys.com/news/falloween-2024-update"
+        ));
+        assert!(answered(&body));
+        let items = parse(NEWS, &body);
+        assert_eq!(items.len(), 2);
+        assert_eq!(
+            items[0]["title"],
+            "Price Increases for Fall Guys Show-Bucks Coming April 8"
+        );
+        assert_eq!(
+            items[0]["link"],
+            "https://www.fallguys.com/news/price-increases-for-fall-guys-show-bucks-coming-april-8?lang=en-US"
+        );
+        assert_eq!(
+            items[0]["identityKey"],
+            "fallguys:cmme04vd07qbf07n0wdbzdxap"
+        );
+        assert_eq!(items[0]["isoDate"], "2026-03-10T04:00:00.000Z");
+        assert_eq!(items[0]["author"], "Team Fall Guys");
+        assert_eq!(
+            items[0]["enclosure"],
+            "https://cms-assets.unrealengine.com/ATvR/show-bucks"
+        );
+        // Without a header title, the content title; the text without tags.
+        assert_eq!(items[1]["title"], "Falloween-2024-update");
+        assert_eq!(items[1]["author"], "Fall Guys");
+        assert_eq!(
+            items[1]["contentSnippet"],
+            "Stumble, stumble, toil and tumble…"
+        );
+        assert_eq!(
+            items[1]["enclosure"],
+            "https://cdn2.unrealengine.com/fall-guys-falloween-3840x2160-4ba5d201befb.png"
+        );
+    }
 
     const NEWS: &str = "https://www.fortnite.com/news.data?lang=en-US";
 

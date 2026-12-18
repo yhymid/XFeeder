@@ -7,6 +7,14 @@ section below as its description.
 
 ### Added
 
+- Channel `OgImage` (off by default, also in `ChannelDefaults`): an entry without an image gets
+  the one its article page names for link previews (`og:image:secure_url`, `og:image`,
+  `og:image:url`, `twitter:image`), read from the page's `<head>` only and resolved against the
+  link (`src/og_image.rs`). The link comes from feed content, so the request is limited to public
+  addresses (a test checks that a local address is never connected to); it asks for the first
+  256 KB, waits 8 s at most, and the answer is remembered for 6 hours per link (5,000 links),
+  so one article sent to several channels is fetched once. Not in a dry run.
+
 - `Settings.DisableAfterFailures` (off unless set): after that many failed checks in a row a
   feed is disabled and no longer fetched (the existing pause from the 3rd failure, doubling to
   6 h, keeps running until then); the log says so once. The dashboard shows each failing feed's

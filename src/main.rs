@@ -26,6 +26,7 @@ mod kuro;
 mod md_changelog;
 mod mojang;
 mod nvidia;
+mod og_image;
 mod osu;
 mod overwatch;
 mod parsers;

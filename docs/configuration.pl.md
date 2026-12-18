@@ -397,6 +397,7 @@ pozostałe ustawienia (np. `Webhook`) muszą przyjść z [`ChannelDefaults`](#3-
 | `FirstRunSend` | liczba ≥ 0             | z `Settings.FirstRunSend`, inaczej `0` | Ile najnowszych wpisów wysłać, gdy feed jest widziany pierwszy raz. Pozostałe są tylko oznaczane jako widziane. |
 | `Filters`      | obiekt                 | –         | Filtr wpisów, patrz [2.3](#23-filters-filtrowanie-wpisów). |
 | `Ping`         | ID roli albo obiekt    | –         | Wzmianka roli, osób albo @everyone nad postem na Discordzie, patrz [2.4](#24-ping-wzmianki). |
+| `OgImage`      | `true` / `false`       | `false`   | Wpis bez obrazka dostaje ten, który jego strona artykułu podaje dla podglądów linków (`og:image`, inaczej `twitter:image`). Jedno zapytanie na artykuł (tylko adresy publiczne, pierwsze 256 KB, najwyżej 8 s), zapamiętane na 6 godzin. Także w `ChannelDefaults`. |
 | `Telegram`     | obiekt                 | –         | Ustawienia Telegrama dla tego kanału, patrz [Telegram](#5-telegram). |
 | `Discord`      | obiekt                 | –         | Kanał Discorda jako **źródło** wpisów, patrz [rozdział 6](#6-auth-i-kanał-discorda-jako-źródło). |
 | `AdaptivePolling` | `false` / obiekt     | z `Settings` | Interwał na feed dla tego kanału, patrz [4](#4-settings-ustawienia-ogólne). |

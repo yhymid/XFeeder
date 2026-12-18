@@ -397,6 +397,7 @@ other settings (e.g. `Webhook`) must come from [`ChannelDefaults`](#3-channeldef
 | `FirstRunSend` | number ≥ 0             | from `Settings.FirstRunSend`, else `0` | How many of the newest entries to send when a feed is seen for the first time. The rest are only marked as seen. |
 | `Filters`      | object                 | –         | Entry filter, see [2.3](#23-filters-filtering-entries). |
 | `Ping`         | role ID or object      | –         | Mention a role, users or @everyone above Discord posts, see [2.4](#24-ping-mentions). |
+| `OgImage`      | `true` / `false`       | `false`   | An entry without an image gets the one its article page names for link previews (`og:image`, else `twitter:image`). One request per article (public addresses only, the first 256 KB, 8 s at most), remembered for 6 hours. Also in `ChannelDefaults`. |
 | `Telegram`     | object                 | –         | Telegram settings for this channel, see [Telegram](#5-telegram). |
 | `Discord`      | object                 | –         | A Discord channel as the **source** of entries, see [section 6](#6-auth-and-a-discord-channel-as-a-source). |
 | `AdaptivePolling` | `false` / object    | from `Settings` | Per-feed interval for this channel, see [4](#4-settings-general-settings). |

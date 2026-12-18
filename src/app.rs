@@ -1024,6 +1024,14 @@ impl App {
             pending.into_iter().take(channel.request_send).collect();
         let mut failed = false;
         for (identity, entry) in selected.iter() {
+            // `OgImage`: the article page's preview image for an entry
+            // without one (never in a dry run: nothing is fetched for it).
+            let page_image = if self.dry_run {
+                None
+            } else {
+                crate::og_image::with_page_image(&channel.raw, entry, &self.cancel).await
+            };
+            let entry = page_image.as_ref().unwrap_or(entry);
             let entry = &self.with_working_image(entry).await;
             for target in Self::pending(cache, source, identity, &kinds) {
                 if targets.is_unreachable(target) {

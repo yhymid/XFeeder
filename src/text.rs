@@ -960,22 +960,29 @@ fn escape_plain(part: &str, brackets: bool, out: &mut String) {
 
 /// Markdown a line would start with by accident: `# `, `-# `, `> `, `1. `.
 fn escape_line_start(line: String) -> String {
-    static START: OnceLock<Regex> = OnceLock::new();
-    let start = re(&START, r"^(?:(#{1,3}) |(-#) |(>{1,3}) |(\d{1,4})([.)]) )");
-    let Some(c) = start.captures(&line) else {
-        return line;
+    // `^(?:(#{1,3}) |(-#) |(>{1,3}) |(\d{1,4})([.)]) )` (134 KB compiled)
+    // by hand, with a small regex for the numbered form (Unicode `\d`, as
+    // before; 21 KB).
+    let bytes = line.as_bytes();
+    let run = |mark: u8| bytes.iter().take_while(|&&b| b == mark).count();
+    let end = match bytes.first() {
+        Some(&mark @ (b'#' | b'>')) => {
+            let n = run(mark);
+            (n <= 3 && bytes.get(n) == Some(&b' ')).then(|| (n + 1, format!("\\{} ", &line[..n])))
+        }
+        Some(b'-') => line.starts_with("-# ").then(|| (3, "\\-# ".to_string())),
+        _ if line.starts_with(|c: char| c.is_numeric()) => {
+            static NUMBER: OnceLock<Regex> = OnceLock::new();
+            re(&NUMBER, r"^(\d{1,4})([.)]) ")
+                .captures(&line)
+                .map(|c| (c[0].len(), format!("{}\\{} ", &c[1], &c[2])))
+        }
+        _ => None,
     };
-    let end = c.get(0).map_or(0, |m| m.end());
-    let head = if let Some(h) = c.get(1) {
-        format!("\\{} ", h.as_str())
-    } else if c.get(2).is_some() {
-        "\\-# ".to_string()
-    } else if let Some(q) = c.get(3) {
-        format!("\\{} ", q.as_str())
-    } else {
-        format!("{}\\{} ", &c[4], &c[5])
-    };
-    format!("{head}{}", &line[end..])
+    match end {
+        Some((end, head)) => format!("{head}{}", &line[end..]),
+        None => line,
+    }
 }
 
 fn rich_line(line: &str) -> Option<String> {
@@ -2266,5 +2273,45 @@ pub(crate) mod tests {
         }
         // The generator reaches the rule (not only texts it leaves alone).
         assert!(checked > 1_000, "{checked}");
+    }
+
+    #[test]
+    fn line_starts_are_escaped_as_by_the_old_pattern() {
+        let old = Regex::new(r"^(?:(#{1,3}) |(-#) |(>{1,3}) |(\d{1,4})([.)]) )").unwrap();
+        let old_escape = |line: &str| -> String {
+            let Some(c) = old.captures(line) else {
+                return line.to_string();
+            };
+            let end = c.get(0).map_or(0, |m| m.end());
+            let head = if let Some(h) = c.get(1) {
+                format!("\\{} ", h.as_str())
+            } else if c.get(2).is_some() {
+                "\\-# ".to_string()
+            } else if let Some(q) = c.get(3) {
+                format!("\\{} ", q.as_str())
+            } else {
+                format!("{}\\{} ", &c[4], &c[5])
+            };
+            format!("{head}{}", &line[end..])
+        };
+        let pieces = [
+            "#", "##", "###", "####", "-", "-#", "- #", ">", ">>>", ">>>>", "1", "12", "1234",
+            "12345", "١", "٣٤", "Ⅻ", "½", "٣", " ", ".", ")", "x", "é", "\t",
+        ];
+        let mut seed = 0x5151_2b2b_7777_0001;
+        let mut changed = 0;
+        let seps = [" ", ".", ")", ". ", ") ", "", "  ", ".x"];
+        for i in 0..30_000 {
+            let rest = random_text(&mut seed, &pieces, &[1, 3, 5]);
+            let line = format!(
+                "{}{}{rest}",
+                pieces[i % pieces.len()],
+                seps[(i / pieces.len()) % seps.len()]
+            );
+            let old = old_escape(&line);
+            assert_eq!(old, escape_line_start(line.clone()), "{line:?}");
+            changed += usize::from(old != line);
+        }
+        assert!(changed > 3_000, "{changed}");
     }
 }

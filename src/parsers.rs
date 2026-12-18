@@ -198,24 +198,41 @@ fn tidy_text(text: &str, title: &str, rejoin: bool) -> String {
 /// does not use up the post text.
 fn short_mentions(line: &str) -> String {
     const SHOWN: usize = 12;
-    static MENTION: OnceLock<Regex> = OnceLock::new();
-    let mention = re(&MENTION, r"\[(@(?:[\w.-]|\\_)+)\]\([^)\s]+\)");
-    let names: Vec<&str> = mention
-        .captures_iter(line)
-        .map(|c| c.get(1).map_or("", |m| m.as_str()))
-        .collect();
-    let rest = mention.replace_all(line, "");
-    let only = rest
-        .chars()
-        .all(|c| c.is_whitespace() || matches!(c, ',' | '·' | '•' | '-' | '&'));
-    if names.len() <= SHOWN || !only {
+    // Most lines have no mention link at all.
+    if !line.contains("[@") {
         return line.to_string();
     }
-    format!(
-        "{} … and {} more",
-        names[..SHOWN].join(" "),
-        names.len() - SHOWN
-    )
+    // `\[(@(?:[\w.-]|\\_)+)\]\([^)\s]+\)` compiled to 397 KB (Unicode `\w`
+    // in an unanchored search); links are found with any text and the name
+    // checked on its own (75 KB together). A link whose name does not pass
+    // is no match at its start, as before (see `bounded_matches`).
+    static MENTION: OnceLock<Regex> = OnceLock::new();
+    static NAME: OnceLock<Regex> = OnceLock::new();
+    let mention = re(&MENTION, r"\[@[^\]]+\]\([^)\s]+\)");
+    let name = re(&NAME, r"^@(?:[\w.-]|\\_)+$");
+    let name_of = |link: &str| link[1..link.find(']').unwrap_or(link.len())].to_string();
+    let found: Vec<regex::Match> =
+        crate::text::bounded_matches(mention, line, |link| name.is_match(&name_of(link))).collect();
+    if found.len() <= SHOWN {
+        return line.to_string();
+    }
+    let mut last = 0;
+    let mut only = true;
+    for link in found
+        .iter()
+        .map(|m| (m.start(), m.end()))
+        .chain([(line.len(), line.len())])
+    {
+        only &= line[last..link.0]
+            .chars()
+            .all(|c| c.is_whitespace() || matches!(c, ',' | '·' | '•' | '-' | '&'));
+        last = link.1;
+    }
+    if !only {
+        return line.to_string();
+    }
+    let names: Vec<String> = found[..SHOWN].iter().map(|m| name_of(m.as_str())).collect();
+    format!("{} … and {} more", names.join(" "), found.len() - SHOWN)
 }
 
 /// Commit trailers are noise in a message card (and `Claude-Session` links
@@ -233,8 +250,6 @@ fn without_trailers(text: &str) -> String {
     js::trim(&kept.join("\n")).to_string()
 }
 
-/// Links back to the article ("Czytaj więcej »", "Read more", "The post …
-/// appeared first on …") are already the "Open" button.
 /// "The post <title> appeared first on <site>." as WordPress ends a post:
 /// a title and a site of 1 to 400 characters each, then an optional `.`
 /// and `*` (the line was found with unbounded `.+`).
@@ -260,6 +275,8 @@ fn wordpress_trailer(line: &str) -> bool {
         })
 }
 
+/// Links back to the article ("Czytaj więcej »", "Read more", "The post …
+/// appeared first on …") are already the "Open" button.
 fn without_read_more(text: &str) -> String {
     static TAIL: OnceLock<Regex> = OnceLock::new();
     static POST: OnceLock<Regex> = OnceLock::new();
@@ -1994,6 +2011,68 @@ pub fn is_blocked_page(body: &str, status: u16, headers: &serde_json::Map<String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mention_lists_are_shortened_as_by_the_old_pattern() {
+        let old = Regex::new(r"\[(@(?:[\w.-]|\\_)+)\]\([^)\s]+\)").unwrap();
+        let old_short = |line: &str| -> String {
+            let names: Vec<&str> = old
+                .captures_iter(line)
+                .map(|c| c.get(1).map_or("", |m| m.as_str()))
+                .collect();
+            let rest = old.replace_all(line, "");
+            let only = rest
+                .chars()
+                .all(|c| c.is_whitespace() || matches!(c, ',' | '·' | '•' | '-' | '&'));
+            if names.len() <= 12 || !only {
+                return line.to_string();
+            }
+            format!("{} … and {} more", names[..12].join(" "), names.len() - 12)
+        };
+        let links = [
+            "[@ann](https://x/a)",
+            "[@b-o.b](https://x/b)",
+            "[@c\\_d](https://x/c)",
+            "[@é1](https://x/e)",
+            "[@e\u{301}](https://x/m)",
+            "[@a b](https://x/s)",
+            "[@a\\b](https://x/k)",
+            "[@](https://x/n)",
+            "[@x](https://x/ y)",
+            "[@x](https://x/))",
+            "[@[x](https://x/z)",
+            "[@x]](https://x/q)",
+            "[@٣](https://x/d)",
+            "[@ⅻ](https://x/r)",
+        ];
+        let mut seed: u64 = 0x7777_1234_abcd_0042;
+        let mut next = move || {
+            seed ^= seed >> 12;
+            seed ^= seed << 25;
+            seed ^= seed >> 27;
+            seed.wrapping_mul(0x2545_f491_4f6c_dd1d)
+        };
+        let seps = [" ", ", ", " · ", " & ", "-", "", " x ", "\t"];
+        let mut shortened = 0;
+        for _ in 0..20_000 {
+            // Half the lines only valid links and separators.
+            let clean = next().is_multiple_of(2);
+            let mut line = String::new();
+            for _ in 0..(next() % 24) {
+                let (links, seps) = if clean {
+                    (&links[..4], &seps[..6])
+                } else {
+                    (&links[..], &seps[..])
+                };
+                line.push_str(links[(next() % links.len() as u64) as usize]);
+                line.push_str(seps[(next() % seps.len() as u64) as usize]);
+            }
+            let old = old_short(&line);
+            assert_eq!(old, short_mentions(&line), "{line:?}");
+            shortened += usize::from(old != line);
+        }
+        assert!(shortened > 1_000, "{shortened}");
+    }
 
     #[test]
     fn wordpress_trailers_as_the_bounded_pattern_found_them() {

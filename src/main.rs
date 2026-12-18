@@ -17,6 +17,7 @@ mod free_games;
 mod github_api;
 mod helpcenter;
 mod hoyoverse;
+mod html_list;
 mod http;
 mod js;
 mod kuro;

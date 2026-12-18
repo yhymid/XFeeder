@@ -6,6 +6,11 @@ section below as its description.
 ## Unreleased
 
 ### Added
+- Pages without a feed as lists of cards (`Settings.HtmlLists`): for URLs that start with a
+  configured prefix, CSS selectors pick the cards (`itemSelector`) and in each one the title,
+  link (or the card's own `href`), date (`datetime` or the text), picture and, optionally, the
+  post text. The link is the entry's identity. Only HTML answers to plain downloads; selectors
+  that find nothing leave the page to the other parsers. Off unless configured.
 - Sitemaps as feeds (`parseSitemap`): a `<urlset>` sitemap gives one entry per page (link
   `loc`, date `lastmod`, title from a Google News `news:title` or the page's name, image from
   `image:loc`), the newest 50 by date. For sites without a feed, e.g. xAI's news

@@ -1245,6 +1245,39 @@ impl Pipeline<'_> {
                 ));
             }
         }
+        // `Settings.HtmlLists`: a page without a feed, read as a list of
+        // cards. Selectors that find nothing leave the page to the parsers.
+        if let Some(options) = crate::html_list::options(&self.config.root, url)
+            && scrapling::detect_format(&dl.data) == "html"
+        {
+            let items = crate::html_list::parse(&dl.data, &options);
+            if !items.is_empty() {
+                crate::info!(
+                    "Feed pipeline",
+                    "HTML list: {} entries from {}",
+                    items.len(),
+                    sanitize_url(url)
+                );
+                expert(
+                    "feed.parsed",
+                    json!({ "url": url, "parser": "html-list", "itemCount": items.len(), "durationMs": started.elapsed().as_millis() as u64, "parseMs": parse_started.elapsed().as_millis() as u64 }),
+                );
+                self.save(url, &dl, &items).await?;
+                return Ok((
+                    Outcome {
+                        items,
+                        failure: None,
+                        source: None,
+                    },
+                    None,
+                ));
+            }
+            crate::warn!(
+                "Feed pipeline",
+                "Settings.HtmlLists found no entries on {} (check the selectors)",
+                sanitize_url(url)
+            );
+        }
         if self.cancel.is_cancelled() {
             return Err(Stop::Cancelled);
         }
@@ -1473,6 +1506,51 @@ mod tests {
         // A changed body is parsed.
         let (fourth, _) = pipeline.fetch_core(&url, false, &mut found).await.unwrap();
         assert_eq!(titles(&fourth.items), ["Two"]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn html_lists_read_a_page_as_cards() {
+        const PAGE: &str = r#"<!doctype html><html><body><ul>
+            <li class="post"><a href="/notes/2"><h2>Second</h2></a><time datetime="2026-12-02">2 Dec</time></li>
+            <li class="post"><a href="/notes/1"><h2>First</h2></a><time datetime="2026-12-01">1 Dec</time></li>
+            </ul></body></html>"#;
+        let url = serve(vec![PAGE, PAGE]).await;
+        let dir = std::env::temp_dir().join(format!("xfeeder-lists-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let env = crate::config::Env::new();
+        let config = crate::config::from_value(
+            &json!({ "Settings": { "HtmlLists": { url.clone(): { "itemSelector": "li.post" } } } }),
+            &env,
+        )
+        .unwrap();
+        let other = crate::config::from_value(&json!({}), &env).unwrap();
+        let state = StateStore::open(&dir.join("cache.json"), false).unwrap();
+        let (circuit, cancel) = (Circuit::new(), CancellationToken::new());
+        let pipeline = Pipeline {
+            config: &config,
+            state: &state,
+            circuit: &circuit,
+            base: &dir,
+            cancel: &cancel,
+        };
+        let mut found = None;
+        let (listed, _) = pipeline.fetch_core(&url, false, &mut found).await.unwrap();
+        let items = crate::parsers::finish(&url, listed.items);
+        let links: Vec<&str> = items.iter().map(|i| i["link"].as_str().unwrap()).collect();
+        let base = url.trim_end_matches("/feed.xml");
+        assert_eq!(
+            links,
+            [format!("{base}/notes/2"), format!("{base}/notes/1")]
+        );
+        assert_eq!(items[1]["isoDate"], "2026-12-01T00:00:00.000Z");
+        // Without the setting the page is not a list (no HtmlFallback: nothing).
+        let plain = Pipeline {
+            config: &other,
+            ..pipeline
+        };
+        let (unlisted, _) = plain.fetch_core(&url, false, &mut found).await.unwrap();
+        assert!(unlisted.items.is_empty());
         std::fs::remove_dir_all(&dir).ok();
     }
 

@@ -1344,6 +1344,7 @@ pub fn validate(raw: &Value, env: &Env) -> (Vec<String>, Vec<String>, Vec<Issue>
     let mut warnings = unsupported_sections(&resolved, &channels);
     warnings.extend(validate_channels(&channels));
     warnings.extend(crate::http::profile_problems(&resolved));
+    warnings.extend(crate::html_list::problems(&resolved));
     let clean = |list: Vec<String>| {
         list.iter()
             .map(|text| crate::diag::sanitize_text(text))

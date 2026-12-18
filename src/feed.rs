@@ -1134,6 +1134,23 @@ impl Pipeline<'_> {
                 report,
             ));
         }
+        // `rsshub://<route>`: fetched from Settings.RssHub, known everywhere
+        // else by its own address.
+        let fetch_url = match crate::rsshub::expand(&self.config.root, url) {
+            Some(Ok(expanded)) => expanded,
+            Some(Err(problem)) => {
+                rsshub_problem(url, &problem);
+                return Ok((
+                    Outcome {
+                        items: Vec::new(),
+                        failure: Some(problem),
+                        source: None,
+                    },
+                    Some(("RSSHUB_NOT_SET".to_string(), false)),
+                ));
+            }
+            None => url.to_string(),
+        };
         let started = Instant::now();
         let validator = self.state.validator(url);
         expert(
@@ -1146,13 +1163,13 @@ impl Pipeline<'_> {
             cancel: self.cancel,
         };
         let mut dl = ctx
-            .download(url, validator.as_ref(), allow_scrapling)
+            .download(&fetch_url, validator.as_ref(), allow_scrapling)
             .await?;
         // A web page instead of a feed: follow the feed it advertises.
         if dl.ok
             && !dl.not_modified
             && !looks_like_feed(&dl.data)
-            && let Some(found) = parsers::discover_feed(url, &dl.data)
+            && let Some(found) = parsers::discover_feed(&fetch_url, &dl.data)
         {
             // The address comes from the page, not the config: public
             // addresses only, and no browser or solver fetching it for us.
@@ -1439,7 +1456,7 @@ impl Pipeline<'_> {
                 Some(items) if *name == "parseSteamEvents" => items,
                 other => {
                     steam_items = other;
-                    parser(url, &body)
+                    parser(&fetch_url, &body)
                 }
             };
             if !items.is_empty() {
@@ -1515,6 +1532,20 @@ impl Pipeline<'_> {
             },
             None,
         ))
+    }
+}
+
+/// An `rsshub://` feed that cannot be fetched (no `Settings.RssHub`, no
+/// route): said once per feed.
+fn rsshub_problem(url: &str, problem: &str) {
+    static TOLD: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+        std::sync::LazyLock::new(Default::default);
+    if TOLD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(url.to_string())
+    {
+        crate::warn!("Feed pipeline", "{}: {problem}", sanitize_url(url));
     }
 }
 
@@ -1745,6 +1776,45 @@ mod tests {
             "{}",
             seen[1]
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn an_rsshub_route_is_read_from_the_instance_and_kept_under_its_name() {
+        const ONE: &str = r#"<?xml version="1.0"?><rss version="2.0"><channel><title>T</title><item><title>One</title><link>https://example.com/1</link></item></channel></rss>"#;
+        let served = serve(vec![ONE]).await;
+        let instance = served.trim_end_matches("/feed.xml").to_string();
+        let dir = std::env::temp_dir().join(format!("xfeeder-rsshub-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let env = crate::config::Env::new();
+        let config =
+            crate::config::from_value(&json!({ "Settings": { "RssHub": instance } }), &env)
+                .unwrap();
+        let state = StateStore::open(&dir.join("cache.json"), true).unwrap();
+        let (circuit, cancel) = (Circuit::new(), CancellationToken::new());
+        let pipeline = Pipeline {
+            config: &config,
+            state: &state,
+            circuit: &circuit,
+            base: &dir,
+            cancel: &cancel,
+        };
+        let feed = "rsshub://feed.xml";
+        let outcome = pipeline.fetch(feed).await.unwrap();
+        assert_eq!(outcome.items.len(), 1);
+        assert_eq!(outcome.items[0]["title"], "One");
+        assert_eq!(state.feed_items(feed).len(), 1, "saved under rsshub://");
+        // No instance: a failure that says why, nothing fetched.
+        let none = crate::config::from_value(&json!({}), &env).unwrap();
+        let without = Pipeline {
+            config: &none,
+            state: &state,
+            circuit: &circuit,
+            base: &dir,
+            cancel: &cancel,
+        };
+        let outcome = without.fetch("rsshub://github/trending").await.unwrap();
+        assert!(outcome.failure.unwrap().contains("Settings.RssHub"));
         std::fs::remove_dir_all(&dir).ok();
     }
 

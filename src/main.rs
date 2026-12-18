@@ -43,6 +43,7 @@ mod requests;
 mod rerender;
 mod riot;
 mod rockstar;
+mod rsshub;
 mod scrapling;
 mod sent;
 mod solver;

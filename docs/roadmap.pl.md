@@ -29,6 +29,7 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 
 | Funkcja | Skąd pomysł | Uwagi |
 |---|---|---|
+| `rsshub://ścieżka` z własną instancją (`Settings.RssHub`) | RSSHub, RSSWorker | Bez domyślnej instancji; feed zachowuje adres `rsshub://`. |
 | Przekaźnik obrazków blokujących hotlinki (`Settings.ImageProxy`) | rsstt-img-relay | Domyślnie wyłączone; prefiks z `{url}` albo bez, opcjonalne hosty, także na kanał. |
 | `og:image` dla wpisów bez obrazka (`OgImage` kanału) | FeedCord `ImageParserService` | Domyślnie wyłączone; tylko adresy publiczne, pierwsze 256 KB strony, zapamiętane 6 h. |
 | Wyłączanie feedu po N błędach z rzędu (`Settings.DisableAfterFailures`) | rss-to-telegram-worker (10 błędów), FeedCord `EnableAutoRemove` | Domyślnie wyłączone. Dashboard pokazuje stan i ma **Pobieraj znowu**; nic nie jest usuwane z `config.json`. |
@@ -47,7 +48,6 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 | Pełna treść (pobranie artykułu) | morss, rss-proxy | Lepsze fragmenty i obrazki dla feedów z samymi tytułami. Średni; jedno zapytanie na wpis. |
 | Klient HTTP podszywający się pod TLS przeglądarki | curl-impersonate-rs, warpsock, cuimp | Tylko jeśli `Solver`/Scrapling nie wystarczą; dodaje natywne zależności. |
 | Import/eksport OPML w dashboardzie | rss-to-telegram-worker, FreshRSS | Hurtowe dodawanie feedów (np. z plenaryapp/awesome-rss-feeds). Średni (interfejs dashboardu). |
-| Skrót `rsshub://ścieżka` z konfigurowalną instancją | RSSHub, RSSWorker | Wygoda dla stron bez feedów. Mały. |
 | Reddit jako źródło (OAuth, `.json`) | discord-feed-bot | RSS Reddita ma limity dla anonimowych klientów. Średni. |
 | Osie czasu Mastodona/Misskey | cf-fedi-timeline-rss-worker | Publiczne konta Mastodona mają już `/@user.rss`; API potrzebne tylko dla osi domowych. Niski priorytet. |
 

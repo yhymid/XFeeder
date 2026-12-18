@@ -73,7 +73,10 @@ fn parse_args(args: Vec<String>) -> Result<Args, String> {
             "--profile" => out.urls.extend(profile_urls(&value("--profile")?)?),
             "--json" => out.json = true,
             "--payload" => out.payload = true,
-            url if url.starts_with("http://") || url.starts_with("https://") => {
+            url if url.starts_with("http://")
+                || url.starts_with("https://")
+                || crate::rsshub::is_url(url) =>
+            {
                 out.urls.push(url.to_string());
             }
             other => return Err(format!("Unknown argument: {other}")),

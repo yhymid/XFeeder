@@ -969,7 +969,7 @@ fn circuit_state(health: &Value, disable_after: Option<u64>) -> String {
 
 fn feed_page(server: &Server, req: &Req) -> Response {
     let url = req.q("url").trim();
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
+    if !(url.starts_with("https://") || url.starts_with("http://") || crate::rsshub::is_url(url)) {
         return page(
             req,
             StatusCode::NOT_FOUND,
@@ -1160,7 +1160,7 @@ fn entries_table(items: &[Value], limit: usize) -> String {
 /// (`requests::Request::Enable`).
 fn feed_enable(server: &Server, req: &Req) -> Response {
     let url = req.f("url").trim();
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
+    if !(url.starts_with("https://") || url.starts_with("http://") || crate::rsshub::is_url(url)) {
         return redirect("/", "Not an http(s) URL.", true);
     }
     let back = format!("/feed?url={}", enc(url));
@@ -1188,7 +1188,7 @@ static TEST_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 async fn feed_test(server: &Server, req: &Req<'_>) -> Response {
     use std::sync::atomic::Ordering;
     let url = req.f("url").trim().to_string();
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
+    if !(url.starts_with("https://") || url.starts_with("http://") || crate::rsshub::is_url(&url)) {
         return redirect("/channels", "Not an http(s) URL.", true);
     }
     let back = format!("/feed?url={}", enc(&url));
@@ -3049,8 +3049,11 @@ impl ChannelForm {
             if !url.starts_with("http://")
                 && !url.starts_with("https://")
                 && !crate::steam_pics::is_url(url)
+                && !crate::rsshub::is_url(url)
             {
-                return Err(format!("Not an http(s) or steampics:// URL: {url}"));
+                return Err(format!(
+                    "Not an http(s), steampics:// or rsshub:// URL: {url}"
+                ));
             }
         }
         let number = |label: &str, text: &str| -> Result<Option<Value>, String> {

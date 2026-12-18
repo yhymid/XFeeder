@@ -29,6 +29,7 @@ rejected, so the review does not have to be repeated.
 
 | Feature | Source of the idea | Notes |
 |---|---|---|
+| `rsshub://route` with your instance (`Settings.RssHub`) | RSSHub, RSSWorker | No default instance; the feed keeps its `rsshub://` address. |
 | Image relay for hotlink-protected images (`Settings.ImageProxy`) | rsstt-img-relay | Off by default; a prefix with or without `{url}`, optional hosts, per channel too. |
 | `og:image` for entries without an image (channel `OgImage`) | FeedCord `ImageParserService` | Off by default; public addresses only, the first 256 KB of the page, remembered 6 h. |
 | Disable a feed after N failures in a row (`Settings.DisableAfterFailures`) | rss-to-telegram-worker (10 failures), FeedCord `EnableAutoRemove` | Off by default. The dashboard shows the state and has **Fetch again**; nothing is removed from `config.json`. |
@@ -47,7 +48,6 @@ rejected, so the review does not have to be repeated.
 | Full-text content (fetch the article) | morss, rss-proxy | Better snippets and images for feeds with only titles. Medium; one request per entry. |
 | TLS-impersonating HTTP client | curl-impersonate-rs, warpsock, cuimp | Only if `Solver`/Scrapling are not enough; adds native dependencies. |
 | OPML import/export in the dashboard | rss-to-telegram-worker, FreshRSS | Bulk add feeds (e.g. from plenaryapp/awesome-rss-feeds). Medium (dashboard UI). |
-| `rsshub://route` shorthand with a configurable instance | RSSHub, RSSWorker | Convenience for sites without feeds. Small. |
 | Reddit as a source (OAuth, `.json`) | discord-feed-bot | Reddit RSS is rate-limited for anonymous clients. Medium. |
 | Mastodon/Misskey timelines | cf-fedi-timeline-rss-worker | Public Mastodon accounts already have `/@user.rss`; only home timelines need the API. Low priority. |
 

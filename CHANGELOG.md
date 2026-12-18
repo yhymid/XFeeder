@@ -7,6 +7,13 @@ section below as its description.
 
 ### Added
 
+- `rsshub://<route>` feed URLs (`src/rsshub.rs`), fetched from `Settings.RssHub` (your RSSHub
+  instance, an http(s) address without a query): only the download and the parsers see
+  `<RssHub>/<route>`; history, snapshot, dashboard and logs keep the `rsshub://` address, so a
+  new instance posts nothing again. No default instance (rsshub.app answered the cloud browser
+  with a Cloudflare challenge on 18.12.2026); without one the feed fails with that reason,
+  said once. Accepted in `config.json`, the channel form, the feed page and `xfeeder preview`.
+
 - `Settings.ImageProxy` (off unless set): a post's image goes through a relay, for sites whose
   images Discord or Telegram cannot load. A prefix with `{url}` gets the image address
   percent-encoded there (images.weserv.nl), one without has it appended as it is

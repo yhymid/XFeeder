@@ -204,9 +204,9 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | Palworld | [games/steam.md](games/steam.md) | Steam 1623730 | ✅ events JSON / RSS |
 | Paralives | [games/steam.md](games/steam.md) | Steam 1118520 | ✅ events JSON / RSS |
 | Path of Exile | [games/steam.md](games/steam.md) | Steam 238960 | ✅ events JSON / RSS |
-| Path of Exile | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
+| Path of Exile | [games/publishers.md](games/publishers.md) | publisher | 🔧 `Settings.HtmlLists` (Beta b4f8339) can read the forum list; selectors not checked on a live answer yet |
 | Path of Exile 2 | [games/steam.md](games/steam.md) | Steam 2694490 | ✅ events JSON / RSS |
-| Path of Exile 2 | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
+| Path of Exile 2 | [games/publishers.md](games/publishers.md) | publisher | 🔧 `Settings.HtmlLists` (Beta b4f8339) can read the forum list (`/forum/view-forum/2212`, still current 18.12); selectors not checked on a live answer yet |
 | PAYDAY 3 | [games/steam.md](games/steam.md) | Steam 1272080 | ✅ events JSON / RSS |
 | PEAK | [games/steam.md](games/steam.md) | Steam 3527290 | ✅ events JSON / RSS |
 | Phantom Blade Zero | [games/steam.md](games/steam.md) | Steam 4115450 | ✅ events JSON / RSS |
@@ -310,7 +310,7 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | World of Warships | [games/publishers.md](games/publishers.md) | publisher | ✅ RSS/Atom |
 | Wuthering Waves | [games/steam.md](games/steam.md) | Steam 3513350 | ✅ events JSON / RSS |
 | Wuthering Waves | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `kuro.rs` (Beta 8a76739) |
-| Xbox PC Game Pass | [free-stuff.md](free-stuff.md) | free games | 🔧 adapter needed |
+| Xbox PC Game Pass | [free-stuff.md](free-stuff.md) | free games | ✅ adapter `gamepass.rs` (Beta 605482f): lists Recently added, Coming to Game Pass, Leaving soon, EA Play Games (checked 18.12) |
 | YouTube channels (4) | [tracked.md](tracked.md) | news / video | ✅ Atom |
 | Yu-Gi-Oh! Master Duel | [games/steam.md](games/steam.md) | Steam 1449850 | ✅ events JSON / RSS |
 | Zenless Zone Zero | [games/steam.md](games/steam.md) | Steam 4162040 | ✅ events JSON / RSS |

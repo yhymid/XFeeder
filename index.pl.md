@@ -204,9 +204,9 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | Palworld | [games/steam.pl.md](games/steam.pl.md) | Steam 1623730 | ✅ JSON wydarzeń / RSS |
 | Paralives | [games/steam.pl.md](games/steam.pl.md) | Steam 1118520 | ✅ JSON wydarzeń / RSS |
 | Path of Exile | [games/steam.pl.md](games/steam.pl.md) | Steam 238960 | ✅ JSON wydarzeń / RSS |
-| Path of Exile | [games/publishers.pl.md](games/publishers.pl.md) | publisher | 🔧 potrzebny adapter |
+| Path of Exile | [games/publishers.pl.md](games/publishers.pl.md) | publisher | 🔧 `Settings.HtmlLists` (Beta b4f8339) może czytać listę z forum; selektory jeszcze niesprawdzone na żywej odpowiedzi |
 | Path of Exile 2 | [games/steam.pl.md](games/steam.pl.md) | Steam 2694490 | ✅ JSON wydarzeń / RSS |
-| Path of Exile 2 | [games/publishers.pl.md](games/publishers.pl.md) | publisher | 🔧 potrzebny adapter |
+| Path of Exile 2 | [games/publishers.pl.md](games/publishers.pl.md) | publisher | 🔧 `Settings.HtmlLists` (Beta b4f8339) może czytać listę z forum (`/forum/view-forum/2212`, aktualne 18.12); selektory jeszcze niesprawdzone na żywej odpowiedzi |
 | PAYDAY 3 | [games/steam.pl.md](games/steam.pl.md) | Steam 1272080 | ✅ JSON wydarzeń / RSS |
 | PEAK | [games/steam.pl.md](games/steam.pl.md) | Steam 3527290 | ✅ JSON wydarzeń / RSS |
 | Phantom Blade Zero | [games/steam.pl.md](games/steam.pl.md) | Steam 4115450 | ✅ JSON wydarzeń / RSS |
@@ -310,7 +310,7 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | World of Warships | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ RSS/Atom |
 | Wuthering Waves | [games/steam.pl.md](games/steam.pl.md) | Steam 3513350 | ✅ JSON wydarzeń / RSS |
 | Wuthering Waves | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ adapter `kuro.rs` (Beta 8a76739) |
-| Xbox PC Game Pass | [free-stuff.pl.md](free-stuff.pl.md) | free games | 🔧 potrzebny adapter |
+| Xbox PC Game Pass | [free-stuff.pl.md](free-stuff.pl.md) | free games | ✅ adapter `gamepass.rs` (Beta 605482f): listy Recently added, Coming to Game Pass, Leaving soon, EA Play Games (sprawdzone 18.12) |
 | YouTube channels (4) | [tracked.pl.md](tracked.pl.md) | news / video | ✅ Atom |
 | Yu-Gi-Oh! Master Duel | [games/steam.pl.md](games/steam.pl.md) | Steam 1449850 | ✅ JSON wydarzeń / RSS |
 | Zenless Zone Zero | [games/steam.pl.md](games/steam.pl.md) | Steam 4162040 | ✅ JSON wydarzeń / RSS |

@@ -21,6 +21,89 @@ pub const ACCEPT_AUTO: &str =
     "application/rss+xml,application/atom+xml,application/xml,application/json;q=0.9,*/*;q=0.8";
 const RETRYABLE: [u16; 7] = [408, 425, 429, 500, 502, 503, 504];
 
+/// Headers `Settings.RequestHeaders` may set: what a public read needs (a
+/// site that wants a feed reader's or a bot's User-Agent, JSON instead of
+/// HTML), never cookies or credentials.
+const PROFILE_HEADERS: [&str; 3] = ["user-agent", "accept", "accept-language"];
+
+/// The request profile of a URL: `Settings.RequestHeaders` maps a URL prefix
+/// to headers, e.g. `{ "https://osu.ppy.sh/home/changelog": { "Accept":
+/// "application/json" } }`. The longest matching prefix wins; names other
+/// than User-Agent, Accept and Accept-Language, and values that are empty,
+/// longer than 512 characters or hold a line break, are left out (and
+/// reported by [`profile_problems`]). Lower-cased names.
+pub fn profile_headers(root: &Value, url: &str) -> Vec<(String, String)> {
+    let Some(profiles) = root
+        .get("Settings")
+        .and_then(|s| s.get("RequestHeaders"))
+        .and_then(Value::as_object)
+    else {
+        return Vec::new();
+    };
+    let Some((_, headers)) = profiles
+        .iter()
+        .filter(|(prefix, _)| !prefix.is_empty() && url.starts_with(prefix.as_str()))
+        .max_by_key(|(prefix, _)| prefix.len())
+    else {
+        return Vec::new();
+    };
+    headers
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, value)| {
+            let name = name.trim().to_ascii_lowercase();
+            let value = value.as_str()?.trim();
+            (PROFILE_HEADERS.contains(&name.as_str()) && profile_value_ok(value))
+                .then(|| (name, value.to_string()))
+        })
+        .collect()
+}
+
+fn profile_value_ok(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 512 && !value.contains(['\r', '\n', '\0'])
+}
+
+/// Config warnings for `Settings.RequestHeaders` (names only: a value is
+/// never echoed).
+pub fn profile_problems(root: &Value) -> Vec<String> {
+    let Some(raw) = root.get("Settings").and_then(|s| s.get("RequestHeaders")) else {
+        return Vec::new();
+    };
+    let Some(profiles) = raw.as_object() else {
+        return vec!["Settings.RequestHeaders must be an object of URL prefixes.".into()];
+    };
+    let mut problems = Vec::new();
+    for (prefix, headers) in profiles {
+        let label = sanitize_url(prefix);
+        if !(prefix.starts_with("https://") || prefix.starts_with("http://")) {
+            problems.push(format!(
+                "Settings.RequestHeaders: \"{label}\" is not an http(s) URL prefix."
+            ));
+        }
+        let Some(headers) = headers.as_object() else {
+            problems.push(format!(
+                "Settings.RequestHeaders[\"{label}\"] must be an object of headers."
+            ));
+            continue;
+        };
+        for (name, value) in headers {
+            let lower = name.trim().to_ascii_lowercase();
+            if !PROFILE_HEADERS.contains(&lower.as_str()) {
+                problems.push(format!(
+                    "Settings.RequestHeaders[\"{label}\"]: \"{}\" is ignored (only User-Agent, Accept and Accept-Language).",
+                    sanitize_text(name)
+                ));
+            } else if !value.as_str().is_some_and(|v| profile_value_ok(v.trim())) {
+                problems.push(format!(
+                    "Settings.RequestHeaders[\"{label}\"]: {name} must be a text of 1-512 characters on one line."
+                ));
+            }
+        }
+    }
+    problems
+}
+
 #[derive(Clone, Debug)]
 pub struct Response {
     pub status: u16,
@@ -958,6 +1041,41 @@ async fn post_inner(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn request_profiles_by_longest_prefix() {
+        let root = serde_json::json!({ "Settings": { "RequestHeaders": {
+            "https://osu.ppy.sh/": { "User-Agent": "XFeeder" },
+            "https://osu.ppy.sh/home/changelog": { "Accept": "application/json", "Cookie": "x=1",
+                "accept-language": "en", "User-Agent": "bad\r\nX-Injected: 1" },
+            "": { "Accept": "text/html" }
+        } } });
+        let mut changelog =
+            profile_headers(&root, "https://osu.ppy.sh/home/changelog?stream=lazer");
+        changelog.sort();
+        assert_eq!(
+            changelog,
+            [
+                ("accept".to_string(), "application/json".to_string()),
+                ("accept-language".to_string(), "en".to_string())
+            ]
+        );
+        assert_eq!(
+            profile_headers(&root, "https://osu.ppy.sh/home/news"),
+            [("user-agent".to_string(), "XFeeder".to_string())]
+        );
+        assert!(profile_headers(&root, "https://example.com/feed").is_empty());
+        assert!(profile_headers(&serde_json::json!({}), "https://osu.ppy.sh/").is_empty());
+        let problems = profile_problems(&root);
+        assert_eq!(problems.len(), 3, "{problems:?}");
+        assert!(problems.iter().any(|p| p.contains("\"Cookie\" is ignored")));
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.contains("User-Agent must be a text"))
+        );
+        assert!(problems.iter().all(|p| !p.contains("X-Injected")));
+    }
+
     use super::*;
 
     #[tokio::test]

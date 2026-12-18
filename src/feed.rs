@@ -639,6 +639,14 @@ impl Ctx<'_> {
             return Ok(result);
         }
         let mut headers = vec![("accept".to_string(), accept_auto())];
+        // `Settings.RequestHeaders`: this URL's User-Agent / Accept.
+        for (name, value) in http::profile_headers(&self.config.root, url) {
+            if name == "accept" {
+                headers[0].1 = value;
+            } else {
+                headers.push((name, value));
+            }
+        }
         if let Some((etag, modified)) = validator {
             if !etag.is_empty() {
                 headers.push(("if-none-match".into(), etag.clone()));
@@ -1453,6 +1461,80 @@ mod tests {
         // A changed body is parsed.
         let (fourth, _) = pipeline.fetch_core(&url, false, &mut found).await.unwrap();
         assert_eq!(titles(&fourth.items), ["Two"]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_request_profile_sets_the_user_agent_and_accept() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        const FEED: &str = r#"<?xml version="1.0"?><rss version="2.0"><channel><title>T</title><item><title>One</title><link>https://example.com/1</link></item></channel></rss>"#;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let log = seen.clone();
+        tokio::spawn(async move {
+            for _ in 0..2 {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = vec![0u8; 8192];
+                let n = socket.read(&mut request).await.unwrap_or(0);
+                log.lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&request[..n]).to_ascii_lowercase());
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/rss+xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{FEED}",
+                    FEED.len()
+                );
+                let _ = socket.write_all(reply.as_bytes()).await;
+            }
+        });
+        let profiled = format!("http://{addr}/osu/changelog");
+        let plain = format!("http://{addr}/other.xml");
+        let dir = std::env::temp_dir().join(format!("xfeeder-profile-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let env = crate::config::Env::new();
+        let config = crate::config::from_value(
+            &json!({ "Settings": { "RequestHeaders": { format!("http://{addr}/osu/"):
+                { "User-Agent": "XFeeder-Test/1.0", "Accept": "application/json" } } } }),
+            &env,
+        )
+        .unwrap();
+        let state = StateStore::open(&dir.join("cache.json"), false).unwrap();
+        let (circuit, cancel) = (Circuit::new(), CancellationToken::new());
+        let pipeline = Pipeline {
+            config: &config,
+            state: &state,
+            circuit: &circuit,
+            base: &dir,
+            cancel: &cancel,
+        };
+        let mut found = None;
+        pipeline
+            .fetch_core(&profiled, false, &mut found)
+            .await
+            .unwrap();
+        pipeline
+            .fetch_core(&plain, false, &mut found)
+            .await
+            .unwrap();
+        let seen = seen.lock().unwrap().clone();
+        assert_eq!(seen.len(), 2);
+        assert!(
+            seen[0].contains("user-agent: xfeeder-test/1.0"),
+            "{}",
+            seen[0]
+        );
+        assert!(
+            seen[0].contains("accept: application/json\r\n"),
+            "{}",
+            seen[0]
+        );
+        // Another URL keeps the defaults.
+        assert!(seen[1].contains("user-agent: mozilla/5.0"), "{}", seen[1]);
+        assert!(
+            seen[1].contains("accept: application/rss+xml"),
+            "{}",
+            seen[1]
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 

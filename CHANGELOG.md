@@ -6,6 +6,12 @@ section below as its description.
 ## Unreleased
 
 ### Added
+- `Settings.RequestHeaders`: per-URL request headers, by URL prefix (the longest match wins):
+  `User-Agent`, `Accept` and `Accept-Language` only, for sites that answer differently than to
+  XFeeder's browser User-Agent and RSS-first Accept (osu!'s changelog gives JSON only for
+  `Accept: application/json`; some sites refuse a browser User-Agent). Other names (cookies,
+  credentials), empty values and values with line breaks are ignored with a config warning that
+  never shows a value. Plain downloads only; without the setting nothing changes.
 - Unity editor releases as a source (`src/unity.rs`):
   `services.api.unity.com/unity/editor/release/v1/releases?…&stream=<LTS|SUPPORTED|BETA|ALPHA|TECH>`
   (the archive page needs JavaScript). One entry per version (`unity:<version>`), linked to

@@ -183,11 +183,25 @@ pub fn absolute_hrefs<'a>(html: &'a str, base: &Url) -> std::borrow::Cow<'a, str
 /// lines made only of direction marks. A zero-width joiner stays between two
 /// non-ASCII characters (🧑‍🎨, 🐈‍⬛ were split into two emoji) and a
 /// non-joiner between two letters (Persian).
+/// Whether `text` has U+200B–U+200F, U+202A–U+202E, U+2060, U+2066–U+2069
+/// or U+FEFF, checked on the UTF-8 bytes (`E2 80 8B`…, `EF BB BF`): most
+/// texts have no `E2` or `EF` byte at all.
+fn has_invisible(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    if !bytes.contains(&0xE2) && !bytes.contains(&0xEF) {
+        return false;
+    }
+    bytes.windows(3).any(|w| {
+        matches!(
+            w,
+            [0xE2, 0x80, 0x8B..=0x8F | 0xAA..=0xAE] | [0xE2, 0x81, 0xA0 | 0xA6..=0xA9] | [0xEF, 0xBB, 0xBF]
+        )
+    })
+}
+
 pub fn clean_invisible(text: &str) -> String {
     // Most texts have none of these characters: nothing to drop or check.
-    if !text.contains(|c: char| {
-        matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
-    }) {
+    if !has_invisible(text) {
         return text.to_string();
     }
     let chars: Vec<char> = text.chars().collect();
@@ -925,37 +939,39 @@ pub fn escape_markdown(text: &str) -> String {
         last = found.end();
     }
     plain(&text[last..], &mut out);
+    // Visual only: allowed_mentions already stops pings. Once for the whole
+    // text (it was after every plain part, over everything so far: the
+    // same result, since the last part always comes last).
+    if out.contains("@everyone") || out.contains("@here") {
+        out = out
+            .replace("@everyone", "@\u{200B}everyone")
+            .replace("@here", "@\u{200B}here");
+    }
     out
 }
 
 fn escape_plain(part: &str, brackets: bool, out: &mut String) {
-    let mut chars = part.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' | '*' | '_' | '~' | '|' | '`' => {
-                out.push('\\');
-                out.push(c);
-            }
-            '[' | ']' if brackets => {
-                out.push('\\');
-                out.push(c);
-            }
-            '<' if chars
-                .peek()
-                .is_some_and(|n| matches!(n, '@' | '#' | ':' | 't' | 'a' | '/')) =>
-            {
-                out.push_str("\\<");
-            }
-            _ => out.push(c),
+    // Every character escaped is ASCII, so bytes are compared and the text
+    // between them is copied in runs.
+    let bytes = part.as_bytes();
+    let mut last = 0;
+    for (i, &b) in bytes.iter().enumerate() {
+        let escape = match b {
+            b'\\' | b'*' | b'_' | b'~' | b'|' | b'`' => true,
+            b'[' | b']' => brackets,
+            b'<' => matches!(
+                bytes.get(i + 1),
+                Some(b'@' | b'#' | b':' | b't' | b'a' | b'/')
+            ),
+            _ => false,
+        };
+        if escape {
+            out.push_str(&part[last..i]);
+            out.push('\\');
+            last = i;
         }
     }
-    // Visual only: allowed_mentions already stops pings.
-    if out.contains("@everyone") || out.contains("@here") {
-        let fixed = out
-            .replace("@everyone", "@\u{200B}everyone")
-            .replace("@here", "@\u{200B}here");
-        *out = fixed;
-    }
+    out.push_str(&part[last..]);
 }
 
 /// Markdown a line would start with by accident: `# `, `-# `, `> `, `1. `.
@@ -1095,7 +1111,11 @@ fn rich_line_body(line: &str) -> Option<String> {
         }
     });
     // Markers of a link that did not close on this line must not leak.
-    let line = line.replace([LINK_OPEN, LINK_MID, LINK_CLOSE], " ");
+    let line = if may_have_marks(&line) {
+        line.replace([LINK_OPEN, LINK_MID, LINK_CLOSE], " ")
+    } else {
+        line.into_owned()
+    };
     // A link that left no text (an avatar) leaves no double space.
     static SPACES: OnceLock<Regex> = OnceLock::new();
     let line = re(&SPACES, r" {2,}").replace_all(&line, " ").into_owned();
@@ -1115,7 +1135,11 @@ fn rich_line_body(line: &str) -> Option<String> {
             format!("**{inner}**")
         }
     } else {
-        line.replace([HEAD_OPEN, HEAD_CLOSE], "")
+        if may_have_marks(line) {
+            line.replace([HEAD_OPEN, HEAD_CLOSE], "")
+        } else {
+            line.to_string()
+        }
     };
     // "<New Events>" written as a section name.
     let line = match line.strip_prefix('<').and_then(|l| l.strip_suffix('>')) {
@@ -1128,9 +1152,14 @@ fn rich_line_body(line: &str) -> Option<String> {
     if line.is_empty() {
         return None;
     }
-    let line = escape_line_start(line).replace(AUTHOR_BOLD_MARK, "**");
-    let line = marker_pairs(&line, SPOILER_MARK, "||");
-    let line = marker_pairs(&line, STRIKE_MARK, "~~");
+    let line = escape_line_start(line);
+    let line = if may_have_marks(&line) {
+        let line = line.replace(AUTHOR_BOLD_MARK, "**");
+        let line = marker_pairs(&line, SPOILER_MARK, "||");
+        marker_pairs(&line, STRIKE_MARK, "~~")
+    } else {
+        line
+    };
     Some(named_url(&line).unwrap_or(line))
 }
 
@@ -1158,6 +1187,12 @@ fn code_text(html: &str) -> String {
 
 /// Stands for an author's `**` while a line is escaped.
 const AUTHOR_BOLD_MARK: char = '\u{E016}';
+
+/// The markers are U+E010–U+E022 (UTF-8 `EE 80 90`–`EE 80 A2`): a text
+/// without an `EE` byte has none, and its marker passes change nothing.
+fn may_have_marks(text: &str) -> bool {
+    text.as_bytes().contains(&0xEE)
+}
 /// Spoiler (`||…||`) and struck-through (`~~…~~`) text while a line is
 /// escaped.
 const SPOILER_MARK: char = '\u{E017}';
@@ -2313,5 +2348,140 @@ pub(crate) mod tests {
             changed += usize::from(old != line);
         }
         assert!(changed > 3_000, "{changed}");
+    }
+
+    #[test]
+    fn escaping_in_runs_matches_the_char_by_char_escaping() {
+        fn old_plain(part: &str, brackets: bool, out: &mut String) {
+            let mut chars = part.chars().peekable();
+            while let Some(c) = chars.next() {
+                match c {
+                    '\\' | '*' | '_' | '~' | '|' | '`' => {
+                        out.push('\\');
+                        out.push(c);
+                    }
+                    '[' | ']' if brackets => {
+                        out.push('\\');
+                        out.push(c);
+                    }
+                    '<' if chars
+                        .peek()
+                        .is_some_and(|n| matches!(n, '@' | '#' | ':' | 't' | 'a' | '/')) =>
+                    {
+                        out.push_str("\\<");
+                    }
+                    _ => out.push(c),
+                }
+            }
+            if out.contains("@everyone") || out.contains("@here") {
+                let fixed = out
+                    .replace("@everyone", "@\u{200B}everyone")
+                    .replace("@here", "@\u{200B}here");
+                *out = fixed;
+            }
+        }
+        let old_escape = |text: &str| -> String {
+            static URL: OnceLock<Regex> = OnceLock::new();
+            static KEEP: OnceLock<Regex> = OnceLock::new();
+            let url = re(&URL, r"https?://[^\s<>]+[^\s<>.,;:!?)\]]");
+            let keep = re(&KEEP, r"\*\*[^*\s](?:[^*\n]*[^*\s])?\*\*|`[^`\n]+`");
+            let fits = |span: &str| match span.strip_prefix('`') {
+                Some(code) => at_most_chars(&code[..code.len() - 1], 80),
+                None => at_most_chars(&span[2..span.len() - 2], 100),
+            };
+            let fake_link = text.contains("](");
+            let mut out = String::new();
+            let mut last = 0;
+            let plain = |part: &str, out: &mut String| {
+                let mut kept = 0;
+                let edge = |c: Option<char>| {
+                    c.is_none_or(|c| !c.is_alphanumeric() && c != '*' && c != '\\')
+                };
+                for span in bounded_matches(keep, part, fits).filter(|m| {
+                    edge(part[..m.start()].chars().next_back())
+                        && edge(part[m.end()..].chars().next())
+                }) {
+                    old_plain(&part[kept..span.start()], fake_link, out);
+                    out.push_str(span.as_str());
+                    kept = span.end();
+                }
+                old_plain(&part[kept..], fake_link, out);
+            };
+            for found in url.find_iter(text) {
+                plain(&text[last..found.start()], &mut out);
+                out.push_str(found.as_str());
+                last = found.end();
+            }
+            plain(&text[last..], &mut out);
+            out
+        };
+        let pieces = [
+            "@everyone",
+            "@here",
+            "@every",
+            "one",
+            "@",
+            "here",
+            "`@everyone`",
+            "**@here**",
+            "https://x.com/@everyone",
+            "https://a.b/c_d*e",
+            "\\",
+            "*",
+            "_",
+            "~",
+            "|",
+            "`",
+            "[",
+            "]",
+            "](",
+            "<@1>",
+            "<#2>",
+            "<:x:3>",
+            "<t:4>",
+            "<a:5>",
+            "</",
+            "<b",
+            "<",
+            "ż",
+            "é",
+            " ",
+            "\n",
+            "**{}**",
+            "`{}`",
+            "x",
+        ];
+        let mut seed = 0x1357_9bdf_0246_8ace;
+        let mut escaped = 0;
+        for _ in 0..30_000 {
+            let text = random_text(&mut seed, &pieces, &[5, 80, 100]);
+            let old = old_escape(&text);
+            assert_eq!(old, escape_markdown(&text), "{text:?}");
+            escaped += usize::from(old != text);
+        }
+        assert!(escaped > 10_000, "{escaped}");
+    }
+
+    #[test]
+    fn invisible_characters_are_found_on_bytes() {
+        let old = |text: &str| {
+            text.contains(|c: char| {
+                matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
+            })
+        };
+        let pieces = [
+            "\u{200a}", "\u{200b}", "\u{200c}", "\u{200d}", "\u{200e}", "\u{200f}", "\u{2010}",
+            "\u{2029}", "\u{202a}", "\u{202e}", "\u{202f}", "\u{205f}", "\u{2060}", "\u{2061}",
+            "\u{2065}", "\u{2066}", "\u{2069}", "\u{206a}", "\u{feff}", "\u{fefe}", "\u{ff00}",
+            "’", "…", "a", "ż", "€", " ",
+        ];
+        let mut seed = 0x2468_ace0_1357_9bdf;
+        let mut found = 0;
+        for _ in 0..30_000 {
+            let text = random_text(&mut seed, &pieces, &[2]);
+            assert_eq!(old(&text), has_invisible(&text), "{text:?}");
+            found += usize::from(old(&text));
+        }
+        assert!(found > 5_000, "{found}");
     }
 }

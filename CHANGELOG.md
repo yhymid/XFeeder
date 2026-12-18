@@ -120,6 +120,19 @@ section below as its description.
   ```
 
   `xfeeder preview --json --payload` over the 106 corpus feeds is byte-identical.
+- Faster Discord text, same output: Markdown escaping copies the text between the characters
+  it escapes instead of going character by character, and replaces `@everyone`/`@here` once
+  per text instead of after every piece; the marker clean-ups run only on lines that can hold
+  a marker (a byte check); invisible characters are looked for on the UTF-8 bytes.
+
+  ```
+  callgrind, preview of 9 sample feeds      instructions
+  before                                    708.7 M
+  after                                     654.2 M   (-54.5 M, -7.7 %)
+  ```
+
+  Tests compare the new escaping and the byte check with the old code on 30,000 generated
+  texts each; the 106 corpus feeds give byte-identical output.
 - A feed that is not one of the source adapters' URLs (free games, Riot, Blizzard, NVIDIA, AMD,
   HoYoverse, Unity, osu!, Kuro, Markdown changelogs, help centers, Overwatch) no longer runs
   through those parsers, which only checked the URL and said no:

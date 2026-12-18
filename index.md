@@ -249,11 +249,11 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | SMITE 2 | [games/steam.md](games/steam.md) | Steam 2437170 | ✅ events JSON / RSS |
 | Sons Of The Forest | [games/steam.md](games/steam.md) | Steam 1326470 | ✅ events JSON / RSS |
 | Space Engineers | [games/steam.md](games/steam.md) | Steam 244850 | ✅ events JSON / RSS |
-| Splitgate 2 | [games/publishers.md](games/publishers.md) | publisher | ❌ no official source (JS site; use Steam) |
+| Splitgate 2 | [games/publishers.md](games/publishers.md) | publisher | 🔧 Nuxt `_payload.json` found (needs a decoder); Steam works |
 | Splitgate 2 | [games/steam.md](games/steam.md) | Steam 2918300 | ✅ events JSON / RSS |
 | Squad | [games/steam.md](games/steam.md) | Steam 393380 | ✅ events JSON / RSS |
 | STALZONE | [games/steam.md](games/steam.md) | Steam 1818450 | ✅ events JSON / RSS |
-| Star Citizen | [games/publishers.md](games/publishers.md) | publisher | ❌ no official source |
+| Star Citizen | [games/publishers.md](games/publishers.md) | publisher | ✅ status RSS, filter `Live Deployment` (268 entries on 2026-12-19) |
 | Star Trek Online | [games/steam.md](games/steam.md) | Steam 9900 | ✅ events JSON / RSS |
 | STAR WARS: The Old Republic | [games/steam.md](games/steam.md) | Steam 1286830 | ✅ events JSON / RSS |
 | StarCraft II | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `blizzard.rs` (Beta 40a4c59) |

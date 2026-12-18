@@ -51,7 +51,7 @@ Legenda formatów:
 | Old School RuneScape | https://secure.runescape.com/m=news/latest_news.rss?oldschool=true | **RSS** | `category = Game Updates` | ✅ 200 | — |
 | osu! | https://osu.ppy.sh/home/changelog?stream=lazer (send `Accept: application/json`) | JSON | `stream` = lazer / stable40 / web | ✅ 200 | Atom newsów https://osu.ppy.sh/home/news?format=atom; API v2 = 403 Cloudflare |
 | Roblox | https://devforum.roblox.com/c/updates/release-notes/62.rss | **RSS** | tytuł `^Release Notes for \d+` | ✅ 200 | `/c/updates/announcements/36.rss` |
-| Star Citizen | brak feedu patch notes przez GET (RSS comm-linków zwraca HTML) | — | — | ❌ | https://status.robertsspaceindustries.com/index.xml ("Live Deployment" = patch) |
+| Star Citizen | https://status.robertsspaceindustries.com/index.xml (RSS strony statusu; feedu patch notes nie ma: RSS comm-linków zwraca HTML) | RSS | `"Filters": { "Include": ["/Live Deployment/"] }` (wdrożenie = patch na serwerach) | ✅ 200 (2026-12-19, `xfeeder preview`: 268 wpisów, parser `parseXML`) | — |
 | Elder Scrolls Online | https://www.elderscrollsonline.com/en-us/rss/news | **RSS** | tytuł `/Patch Notes/` | ✅ 200 | Steam 306130 (feed forum jest za Cloudflare) |
 | Guild Wars 2 | https://en-forum.guildwars2.com/forum/6-game-release-notes.xml/ | **RSS** | całe forum = notatki aktualizacji | ✅ 200 z domu; ❌ **403 z VPS-a XFeedera** („Request not allowed from this Internet Service Provider”, każdy UA, 2026-11-23) | na serwerze: **Steam 1284210**; https://api.guildwars2.com/v2/build (zmiana id buildu = patch, 200 z VPS-a) |
 | Guild Wars 2 (wiki, wszystkie aktualizacje) | https://wiki.guildwars2.com/index.php?title=Special:Ask&q=%5B%5BHas+context%3A%3AGame+update%5D%5D&sort=Has+release+date&order=desc&limit=10&p%5Bformat%5D=feed&p%5Btype%5D=atom&p%5Bpage%5D=full | **Atom** | jeden wpis na stronę `Game updates/YYYY-MM-DD`, wydania **i hotfixy**, pełny tekst | ✅ 200 z domu (2026-11-26); jeszcze nietestowane z VPS-a. Oficjalne wiki utrzymywane przez ArenaNet, bez Cloudflare. Strony piszą wolontariusze, od <1 h do ~1,5 dnia po aktualizacji; `updated` zmienia się przy każdej edycji (odsiewaj po id); tekst ma bloki `<style>` i ramkę Previous/Next. robots.txt zabrania crawlerom Special:Ask: sprawdzaj delikatnie (30–60 min). |
@@ -63,7 +63,7 @@ Legenda formatów:
 | War Thunder | https://warthunder.com/en/game/changelog/ | HTML | cała strona = changelog | ✅ 200 | Steam 236390 |
 | Escape from Tarkov | strona to aplikacja JS, bez feedu (ponownie sprawdzone 2026-11-23: `/news` nie ma linków w HTML, `/rss` 404) | — | — | ❌ | **Steam 3932890** |
 | Hytale | https://hytale.com/rss.xml | **RSS** | tytuł `/PATCH NOTES\|HOTFIX/i` (blog miesza z postami fabularnymi) | ✅ 200 z domu i z VPS-a (86 wpisów, 2026-11-23) | — |
-| Splitgate 2 | nowa nazwa **SPLITGATE: Arena Reloaded**; https://www.splitgate.com/news to aplikacja JS | — | — | ❌ brak feedu na stronie | **Steam 2918300** (JSON wydarzeń ✅) |
+| Splitgate 2 | nowa nazwa **SPLITGATE: Arena Reloaded**; https://www.splitgate.com/news to aplikacja Nuxt; jej dane to https://www.splitgate.com/news/_payload.json (200 bez id buildu, 2026-12-19) | JSON (devalue Nuxta) | — | 🔧 potrzebny dekoder devalue | **Steam 2918300** (JSON wydarzeń ✅) |
 | AION 2 | https://aion2.plaync.com/ to aplikacja JS (bez linków do newsów w HTML, 2026-11-23) | — | — | ❌ brak feedu na stronie | **Steam 3393110** |
 
 ## Szczegóły według wydawcy

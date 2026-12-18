@@ -249,11 +249,11 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | SMITE 2 | [games/steam.pl.md](games/steam.pl.md) | Steam 2437170 | ✅ JSON wydarzeń / RSS |
 | Sons Of The Forest | [games/steam.pl.md](games/steam.pl.md) | Steam 1326470 | ✅ JSON wydarzeń / RSS |
 | Space Engineers | [games/steam.pl.md](games/steam.pl.md) | Steam 244850 | ✅ JSON wydarzeń / RSS |
-| Splitgate 2 | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ❌ brak oficjalnego źródła (strona JS; użyj Steama) |
+| Splitgate 2 | [games/publishers.pl.md](games/publishers.pl.md) | publisher | 🔧 znaleziony `_payload.json` Nuxta (potrzebny dekoder); Steam działa |
 | Splitgate 2 | [games/steam.pl.md](games/steam.pl.md) | Steam 2918300 | ✅ JSON wydarzeń / RSS |
 | Squad | [games/steam.pl.md](games/steam.pl.md) | Steam 393380 | ✅ JSON wydarzeń / RSS |
 | STALZONE | [games/steam.pl.md](games/steam.pl.md) | Steam 1818450 | ✅ JSON wydarzeń / RSS |
-| Star Citizen | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ❌ brak oficjalnego źródła |
+| Star Citizen | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ RSS statusu, filtr `Live Deployment` (268 wpisów 2026-12-19) |
 | Star Trek Online | [games/steam.pl.md](games/steam.pl.md) | Steam 9900 | ✅ JSON wydarzeń / RSS |
 | STAR WARS: The Old Republic | [games/steam.pl.md](games/steam.pl.md) | Steam 1286830 | ✅ JSON wydarzeń / RSS |
 | StarCraft II | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ adapter `blizzard.rs` (Beta 40a4c59) |

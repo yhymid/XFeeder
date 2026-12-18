@@ -330,6 +330,26 @@ section below as its description.
   JSON value copies                                                      84,130     55,265
   malloc calls                                                           5.70 M     5.07 M
   ```
+- A channel run no longer copies the channel's whole delivery history. It copied all of it at
+  the start (as much memory again as the history: 25 MB for 102 feeds with 2,000 ids each) and
+  copied it again into the live state after every confirmed send. Each feed is now processed
+  on a copy of its own history (its buckets per target and the single bucket of older
+  versions), read just before the feed is processed, and only that is written back after a
+  send. `cache.json` is still written after every confirmed send, with the same content.
+
+  ```
+  102 feeds, every entry delivered, 2,000 ids per history, every minute, 240 s side by side
+                                              before       after
+  glibc build: RSS at the end                 157.9 MB     111.9 MB
+  musl build:  RSS at the end / peak (HWM)    52.5/101.2   50.6/71.3 MB
+  CPU (user + system)                         unchanged (1.16 / 1.12 s glibc, 2.01 / 1.97 s musl)
+
+  same, with 3 entries per feed to send again, 180 s (glibc)
+  posts sent                                  130          130 (same payloads)
+  CPU (user + system)                         4.82 s       2.97 s
+  RSS at the end                              254.2 MB     152.3 MB
+  cache.json at the end                       identical (keys, order and ids)
+  ```
 
 ### Fixed
 - Undated entries of one feed now get one check time for the whole parse instead of the

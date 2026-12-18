@@ -29,6 +29,9 @@ enum Target {
 }
 
 impl Target {
+    /// Every target (a new one goes here and in `kind`).
+    const ALL: [Self; 2] = [Self::Webhook, Self::Telegram];
+
     fn kind(self) -> &'static str {
         match self {
             Self::Webhook => "webhook",
@@ -782,12 +785,39 @@ impl App {
         self.persist(bucket_key, cache).await
     }
 
+    /// One source's delivery history (`history_keys`) in a channel's bucket,
+    /// copied out of the live state to work on.
+    fn source_history(&self, bucket_key: &str, source: &str) -> Result<Map<String, Value>, Stop> {
+        Ok(self.state.delivery.with(|root| {
+            let mut history = Map::new();
+            if let Some(channel) = root.get(bucket_key).and_then(Value::as_object) {
+                for key in history_keys(source) {
+                    if let Some(value) = channel.get(&key) {
+                        history.insert(key, value.clone());
+                    }
+                }
+            }
+            history
+        })?)
+    }
+
+    /// Writes one source's history (`source_history`) back into the live
+    /// state and saves it.
     async fn persist(&self, bucket_key: &str, cache: &Map<String, Value>) -> Result<(), Stop> {
         if self.dry_run {
             return Ok(());
         }
         self.state.delivery.with(|root| {
-            root.insert(bucket_key.to_string(), Value::Object(cache.clone()));
+            let channel = root
+                .entry(bucket_key.to_string())
+                .or_insert_with(|| Value::Object(Map::new()));
+            if !channel.is_object() {
+                *channel = Value::Object(Map::new());
+            }
+            let channel = channel.as_object_mut().expect("object");
+            for (key, value) in cache {
+                channel.insert(key.clone(), value.clone());
+            }
         })?;
         let started = Instant::now();
         self.state.delivery.save().await?;
@@ -1049,13 +1079,11 @@ impl App {
             json!({ "index": channel.index + 1, "channel": label, "feedCount": channel.feeds.len(), "dryRun": self.dry_run }),
         );
         let bucket_key = self.bucket_key(channel);
-        // Work on a copy; live state is replaced after every confirmed send.
-        let mut cache: Map<String, Value> = self.state.delivery.with(|root| {
-            root.get(&bucket_key)
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default()
-        })?;
+        // Each source is processed on a copy of its own history, written back
+        // after every confirmed send (`persist`). A copy of the whole channel
+        // took as much memory again as its history (25 MB for 102 feeds with
+        // 2,000 ids each), and every send copied it again.
+        self.state.delivery.with(|_| ())?;
         let mut failure: Option<String> = None;
 
         let discord_key = format!("{}|discord", channel.cache_key);
@@ -1090,7 +1118,14 @@ impl App {
                     Ok((messages, error)) => {
                         failure = failure.or(error);
                         if self
-                            .process(channel, &mut cache, "discord", messages, &targets, true)
+                            .process(
+                                channel,
+                                &mut self.source_history(&bucket_key, "discord")?,
+                                "discord",
+                                messages,
+                                &targets,
+                                true,
+                            )
                             .await?
                         {
                             failure.get_or_insert_with(|| "Discord delivery failed".into());
@@ -1185,11 +1220,12 @@ impl App {
                 );
                 continue;
             }
+            let source = outcome.source.as_deref().unwrap_or(url);
             if self
                 .process(
                     channel,
-                    &mut cache,
-                    outcome.source.as_deref().unwrap_or(url),
+                    &mut self.source_history(&bucket_key, source)?,
+                    source,
                     outcome.items,
                     &targets,
                     false,
@@ -1956,6 +1992,18 @@ fn sent_guid(channel: &str, source: &str, link: &str) -> Option<String> {
         })
 }
 
+/// The keys of one source's history in a channel's bucket: the single bucket
+/// of XFeeder before the split by target, and one bucket per target.
+fn history_keys(source: &str) -> Vec<String> {
+    std::iter::once(source.to_string())
+        .chain(
+            Target::ALL
+                .iter()
+                .map(|t| format!("{source}::{}", t.kind())),
+        )
+        .collect()
+}
+
 fn real_history(source: &str, bucket: Option<&Value>) -> bool {
     let own = crate::text::normalize_link(source);
     bucket
@@ -2013,6 +2061,74 @@ mod tests {
             }
         }
         sent
+    }
+
+    #[test]
+    fn a_source_works_on_its_own_history() {
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let dir = std::env::temp_dir().join(format!("xfeeder-test-source-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (config, cache) = (dir.join("config.json"), dir.join("cache.json"));
+        let raw = json!({ "channels": [{ "Webhook": "https://discord.com/api/webhooks/1/abc", "RSS": ["https://a.example/feed"] }] });
+        std::fs::write(&config, raw.to_string()).unwrap();
+        let app = App::new(&config, &cache, false, false).unwrap();
+        app.state
+            .delivery
+            .with(|root| {
+                root.insert(
+                    "bucket".into(),
+                    json!({
+                        "https://a.example/feed": ["legacy"],
+                        "https://a.example/feed::webhook": ["x"],
+                        "https://b.example/feed::webhook": ["y"],
+                        "https://a.example/feed::webhook::extra": ["z"],
+                        "other": 1,
+                    }),
+                )
+            })
+            .unwrap();
+        let mut history = app
+            .source_history("bucket", "https://a.example/feed")
+            .unwrap();
+        assert_eq!(
+            Value::Object(history.clone()),
+            json!({ "https://a.example/feed": ["legacy"], "https://a.example/feed::webhook": ["x"] })
+        );
+        history.insert("https://a.example/feed::webhook".into(), json!(["x2", "x"]));
+        history.insert("https://a.example/feed::telegram".into(), json!(["t"]));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(app.persist("bucket", &history)).unwrap();
+        let bucket = app.state.delivery.read(|root| root["bucket"].clone());
+        let keys: Vec<&String> = bucket.as_object().unwrap().keys().collect();
+        assert_eq!(
+            keys,
+            [
+                "https://a.example/feed",
+                "https://a.example/feed::webhook",
+                "https://b.example/feed::webhook",
+                "https://a.example/feed::webhook::extra",
+                "other",
+                "https://a.example/feed::telegram",
+            ]
+        );
+        assert_eq!(
+            bucket["https://a.example/feed::webhook"],
+            json!(["x2", "x"])
+        );
+        assert_eq!(bucket["https://b.example/feed::webhook"], json!(["y"]));
+        // A channel without a bucket gets one.
+        runtime.block_on(app.persist("new", &history)).unwrap();
+        assert_eq!(
+            app.state.delivery.read(|root| root["new"].clone()),
+            Value::Object(history)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

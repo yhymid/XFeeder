@@ -133,6 +133,22 @@ section below as its description.
 
   Tests compare the new escaping and the byte check with the old code on 30,000 generated
   texts each; the 106 corpus feeds give byte-identical output.
+- Fewer capture searches in the post text: where a replacement needs only parts that sit at
+  fixed places in the match (the inside of `<pre>`, `<blockquote>`, headings, spoilers and
+  struck text, list tags, HTML entities, the link markers, WordPress' trailer line), the
+  regex finds the match and the parts are cut out by position, instead of a second capture
+  search over every match. A relative link's text is stripped of tags only when the link is
+  relative (it was done for every link).
+
+  ```
+  callgrind, preview of 9 sample feeds      instructions
+  before                                    654.2 M
+  after                                     597.6 M   (-56.6 M, -8.7 %)
+  ```
+
+  A test checks on generated HTML that the parts by position are exactly the groups the
+  capture search returns for each of these patterns; the 106 corpus feeds give byte-identical
+  output.
 - A feed that is not one of the source adapters' URLs (free games, Riot, Blizzard, NVIDIA, AMD,
   HoYoverse, Unity, osu!, Kuro, Markdown changelogs, help centers, Overwatch) no longer runs
   through those parsers, which only checked the URL and said no:

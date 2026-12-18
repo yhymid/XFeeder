@@ -49,19 +49,60 @@ pub(crate) fn at_most_chars(text: &str, max: usize) -> bool {
     text.len() <= max || text.chars().count() <= max
 }
 
+/// `regex.replace_all` for a replacement that needs only the matched text:
+/// asking for capture groups costs a second search over every match. The
+/// matches are the same; `None` keeps a match as it is.
+pub(crate) fn replace_matches<'h>(
+    regex: &Regex,
+    text: &'h str,
+    mut replace: impl FnMut(&str) -> Option<String>,
+) -> std::borrow::Cow<'h, str> {
+    let mut out = String::new();
+    let mut last = 0;
+    let mut changed = false;
+    for found in regex.find_iter(text) {
+        if let Some(new) = replace(found.as_str()) {
+            if !changed {
+                out.reserve(text.len() + 16);
+                changed = true;
+            }
+            out.push_str(&text[last..found.start()]);
+            out.push_str(&new);
+            last = found.end();
+        }
+    }
+    if !changed {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    out.push_str(&text[last..]);
+    std::borrow::Cow::Owned(out)
+}
+
+/// The opening tag and the inner text of a match of `<name…>(.*?)</name\s*>`
+/// patterns whose opening tag cannot hold a `>`: it ends at the first `>`,
+/// and the inner text ends at the last `</` (the closing tag ends the
+/// match). The same parts the capture groups held.
+fn tag_parts(whole: &str) -> (&str, &str) {
+    let open = whole.find('>').map_or(whole.len(), |i| i + 1);
+    let close = whole
+        .rfind("</")
+        .filter(|&i| i >= open)
+        .unwrap_or(whole.len());
+    (&whole[..open], &whole[open..close])
+}
+
 pub fn decode_entities(text: &str) -> String {
     if !text.contains('&') {
         return text.to_string();
     }
     static ENTITY: OnceLock<Regex> = OnceLock::new();
-    re(
+    let entity = re(
         &ENTITY,
         r"&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,15});",
-    )
-    .replace_all(text, |caps: &regex::Captures| {
-        let name = &caps[1];
-        let decoded = if let Some(hex) = name.strip_prefix("#x").or_else(|| name.strip_prefix("#X"))
-        {
+    );
+    replace_matches(entity, text, |whole| {
+        let name = &whole[1..whole.len() - 1];
+        if let Some(hex) = name.strip_prefix("#x").or_else(|| name.strip_prefix("#X")) {
             u32::from_str_radix(hex, 16)
                 .ok()
                 .and_then(char::from_u32)
@@ -73,8 +114,7 @@ pub fn decode_entities(text: &str) -> String {
                 .map(String::from)
         } else {
             named_entity(name).map(String::from)
-        };
-        decoded.unwrap_or_else(|| caps[0].to_string())
+        }
     })
     .into_owned()
 }
@@ -157,8 +197,10 @@ pub fn absolute_hrefs<'a>(html: &'a str, base: &Url) -> std::borrow::Cow<'a, str
             || href.starts_with("//");
         // A link around only an image (an avatar, a screenshot) has no
         // text to show; it stays as it was and is left out.
-        let has_text = !strip_html(&c[6]).trim().is_empty();
-        let resolved = (relative && has_text)
+        // (Only for a relative link: most are absolute, and the text check
+        // is a whole strip_html.)
+        let has_text = || !strip_html(&c[6]).trim().is_empty();
+        let resolved = (relative && has_text())
             .then(|| base.join(&decode_entities(href)).ok())
             .flatten()
             .filter(|u| matches!(u.scheme(), "http" | "https"));
@@ -402,16 +444,20 @@ fn list_markers(input: &str, tags: &Regex) -> String {
     let mut stack: Vec<Option<u64>> = Vec::new();
     let mut out = String::with_capacity(input.len() + 64);
     let mut last = 0;
-    for c in tags.captures_iter(input) {
-        let whole = c.get(0).expect("match");
+    for whole in tags.find_iter(input) {
         out.push_str(&input[last..whole.start()]);
         last = whole.end();
-        let close = &c[1] == "/";
-        match (close, c[2].to_ascii_lowercase().as_str()) {
+        // `<(/?)(ul|ol|li)\b([^>]*)>`: the parts by position (the names are
+        // ASCII), without a capture search.
+        let tag = whole.as_str();
+        let close = tag.as_bytes()[1] == b'/';
+        let name = &tag[1 + usize::from(close)..3 + usize::from(close)];
+        let attributes = &tag[3 + usize::from(close)..tag.len() - 1];
+        match (close, name.to_ascii_lowercase().as_str()) {
             (false, "ul") => stack.push(None),
             (false, "ol") => {
                 let start = re(&START, r#"(?i)(?-u:\b)start\s*=\s*["']?(\d{1,6})"#)
-                    .captures(&c[3])
+                    .captures(attributes)
                     .and_then(|s| s[1].parse::<u64>().ok())
                     .unwrap_or(1);
                 stack.push(Some(start.saturating_sub(1)));
@@ -477,35 +523,41 @@ pub fn html_to_rich(input: &str) -> String {
     let mut code: Vec<String> = Vec::new();
     // GitHub commit messages are prose in `<pre style="white-space:pre-wrap">`;
     // they stay text.
-    let input = re(&PRE, r"(?is)<pre(?-u:\b)([^>]*)>(.*?)</pre\s*>").replace_all(
-        input,
-        |c: &regex::Captures| {
-            if c[1].to_ascii_lowercase().contains("pre-wrap") {
-                return c[0].to_string();
-            }
-            code.push(code_text(&c[2]));
-            format!("<p>{CODE_MARK}{}{CODE_MARK}</p>", code.len() - 1)
-        },
-    );
+    let pre = re(&PRE, r"(?is)<pre(?-u:\b)([^>]*)>(.*?)</pre\s*>");
+    let input = replace_matches(pre, input, |whole| {
+        let (open, inner) = tag_parts(whole);
+        // `<pre` is four bytes, the attributes run to the `>`.
+        if open[4..open.len() - 1]
+            .to_ascii_lowercase()
+            .contains("pre-wrap")
+        {
+            return None;
+        }
+        code.push(code_text(inner));
+        Some(format!("<p>{CODE_MARK}{}{CODE_MARK}</p>", code.len() - 1))
+    });
     // A quote's lines get `> ` once they are built.
     static QUOTE: OnceLock<Regex> = OnceLock::new();
-    let input = re(
+    let quote = re(
         &QUOTE,
         r"(?is)<blockquote(?-u:\b)[^>]*>(.*?)</blockquote\s*>",
-    )
-    .replace_all(&input, |c: &regex::Captures| {
-        format!("<div>{QUOTE_OPEN}</div>{}<div>{QUOTE_CLOSE}</div>", &c[1])
+    );
+    let input = replace_matches(quote, &input, |whole| {
+        let inner = tag_parts(whole).1;
+        Some(format!(
+            "<div>{QUOTE_OPEN}</div>{inner}<div>{QUOTE_CLOSE}</div>"
+        ))
     });
     let input = input.as_ref();
     // `<hN>`, and Steam's RSS form `<div class="bb_h1">` (557 of 564
     // headings in the 11 Steam RSS feeds, 27.11).
-    let html = re(
+    let heading = re(
         &HEADING,
         r#"(?is)<h[1-6](?-u:\b)[^>]*>(.*?)</h[1-6]\s*>|<div\s+class=["']bb_h[1-6]["'][^>]*>([^<]*(?:<(?:[^d/]|/[^d])[^<]*)*?)</div\s*>"#,
-    )
-    .replace_all(input, |c: &regex::Captures| {
-        let text = c.get(1).or_else(|| c.get(2)).map_or("", |m| m.as_str());
-        format!("<p>{HEAD_OPEN}{text}{HEAD_CLOSE}</p>")
+    );
+    let html = replace_matches(heading, input, |whole| {
+        let text = tag_parts(whole).1;
+        Some(format!("<p>{HEAD_OPEN}{text}{HEAD_CLOSE}</p>"))
     });
     // The bold text is `[^<]{1,100}`, checked after the match (see
     // [`bounded_matches`]).
@@ -523,17 +575,24 @@ pub fn html_to_rich(input: &str) -> String {
     // Spoilers stay hidden, struck-through text stays struck through.
     static SPOILER: OnceLock<Regex> = OnceLock::new();
     static STRIKE: OnceLock<Regex> = OnceLock::new();
-    let html = re(
+    let spoiler = re(
         &SPOILER,
         r#"(?is)<span\s+class=["']bb_spoiler["'][^>]*>(.*?)</span\s*>"#,
-    )
-    .replace_all(&html, format!("{SPOILER_MARK}$1{SPOILER_MARK}").as_str())
+    );
+    let html = replace_matches(spoiler, &html, |whole| {
+        Some(format!(
+            "{SPOILER_MARK}{}{SPOILER_MARK}",
+            tag_parts(whole).1
+        ))
+    })
     .into_owned();
-    let html = re(
+    let strike = re(
         &STRIKE,
         r"(?is)<(?:s|strike|del)>(.*?)</(?:s|strike|del)\s*>",
-    )
-    .replace_all(&html, format!("{STRIKE_MARK}$1{STRIKE_MARK}").as_str())
+    );
+    let html = replace_matches(strike, &html, |whole| {
+        Some(format!("{STRIKE_MARK}{}{STRIKE_MARK}", tag_parts(whole).1))
+    })
     .into_owned();
     let html = re(
         &ANCHOR,
@@ -1052,13 +1111,18 @@ fn rich_line_body(line: &str) -> Option<String> {
     }
     escaped.push_str(&escape_markdown(&line[last..]));
     let line = escaped.as_str();
-    let line = link.replace_all(line, |c: &regex::Captures| {
-        let raw = c[1].trim().replace(['[', ']'], "");
+    // `\u{E012}([^\u{E013}]*)\u{E013}([^\u{E014}]*)\u{E014}`: the text runs to
+    // the first LINK_MID, the address to the closing marker (each marker is
+    // three bytes), so the parts come by position.
+    let line = replace_matches(link, line, |whole| {
+        let mid = whole.find(LINK_MID).expect("link marker");
+        let (text, address) = (&whole[3..mid], &whole[mid + 3..whole.len() - 3]);
+        let raw = text.trim().replace(['[', ']'], "");
         let text = escape_markdown(&raw);
         // Spaces and brackets would end the markdown link early; encoded,
         // `Foo_(bar)` keeps its link. Junk like `https://(SWTOR.COM/…)` has
         // no host and still shows only its text.
-        let encoded = c[2]
+        let encoded = address
             .trim()
             .replace(' ', "%20")
             .replace('(', "%28")
@@ -1070,7 +1134,9 @@ fn rich_line_body(line: &str) -> Option<String> {
             && Url::parse(url).is_ok_and(|u| {
                 u.host_str().is_some_and(|h| {
                     h.contains('.')
-                        && h.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '[' | ']' | ':'))
+                        && h.chars().all(|c| {
+                            c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '[' | ']' | ':')
+                        })
                 })
             });
         // Text that looks like an address shows the real one: no
@@ -1096,19 +1162,26 @@ fn rich_line_body(line: &str) -> Option<String> {
         });
         let same_host = || {
             let host = |s: &str| {
-                Url::parse(&if s.contains("://") { s.to_string() } else { format!("https://{s}") })
-                    .ok()
-                    .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_ascii_lowercase()))
+                Url::parse(&if s.contains("://") {
+                    s.to_string()
+                } else {
+                    format!("https://{s}")
+                })
+                .ok()
+                .and_then(|u| {
+                    u.host_str()
+                        .map(|h| h.trim_start_matches("www.").to_ascii_lowercase())
+                })
             };
             host(&raw).is_some() && host(&raw) == host(url)
         };
-        if !web {
+        Some(if !web {
             text
         } else if raw.is_empty() || raw == url || (looks_like_address && !same_host()) {
             url.to_string()
         } else {
             format!("[{text}]({url})")
-        }
+        })
     });
     // Markers of a link that did not close on this line must not leak.
     let line = if may_have_marks(&line) {
@@ -2483,5 +2556,157 @@ pub(crate) mod tests {
             found += usize::from(old(&text));
         }
         assert!(found > 5_000, "{found}");
+    }
+
+    #[test]
+    fn capture_groups_come_by_position() {
+        // Each pattern whose groups are now taken from the match by position:
+        // the groups a capture search finds, and the parts by position.
+        type Parts = fn(&str) -> Vec<String>;
+        let inner: Parts = |m| vec![tag_parts(m).1.to_string()];
+        let pre: Parts = |m| {
+            let (open, inner) = tag_parts(m);
+            vec![open[4..open.len() - 1].to_string(), inner.to_string()]
+        };
+        let entity: Parts = |m| vec![m[1..m.len() - 1].to_string()];
+        let list: Parts = |m| {
+            let close = m.as_bytes()[1] == b'/';
+            let at = usize::from(close);
+            vec![
+                if close { "/" } else { "" }.to_string(),
+                m[1 + at..3 + at].to_string(),
+                m[3 + at..m.len() - 1].to_string(),
+            ]
+        };
+        let link: Parts = |m| {
+            let mid = m.find(LINK_MID).unwrap();
+            vec![m[3..mid].to_string(), m[mid + 3..m.len() - 3].to_string()]
+        };
+        let cases: [(&str, Parts); 8] = [
+            (r"(?is)<pre(?-u:\b)([^>]*)>(.*?)</pre\s*>", pre),
+            (
+                r"(?is)<blockquote(?-u:\b)[^>]*>(.*?)</blockquote\s*>",
+                inner,
+            ),
+            (
+                r#"(?is)<h[1-6](?-u:\b)[^>]*>(.*?)</h[1-6]\s*>|<div\s+class=["']bb_h[1-6]["'][^>]*>([^<]*(?:<(?:[^d/]|/[^d])[^<]*)*?)</div\s*>"#,
+                inner,
+            ),
+            (
+                r#"(?is)<span\s+class=["']bb_spoiler["'][^>]*>(.*?)</span\s*>"#,
+                inner,
+            ),
+            (r"(?is)<(?:s|strike|del)>(.*?)</(?:s|strike|del)\s*>", inner),
+            (r"(?i)<(/?)(ul|ol|li)(?-u:\b)([^>]*)>", list),
+            (
+                r"&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,15});",
+                entity,
+            ),
+            ("\u{E012}([^\u{E013}]*)\u{E013}([^\u{E014}]*)\u{E014}", link),
+        ];
+        let pieces = [
+            "<pre>",
+            "<PRE class=\"x\">",
+            "<pre style=\"white-space:pre-wrap\">",
+            "</pre>",
+            "</pre >",
+            "<pre a=\"</\">",
+            "<pre a=\">\">",
+            "<blockquote>",
+            "<blockquote cite=x>",
+            "</blockquote>",
+            "<h1>",
+            "<H2 id=a>",
+            "</h2>",
+            "</h7>",
+            "<div class=\"bb_h1\">",
+            "<div class='bb_h3' x>",
+            "</div>",
+            "</del>",
+            "<b>",
+            "</b>",
+            "<span class=\"bb_spoiler\">",
+            "</span>",
+            "</SPAN >",
+            "<s>",
+            "<S>",
+            "<ſ>",
+            "</ſ>",
+            "<strike>",
+            "</strike>",
+            "<del>",
+            "</del>",
+            "<ul>",
+            "<UL>",
+            "</ul>",
+            "<ol start=3>",
+            "</OL>",
+            "<li>",
+            "<LI class=a>",
+            "</li>",
+            "<lİ>",
+            "<lı>",
+            "<lin>",
+            "&amp;",
+            "&#38;",
+            "&#x26;",
+            "&#X1F600;",
+            "&nbsp;",
+            "&a1234567890123456;",
+            "&;",
+            "\u{E012}",
+            "\u{E013}",
+            "\u{E014}",
+            "x",
+            " ",
+            "\n",
+            "<",
+            ">",
+            "/",
+            "é",
+            "{}",
+            "<pre>{}</pre>",
+            "<pre a=\">\">{}</pre >",
+            "<Pre x>{}</b>{}</PRE>",
+            "<blockquote>{}</blockquote>",
+            "<h2>{}</h2>",
+            "<h3 a>{}</h7>{}</h3>",
+            "<div class=\"bb_h1\">{}</div>",
+            "<div class='bb_h2'>{}<b>{}</b></div>",
+            "<span class=\"bb_spoiler\">{}</span>",
+            "<s>{}</s>",
+            "<del>{}</strike>",
+            "<ol start=\"7\">{}<li>{}</li></ol>",
+            "\u{E012}{}\u{E013}{}\u{E014}",
+        ];
+        let mut seed = 0x0ddb_a11c_afe0_1234;
+        for (pattern, parts) in cases {
+            let regex = Regex::new(pattern).unwrap();
+            let mut seen = 0;
+            for _ in 0..8_000 {
+                let text = random_text(&mut seed, &pieces, &[3]);
+                let found: Vec<(usize, usize)> = regex
+                    .find_iter(&text)
+                    .map(|m| (m.start(), m.end()))
+                    .collect();
+                let captured: Vec<(usize, usize)> = regex
+                    .captures_iter(&text)
+                    .map(|c| {
+                        let m = c.get(0).unwrap();
+                        let groups: Vec<String> = c
+                            .iter()
+                            .skip(1)
+                            .flatten()
+                            .map(|g| g.as_str().to_string())
+                            .collect();
+                        assert_eq!(groups, parts(m.as_str()), "{pattern} on {text:?}");
+                        seen += 1;
+                        (m.start(), m.end())
+                    })
+                    .collect();
+                assert_eq!(found, captured, "{pattern} on {text:?}");
+            }
+            assert!(seen > 300, "{pattern}: {seen}");
+        }
     }
 }

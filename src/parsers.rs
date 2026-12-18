@@ -283,16 +283,9 @@ fn without_read_more(text: &str) -> String {
     // `(?im)^\*?The post .{1,400} appeared first on .{1,400}\.?\*?$` cost
     // 836 KB and 2.6 ms to compile: lines are found unbounded and the
     // lengths checked in `wordpress_trailer`.
-    let text = re(&POST, r"(?im)^\*?The post .+ appeared first on .+$").replace_all(
-        text,
-        |c: &regex::Captures| {
-            if wordpress_trailer(&c[0]) {
-                String::new()
-            } else {
-                c[0].to_string()
-            }
-        },
-    );
+    let post = re(&POST, r"(?im)^\*?The post .+ appeared first on .+$");
+    let text =
+        crate::text::replace_matches(post, text, |line| wordpress_trailer(line).then(String::new));
     let text = re(
         &TAIL,
         r"(?i)\s*(?:czytaj (?:więcej|dalej|całość)|read more|continue reading|read the full (?:article|story))\s*(?:[»›→…]|\.\.\.|&raquo;)?\s*$",
@@ -2105,15 +2098,10 @@ mod tests {
         for _ in 0..20_000 {
             let text = crate::text::tests::random_text(&mut seed, &pieces, &[398, 400, 402]);
             let before = old.replace_all(&text, "").into_owned();
-            let after = new
-                .replace_all(&text, |c: &regex::Captures| {
-                    if wordpress_trailer(&c[0]) {
-                        String::new()
-                    } else {
-                        c[0].to_string()
-                    }
-                })
-                .into_owned();
+            let after = crate::text::replace_matches(&new, &text, |line| {
+                wordpress_trailer(line).then(String::new)
+            })
+            .into_owned();
             assert_eq!(before, after, "{text:?}");
             removed += usize::from(before != text);
         }

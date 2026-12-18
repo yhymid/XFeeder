@@ -163,6 +163,21 @@ section below as its description.
 
   A test checks the entity shortcut against quick-xml's own resolution; the 106 corpus feeds
   give byte-identical output.
+- Faster tag stripping and whitespace clean-up, same text: tags are found by a hand-written
+  scanner, runs of blanks with a line break become one line break in one pass, and runs of
+  whitespace become one space in one pass that skips other bytes on a table, instead of three
+  regexes (the patterns they replace are kept in a test that compares both on 40,000
+  generated texts; 800,000 in a one-off run: no difference).
+
+  ```
+  callgrind, preview of 9 sample feeds      instructions
+  before                                    570.1 M
+  after                                     543.6 M   (-26.5 M, -4.6 %)
+  ```
+
+  The 106 corpus feeds give the same output (one feed's two undated entries that share a
+  link and a guid swapped which one keeps the plain identity, which already happened from run
+  to run; fixed separately).
 - A feed that is not one of the source adapters' URLs (free games, Riot, Blizzard, NVIDIA, AMD,
   HoYoverse, Unity, osu!, Kuro, Markdown changelogs, help centers, Overwatch) no longer runs
   through those parsers, which only checked the URL and said no:

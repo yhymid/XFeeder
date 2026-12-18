@@ -295,8 +295,6 @@ pub fn clean_invisible(text: &str) -> String {
 /// disappear, block tags become whitespace, inline tags vanish.
 pub fn strip_html(input: &str) -> String {
     static DROP: OnceLock<Regex> = OnceLock::new();
-    static TAG: OnceLock<Regex> = OnceLock::new();
-    static SPACES: OnceLock<Regex> = OnceLock::new();
     if !input.contains('<') {
         return js::trim(&decode_entities(input)).to_string();
     }
@@ -305,62 +303,199 @@ pub fn strip_html(input: &str) -> String {
         r"(?is)<!--.*?-->|<script(?-u:\b)[^>]*>.*?</script\s*>|<style(?-u:\b)[^>]*>.*?</style\s*>",
     )
     .replace_all(input, " ");
-    // Tags found without capture groups (a capture search per tag cost more
-    // than the scan) and named without a lowercase copy.
-    let tags = re(
-        &TAG,
-        r"(?s)</?[A-Za-z][A-Za-z0-9:-]*(?:\s[^>]*)?/?>|<![^>]*>",
-    );
+    // Tags are found by hand (`tag_at`, the old TAG pattern), a block tag
+    // leaves a line break.
     let mut stripped = String::with_capacity(text.len());
-    let mut last = 0;
-    for tag in tags.find_iter(&text) {
-        stripped.push_str(&text[last..tag.start()]);
-        last = tag.end();
-        let tag = tag.as_str();
-        let name = tag
-            .strip_prefix("</")
-            .or_else(|| tag.strip_prefix('<'))
-            .unwrap_or("");
-        let end = name
-            .find(|c: char| !(c.is_ascii_alphanumeric() || c == ':' || c == '-'))
-            .unwrap_or(name.len());
+    let (mut last, mut from) = (0, 0);
+    while let Some(at) = text[from..].find('<').map(|i| from + i) {
+        let Some((end, name, name_end)) = tag_at(&text, at) else {
+            from = at + 1;
+            continue;
+        };
+        stripped.push_str(&text[last..at]);
+        (last, from) = (end, end);
+        let name = &text[name..name_end];
         if BLOCK_TAGS
             .iter()
-            .any(|block| block.eq_ignore_ascii_case(&name[..end]))
+            .any(|block| block.eq_ignore_ascii_case(name))
         {
             stripped.push('\n');
         }
     }
     stripped.push_str(&text[last..]);
-    // Only a line break with spaces or more breaks around it changes; a
-    // bare "\n" is not a match (each was a match and a copy).
-    let text =
-        re(&SPACES, r"[ \t\u{a0}]+\n[ \t\n\u{a0}]*|\n[ \t\n\u{a0}]+").replace_all(&stripped, "\n");
+    // Runs of blanks with a line break become one line break (the old
+    // SPACES pattern, by hand: `newline_runs`).
+    let text = newline_runs(&stripped);
     js::trim(&decode_entities(&text)).to_string()
+}
+
+/// `\s{2,}|[\s&&[^ ]]` replaced by one space, without the regex: every run
+/// of whitespace (Unicode `White_Space`, the same set as `\s`) becomes one
+/// space, and a lone space stays as it is. Borrowed when nothing changes.
+pub(crate) fn collapse_ws(text: &str) -> std::borrow::Cow<'_, str> {
+    // Bytes that can start whitespace: ASCII `\t\n\x0B\x0C\r ` and the lead
+    // bytes of U+0085/U+00A0 (C2), U+1680 (E1), U+2000–U+205F (E2) and
+    // U+3000 (E3). Text between them is skipped a byte at a time on a table.
+    const fn starts() -> [bool; 256] {
+        let mut table = [false; 256];
+        let mut b = 0x09;
+        while b <= 0x0D {
+            table[b] = true;
+            b += 1;
+        }
+        table[0x20] = true;
+        table[0xC2] = true;
+        table[0xE1] = true;
+        table[0xE2] = true;
+        table[0xE3] = true;
+        table
+    }
+    static STARTS: [bool; 256] = starts();
+    let bytes = text.as_bytes();
+    let space_at = |i: usize| -> Option<usize> {
+        match bytes[i] {
+            b' ' | b'\t' | b'\n' | 0x0B | 0x0C | b'\r' => Some(1),
+            _ => text[i..]
+                .chars()
+                .next()
+                .filter(|c| c.is_whitespace())
+                .map(char::len_utf8),
+        }
+    };
+    let mut out: Option<String> = None;
+    let (mut last, mut i) = (0, 0);
+    loop {
+        while i < bytes.len() && !STARTS[usize::from(bytes[i])] {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let Some(len) = space_at(i) else {
+            i += 1;
+            continue;
+        };
+        let (start, mut end, mut count) = (i, i + len, 1);
+        while end < bytes.len()
+            && STARTS[usize::from(bytes[end])]
+            && let Some(len) = space_at(end)
+        {
+            end += len;
+            count += 1;
+        }
+        if count > 1 || bytes[start] != b' ' {
+            let out = out.get_or_insert_with(|| String::with_capacity(text.len()));
+            out.push_str(&text[last..start]);
+            out.push(' ');
+            last = end;
+        }
+        i = end;
+    }
+    match out {
+        None => std::borrow::Cow::Borrowed(text),
+        Some(mut out) => {
+            out.push_str(&text[last..]);
+            std::borrow::Cow::Owned(out)
+        }
+    }
+}
+
+/// `[ \t\u{a0}]+\n[ \t\n\u{a0}]*|\n[ \t\n\u{a0}]+` replaced by `\n`, without the
+/// regex: every run of spaces, tabs, no-break spaces and line breaks that
+/// holds a line break becomes one line break (a lone `\n` is already one).
+fn newline_runs(text: &str) -> std::borrow::Cow<'_, str> {
+    let bytes = text.as_bytes();
+    let blank_at = |i: usize| -> Option<usize> {
+        match bytes[i] {
+            b' ' | b'\t' | b'\n' => Some(1),
+            0xC2 if bytes.get(i + 1) == Some(&0xA0) => Some(2),
+            _ => None,
+        }
+    };
+    let mut out: Option<String> = None;
+    let (mut last, mut i) = (0, 0);
+    while i < bytes.len() {
+        let Some(len) = blank_at(i) else {
+            i += 1;
+            continue;
+        };
+        let (start, mut end, mut breaks) = (i, i + len, usize::from(bytes[i] == b'\n'));
+        while end < bytes.len()
+            && let Some(len) = blank_at(end)
+        {
+            breaks += usize::from(bytes[end] == b'\n');
+            end += len;
+        }
+        if breaks > 0 && end - start > 1 {
+            let out = out.get_or_insert_with(|| String::with_capacity(text.len()));
+            out.push_str(&text[last..start]);
+            out.push('\n');
+            last = end;
+        }
+        i = end;
+    }
+    match out {
+        None => std::borrow::Cow::Borrowed(text),
+        Some(mut out) => {
+            out.push_str(&text[last..]);
+            std::borrow::Cow::Owned(out)
+        }
+    }
+}
+
+/// The tag `(?s)</?[A-Za-z][A-Za-z0-9:-]*(?:\s[^>]*)?/?>|<![^>]*>` matches at
+/// `at` (a `<`), found by hand: its end and the name's range (empty for
+/// `<!…>`).
+fn tag_at(text: &str, at: usize) -> Option<(usize, usize, usize)> {
+    let bytes = text.as_bytes();
+    let close_after = |from: usize| text[from..].find('>').map(|i| from + i + 1);
+    let mut i = at + 1;
+    if bytes.get(i) == Some(&b'!') {
+        return close_after(i + 1).map(|end| (end, i, i));
+    }
+    if bytes.get(i) == Some(&b'/') {
+        i += 1;
+    }
+    let name = i;
+    if !bytes.get(i).is_some_and(u8::is_ascii_alphabetic) {
+        return None;
+    }
+    while bytes
+        .get(i)
+        .is_some_and(|&b| b.is_ascii_alphanumeric() || b == b':' || b == b'-')
+    {
+        i += 1;
+    }
+    let name_end = i;
+    match bytes.get(i) {
+        Some(b'>') => Some((i + 1, name, name_end)),
+        Some(b'/') if bytes.get(i + 1) == Some(&b'>') => Some((i + 2, name, name_end)),
+        Some(_) if text[i..].chars().next().is_some_and(char::is_whitespace) => {
+            close_after(i).map(|end| (end, name, name_end))
+        }
+        _ => None,
+    }
 }
 
 /// Readable text from HTML for message bodies: one line per paragraph or
 /// list item (`• `), no empty lines, no invisible characters.
 pub fn html_to_text(input: &str) -> String {
     static LI: OnceLock<Regex> = OnceLock::new();
-    static SPACE: OnceLock<Regex> = OnceLock::new();
     static PRE: OnceLock<Regex> = OnceLock::new();
-    static WS: OnceLock<Regex> = OnceLock::new();
     // In HTML a line break in the source is just a space (GitHub's activity
     // feed breaks lines between every tag); only `<pre>` keeps them.
     let input = if input.contains('<') {
         let pre = re(&PRE, r"(?is)<pre(?-u:\b).*?</pre\s*>");
-        // Only runs of two or more and whitespace other than a plain space
-        // change: replacing every single space rebuilt the whole text.
-        let ws = re(&WS, r"\s{2,}|[\s&&[^ ]]");
+        // Whitespace runs become one space (`collapse_ws`, the old WS
+        // pattern `\s{2,}|[\s&&[^ ]]` by hand).
         let mut out = String::with_capacity(input.len());
         let mut last = 0;
         for m in pre.find_iter(input) {
-            out.push_str(&ws.replace_all(&input[last..m.start()], " "));
+            out.push_str(&collapse_ws(&input[last..m.start()]));
             out.push_str(m.as_str());
             last = m.end();
         }
-        out.push_str(&ws.replace_all(&input[last..], " "));
+        out.push_str(&collapse_ws(&input[last..]));
         out
     } else {
         input.to_string()
@@ -390,7 +525,7 @@ pub fn html_to_text(input: &str) -> String {
             bullet = Some(format!("{label} "));
             continue;
         }
-        let line = re(&SPACE, r"\s{2,}|[\s&&[^ ]]").replace_all(line, " ");
+        let line = collapse_ws(line);
         let line = line.trim();
         if line.is_empty() {
             continue;
@@ -438,9 +573,6 @@ const LIST_INDENT: char = '\u{2003}';
 /// indented one EM SPACE per level below the first (at most two).
 fn list_markers(input: &str, tags: &Regex) -> String {
     static START: OnceLock<Regex> = OnceLock::new();
-    if !tags.is_match(input) {
-        return input.to_string();
-    }
     let mut stack: Vec<Option<u64>> = Vec::new();
     let mut out = String::with_capacity(input.len() + 64);
     let mut last = 0;
@@ -2707,6 +2839,91 @@ pub(crate) mod tests {
                 assert_eq!(found, captured, "{pattern} on {text:?}");
             }
             assert!(seen > 300, "{pattern}: {seen}");
+        }
+    }
+
+    #[test]
+    fn hand_written_scanners_match_the_old_patterns() {
+        let ws = Regex::new(r"\s{2,}|[\s&&[^ ]]").unwrap();
+        let breaks = Regex::new(r"[ \t\u{a0}]+\n[ \t\n\u{a0}]*|\n[ \t\n\u{a0}]+").unwrap();
+        let tags = Regex::new(r"(?s)</?[A-Za-z][A-Za-z0-9:-]*(?:\s[^>]*)?/?>|<![^>]*>").unwrap();
+        let pieces = [
+            " ",
+            "  ",
+            "\t",
+            "\n",
+            "\r",
+            "\r\n",
+            "\u{0b}",
+            "\u{0c}",
+            "\u{85}",
+            "\u{a0}",
+            "\u{1680}",
+            "\u{2003}",
+            "\u{200b}",
+            "\u{2028}",
+            "\u{202f}",
+            "\u{3000}",
+            "\u{1c}",
+            "x",
+            "é",
+            "ż",
+            "<",
+            ">",
+            "/",
+            "!",
+            "<p>",
+            "</p>",
+            "<br/>",
+            "<br />",
+            "<br/x>",
+            "<a href=\"x\">",
+            "<a\u{a0}b>",
+            "<a\u{3000}>",
+            "<A-b:c>",
+            "<1>",
+            "</!x>",
+            "<!-- c -->",
+            "<!DOCTYPE x>",
+            "<!>",
+            "<!",
+            "</",
+            "<p",
+            "<x\n>",
+            "<x/",
+            "<x />",
+            "<{}>",
+            "<p {}>",
+        ];
+        let mut seed = 0xfeed_beef_cafe_f00d;
+        for _ in 0..40_000 {
+            let text = random_text(&mut seed, &pieces, &[2, 4]);
+            assert_eq!(
+                ws.replace_all(&text, " "),
+                collapse_ws(&text),
+                "ws {text:?}"
+            );
+            assert_eq!(
+                breaks.replace_all(&text, "\n"),
+                newline_runs(&text),
+                "breaks {text:?}"
+            );
+            let old: Vec<(usize, usize)> = tags
+                .find_iter(&text)
+                .map(|m| (m.start(), m.end()))
+                .collect();
+            let mut new = Vec::new();
+            let mut from = 0;
+            while let Some(at) = text[from..].find('<').map(|i| from + i) {
+                match tag_at(&text, at) {
+                    Some((end, ..)) => {
+                        new.push((at, end));
+                        from = end;
+                    }
+                    None => from = at + 1,
+                }
+            }
+            assert_eq!(old, new, "tags {text:?}");
         }
     }
 }

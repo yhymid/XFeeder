@@ -72,6 +72,12 @@ section below as its description.
   notes) get the category `Video`, so `Filters` can keep only the articles.
 
 ### Changed
+- Incapsula (Imperva) and Anubis challenge pages are recognised as blocked, like Cloudflare's:
+  Incapsula's "Request unsuccessful. Incapsula incident ID …" page (its framed
+  `/_Incapsula_Resource`; the same script on an ordinary page is not a block) and Anubis'
+  "Making sure you're not a bot!" (`script#anubis_challenge`). Such a page used to be parsed as
+  an ordinary page (no entries, or one junk entry with `HtmlFallback`); now it is
+  `ANTIBOT_CHALLENGE_UNRESOLVED` and goes to the browser fallback where that is set up.
 - Dates written out are read: "November 4, 2026", "Nov 19, 2026", "Tue Dec 01, 2026",
   "4 November 2026" and "2026.11.19" (midnight UTC, like a bare `YYYY-MM-DD`), and JavaScript's
   `Date.toString()` form ("Tue Nov 03 2026 10:30:00 GMT+0000 (Coordinated Universal Time)").

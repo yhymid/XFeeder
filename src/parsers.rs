@@ -1785,7 +1785,7 @@ fn interstitial() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     re(
         &RE,
-        r"(?i)^(?:(?:one|just) a?\s*moment(?:,? please)?|checking (?:your browser|if (?:the )?site connection is secure)|(?:please )?verify (?:that )?you are (?:a )?human|are you human|attention required|access denied|request blocked|(?:403\s*[-:|]?\s*)?forbidden|(?:404\s*[-:|]?\s*)?(?:page )?not found|(?:503\s*[-:|]?\s*)?service unavailable|(?:500\s*[-:|]?\s*)?internal server error|(?:502\s*[-:|]?\s*)?bad gateway|security (?:check|verification)|error 1020)(?:[.!…\s]*)(?:[|—-]\s*(?:cloudflare|security check))?$",
+        r"(?i)^(?:(?:one|just) a?\s*moment(?:,? please)?|checking (?:your browser|if (?:the )?site connection is secure)|(?:please )?verify (?:that )?you are (?:a )?human|are you human|attention required|access denied|request blocked|(?:403\s*[-:|]?\s*)?forbidden|(?:404\s*[-:|]?\s*)?(?:page )?not found|(?:503\s*[-:|]?\s*)?service unavailable|(?:500\s*[-:|]?\s*)?internal server error|(?:502\s*[-:|]?\s*)?bad gateway|security (?:check|verification)|error 1020|making sure you(?:'|’)re not a bot|request unsuccessful\.?(?:\s*incapsula incident id:?\s*[\w-]+)?)(?:[.!…\s]*)(?:[|—-]\s*(?:cloudflare|security check))?$",
     )
 }
 
@@ -1845,7 +1845,10 @@ pub fn is_blocked_page(body: &str, status: u16, headers: &serde_json::Map<String
     {
         return true;
     }
-    Selector::parse("script[src*='/cdn-cgi/challenge-platform/'], form#challenge-form, form[action*='/cdn-cgi/'], #cf-challenge-running, #challenge-running")
+    // Cloudflare, Incapsula (Imperva) and Anubis challenges. Incapsula also
+    // puts its script (`/_Incapsula_Resource?SWJIYLWA=…`) on ordinary pages:
+    // only its block page frames the resource.
+    Selector::parse("script[src*='/cdn-cgi/challenge-platform/'], form#challenge-form, form[action*='/cdn-cgi/'], #cf-challenge-running, #challenge-running, iframe[src*='/_Incapsula_Resource'], script#anubis_challenge")
         .map(|s| doc.select(&s).next().is_some())
         .unwrap_or(false)
 }
@@ -2192,6 +2195,8 @@ mod tests {
             "just-moment.html",
             "one-moment.html",
             "error.html",
+            "incapsula.html",
+            "anubis.html",
         ] {
             assert!(
                 is_blocked_page(&fixture(&format!("challenge-pages/{name}")), 200, &empty),
@@ -2209,6 +2214,9 @@ mod tests {
             &empty
         ));
         assert!(is_blocked_page("ok", 403, &empty));
+        // Incapsula's script on an ordinary page is not a block.
+        let guarded = "<!DOCTYPE html><html><head><title>Patch 2.5 notes</title><script src=\"/_Incapsula_Resource?SWJIYLWA=719d34d31c8e3a6e\"></script></head><body><h1>Patch 2.5 notes</h1><p>New raid, fixes and balance changes for every class in the game.</p></body></html>";
+        assert!(!is_blocked_page(guarded, 200, &empty));
         let prolog = "<?xml version=\"1.0\"?><!-- generated --><?xml-stylesheet href=\"x.xsl\"?>\n<rss><channel><title>Not Found</title></channel></rss>";
         let mut cf = serde_json::Map::new();
         cf.insert("cf-mitigated".into(), Value::String("challenge".into()));

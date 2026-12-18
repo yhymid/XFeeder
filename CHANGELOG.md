@@ -371,6 +371,18 @@ section below as its description.
   CPU (user + system)                         2.97 s       3.17 s
   posts and cache.json                        identical
   ```
+- The worker no longer parses its whole configuration every 2 s to see whether it changed: it
+  reads `config.json` and `.env` and loads them only when their bytes differ from the last load
+  (the result depends on nothing else). A change is still picked up within 2 s.
+
+  ```
+  102 feeds, every minute, callgrind 300 s side by side    before          after
+  config check every 2 s (refresh)                         1,915.6 K       16.7 K instructions
+  full config loads                                        164             2
+  all instructions                                         11,538 M        11,206 M  (-2.9 %)
+
+  same feeds every hour (one check, then idle), 300 s      0.66 s CPU      0.59 s CPU
+  ```
 
 ### Fixed
 - Undated entries of one feed now get one check time for the whole parse instead of the

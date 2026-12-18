@@ -100,6 +100,9 @@ impl Targets {
     }
 }
 
+/// The bytes of `config.json` and `.env` (`None`: unreadable).
+type ConfigFiles = (Option<Vec<u8>>, Option<Vec<u8>>);
+
 pub struct App {
     pub config_path: PathBuf,
     pub base: PathBuf,
@@ -114,6 +117,11 @@ pub struct App {
     debug_expert: bool,
     /// Live delivery-cache bucket key per channel (current or 2.x legacy).
     bucket_keys: Mutex<HashMap<String, String>>,
+    /// The bytes of `config.json` and `.env` the last load read: `refresh`
+    /// (every 2 s) loads again only when one of them changed. It parsed,
+    /// resolved and serialized the whole config each time to compare digests
+    /// (1.9 M instructions per load for 106 feeds, 2.7 % of a steady worker).
+    loaded_from: Mutex<Option<ConfigFiles>>,
     /// Diagnostics: when each entry (source + identity) was first fetched.
     first_seen: Mutex<HashMap<String, i64>>,
     /// `AdaptivePolling`: when each feed (channel key + URL) is due again.
@@ -158,6 +166,7 @@ impl App {
             stopping: AtomicBool::new(false),
             debug_expert,
             bucket_keys: Mutex::new(HashMap::new()),
+            loaded_from: Mutex::new(None),
             first_seen: Mutex::new(HashMap::new()),
             feed_due: Mutex::new(HashMap::new()),
         });
@@ -222,8 +231,19 @@ impl App {
 
     /// Reload config from disk when its resolved content changed.
     pub fn refresh(&self, quiet: bool) -> bool {
+        // Read before loading: a change in between is read again next time.
+        let sources = (
+            std::fs::read(&self.config_path).ok(),
+            std::fs::read(config::env_path(&self.config_path)).ok(),
+        );
+        let unchanged = sources.0.is_some()
+            && self.loaded_from.lock().expect("lock").as_ref() == Some(&sources);
+        if unchanged {
+            return false;
+        }
         match config::load(&self.config_path) {
             Ok(next) => {
+                *self.loaded_from.lock().expect("lock") = Some(sources);
                 if next.digest == self.config().digest {
                     return false;
                 }
@@ -2083,6 +2103,48 @@ mod tests {
             }
         }
         sent
+    }
+
+    #[test]
+    fn the_config_is_loaded_again_only_when_its_files_change() {
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let dir = std::env::temp_dir().join(format!("xfeeder-test-refresh-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (config, cache, env) = (
+            dir.join("config.json"),
+            dir.join("cache.json"),
+            dir.join(".env"),
+        );
+        let write = |feeds: &[&str], indent: bool| {
+            let raw = json!({ "channels": [{ "Webhook": "${HOOK}", "RSS": feeds }] });
+            let text = if indent {
+                serde_json::to_string_pretty(&raw).unwrap()
+            } else {
+                raw.to_string()
+            };
+            std::fs::write(&config, text).unwrap();
+        };
+        write(&["https://a.example/feed"], false);
+        std::fs::write(&env, "HOOK=https://discord.com/api/webhooks/1/a\n").unwrap();
+        let app = App::new(&config, &cache, false, false).unwrap();
+        assert!(!app.refresh(true), "same files, same config");
+        assert!(!app.refresh(true));
+        write(&["https://a.example/feed", "https://b.example/feed"], false);
+        assert!(app.refresh(true), "a feed added");
+        assert_eq!(app.config().channels[0].feeds.len(), 2);
+        assert!(!app.refresh(true));
+        // Only the layout changed: read again, nothing to apply.
+        write(&["https://a.example/feed", "https://b.example/feed"], true);
+        assert!(!app.refresh(true));
+        std::fs::write(&env, "HOOK=https://discord.com/api/webhooks/1/b\n").unwrap();
+        assert!(app.refresh(true), ".env changed the webhook");
+        assert!(!app.refresh(true));
+        std::fs::remove_file(&env).unwrap();
+        assert!(app.refresh(true), ".env removed");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

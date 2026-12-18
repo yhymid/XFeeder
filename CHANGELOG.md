@@ -209,6 +209,18 @@ section below as its description.
 
 ### Changed
 
+- `__NEXT_DATA__` (Riot, EA, Fall Guys) is found by plain search instead of a regex with a
+  capture, which crawled through the 100-500 KB page. Same JSON; an upper-case `<SCRIPT>` is
+  now accepted too. Release build, live pages, `xfeeder preview --bench 7`, parse ms:
+
+  ```text
+  page                           size    before (min/median/max)   after
+  EA SPORTS FC 27 news           509 KB  15 / 15 / 17              1 / 2 / 2
+  Apex Legends game updates      433 KB  12 / 12 / 13              1 / 1 / 1
+  League of Legends patch notes  431 KB  15 / 15 / 16              2 / 2 / 3
+  Fall Guys news                 137 KB   2 /  2 /  2              0 / 0 / 0
+  ```
+
 - Own parsers that tell an empty answer from one they do not understand (HoYoverse, Rockstar,
   Epic news, Bluesky, Legends of Runeterra, EA, Ubisoft, free games) read the answer once:
   their entries go on to the parser loop, and only an empty result asks whether the source

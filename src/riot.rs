@@ -14,9 +14,6 @@
 //! The categories are the card's category and tags (`Game Updates`,
 //! `Patch Notes`, …), so `Filters` can keep one of them.
 
-use std::sync::LazyLock;
-
-use regex::Regex;
 use serde_json::{Value, json};
 
 use crate::js::{self, get, path};
@@ -41,11 +38,28 @@ pub fn is_page(url: &str) -> bool {
     })
 }
 
+/// The JSON of `<script id="__NEXT_DATA__" …>…</script>` (Riot, EA, Fall
+/// Guys). Found by plain search: the page is 100-500 KB and the regex
+/// scanned it up to the script.
 pub(crate) fn next_data(text: &str) -> Option<Value> {
-    static SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?s)<script[^>]*\bid="__NEXT_DATA__"[^>]*>(.*?)</script>"#).unwrap()
-    });
-    serde_json::from_str(SCRIPT.captures(text)?.get(1)?.as_str()).ok()
+    const ID: &str = "id=\"__NEXT_DATA__\"";
+    let mut from = 0;
+    while let Some(found) = text[from..].find(ID) {
+        let at = from + found;
+        // The id must be an attribute of a <script> tag that is still open.
+        let tag = text[..at].rfind('<')?;
+        let opens_script = text[tag..at]
+            .get(..7)
+            .is_some_and(|t| t.eq_ignore_ascii_case("<script"))
+            && !text[tag..at].contains('>');
+        if opens_script {
+            let start = at + text[at..].find('>')? + 1;
+            let end = start + text[start..].find("</script>")?;
+            return serde_json::from_str(&text[start..end]).ok();
+        }
+        from = at + ID.len();
+    }
+    None
 }
 
 fn cards(data: &Value) -> Option<&Vec<Value>> {
@@ -187,6 +201,38 @@ mod tests {
             json!("https://www.youtube.com/watch?v=abc")
         );
         assert_eq!(items[0]["categories"], json!(["Game Updates", "Video"]));
+    }
+
+    #[test]
+    fn next_data_is_the_script_with_that_id() {
+        let page = |body: &str| format!("<html><head>{body}</head></html>");
+        let data = r#"{"props":{"a":1}}"#;
+        let found = |text: &str| next_data(text).map(|v| v["props"]["a"].clone());
+        assert_eq!(
+            found(&page(&format!(
+                r#"<script id="__NEXT_DATA__" type="application/json">{data}</script>"#
+            ))),
+            Some(json!(1))
+        );
+        // Attributes in any order.
+        assert_eq!(
+            found(&page(&format!(
+                r#"<SCRIPT type="application/json" id="__NEXT_DATA__" crossorigin>{data}</script>"#
+            ))),
+            Some(json!(1))
+        );
+        // The id as text or in another tag is not the script.
+        assert_eq!(
+            found(&page(&format!(
+                r#"<p>id="__NEXT_DATA__"</p><div id="__NEXT_DATA__"></div><script id="__NEXT_DATA__">{data}</script>"#
+            ))),
+            Some(json!(1))
+        );
+        assert_eq!(found(&page("<script>var x = 1;</script>")), None);
+        assert_eq!(
+            found(&page(r#"<script id="__NEXT_DATA__">{broken</script>"#)),
+            None
+        );
     }
 
     #[test]

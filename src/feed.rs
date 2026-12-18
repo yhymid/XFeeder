@@ -1308,6 +1308,8 @@ impl Pipeline<'_> {
             .filter(|_| !empty_api)
             .filter(|(name, _)| !github || *name == "parseGitHubAPI")
             .filter(|(name, _)| own.is_none_or(|own| *name == own))
+            // Another feed: the source-only parsers would only say no.
+            .filter(|(name, _)| own.is_some() || !parsers::OWN_ONLY.contains(name))
         {
             expert("feed.parser.begin", json!({ "url": url, "parser": name }));
             let items = match steam_items.take() {

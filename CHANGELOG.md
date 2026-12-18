@@ -90,6 +90,15 @@ section below as its description.
   notes) get the category `Video`, so `Filters` can keep only the articles.
 
 ### Changed
+- A feed that is not one of the source adapters' URLs (free games, Riot, Blizzard, NVIDIA, AMD,
+  HoYoverse, Unity, osu!, Kuro, Markdown changelogs, help centers, Overwatch) no longer runs
+  through those parsers, which only checked the URL and said no:
+  ```
+  callgrind, preview of 9 sample feeds (2 runs each)   instructions
+  before                                               780.46 M / 780.60 M
+  after                                                779.08 M / 778.90 M   (-1.5 M, -0.2 %)
+  ```
+  The output of the 106 corpus feeds is byte-identical.
 - Incapsula (Imperva) and Anubis challenge pages are recognised as blocked, like Cloudflare's:
   Incapsula's "Request unsuccessful. Incapsula incident ID …" page (its framed
   `/_Incapsula_Resource`; the same script on an ordinary page is not a block) and Anubis'

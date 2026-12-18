@@ -42,6 +42,24 @@ impl Body {
 
 pub type Parser = fn(&str, &Body) -> Vec<Value>;
 
+/// Parsers that read only their own source's URLs (each checks its URL
+/// first and gives nothing for any other). The feed pipeline routes those
+/// URLs to them by name and skips them for every other feed.
+pub const OWN_ONLY: [&str; 12] = [
+    "parseFreeGames",
+    "parseRiot",
+    "parseBlizzard",
+    "parseNvidia",
+    "parseAmd",
+    "parseHoYoverse",
+    "parseUnity",
+    "parseOsu",
+    "parseKuro",
+    "parseMarkdownChangelog",
+    "parseHelpCenter",
+    "parseOverwatch",
+];
+
 pub const PARSERS: [(&str, Parser); 22] = [
     ("parseYouTube", parse_youtube),
     ("parseGitHubAPI", crate::github_api::parse),
@@ -1860,6 +1878,13 @@ pub fn is_blocked_page(body: &str, status: u16, headers: &serde_json::Map<String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_only_parsers_are_listed_parsers() {
+        for name in OWN_ONLY {
+            assert!(PARSERS.iter().any(|(n, _)| *n == name), "{name}");
+        }
+    }
 
     #[test]
     fn long_mention_lists_are_shortened() {

@@ -32,10 +32,10 @@ Legenda formatów:
 | Minecraft Bedrock | https://launchercontent.mojang.com/v2/bedrockPatchNotes.json | JSON | wszystkie wpisy; `patchNoteType` (czasem brak) | ✅ 200 | `v2/news.json` (`newsType` zawiera `Bedrock`) |
 | Genshin Impact | https://sg-public-api-static.hoyoverse.com/content_v2_user/app/a1b1f9d3315447cc/getContentList?iAppId=32&iChanId=397&iPageSize=10&iPage=1&sLangKey=en-us | JSON | kanał 397 = Updates; tytuł `/Update Details\|Maintenance/` | ✅ 200 | oficjalne konto na HoYoLAB (niżej) |
 | Honkai: Star Rail | https://sg-public-api-static.hoyoverse.com/content_v2_user/app/113fe6d3b4514cdd/getContentList?iPage=1&iPageSize=10&sLangKey=en-us&isPreview=0&iChanId=250 | JSON | kanał 250 = komunikaty; tytuł `/Update Details/` | ✅ 200 | `iChanId=248` = wszystkie newsy |
-| Zenless Zone Zero | https://zenless.hoyoverse.com/en-us/news to aplikacja JS (bez wpisów w HTML); dane pochodzą z tego samego API treści HoYoverse co Genshin, tu nietestowane | — | — | ❌ brak feedu na stronie (2026-11-23) | **Steam 4162040** |
+| Zenless Zone Zero | https://sg-public-api-static.hoyoverse.com/content_v2_user/app/3e9196a4b9274bd7/getContentList?iPageSize=5&iPage=1&sLangKey=en-us&iChanId=296 | JSON | kanał 296 = Notices; tytuł `/Update Announcement/` | ✅ 200 (2026-12-18, 468 wpisów) | Steam 4162040 |
 | Wuthering Waves | https://hw-media-cdn-mingchao.kurogame.com/akiwebsite/website2.0/json/G152/en/ArticleMenu.json | JSON (całe archiwum, nieposortowane) | tytuł `/Patch Notes/` | ✅ 200 | Steam 3513350 |
-| GTA V / GTA Online | **brak oficjalnego feedu** (Newswire to aplikacja JS; `/newswire/rss` 404) | — | — | ❌ | **Steam 271590** (powiela Newswire), Enhanced 3240220 |
-| Red Dead Redemption 2 | brak (jak GTA) | — | — | ❌ | Steam 1174180 |
+| GTA V / GTA Online | https://graph.rockstargames.com/?query=%7Bposts%28page%3A1%2Clocale%3A%22en_us%22%2Climit%3A10%2CtagId%3A702%29%7Bresults%7Bid_hash+url+title+created+primary_tags%7Bname%7D+secondary_tags%7Bname%7D%7D%7D%7D (API GraphQL Newswire, GET; `tagId` 702 GTA Online, 591 GTA V, 666 GTA VI) | JSON | niepotrzebny (jeden tag na adres) | ✅ 200 (2026-12-18) | Steam 271590 (powiela Newswire, czasem dzień później), Enhanced 3240220 |
+| Red Dead Redemption 2 | to samo API z `tagId%3A736` (Red Dead Online) albo `tagId%3A40` (Red Dead Redemption) | JSON | niepotrzebny | ✅ 200 (2026-12-18) | Steam 1174180 |
 | Apex Legends | https://www.ea.com/games/apex-legends/apex-legends/news?type=game-updates | NEXT | tytuł `/patch notes\|latest update/i` | ✅ 200 | **Steam 1172470 jest lepszy** (posty „Latest Update”) |
 | EA SPORTS FC | https://www.ea.com/games/ea-sports-fc/fc-27/news (**slug zmienia się co roku**) | NEXT | tytuł `/Title Update\|Pitch Notes/i` | ✅ 200 | Steam 4080220 (FC 27) |
 | Call of Duty / Warzone | https://www.callofduty.com/patchnotes | HTML | linki `/patchnotes/YYYY/MM/<slug>` | ✅ 200 | — (strony to żywe dokumenty) |
@@ -109,11 +109,16 @@ Legenda formatów:
 - Wpisy nie mają adresu strony. Do linku użyj `v2/news.json`, który ma `readMoreLink`.
 
 ### HoYoverse / Kuro
-- Kanały Genshina: 395 = wszystko, 396 = informacje, **397 = aktualizacje**, 398 = wydarzenia. HSR: 248 = wszystko, 249 = newsy, **250 = komunikaty**, 251 = wydarzenia.
+- Kanały Genshina: 395 = wszystko, 396 = informacje, **397 = aktualizacje**, 398 = wydarzenia. HSR: 248 = wszystko, 249 = newsy, **250 = komunikaty**, 251 = wydarzenia. ZZZ: 288 = wszystko, 295 = newsy, **296 = komunikaty**, 297 = wydarzenia (zakładki jej strony z newsami; skąd klucz: RSSHub `lib/routes/mihoyo/zzz/news.ts`).
 - Pola: `iInfoId` (id), `sTitle`, `dtStartTime` (bez strefy czasowej, prawdopodobnie UTC+8), `sContent` (pełny HTML) i `sExt`: **napis** z JSON-em, w którym `banner[0].url` to obrazek.
 - Listy **nie są posortowane po dacie** (przypięte wpisy są pierwsze), więc sortuj po parsowaniu.
 - Treść Wuthering Waves: `…/json/G152/en/article/<articleId>.json`.
 - Zapasowe źródło Genshina na HoYoLAB: `https://bbs-api-os.hoyolab.com/community/post/wapi/userPost?size=10&uid=1015537`.
+
+### Rockstar
+- `graph.rockstargames.com` odpowiada na GET z `?query=` (strona wysyła POST); introspekcja jest wyłączona, a nieznane pole zamienia całą odpowiedź w `data: null`, więc pytamy tylko o pola widziane w użyciu: `id_hash url title created primary_tags{name} secondary_tags{name}` (z RSSHub `lib/routes/rockstargames/newswire.ts`).
+- `posts(page, locale, limit, tagId)`: id tagów z 200 wpisów z 2026-12-18: 666 GTA VI, 702 GTA Online, 736 Red Dead Online, 591 GTA V, 40 Red Dead Redemption, 43 Rockstar Games, 1005 CircoLoco Records.
+- `created` jest w UTC (RSSHub czyta je jako czas nowojorski): wpisy mają 2:00 PM do zmiany czasu w USA 2026-11-01 i 3:00 PM po niej, a przesunięcie GTA VI z 2025-11-06 ma 9:05 PM.
 
 ### EA / Ubisoft
 - EA: `__NEXT_DATA__` → `props.pageProps.initialNewsData.items[]` (`title`, `publishingDate`, `image.ar16X9`, `summary`). Sprawdzaj też osobny obiekt `featured`.

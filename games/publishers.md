@@ -32,10 +32,10 @@ Format legend:
 | Minecraft Bedrock | https://launchercontent.mojang.com/v2/bedrockPatchNotes.json | JSON | all entries; `patchNoteType` (sometimes missing) | ✅ 200 | `v2/news.json` (`newsType` contains `Bedrock`) |
 | Genshin Impact | https://sg-public-api-static.hoyoverse.com/content_v2_user/app/a1b1f9d3315447cc/getContentList?iAppId=32&iChanId=397&iPageSize=10&iPage=1&sLangKey=en-us | JSON | channel 397 = Updates; title `/Update Details\|Maintenance/` | ✅ 200 | HoYoLAB official account (below) |
 | Honkai: Star Rail | https://sg-public-api-static.hoyoverse.com/content_v2_user/app/113fe6d3b4514cdd/getContentList?iPage=1&iPageSize=10&sLangKey=en-us&isPreview=0&iChanId=250 | JSON | channel 250 = notices; title `/Update Details/` | ✅ 200 | `iChanId=248` = all news |
-| Zenless Zone Zero | https://zenless.hoyoverse.com/en-us/news is a JS app (no entries in the HTML); its data comes from the same HoYoverse content API as Genshin, not tested here | — | — | ❌ no feed in the page (2026-11-23) | **Steam 4162040** |
+| Zenless Zone Zero | https://sg-public-api-static.hoyoverse.com/content_v2_user/app/3e9196a4b9274bd7/getContentList?iPageSize=5&iPage=1&sLangKey=en-us&iChanId=296 | JSON | channel 296 = Notices; title `/Update Announcement/` | ✅ 200 (2026-12-18, 468 posts) | Steam 4162040 |
 | Wuthering Waves | https://hw-media-cdn-mingchao.kurogame.com/akiwebsite/website2.0/json/G152/en/ArticleMenu.json | JSON (whole archive, unsorted) | title `/Patch Notes/` | ✅ 200 | Steam 3513350 |
-| GTA V / GTA Online | **no official feed** (Newswire is a JS app; `/newswire/rss` 404) | — | — | ❌ | **Steam 271590** (mirrors Newswire), Enhanced 3240220 |
-| Red Dead Redemption 2 | none (same as GTA) | — | — | ❌ | Steam 1174180 |
+| GTA V / GTA Online | https://graph.rockstargames.com/?query=%7Bposts%28page%3A1%2Clocale%3A%22en_us%22%2Climit%3A10%2CtagId%3A702%29%7Bresults%7Bid_hash+url+title+created+primary_tags%7Bname%7D+secondary_tags%7Bname%7D%7D%7D%7D (Newswire's GraphQL API, GET; `tagId` 702 GTA Online, 591 GTA V, 666 GTA VI) | JSON | none needed (one tag per URL) | ✅ 200 (2026-12-18) | Steam 271590 (mirrors Newswire, sometimes a day later), Enhanced 3240220 |
+| Red Dead Redemption 2 | the same API with `tagId%3A736` (Red Dead Online) or `tagId%3A40` (Red Dead Redemption) | JSON | none needed | ✅ 200 (2026-12-18) | Steam 1174180 |
 | Apex Legends | https://www.ea.com/games/apex-legends/apex-legends/news?type=game-updates | NEXT | title `/patch notes\|latest update/i` | ✅ 200 | **Steam 1172470 is better** ("Latest Update" posts) |
 | EA SPORTS FC | https://www.ea.com/games/ea-sports-fc/fc-27/news (**slug changes every year**) | NEXT | title `/Title Update\|Pitch Notes/i` | ✅ 200 | Steam 4080220 (FC 27) |
 | Call of Duty / Warzone | https://www.callofduty.com/patchnotes | HTML | links `/patchnotes/YYYY/MM/<slug>` | ✅ 200 | — (pages are living documents) |
@@ -109,11 +109,16 @@ Format legend:
 - Entries have no web URL. For a link, use `v2/news.json`, which has `readMoreLink`.
 
 ### HoYoverse / Kuro
-- Genshin channels: 395 = all, 396 = info, **397 = updates**, 398 = events. HSR: 248 = all, 249 = news, **250 = notices**, 251 = events.
+- Genshin channels: 395 = all, 396 = info, **397 = updates**, 398 = events. HSR: 248 = all, 249 = news, **250 = notices**, 251 = events. ZZZ: 288 = all, 295 = news, **296 = notices**, 297 = events (the tabs of its news page; source of the key: RSSHub `lib/routes/mihoyo/zzz/news.ts`).
 - Fields: `iInfoId` (id), `sTitle`, `dtStartTime` (no time zone, probably UTC+8), `sContent` (full HTML), and `sExt`: a JSON **string** whose `banner[0].url` is the image.
 - The lists are **not sorted by date** (pinned items come first), so sort after parsing.
 - Wuthering Waves body: `…/json/G152/en/article/<articleId>.json`.
 - HoYoLAB fallback for Genshin: `https://bbs-api-os.hoyolab.com/community/post/wapi/userPost?size=10&uid=1015537`.
+
+### Rockstar
+- `graph.rockstargames.com` answers GET with `?query=` (the site POSTs it); introspection is off and an unknown field turns the whole answer into `data: null`, so only fields seen in use are asked: `id_hash url title created primary_tags{name} secondary_tags{name}` (from RSSHub `lib/routes/rockstargames/newswire.ts`).
+- `posts(page, locale, limit, tagId)`: tag ids from 200 posts on 2026-12-18: 666 GTA VI, 702 GTA Online, 736 Red Dead Online, 591 GTA V, 40 Red Dead Redemption, 43 Rockstar Games, 1005 CircoLoco Records.
+- `created` is UTC (RSSHub reads it as New York time): posts read 2:00 PM until the US clocks went back on 2026-11-01 and 3:00 PM after, and the GTA VI delay of 2025-11-06 reads 9:05 PM.
 
 ### EA / Ubisoft
 - EA: `__NEXT_DATA__` → `props.pageProps.initialNewsData.items[]` (`title`, `publishingDate`, `image.ar16X9`, `summary`). Also check the separate `featured` object.

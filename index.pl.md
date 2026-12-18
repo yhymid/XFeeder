@@ -127,7 +127,7 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | Grok / xAI (news) | [ai.pl.md](ai.pl.md) | AI tool | ✅ mapa strony `parseSitemap` (Beta 57e4396): `https://x.ai/sitemap.xml` + filtr na `link` `/\/news\/./`; tytuły z adresu |
 | Grounded 2 | [games/steam.pl.md](games/steam.pl.md) | Steam 2661300 | ✅ JSON wydarzeń / RSS |
 | gry-wideo.pl | [tracked.pl.md](tracked.pl.md) | news / video | ✅ RSS |
-| GTA V / GTA Online | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ❌ brak oficjalnego źródła |
+| GTA V / GTA Online | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ adapter `rockstar.rs` (Beta f22fde4) |
 | Guild Wars 2 | [games/steam.pl.md](games/steam.pl.md) | Steam 1284210 | ✅ JSON wydarzeń / RSS |
 | Guild Wars 2 | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ RSS/Atom (tylko z domu; VPS dostaje 403, użyj Steama) |
 | Hades II | [games/steam.pl.md](games/steam.pl.md) | Steam 1145350 | ✅ JSON wydarzeń / RSS |
@@ -220,7 +220,7 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | Rainbow Six Siege | [games/publishers.pl.md](games/publishers.pl.md) | publisher | 🔧 potrzebny adapter |
 | Ready or Not | [games/steam.pl.md](games/steam.pl.md) | Steam 1144200 | ✅ JSON wydarzeń / RSS |
 | Red Dead Redemption 2 | [games/steam.pl.md](games/steam.pl.md) | Steam 1174180 | ✅ JSON wydarzeń / RSS |
-| Red Dead Redemption 2 | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ❌ brak oficjalnego źródła |
+| Red Dead Redemption 2 | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ adapter `rockstar.rs` (Beta f22fde4) |
 | REMATCH | [games/steam.pl.md](games/steam.pl.md) | Steam 2138720 | ✅ JSON wydarzeń / RSS |
 | RimWorld | [games/steam.pl.md](games/steam.pl.md) | Steam 294100 | ✅ JSON wydarzeń / RSS |
 | Risk of Rain 2 | [games/steam.pl.md](games/steam.pl.md) | Steam 632360 | ✅ JSON wydarzeń / RSS |
@@ -314,4 +314,4 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | YouTube channels (4) | [tracked.pl.md](tracked.pl.md) | news / video | ✅ Atom |
 | Yu-Gi-Oh! Master Duel | [games/steam.pl.md](games/steam.pl.md) | Steam 1449850 | ✅ JSON wydarzeń / RSS |
 | Zenless Zone Zero | [games/steam.pl.md](games/steam.pl.md) | Steam 4162040 | ✅ JSON wydarzeń / RSS |
-| Zenless Zone Zero | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ❌ brak feedu na stronie (użyj Steama) |
+| Zenless Zone Zero | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ adapter `hoyoverse.rs` (Beta 5851e74) |

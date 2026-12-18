@@ -127,7 +127,7 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | Grok / xAI (news) | [ai.md](ai.md) | AI tool | ✅ sitemap `parseSitemap` (Beta 57e4396): `https://x.ai/sitemap.xml` + filter on `link` `/\/news\/./`; titles from the address |
 | Grounded 2 | [games/steam.md](games/steam.md) | Steam 2661300 | ✅ events JSON / RSS |
 | gry-wideo.pl | [tracked.md](tracked.md) | news / video | ✅ RSS |
-| GTA V / GTA Online | [games/publishers.md](games/publishers.md) | publisher | ❌ no official source |
+| GTA V / GTA Online | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `rockstar.rs` (Beta f22fde4) |
 | Guild Wars 2 | [games/steam.md](games/steam.md) | Steam 1284210 | ✅ events JSON / RSS |
 | Guild Wars 2 | [games/publishers.md](games/publishers.md) | publisher | ✅ RSS/Atom (from home only; the VPS gets 403, use Steam) |
 | Hades II | [games/steam.md](games/steam.md) | Steam 1145350 | ✅ events JSON / RSS |
@@ -220,7 +220,7 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | Rainbow Six Siege | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
 | Ready or Not | [games/steam.md](games/steam.md) | Steam 1144200 | ✅ events JSON / RSS |
 | Red Dead Redemption 2 | [games/steam.md](games/steam.md) | Steam 1174180 | ✅ events JSON / RSS |
-| Red Dead Redemption 2 | [games/publishers.md](games/publishers.md) | publisher | ❌ no official source |
+| Red Dead Redemption 2 | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `rockstar.rs` (Beta f22fde4) |
 | REMATCH | [games/steam.md](games/steam.md) | Steam 2138720 | ✅ events JSON / RSS |
 | RimWorld | [games/steam.md](games/steam.md) | Steam 294100 | ✅ events JSON / RSS |
 | Risk of Rain 2 | [games/steam.md](games/steam.md) | Steam 632360 | ✅ events JSON / RSS |
@@ -314,4 +314,4 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | YouTube channels (4) | [tracked.md](tracked.md) | news / video | ✅ Atom |
 | Yu-Gi-Oh! Master Duel | [games/steam.md](games/steam.md) | Steam 1449850 | ✅ events JSON / RSS |
 | Zenless Zone Zero | [games/steam.md](games/steam.md) | Steam 4162040 | ✅ events JSON / RSS |
-| Zenless Zone Zero | [games/publishers.md](games/publishers.md) | publisher | ❌ no feed in the page (use Steam) |
+| Zenless Zone Zero | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `hoyoverse.rs` (Beta 5851e74) |

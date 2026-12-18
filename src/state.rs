@@ -91,7 +91,13 @@ pub fn write_atomic(path: &Path, content: &[u8], mode: u32) -> std::io::Result<(
 
 impl JsonStore {
     pub fn open(path: &Path) -> Result<Self, UnsafeState> {
-        let data = Self::load(path)?;
+        Self::open_with(path, false)
+    }
+
+    /// `packed`: the history buckets are packed while the file is parsed
+    /// (`PackedRoot`), so the whole history never exists as `Value`s.
+    fn open_with(path: &Path, packed: bool) -> Result<Self, UnsafeState> {
+        let data = Self::load(path, packed)?;
         Ok(Self {
             path: path.to_path_buf(),
             data: Mutex::new(data),
@@ -99,11 +105,11 @@ impl JsonStore {
             write_lock: tokio::sync::Mutex::new(0),
             pretty: true,
             raw_items: false,
-            packed: std::sync::atomic::AtomicBool::new(false),
+            packed: std::sync::atomic::AtomicBool::new(packed),
         })
     }
 
-    fn load(path: &Path) -> Result<Obj, UnsafeState> {
+    fn load(path: &Path, packed: bool) -> Result<Obj, UnsafeState> {
         let display = path.display();
         let original = match std::fs::read(path) {
             Ok(bytes) => bytes,
@@ -134,9 +140,22 @@ impl JsonStore {
                 )));
             }
         };
-        match serde_json::from_slice::<Value>(&original) {
-            Ok(Value::Object(map)) => Ok(map),
-            _ => {
+        let parsed = if packed {
+            use serde::de::DeserializeSeed;
+            let mut reader = serde_json::Deserializer::from_slice(&original);
+            PackedRoot
+                .deserialize(&mut reader)
+                .and_then(|map| reader.end().map(|()| map))
+                .ok()
+        } else {
+            match serde_json::from_slice::<Value>(&original) {
+                Ok(Value::Object(map)) => Some(map),
+                _ => None,
+            }
+        };
+        match parsed {
+            Some(map) => Ok(map),
+            None => {
                 // Content-addressed quarantine: restarts never multiply copies,
                 // and the original file is never renamed or replaced.
                 let quarantine = PathBuf::from(format!(
@@ -422,6 +441,150 @@ impl serde::Serialize for PackedBuckets<'_> {
     }
 }
 
+/// `cache.json` read with each history bucket packed as it is parsed (what
+/// `StateStore::pack_history` does after a plain parse): the channels'
+/// arrays of strings become packed strings without a `Value` per id, so the
+/// start needs the file and the packed history, not the file and a tree 2.3
+/// times the ids. Everything else (`__xfeeder`, a channel that is not an
+/// object, a list holding anything but strings) is read as it is.
+struct PackedRoot;
+
+/// What a value in a channel becomes: a packed bucket for a non-empty list of
+/// strings, otherwise the value itself.
+struct BucketSeed;
+
+/// A channel: an object of buckets, or any other value as it is.
+struct ChannelSeed;
+
+/// How `ValueVisitor` reads a value (serde_json's own visitor is private):
+/// `Bucket` packs a list of strings, `Channel` reads an object's values as
+/// buckets; anything else inside is a plain `Value`.
+enum Shape {
+    Bucket,
+    Channel,
+}
+
+struct ValueVisitor(Shape);
+
+impl<'de> serde::de::Visitor<'de> for ValueVisitor {
+    type Value = Value;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("a JSON value")
+    }
+    fn visit_bool<E>(self, v: bool) -> Result<Value, E> {
+        Ok(Value::Bool(v))
+    }
+    fn visit_i64<E>(self, v: i64) -> Result<Value, E> {
+        Ok(Value::from(v))
+    }
+    fn visit_u64<E>(self, v: u64) -> Result<Value, E> {
+        Ok(Value::from(v))
+    }
+    fn visit_f64<E>(self, v: f64) -> Result<Value, E> {
+        Ok(serde_json::Number::from_f64(v).map_or(Value::Null, Value::Number))
+    }
+    fn visit_str<E>(self, v: &str) -> Result<Value, E> {
+        Ok(Value::String(v.to_string()))
+    }
+    fn visit_string<E>(self, v: String) -> Result<Value, E> {
+        Ok(Value::String(v))
+    }
+    fn visit_unit<E>(self) -> Result<Value, E> {
+        Ok(Value::Null)
+    }
+    fn visit_none<E>(self) -> Result<Value, E> {
+        Ok(Value::Null)
+    }
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
+        if !matches!(self.0, Shape::Bucket) {
+            let mut items = Vec::new();
+            while let Some(item) = seq.next_element::<Value>()? {
+                items.push(item);
+            }
+            return Ok(Value::Array(items));
+        }
+        // Strings go straight into the packed text; the first other value
+        // turns the list back into plain values.
+        let mut packed = String::from(PACK);
+        let mut count = 0usize;
+        loop {
+            match seq.next_element::<Value>()? {
+                None if count == 0 => return Ok(Value::Array(Vec::new())),
+                None => return Ok(Value::String(packed)),
+                Some(Value::String(id)) => {
+                    push_len(&mut packed, id.len());
+                    packed.push_str(&id);
+                    count += 1;
+                }
+                Some(other) => {
+                    let mut items: Vec<Value> = packed_ids(&Value::String(packed))
+                        .into_iter()
+                        .flatten()
+                        .map(|id| Value::String(id.to_string()))
+                        .collect();
+                    items.push(other);
+                    while let Some(item) = seq.next_element::<Value>()? {
+                        items.push(item);
+                    }
+                    return Ok(Value::Array(items));
+                }
+            }
+        }
+    }
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
+        let mut out = Obj::new();
+        while let Some(key) = map.next_key::<String>()? {
+            let value = match self.0 {
+                Shape::Channel => map.next_value_seed(BucketSeed)?,
+                _ => map.next_value::<Value>()?,
+            };
+            out.insert(key, value);
+        }
+        Ok(Value::Object(out))
+    }
+}
+
+impl<'de> serde::de::DeserializeSeed<'de> for BucketSeed {
+    type Value = Value;
+    fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
+        d.deserialize_any(ValueVisitor(Shape::Bucket))
+    }
+}
+
+impl<'de> serde::de::DeserializeSeed<'de> for ChannelSeed {
+    type Value = Value;
+    fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
+        d.deserialize_any(ValueVisitor(Shape::Channel))
+    }
+}
+
+impl<'de> serde::de::DeserializeSeed<'de> for PackedRoot {
+    type Value = Obj;
+    fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<Obj, D::Error> {
+        struct Root;
+        impl<'de> serde::de::Visitor<'de> for Root {
+            type Value = Obj;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("the cache object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Obj, A::Error> {
+                let mut out = Obj::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    let value = if key == META_KEY {
+                        map.next_value::<Value>()?
+                    } else {
+                        map.next_value_seed(ChannelSeed)?
+                    };
+                    out.insert(key, value);
+                }
+                Ok(out)
+            }
+        }
+        d.deserialize_map(Root)
+    }
+}
+
 /// The feed store as `serde_json::to_vec` wrote it, with each snapshot's
 /// `items` text written as the JSON it is.
 struct RawItems<'a>(&'a Obj);
@@ -523,6 +686,13 @@ fn snapshots_mut(map: &mut Obj) -> &mut Obj {
 
 impl StateStore {
     pub fn open(cache_path: &Path, persist: bool) -> Result<Self, UnsafeState> {
+        Self::open_with(cache_path, persist, false)
+    }
+
+    /// `packed`: `cache.json`'s history is packed while it is read, as
+    /// `pack_history` would pack it after a plain read
+    /// (`Settings.PackedLoad`, with `Settings.CompactHistory`).
+    pub fn open_with(cache_path: &Path, persist: bool, packed: bool) -> Result<Self, UnsafeState> {
         let feeds_path = feed_state_path(cache_path);
         if crate::config::absolute(cache_path) == crate::config::absolute(&feeds_path) {
             return Err(UnsafeState(
@@ -530,7 +700,7 @@ impl StateStore {
             ));
         }
         let store = Self {
-            delivery: JsonStore::open(cache_path)?,
+            delivery: JsonStore::open_with(cache_path, packed)?,
             feeds: JsonStore {
                 pretty: false,
                 raw_items: true,
@@ -945,6 +1115,63 @@ mod tests {
         drop(store);
         let again = StateStore::open(&cache, true).unwrap();
         assert_eq!(Value::Object(again.delivery.read(Obj::clone)), root);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn packing_while_reading_gives_what_packing_after_gives() {
+        let dir = temp_dir("packed-load");
+        let cache = dir.join("cache.json");
+        let mut ids: Vec<Value> = (0..300)
+            .map(|i| json!(format!("https://example.com/post/{i}?a=1&b=\"{i}\"")))
+            .collect();
+        ids.push(json!("unicode ü 😀 \u{7} tab\t"));
+        let root = json!({
+            META_KEY: { "channelKeys": { "channels#0": "channels:abc" }, "list": ["x", "y"] },
+            "channels:abc": {
+                "https://a/feed::webhook": ids,
+                "https://a/feed::telegram": ["t1"],
+                "https://b/feed::webhook": [],
+                "https://c/feed": ["legacy", 5, null],
+                "https://e/feed": [1, "x"],
+                "https://d/feed::webhook": ["a\u{0}b", "c"],
+                "nested": { "k": ["v"] },
+                "n": 1.5,
+                "big": 18446744073709551615u64,
+                "neg": -3,
+                "t": true,
+            },
+            "channels:empty": {},
+            "odd": ["p", "q"],
+            "scalar": "s",
+            "none": null,
+        });
+        let original = serde_json::to_vec_pretty(&root).unwrap();
+        std::fs::write(&cache, &original).unwrap();
+        let after = StateStore::open(&cache, true).unwrap();
+        after.pack_history().unwrap();
+        let during = StateStore::open_with(&cache, true, true).unwrap();
+        assert!(during.delivery.packs());
+        assert_eq!(
+            during.delivery.read(Obj::clone),
+            after.delivery.read(Obj::clone)
+        );
+        assert!(
+            packed_ids(
+                &during
+                    .delivery
+                    .read(|m| m["channels:abc"]["https://a/feed::webhook"].clone())
+            )
+            .is_some()
+        );
+        during.delivery.save_blocking().unwrap();
+        assert_eq!(std::fs::read(&cache).unwrap(), original);
+        drop((after, during));
+        // A broken file is still refused and kept aside, never read as empty.
+        std::fs::write(&cache, b"{\"channels:abc\": {\"x\": [\"a\",").unwrap();
+        assert!(StateStore::open_with(&cache, true, true).is_err());
+        std::fs::write(&cache, b"[1, 2]").unwrap();
+        assert!(StateStore::open_with(&cache, true, true).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

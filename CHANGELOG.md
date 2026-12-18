@@ -137,6 +137,21 @@ section below as its description.
   notes) get the category `Video`, so `Filters` can keep only the articles.
 
 ### Changed
+
+- `cache.json` is packed while it is read (`Settings.PackedLoad`, on by default with
+  `Settings.CompactHistory`; `false` = read the file, then pack, as before): each channel's
+  arrays of strings go straight into packed buckets through a serde `DeserializeSeed`, so the
+  history never exists as a tree of `Value`s. Same data in memory (a test compares it with
+  `pack_history`), the file is written byte for byte as before, a broken file is still
+  refused and quarantined. Start on the 102-feed cache (11.2 MB, 2,000 ids per feed), no
+  channels, static musl build, median of 5:
+
+  ```
+                                  before     after    PackedLoad: false
+  peak RSS (VmHWM)                57.2 MB    39.5 MB  57.2 MB
+  RSS 4 s after the start         30.8 MB    25.3 MB  30.9 MB
+  CPU                             0.10 s     0.08 s   0.10 s
+  ```
 - Less memory and CPU for the text rules, same output. Five regexes with long bounded repeats
   (`.{1,400}` twice for WordPress' "The post … appeared first on …", `[^*]{0,300}` for bold,
   `{0,98}`/`{1,80}` for kept bold and code, `[^<]{1,100}` for bold lines, Unicode `\d` on

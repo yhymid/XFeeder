@@ -142,11 +142,15 @@ impl App {
         debug_expert: bool,
     ) -> Result<Arc<Self>, String> {
         let config = config::load(config_path)?;
-        let state = StateStore::open(cache_path, !dry_run).map_err(|e| e.to_string())?;
-        // `Settings.CompactHistory` (on unless `false`, read at start).
-        if crate::js::get(crate::js::get(&config.root, "Settings"), "CompactHistory")
-            != &json!(false)
-        {
+        // `Settings.CompactHistory` (on unless `false`, read at start) packs the
+        // history; `Settings.PackedLoad` (on unless `false`) packs it while
+        // cache.json is read instead of after.
+        let settings = crate::js::get(&config.root, "Settings");
+        let compact = crate::js::get(settings, "CompactHistory") != &json!(false);
+        let packed_load = compact && crate::js::get(settings, "PackedLoad") != &json!(false);
+        let state = StateStore::open_with(cache_path, !dry_run, packed_load)
+            .map_err(|e| e.to_string())?;
+        if compact && !packed_load {
             state.pack_history().map_err(|e| e.to_string())?;
         }
         let base = config::absolute(config_path)

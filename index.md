@@ -35,7 +35,7 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | ARK: Survival Ascended | [games/steam.md](games/steam.md) | Steam 2399830 | ✅ events JSON / RSS |
 | Arma Reforger | [games/steam.md](games/steam.md) | Steam 1874880 | ✅ events JSON / RSS |
 | ARMORED CORE VI FIRES OF RUBICON | [games/steam.md](games/steam.md) | Steam 1888160 | ✅ events JSON / RSS |
-| Artificial Analysis | [ai.md](ai.md) | AI tool | 🔧 adapter needed |
+| Artificial Analysis | [ai.md](ai.md) | AI tool | ✅ `Settings.HtmlLists` (selectors in ai.md; 12 entries on 2026-12-19) |
 | Astroneer | [games/steam.md](games/steam.md) | Steam 361420 | ✅ events JSON / RSS |
 | Baldur's Gate 3 | [games/steam.md](games/steam.md) | Steam 1086940 | ✅ events JSON / RSS |
 | BattleBit Remastered | [games/steam.md](games/steam.md) | Steam 671860 | ✅ events JSON / RSS |
@@ -159,7 +159,7 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | Legends of Runeterra | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `runeterra.rs` (Beta 169c1b2) |
 | Lethal Company | [games/steam.md](games/steam.md) | Steam 1966720 | ✅ events JSON / RSS |
 | Lost Ark | [games/steam.md](games/steam.md) | Steam 1599340 | ✅ events JSON / RSS |
-| Lost Ark | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
+| Lost Ark | [games/publishers.md](games/publishers.md) | publisher | ✅ `Settings.HtmlLists` (selectors in games/publishers.md; 9 entries on 2026-12-19) |
 | lowcygier.pl | [tracked.md](tracked.md) | news / video | ✅ RSS (home only; the VPS gets 403) |
 | Mage Arena | [games/steam.md](games/steam.md) | Steam 3716600 | ✅ events JSON / RSS |
 | Manor Lords | [games/steam.md](games/steam.md) | Steam 1363080 | ✅ events JSON / RSS |
@@ -204,9 +204,9 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | Palworld | [games/steam.md](games/steam.md) | Steam 1623730 | ✅ events JSON / RSS |
 | Paralives | [games/steam.md](games/steam.md) | Steam 1118520 | ✅ events JSON / RSS |
 | Path of Exile | [games/steam.md](games/steam.md) | Steam 238960 | ✅ events JSON / RSS |
-| Path of Exile | [games/publishers.md](games/publishers.md) | publisher | 🔧 `Settings.HtmlLists` (Beta b4f8339) can read the forum list; selectors not checked on a live answer yet |
+| Path of Exile | [games/publishers.md](games/publishers.md) | publisher | ✅ `Settings.HtmlLists` (selectors in games/publishers.md; 30 entries on 2026-12-19) |
 | Path of Exile 2 | [games/steam.md](games/steam.md) | Steam 2694490 | ✅ events JSON / RSS |
-| Path of Exile 2 | [games/publishers.md](games/publishers.md) | publisher | 🔧 `Settings.HtmlLists` (Beta b4f8339) can read the forum list (`/forum/view-forum/2212`, still current 18.12); selectors not checked on a live answer yet |
+| Path of Exile 2 | [games/publishers.md](games/publishers.md) | publisher | ✅ `Settings.HtmlLists` (selectors in games/publishers.md; 30 entries on 2026-12-19) |
 | PAYDAY 3 | [games/steam.md](games/steam.md) | Steam 1272080 | ✅ events JSON / RSS |
 | PEAK | [games/steam.md](games/steam.md) | Steam 3527290 | ✅ events JSON / RSS |
 | Phantom Blade Zero | [games/steam.md](games/steam.md) | Steam 4115450 | ✅ events JSON / RSS |
@@ -296,7 +296,7 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | Victoria 3 | [games/steam.md](games/steam.md) | Steam 529340 | ✅ events JSON / RSS |
 | VRChat | [games/steam.md](games/steam.md) | Steam 438100 | ✅ events JSON / RSS |
 | War Thunder | [games/steam.md](games/steam.md) | Steam 236390 | ✅ events JSON / RSS |
-| War Thunder | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
+| War Thunder | [games/publishers.md](games/publishers.md) | publisher | ✅ `Settings.HtmlLists` (selectors in games/publishers.md; 12 entries on 2026-12-19) |
 | WARDOGS | [games/steam.md](games/steam.md) | Steam 1867240 | ✅ events JSON / RSS |
 | Warframe | [games/steam.md](games/steam.md) | Steam 230410 | ✅ events JSON / RSS |
 | Warhammer 40,000: Darktide | [games/steam.md](games/steam.md) | Steam 1361210 | ✅ events JSON / RSS |

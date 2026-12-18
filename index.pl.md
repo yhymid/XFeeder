@@ -35,7 +35,7 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | ARK: Survival Ascended | [games/steam.pl.md](games/steam.pl.md) | Steam 2399830 | ✅ JSON wydarzeń / RSS |
 | Arma Reforger | [games/steam.pl.md](games/steam.pl.md) | Steam 1874880 | ✅ JSON wydarzeń / RSS |
 | ARMORED CORE VI FIRES OF RUBICON | [games/steam.pl.md](games/steam.pl.md) | Steam 1888160 | ✅ JSON wydarzeń / RSS |
-| Artificial Analysis | [ai.pl.md](ai.pl.md) | AI tool | 🔧 potrzebny adapter |
+| Artificial Analysis | [ai.pl.md](ai.pl.md) | AI tool | ✅ `Settings.HtmlLists` (selektory w ai.pl.md; 12 wpisów 2026-12-19) |
 | Astroneer | [games/steam.pl.md](games/steam.pl.md) | Steam 361420 | ✅ JSON wydarzeń / RSS |
 | Baldur's Gate 3 | [games/steam.pl.md](games/steam.pl.md) | Steam 1086940 | ✅ JSON wydarzeń / RSS |
 | BattleBit Remastered | [games/steam.pl.md](games/steam.pl.md) | Steam 671860 | ✅ JSON wydarzeń / RSS |
@@ -159,7 +159,7 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | Legends of Runeterra | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ adapter `runeterra.rs` (Beta 169c1b2) |
 | Lethal Company | [games/steam.pl.md](games/steam.pl.md) | Steam 1966720 | ✅ JSON wydarzeń / RSS |
 | Lost Ark | [games/steam.pl.md](games/steam.pl.md) | Steam 1599340 | ✅ JSON wydarzeń / RSS |
-| Lost Ark | [games/publishers.pl.md](games/publishers.pl.md) | publisher | 🔧 potrzebny adapter |
+| Lost Ark | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ `Settings.HtmlLists` (selektory w games/publishers.pl.md; 9 wpisów 2026-12-19) |
 | lowcygier.pl | [tracked.pl.md](tracked.pl.md) | news / video | ✅ RSS (tylko z domu; VPS dostaje 403) |
 | Mage Arena | [games/steam.pl.md](games/steam.pl.md) | Steam 3716600 | ✅ JSON wydarzeń / RSS |
 | Manor Lords | [games/steam.pl.md](games/steam.pl.md) | Steam 1363080 | ✅ JSON wydarzeń / RSS |
@@ -204,9 +204,9 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | Palworld | [games/steam.pl.md](games/steam.pl.md) | Steam 1623730 | ✅ JSON wydarzeń / RSS |
 | Paralives | [games/steam.pl.md](games/steam.pl.md) | Steam 1118520 | ✅ JSON wydarzeń / RSS |
 | Path of Exile | [games/steam.pl.md](games/steam.pl.md) | Steam 238960 | ✅ JSON wydarzeń / RSS |
-| Path of Exile | [games/publishers.pl.md](games/publishers.pl.md) | publisher | 🔧 `Settings.HtmlLists` (Beta b4f8339) może czytać listę z forum; selektory jeszcze niesprawdzone na żywej odpowiedzi |
+| Path of Exile | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ `Settings.HtmlLists` (selektory w games/publishers.pl.md; 30 wpisów 2026-12-19) |
 | Path of Exile 2 | [games/steam.pl.md](games/steam.pl.md) | Steam 2694490 | ✅ JSON wydarzeń / RSS |
-| Path of Exile 2 | [games/publishers.pl.md](games/publishers.pl.md) | publisher | 🔧 `Settings.HtmlLists` (Beta b4f8339) może czytać listę z forum (`/forum/view-forum/2212`, aktualne 18.12); selektory jeszcze niesprawdzone na żywej odpowiedzi |
+| Path of Exile 2 | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ `Settings.HtmlLists` (selektory w games/publishers.pl.md; 30 wpisów 2026-12-19) |
 | PAYDAY 3 | [games/steam.pl.md](games/steam.pl.md) | Steam 1272080 | ✅ JSON wydarzeń / RSS |
 | PEAK | [games/steam.pl.md](games/steam.pl.md) | Steam 3527290 | ✅ JSON wydarzeń / RSS |
 | Phantom Blade Zero | [games/steam.pl.md](games/steam.pl.md) | Steam 4115450 | ✅ JSON wydarzeń / RSS |
@@ -296,7 +296,7 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | Victoria 3 | [games/steam.pl.md](games/steam.pl.md) | Steam 529340 | ✅ JSON wydarzeń / RSS |
 | VRChat | [games/steam.pl.md](games/steam.pl.md) | Steam 438100 | ✅ JSON wydarzeń / RSS |
 | War Thunder | [games/steam.pl.md](games/steam.pl.md) | Steam 236390 | ✅ JSON wydarzeń / RSS |
-| War Thunder | [games/publishers.pl.md](games/publishers.pl.md) | publisher | 🔧 potrzebny adapter |
+| War Thunder | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ `Settings.HtmlLists` (selektory w games/publishers.pl.md; 12 wpisów 2026-12-19) |
 | WARDOGS | [games/steam.pl.md](games/steam.pl.md) | Steam 1867240 | ✅ JSON wydarzeń / RSS |
 | Warframe | [games/steam.pl.md](games/steam.pl.md) | Steam 230410 | ✅ JSON wydarzeń / RSS |
 | Warhammer 40,000: Darktide | [games/steam.pl.md](games/steam.pl.md) | Steam 1361210 | ✅ JSON wydarzeń / RSS |

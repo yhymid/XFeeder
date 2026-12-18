@@ -124,6 +124,40 @@ Format legend:
 - EA: `__NEXT_DATA__` → `props.pageProps.initialNewsData.items[]` (`title`, `publishingDate`, `image.ar16X9`, `summary`). Also check the separate `featured` object.
 - Ubisoft: `window.__PRELOADED_STATE__` → `Updates.feed.items[]`. The date is in JS `Date.toString()` format, e.g. "Tue Nov 03 2026 10:30:00 GMT+0000 (…)".
 
+### `Settings.HtmlLists` for pages without data (checked 2026-12-19)
+
+Checked with `xfeeder preview` on the live pages: Lost Ark 9 entries, War Thunder 12, Path of
+Exile `patch-notes` 30, Path of Exile 2 (`/forum/view-forum/2212`) 30, with titles, links,
+dates and images. The Path of Exile prefix covers both forums. Its dates are left out on
+purpose: the list writes no time zone, so XFeeder uses the time it first sees a thread.
+
+```json
+{ "Settings": { "HtmlLists": {
+  "https://www.playlostark.com/en-us/news": {
+    "itemSelector": "div.ags-SlotModule--blog",
+    "titleSelector": ".ags-SlotModule-contentContainer-heading",
+    "linkSelector": "a[href*=\"/news/articles/\"]",
+    "dateSelector": ".ags-SlotModule-contentContainer-date",
+    "imageSelector": "img.ags-SlotModule-imageContainer-image"
+  },
+  "https://warthunder.com/en/game/changelog/": {
+    "itemSelector": "div.showcase__item",
+    "titleSelector": ".widget__title",
+    "linkSelector": "a.widget__link",
+    "dateSelector": ".widget-meta__item",
+    "imageSelector": "img.widget__poster-media"
+  },
+  "https://www.pathofexile.com/forum/view-forum/": {
+    "itemSelector": "td.thread",
+    "titleSelector": ".thread_title .title a",
+    "linkSelector": ".thread_title .title a"
+  }
+} } }
+```
+
+Call of Duty (`/patchnotes`): XFeeder's own client gets the page (200, 164 KB), but curl and
+headless Chrome were turned away, so its markup could not be checked here: no selectors yet.
+
 ### Others
 - **Path of Exile forums** have no RSS; a `/rss` suffix returns the same HTML. The dates in the list have no time zone.
 - **Jagex RSS** is ISO-8859-1. The `dc` namespace lacks its trailing slash, and items are not date-ordered.

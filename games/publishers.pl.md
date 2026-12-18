@@ -124,6 +124,41 @@ Legenda formatów:
 - EA: `__NEXT_DATA__` → `props.pageProps.initialNewsData.items[]` (`title`, `publishingDate`, `image.ar16X9`, `summary`). Sprawdzaj też osobny obiekt `featured`.
 - Ubisoft: `window.__PRELOADED_STATE__` → `Updates.feed.items[]`. Data jest w formacie JS `Date.toString()`, np. „Tue Nov 03 2026 10:30:00 GMT+0000 (…)”.
 
+### `Settings.HtmlLists` dla stron bez danych (sprawdzone 2026-12-19)
+
+Sprawdzone przez `xfeeder preview` na żywych stronach: Lost Ark 9 wpisów, War Thunder 12, Path
+of Exile `patch-notes` 30, Path of Exile 2 (`/forum/view-forum/2212`) 30, z tytułami, linkami,
+datami i obrazkami. Prefiks Path of Exile obejmuje oba fora. Daty pominięte celowo: lista nie
+podaje strefy czasowej, więc XFeeder bierze czas, w którym pierwszy raz widzi wątek.
+
+```json
+{ "Settings": { "HtmlLists": {
+  "https://www.playlostark.com/en-us/news": {
+    "itemSelector": "div.ags-SlotModule--blog",
+    "titleSelector": ".ags-SlotModule-contentContainer-heading",
+    "linkSelector": "a[href*=\"/news/articles/\"]",
+    "dateSelector": ".ags-SlotModule-contentContainer-date",
+    "imageSelector": "img.ags-SlotModule-imageContainer-image"
+  },
+  "https://warthunder.com/en/game/changelog/": {
+    "itemSelector": "div.showcase__item",
+    "titleSelector": ".widget__title",
+    "linkSelector": "a.widget__link",
+    "dateSelector": ".widget-meta__item",
+    "imageSelector": "img.widget__poster-media"
+  },
+  "https://www.pathofexile.com/forum/view-forum/": {
+    "itemSelector": "td.thread",
+    "titleSelector": ".thread_title .title a",
+    "linkSelector": ".thread_title .title a"
+  }
+} } }
+```
+
+Call of Duty (`/patchnotes`): własny klient XFeedera dostaje stronę (200, 164 KB), ale curl i
+Chrome bez okna zostały odrzucone, więc nie dało się tu sprawdzić jej kodu: na razie bez
+selektorów.
+
 ### Inne
 - **Fora Path of Exile** nie mają RSS; dopisek `/rss` zwraca ten sam HTML. Daty na liście nie mają strefy czasowej.
 - **RSS Jagex** jest w ISO-8859-1. Przestrzeni nazw `dc` brakuje końcowego ukośnika, a wpisy nie są ułożone po dacie.

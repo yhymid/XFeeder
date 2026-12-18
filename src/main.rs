@@ -57,6 +57,7 @@ mod steam_merge;
 mod steam_pics;
 mod telemetry;
 mod text;
+mod ubisoft_news;
 mod unity;
 mod xmltree;
 

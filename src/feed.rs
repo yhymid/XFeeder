@@ -1426,6 +1426,8 @@ impl Pipeline<'_> {
             Some("parseRuneterra")
         } else if crate::ea_news::is_page(url) {
             Some("parseEaNews")
+        } else if crate::ubisoft_news::is_page(url) {
+            Some("parseUbisoftNews")
         } else {
             None
         };
@@ -1451,6 +1453,9 @@ impl Pipeline<'_> {
             || (own == Some("parseEaNews")
                 && crate::ea_news::answered(&body)
                 && crate::ea_news::parse(url, &body).is_empty())
+            || (own == Some("parseUbisoftNews")
+                && crate::ubisoft_news::answered(&body)
+                && crate::ubisoft_news::parse(url, &body).is_empty())
             || (own == Some("parseFreeGames")
                 && crate::free_games::answered(url, &body)
                 && crate::free_games::parse(url, &body).is_empty());

@@ -7,6 +7,10 @@ section below as its description.
 
 ### Added
 
+- Ubisoft game news (`src/ubisoft_news.rs`): `https://www.ubisoft.com/<locale>/game/…/news-updates`
+  from the server-rendered `window.__PRELOADED_STATE__` (`Updates.highlight` and
+  `Updates.feed.items`), dates in JavaScript's `Date` text. Live on 19.12.2026: Rainbow Six
+  Siege 7 entries, The Division 2 7 entries.
 - EA game news (`src/ea_news.rs`): `https://www.ea.com/games/<franchise>/<game>/news` (also
   `?type=game-updates`, `patch-notes`, …) from the page's `__NEXT_DATA__` (`initialNewsData`:
   the featured article and the newest 13). Links are the page plus the slug (checked: 200, a

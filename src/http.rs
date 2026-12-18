@@ -112,7 +112,8 @@ pub struct Response {
     pub body: String,
     /// Where the request ended when every redirect on the way was permanent
     /// (301 or 308): the address to use instead of the one asked for.
-    pub moved: Option<String>,
+    /// (A boxed str keeps `HttpError::Status(Response)` small.)
+    pub moved: Option<Box<str>>,
 }
 
 impl Response {
@@ -200,9 +201,9 @@ fn note_redirect(attempt: &reqwest::redirect::Attempt) {
 }
 
 /// The final address of a redirect chain made only of permanent redirects.
-fn permanent_target(chain: &[(u16, String)]) -> Option<String> {
+fn permanent_target(chain: &[(u16, String)]) -> Option<Box<str>> {
     (!chain.is_empty() && chain.iter().all(|(status, _)| matches!(status, 301 | 308)))
-        .then(|| chain.last().map(|(_, url)| url.clone()))
+        .then(|| chain.last().map(|(_, url)| url.as_str().into()))
         .flatten()
 }
 
@@ -1226,7 +1227,10 @@ mod tests {
         };
         let moved = fetch("/old").await;
         assert_eq!(moved.body, "ok");
-        assert_eq!(moved.moved, Some(format!("http://{addr}/new")));
+        assert_eq!(
+            moved.moved.as_deref(),
+            Some(format!("http://{addr}/new").as_str())
+        );
         // A temporary hop anywhere: no move to report.
         assert_eq!(fetch("/temp").await.moved, None);
         assert_eq!(fetch("/mixed").await.moved, None);

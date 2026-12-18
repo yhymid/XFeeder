@@ -18,7 +18,7 @@ Format legend:
 | League of Legends | https://www.leagueoflegends.com/en-us/news/tags/patch-notes/ | NEXT | page is already patch-notes only | ✅ 200 | — (no RSS: `/rss.xml` 404) |
 | Teamfight Tactics | https://teamfighttactics.leagueoflegends.com/en-us/news/tags/patch-notes/ | NEXT | drop `action.type = youtube_video` | ✅ 200 | `/en-us/news/game-updates/` |
 | Valorant | https://playvalorant.com/en-us/news/tags/patch-notes/ | NEXT | tag page | ✅ 200 | — |
-| Legends of Runeterra | https://playruneterra.com/en-us/news/ | JS only | — | ❌ no data in the HTML | none; game in maintenance mode |
+| Legends of Runeterra | https://playruneterra.com/api/articles?locale=en-us&offset=0&limit=10 (the API the JS news page loads) | JSON | tag `Patch Notes` (category) | ✅ 200 (2026-12-19), `runeterra.rs` (Beta 169c1b2) | — |
 | World of Warcraft (+ Classic) | https://news.blizzard.com/en-us/api/news/blizzard?feedCxpProductIds%5B%5D=blt2caca37e42f19839 | JSON | title `/hotfix\|patch notes/i`; Classic = title contains `Classic` | ✅ 200 | — |
 | Overwatch 2 | https://overwatch.blizzard.com/en-us/news/patch-notes/ | HTML | every `h3.PatchNotes-patchTitle`; anchor `id="patch-YYYY-MM-DD"` | ✅ 200 | Steam 2357570 |
 | Hearthstone | https://hearthstone.blizzard.com/en-us/api/blog/articleList/?page=1&pageSize=12 | JSON (full HTML body; date = `publish` epoch ms, `created_at` is the draft time 7–39 days earlier; article link = `defaultUrl`; image = `thumbnail.url`) | `tags` contains `patch` or title `/patch notes/i` | ✅ 200 | Blizzard API `blt5cfc6affa3ca0638` |

@@ -156,7 +156,7 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | Last Epoch | [games/steam.pl.md](games/steam.pl.md) | Steam 899770 | ✅ JSON wydarzeń / RSS |
 | League of Legends | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ parseRiot (Beta 95be43f) |
 | Left 4 Dead 2 | [games/steam.pl.md](games/steam.pl.md) | Steam 550 | ✅ JSON wydarzeń / RSS |
-| Legends of Runeterra | [games/publishers.pl.md](games/publishers.pl.md) | publisher | 🔧 potrzebny adapter |
+| Legends of Runeterra | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ adapter `runeterra.rs` (Beta 169c1b2) |
 | Lethal Company | [games/steam.pl.md](games/steam.pl.md) | Steam 1966720 | ✅ JSON wydarzeń / RSS |
 | Lost Ark | [games/steam.pl.md](games/steam.pl.md) | Steam 1599340 | ✅ JSON wydarzeń / RSS |
 | Lost Ark | [games/publishers.pl.md](games/publishers.pl.md) | publisher | 🔧 potrzebny adapter |

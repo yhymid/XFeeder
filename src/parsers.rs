@@ -60,7 +60,7 @@ pub const OWN_ONLY: [&str; 12] = [
     "parseOverwatch",
 ];
 
-pub const PARSERS: [(&str, Parser); 22] = [
+pub const PARSERS: [(&str, Parser); 23] = [
     ("parseYouTube", parse_youtube),
     ("parseGitHubAPI", crate::github_api::parse),
     ("parseSteamEvents", crate::steam_events::parse),
@@ -82,6 +82,7 @@ pub const PARSERS: [(&str, Parser); 22] = [
     ("parseJSON", parse_json),
     ("parseApiX", parse_api_x),
     ("parseRSS", parse_rss),
+    ("parseSitemap", parse_sitemap),
     ("parseFallback", parse_fallback),
 ];
 
@@ -1399,6 +1400,88 @@ fn tag_attr(block: &str, tag: &str, attr: &str) -> Option<String> {
         .map(|c| c[1].to_string())
 }
 
+/// Pages listed by a sitemap kept from one answer (a sitemap can list
+/// thousands): the newest by `lastmod`.
+const SITEMAP_KEEP: usize = 50;
+
+/// A sitemap (`<urlset>`, sitemaps.org) as a feed: one entry per page,
+/// linked to `loc` and dated by `lastmod`, titled by a Google News sitemap's
+/// `news:title` or else the page's last path segment ("grok-4-7" → "Grok 4
+/// 7"). For sites without a feed that keep a sitemap (x.ai's news); a filter
+/// on `link` picks a section. A sitemap index (`<sitemapindex>`) is not read.
+pub fn parse_sitemap(url: &str, body: &Body) -> Vec<Value> {
+    if body.json.is_some() || !body.text.contains("<urlset") {
+        return Vec::new();
+    }
+    let Some(doc) = xml_doc(body) else {
+        return Vec::new();
+    };
+    let mut pages: Vec<(Option<String>, Value)> = as_list(path(doc, &["urlset", "url"]))
+        .into_iter()
+        .filter_map(|page| {
+            let loc = crate::text::node_text(get(page, "loc")).trim().to_string();
+            // `resolve_url` only resolves relative links.
+            let link = match url::Url::parse(&loc) {
+                Ok(abs) => matches!(abs.scheme(), "http" | "https").then_some(loc)?,
+                Err(_) => resolve_url(url, &loc)?,
+            };
+            let news = get(page, "news:news");
+            let title = Some(
+                crate::text::node_text(get(news, "news:title"))
+                    .trim()
+                    .to_string(),
+            )
+            .filter(|t| !t.is_empty())
+            .or_else(|| sitemap_title(&link))?;
+            let date = [get(news, "news:publication_date"), get(page, "lastmod")]
+                .into_iter()
+                .find_map(|v| crate::text::parse_date_str(crate::text::node_text(v).trim()))
+                .map(crate::text::iso);
+            let image = crate::text::node_text(path(page, &["image:image", "image:loc"]));
+            let image = image.trim();
+            Some((
+                date.clone(),
+                json!({
+                    "title": title,
+                    "link": link,
+                    "isoDate": date,
+                    "enclosure": (!image.is_empty()).then_some(image),
+                    "guid": link,
+                }),
+            ))
+        })
+        .collect();
+    // Newest first; pages without a date last (sitemaps are not in order).
+    pages.sort_by(|a, b| b.0.cmp(&a.0));
+    pages.truncate(SITEMAP_KEEP);
+    pages.into_iter().map(|(_, page)| page).collect()
+}
+
+/// "https://x.ai/news/grok-4-7" → "Grok 4 7"; the host for the home page.
+fn sitemap_title(link: &str) -> Option<String> {
+    let parsed = url::Url::parse(link).ok()?;
+    let segment = parsed
+        .path_segments()
+        .and_then(|mut s| s.rfind(|p| !p.is_empty()))
+        .map(|s| {
+            let s = s.rsplit_once('.').map_or(s, |(stem, ext)| {
+                if matches!(ext, "html" | "htm" | "php" | "aspx") {
+                    stem
+                } else {
+                    s
+                }
+            });
+            crate::text::percent_decode_lossy(s).replace(['-', '_'], " ")
+        });
+    let text = match segment {
+        Some(s) if !s.trim().is_empty() => s.trim().to_string(),
+        _ => parsed.host_str()?.to_string(),
+    };
+    let mut chars = text.chars();
+    let first = chars.next()?;
+    Some(first.to_uppercase().chain(chars).collect())
+}
+
 pub fn parse_rss(url: &str, body: &Body) -> Vec<Value> {
     if body.json.is_some() || body.text.is_empty() {
         return Vec::new();
@@ -1878,6 +1961,55 @@ pub fn is_blocked_page(body: &str, status: u16, headers: &serde_json::Map<String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sitemaps_as_feeds() {
+        // x.ai's sitemap (18.12.2026): no news extension, lastmod in UTC,
+        // not in date order, pages without lastmod.
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>https://spacexsi.com/news</loc><changefreq>daily</changefreq><priority>1</priority></url>
+<url><loc>https://spacexsi.com/news/grok-4-7</loc><lastmod>2026-09-21T00:00:00.000Z</lastmod><changefreq>never</changefreq><priority>0.8</priority></url>
+<url><loc>https://spacexsi.com/news/partnernetworkannouncement</loc><lastmod>2026-10-22T00:00:00.000Z</lastmod><changefreq>never</changefreq><priority>0.8</priority></url>
+</urlset>"#;
+        let items = parse_sitemap("https://x.ai/sitemap.xml", &Body::new(xml.to_string()));
+        let titles: Vec<&str> = items.iter().map(|i| i["title"].as_str().unwrap()).collect();
+        assert_eq!(titles, ["Partnernetworkannouncement", "Grok 4 7", "News"]);
+        assert_eq!(items[1]["link"], "https://spacexsi.com/news/grok-4-7");
+        assert_eq!(items[1]["isoDate"], "2026-09-21T00:00:00.000Z");
+        assert_eq!(items[2]["isoDate"], Value::Null);
+        // A Google News sitemap gives the title, date and image.
+        let news = r#"<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+<url><loc>https://example.com/a/123.html</loc><news:news><news:publication>x</news:publication><news:publication_date>2026-12-18T09:00:00+01:00</news:publication_date><news:title>Big news &amp; more</news:title></news:news><image:image><image:loc>https://example.com/a.jpg</image:loc></image:image></url>
+</urlset>"#;
+        let items = parse_sitemap(
+            "https://example.com/news-sitemap.xml",
+            &Body::new(news.to_string()),
+        );
+        assert_eq!(items[0]["title"], "Big news & more");
+        assert_eq!(items[0]["isoDate"], "2026-12-18T08:00:00.000Z");
+        assert_eq!(items[0]["enclosure"], "https://example.com/a.jpg");
+        assert_eq!(
+            sitemap_title("https://example.com/blog/my-post.html").as_deref(),
+            Some("My post")
+        );
+        assert_eq!(
+            sitemap_title("https://example.com/news/caf%C3%A9_2026/").as_deref(),
+            Some("Café 2026")
+        );
+        assert_eq!(
+            sitemap_title("https://example.com/").as_deref(),
+            Some("Example.com")
+        );
+        // Not a sitemap.
+        assert!(
+            parse_sitemap(
+                "https://x",
+                &Body::new("<rss><channel></channel></rss>".into())
+            )
+            .is_empty()
+        );
+    }
 
     #[test]
     fn source_only_parsers_are_listed_parsers() {

@@ -6,6 +6,11 @@ section below as its description.
 ## Unreleased
 
 ### Added
+- Sitemaps as feeds (`parseSitemap`): a `<urlset>` sitemap gives one entry per page (link
+  `loc`, date `lastmod`, title from a Google News `news:title` or the page's name, image from
+  `image:loc`), the newest 50 by date. For sites without a feed, e.g. xAI's news
+  (`x.ai/sitemap.xml` with a filter on `link`). Tried after every other parser, so feeds are
+  read as before.
 - Overwatch patch notes as a source (`src/overwatch.rs`):
   `overwatch.blizzard.com/<lang>/news/patch-notes/…`. One entry per patch block (day, `<h3>`
   title, notes, "Top of post" anchor), id `overwatch:<day>:<title>` since two patches of one day

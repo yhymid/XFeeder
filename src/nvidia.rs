@@ -41,28 +41,7 @@ pub fn found_nothing(body: &Body) -> bool {
 /// Percent-decoding as the service encodes (`%20`, `%3C`; `+` stays a
 /// plus). A broken escape is kept as written.
 fn decode(text: &str) -> String {
-    let raw = text.as_bytes();
-    if !raw.contains(&b'%') {
-        return text.to_string();
-    }
-    let hex = |b: u8| (b as char).to_digit(16);
-    let mut bytes = Vec::with_capacity(raw.len());
-    let mut i = 0;
-    while i < raw.len() {
-        if raw[i] == b'%'
-            && let (Some(hi), Some(lo)) = (
-                raw.get(i + 1).copied().and_then(hex),
-                raw.get(i + 2).copied().and_then(hex),
-            )
-        {
-            bytes.push((hi * 16 + lo) as u8);
-            i += 3;
-        } else {
-            bytes.push(raw[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8_lossy(&bytes).into_owned()
+    crate::text::percent_decode_lossy(text)
 }
 
 fn field(info: &Value, key: &str) -> String {

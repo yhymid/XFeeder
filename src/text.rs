@@ -1172,6 +1172,33 @@ fn cut_raw(text: &str, max: usize) -> String {
 }
 
 /// Absolute form of a possibly relative link found in a feed.
+/// Percent-decoding (`%20`, `%C3%A9`; `+` stays a plus). A broken escape
+/// is kept as written, and bytes that are not UTF-8 become U+FFFD.
+pub fn percent_decode_lossy(text: &str) -> String {
+    let raw = text.as_bytes();
+    if !raw.contains(&b'%') {
+        return text.to_string();
+    }
+    let hex = |b: u8| (b as char).to_digit(16);
+    let mut bytes = Vec::with_capacity(raw.len());
+    let mut i = 0;
+    while i < raw.len() {
+        if raw[i] == b'%'
+            && let (Some(hi), Some(lo)) = (
+                raw.get(i + 1).copied().and_then(hex),
+                raw.get(i + 2).copied().and_then(hex),
+            )
+        {
+            bytes.push((hi * 16 + lo) as u8);
+            i += 3;
+        } else {
+            bytes.push(raw[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
 pub fn resolve_url(base: &str, href: &str) -> Option<String> {
     if href.is_empty() || Url::parse(href).is_ok() {
         return None;

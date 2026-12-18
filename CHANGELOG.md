@@ -7,6 +7,14 @@ section below as its description.
 
 ### Added
 
+- `Settings.ImageProxy` (off unless set): a post's image goes through a relay, for sites whose
+  images Discord or Telegram cannot load. A prefix with `{url}` gets the image address
+  percent-encoded there (images.weserv.nl), one without has it appended as it is
+  (rsstt-img-relay); `Settings.ImageProxyHosts` limits it to some hosts and their subdomains;
+  a channel can set its own `ImageProxy` (`false` = none) and hosts (`src/image_proxy.rs`).
+  Applied after the image check, so XFeeder never asks the relay itself; an image already
+  through the relay, or not http(s), is left alone.
+
 - Channel `OgImage` (off by default, also in `ChannelDefaults`): an entry without an image gets
   the one its article page names for link previews (`og:image:secure_url`, `og:image`,
   `og:image:url`, `twitter:image`), read from the page's `<head>` only and resolved against the

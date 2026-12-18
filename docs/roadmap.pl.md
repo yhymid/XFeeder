@@ -29,6 +29,7 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 
 | Funkcja | Skąd pomysł | Uwagi |
 |---|---|---|
+| Przekaźnik obrazków blokujących hotlinki (`Settings.ImageProxy`) | rsstt-img-relay | Domyślnie wyłączone; prefiks z `{url}` albo bez, opcjonalne hosty, także na kanał. |
 | `og:image` dla wpisów bez obrazka (`OgImage` kanału) | FeedCord `ImageParserService` | Domyślnie wyłączone; tylko adresy publiczne, pierwsze 256 KB strony, zapamiętane 6 h. |
 | Wyłączanie feedu po N błędach z rzędu (`Settings.DisableAfterFailures`) | rss-to-telegram-worker (10 błędów), FeedCord `EnableAutoRemove` | Domyślnie wyłączone. Dashboard pokazuje stan i ma **Pobieraj znowu**; nic nie jest usuwane z `config.json`. |
 | Pomijanie parsowania, gdy treść się nie zmieniła (`Settings.SkipUnchangedBody`) | ifnmg-news-bot (`content_hash`) | Domyślnie włączone, `false` = zawsze parsuj. Klucz treści jest zapisany z kopią feedu, więc restart tej samej wersji też z niego korzysta. 106 lokalnych feedów bez `ETag`/`Last-Modified`, 5 sprawdzeń: 510 -> 102 parsowania, CPU 3,43 -> 1,92 s. |
@@ -45,7 +46,6 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 | Webhooki Slack/Mattermost/ogólne | MultiNotify | Mattermost przyjmuje payloady w stylu Slacka. Mały–średni. |
 | Pełna treść (pobranie artykułu) | morss, rss-proxy | Lepsze fragmenty i obrazki dla feedów z samymi tytułami. Średni; jedno zapytanie na wpis. |
 | Klient HTTP podszywający się pod TLS przeglądarki | curl-impersonate-rs, warpsock, cuimp | Tylko jeśli `Solver`/Scrapling nie wystarczą; dodaje natywne zależności. |
-| Proxy obrazków dla stron blokujących hotlinki | rsstt-img-relay | Potrzebne tylko, gdy Telegram/Discord nie wczytują obrazków z niektórych stron. Opcjonalny prefiks `ImageProxy`. Mały. |
 | Import/eksport OPML w dashboardzie | rss-to-telegram-worker, FreshRSS | Hurtowe dodawanie feedów (np. z plenaryapp/awesome-rss-feeds). Średni (interfejs dashboardu). |
 | Skrót `rsshub://ścieżka` z konfigurowalną instancją | RSSHub, RSSWorker | Wygoda dla stron bez feedów. Mały. |
 | Reddit jako źródło (OAuth, `.json`) | discord-feed-bot | RSS Reddita ma limity dla anonimowych klientów. Średni. |

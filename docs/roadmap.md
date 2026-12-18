@@ -29,6 +29,7 @@ rejected, so the review does not have to be repeated.
 
 | Feature | Source of the idea | Notes |
 |---|---|---|
+| Image relay for hotlink-protected images (`Settings.ImageProxy`) | rsstt-img-relay | Off by default; a prefix with or without `{url}`, optional hosts, per channel too. |
 | `og:image` for entries without an image (channel `OgImage`) | FeedCord `ImageParserService` | Off by default; public addresses only, the first 256 KB of the page, remembered 6 h. |
 | Disable a feed after N failures in a row (`Settings.DisableAfterFailures`) | rss-to-telegram-worker (10 failures), FeedCord `EnableAutoRemove` | Off by default. The dashboard shows the state and has **Fetch again**; nothing is removed from `config.json`. |
 | Skip parsing when the body is unchanged (`Settings.SkipUnchangedBody`) | ifnmg-news-bot (`content_hash`) | On by default, `false` = always parse. The body key is saved with the feed snapshot, so a restart of the same build reuses it. 106 local feeds without `ETag`/`Last-Modified`, 5 checks: 510 -> 102 parses, CPU 3.43 -> 1.92 s. |
@@ -45,7 +46,6 @@ rejected, so the review does not have to be repeated.
 | Slack/Mattermost/generic webhooks | MultiNotify | Mattermost accepts Slack-style payloads. Small–medium. |
 | Full-text content (fetch the article) | morss, rss-proxy | Better snippets and images for feeds with only titles. Medium; one request per entry. |
 | TLS-impersonating HTTP client | curl-impersonate-rs, warpsock, cuimp | Only if `Solver`/Scrapling are not enough; adds native dependencies. |
-| Image proxy for hotlink-protected images | rsstt-img-relay | Only needed if Telegram/Discord fail to load images from some sites. Optional `ImageProxy` URL prefix. Small. |
 | OPML import/export in the dashboard | rss-to-telegram-worker, FreshRSS | Bulk add feeds (e.g. from plenaryapp/awesome-rss-feeds). Medium (dashboard UI). |
 | `rsshub://route` shorthand with a configurable instance | RSSHub, RSSWorker | Convenience for sites without feeds. Small. |
 | Reddit as a source (OAuth, `.json`) | discord-feed-bot | Reddit RSS is rate-limited for anonymous clients. Medium. |

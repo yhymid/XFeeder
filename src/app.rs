@@ -1033,6 +1033,9 @@ impl App {
             };
             let entry = page_image.as_ref().unwrap_or(entry);
             let entry = &self.with_working_image(entry).await;
+            // `ImageProxy`: the image the post will show, through the relay.
+            let proxied = crate::image_proxy::with_proxy(&self.config().root, &channel.raw, entry);
+            let entry = proxied.as_ref().unwrap_or(entry);
             for target in Self::pending(cache, source, identity, &kinds) {
                 if targets.is_unreachable(target) {
                     failed = true;

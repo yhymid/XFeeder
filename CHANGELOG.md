@@ -350,6 +350,27 @@ section below as its description.
   RSS at the end                              254.2 MB     152.3 MB
   cache.json at the end                       identical (keys, order and ids)
   ```
+- The delivery history takes about half the memory (`Settings.CompactHistory`, on by default,
+  `false` = as before). Each feed's list of sent ids was a tree of JSON values in memory,
+  2.3 times the ids themselves; it is now one string per list (every id with its length),
+  unpacked only for the feed being processed and written back to `cache.json` as the same
+  array, so the file is byte for byte what it was (tests compare the written bytes; a delivery
+  run gave the same posts and the same `cache.json`).
+
+  ```
+  102 feeds, every entry delivered, 2,000 ids per history (206,065 ids), 240 s side by side
+                                              before       after
+  musl build: RSS at the end                  50.7 MB      38.7 MB    (-24 %)
+  musl build: peak RSS (HWM, at start)        71.5 MB      59.2 MB
+  CPU (user + system)                         1.98 s       2.02 s
+
+  same, 3 entries per feed to send again (130 posts), glibc build
+  instructions per cache.json write           126.9 M      130.7 M   (callgrind)
+  all instructions of the run                 27.69 G      26.53 G
+  malloc calls                                5.54 M       4.24 M
+  CPU (user + system)                         2.97 s       3.17 s
+  posts and cache.json                        identical
+  ```
 
 ### Fixed
 - Undated entries of one feed now get one check time for the whole parse instead of the

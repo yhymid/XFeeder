@@ -38,6 +38,9 @@ pub struct JsonStore {
     /// The feed store keeps each snapshot's `items` as its JSON text in
     /// memory (`compact_items`) and writes that text back as the array.
     raw_items: bool,
+    /// The delivery store keeps its history buckets packed (`pack`) and
+    /// writes them back as the arrays they stand for (`PackedBuckets`).
+    packed: std::sync::atomic::AtomicBool,
 }
 
 fn sync_dir(dir: &Path) -> std::io::Result<()> {
@@ -96,6 +99,7 @@ impl JsonStore {
             write_lock: tokio::sync::Mutex::new(0),
             pretty: true,
             raw_items: false,
+            packed: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -175,6 +179,11 @@ impl JsonStore {
         }
     }
 
+    /// Whether history buckets are packed (`StateStore::pack_history`).
+    pub fn packs(&self) -> bool {
+        self.packed.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     pub fn check(&self) -> Result<(), UnsafeState> {
         match self.blocked.lock().expect("lock").as_ref() {
             Some(message) => Err(UnsafeState(message.clone())),
@@ -195,6 +204,14 @@ impl JsonStore {
         let data = self.data.lock().expect("lock");
         if self.raw_items {
             return serde_json::to_vec(&RawItems(&data)).unwrap_or_default();
+        }
+        if self.packs() {
+            return if self.pretty {
+                serde_json::to_vec_pretty(&PackedBuckets(&data))
+            } else {
+                serde_json::to_vec(&PackedBuckets(&data))
+            }
+            .unwrap_or_default();
         }
         if self.pretty {
             serde_json::to_vec_pretty(&*data).unwrap_or_default()
@@ -261,6 +278,147 @@ fn snapshot_items(snapshot: &Value) -> Vec<Value> {
         Some(Value::String(text)) => serde_json::from_str(text).unwrap_or_default(),
         Some(Value::Array(items)) => items.clone(),
         _ => Vec::new(),
+    }
+}
+
+/// Delivery history buckets (the arrays of ids under each channel of
+/// `cache.json`) can be kept in memory as one string each: a NUL, then every
+/// id as its length (`push_len`) and its text. A tree of `Value`s took 2.3
+/// times the ids (25.5 MB for the 11.2 MB of a 102-feed history with 2,000
+/// ids per feed, massif 18.12). They are written back as the same arrays
+/// (`PackedBuckets`).
+const PACK: char = '\0';
+
+/// A length in base 32, low digits first, as ASCII: `@`..`_` for a digit with
+/// more to come, `` ` ``..DEL for the last one (2 bytes for an id of 32 to
+/// 1,023 bytes). Never a NUL, and read without searching the ids.
+fn push_len(out: &mut String, mut len: usize) {
+    loop {
+        let digit = (len & 31) as u8;
+        len >>= 5;
+        if len == 0 {
+            out.push(char::from(0x60 + digit));
+            return;
+        }
+        out.push(char::from(0x40 + digit));
+    }
+}
+
+/// A history bucket packed, when it is a non-empty list of strings; anything
+/// else is returned as it is.
+pub fn pack(value: Value) -> Value {
+    match packed_copy(&value) {
+        Some(packed) => packed,
+        None => value,
+    }
+}
+
+/// `pack` without taking the value: `None` when it would stay as it is.
+pub fn packed_copy(value: &Value) -> Option<Value> {
+    let ids = value.as_array().filter(|ids| !ids.is_empty())?;
+    let mut size = 1;
+    for id in ids {
+        size += id.as_str()?.len() + 2;
+    }
+    let mut packed = String::with_capacity(size);
+    packed.push(PACK);
+    for id in ids {
+        let id = id.as_str().unwrap_or_default();
+        push_len(&mut packed, id.len());
+        packed.push_str(id);
+    }
+    Some(Value::String(packed))
+}
+
+/// The ids of a packed bucket (`None` for any other value).
+pub fn packed_ids(value: &Value) -> Option<PackedIds<'_>> {
+    match value {
+        Value::String(text) if text.starts_with(PACK) => Some(PackedIds(&text[PACK.len_utf8()..])),
+        _ => None,
+    }
+}
+
+/// The ids of a packed bucket, in order.
+pub struct PackedIds<'a>(&'a str);
+
+impl<'a> Iterator for PackedIds<'a> {
+    type Item = &'a str;
+
+    fn next(&mut self) -> Option<&'a str> {
+        let bytes = self.0.as_bytes();
+        let (mut len, mut shift, mut at) = (0usize, 0u32, 0);
+        loop {
+            let byte = *bytes.get(at)?;
+            at += 1;
+            match byte {
+                0x40..=0x5F if shift < 40 => {
+                    len |= usize::from(byte - 0x40) << shift;
+                    shift += 5;
+                }
+                0x60..=0x7F => {
+                    len |= usize::from(byte - 0x60) << shift;
+                    break;
+                }
+                _ => return None,
+            }
+        }
+        let id = self.0.get(at..at.checked_add(len)?)?;
+        self.0 = &self.0[at + len..];
+        Some(id)
+    }
+}
+
+/// A history bucket as the array it stands for (a copy).
+pub fn unpacked(value: &Value) -> Value {
+    match packed_ids(value) {
+        Some(ids) => Value::Array(ids.map(|id| Value::String(id.to_string())).collect()),
+        None => value.clone(),
+    }
+}
+
+/// The delivery store as it was before packing: each channel's packed
+/// buckets are written as the arrays of strings they stand for.
+struct PackedBuckets<'a>(&'a Obj);
+
+impl serde::Serialize for PackedBuckets<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::{SerializeMap, SerializeSeq};
+        struct Channel<'a>(&'a Obj);
+        struct Ids<'a>(&'a Value);
+        impl serde::Serialize for Ids<'_> {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                // Never empty (an empty list is not packed); serde_json uses
+                // the length only to write `[]` for none.
+                let mut list = serializer.serialize_seq(None)?;
+                for id in packed_ids(self.0).into_iter().flatten() {
+                    list.serialize_element(id)?;
+                }
+                list.end()
+            }
+        }
+        impl serde::Serialize for Channel<'_> {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                let mut map = serializer.serialize_map(Some(self.0.len()))?;
+                for (key, value) in self.0 {
+                    if packed_ids(value).is_some() {
+                        map.serialize_entry(key, &Ids(value))?;
+                    } else {
+                        map.serialize_entry(key, value)?;
+                    }
+                }
+                map.end()
+            }
+        }
+        let mut root = serializer.serialize_map(Some(self.0.len()))?;
+        for (key, value) in self.0 {
+            match value {
+                Value::Object(channel) if key != META_KEY => {
+                    root.serialize_entry(key, &Channel(channel))?;
+                }
+                _ => root.serialize_entry(key, value)?,
+            }
+        }
+        root.end()
     }
 }
 
@@ -430,6 +588,27 @@ impl StateStore {
         self.delivery.save_blocking()
     }
 
+    /// Keep the delivery history packed from now on (`pack`); off by
+    /// `Settings.CompactHistory: false`.
+    pub fn pack_history(&self) -> Result<(), UnsafeState> {
+        self.delivery.with(|root| {
+            for (key, channel) in root.iter_mut() {
+                if key == META_KEY {
+                    continue;
+                }
+                if let Value::Object(buckets) = channel {
+                    for bucket in buckets.values_mut() {
+                        *bucket = pack(std::mem::take(bucket));
+                    }
+                }
+            }
+        })?;
+        self.delivery
+            .packed
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    }
+
     pub fn usable(&self) -> bool {
         self.delivery.check().is_ok() && self.feeds.check().is_ok()
     }
@@ -593,6 +772,131 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn buckets_pack_and_unpack() {
+        let long = |n: usize| "é".repeat(n / 2) + &"x".repeat(n % 2);
+        let ids = json!([
+            "https://a/1",
+            "",
+            "zażółć \"q\" \\ \n\t\u{1F600}",
+            "a\u{0}b",
+            "guid:7",
+            long(31),
+            long(32),
+            long(1023),
+            long(1024),
+            long(40_000),
+        ]);
+        let packed = pack(ids.clone());
+        assert!(packed_ids(&packed).is_some());
+        assert_eq!(unpacked(&packed), ids);
+        assert_eq!(unpacked(&pack(json!([""]))), json!([""]));
+        // Lengths: one digit below 32, two below 1,024, never a NUL.
+        let len = |n| {
+            let mut out = String::new();
+            push_len(&mut out, n);
+            out
+        };
+        assert_eq!(
+            [len(0), len(31), len(32), len(1023), len(1024)],
+            ["`", "\u{7f}", "@a", "_\u{7f}", "@@a"]
+        );
+        // Not packed: empty, a non-string, not an array.
+        for value in [
+            json!([]),
+            json!(["a", 1]),
+            json!(["a", null]),
+            json!("x"),
+            json!(3),
+        ] {
+            assert_eq!(pack(value.clone()), value);
+            assert_eq!(unpacked(&value), value);
+        }
+        // A broken packed text stops at the break.
+        for broken in ["\u{0}c", "\u{0}ca", "\u{0}!", "\u{0}@"] {
+            let value = Value::String(broken.into());
+            assert!(packed_ids(&value).is_some());
+            assert_eq!(packed_ids(&value).unwrap().count(), 0, "{broken:?}");
+        }
+        assert_eq!(
+            packed_ids(&Value::String("\u{0}aac".into()))
+                .unwrap()
+                .collect::<Vec<_>>(),
+            ["a"]
+        );
+    }
+
+    #[test]
+    fn packed_history_is_written_as_before() {
+        let mut ids: Vec<Value> = (0..300)
+            .map(|i| json!(format!("https://example.com/post/{i}?a=1&b=\"{i}\"")))
+            .collect();
+        ids.push(json!("unicode ü 😀 \u{7} tab\t"));
+        let root: Obj = serde_json::from_value(json!({
+            META_KEY: { "channelKeys": { "channels#0": "channels:abc" }, "list": ["x", "y"] },
+            "channels:abc": {
+                "https://a/feed::webhook": ids,
+                "https://a/feed::telegram": ["t1"],
+                "https://b/feed::webhook": [],
+                "https://c/feed": ["legacy", 5, null],
+                "https://d/feed::webhook": ["a\u{0}b", "c"],
+                "nested": { "k": ["v"] },
+                "n": 1,
+            },
+            "channels:empty": {},
+            "odd": ["p", "q"],
+            "scalar": "s",
+        }))
+        .unwrap();
+        let mut packed = root.clone();
+        for (key, channel) in packed.iter_mut() {
+            if key == META_KEY {
+                continue;
+            }
+            if let Value::Object(buckets) = channel {
+                for bucket in buckets.values_mut() {
+                    *bucket = pack(std::mem::take(bucket));
+                }
+            }
+        }
+        assert!(packed_ids(&packed["channels:abc"]["https://a/feed::webhook"]).is_some());
+        assert_eq!(
+            packed["odd"],
+            json!(["p", "q"]),
+            "only channel buckets are packed"
+        );
+        assert_eq!(packed[META_KEY]["list"], json!(["x", "y"]));
+        assert_eq!(
+            serde_json::to_vec_pretty(&PackedBuckets(&packed)).unwrap(),
+            serde_json::to_vec_pretty(&root).unwrap()
+        );
+        assert_eq!(
+            serde_json::to_vec(&PackedBuckets(&packed)).unwrap(),
+            serde_json::to_vec(&root).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_packed_store_saves_the_same_file() {
+        let dir = temp_dir("packed");
+        let cache = dir.join("cache.json");
+        let root = json!({
+            "channels:abc": { "https://a/feed::webhook": ["https://a/2", "https://a/1"], "https://b/feed::webhook": [] },
+            META_KEY: { "channelKeys": { "channels#0": "channels:abc" } },
+        });
+        let original = serde_json::to_vec_pretty(&root).unwrap();
+        std::fs::write(&cache, &original).unwrap();
+        let store = StateStore::open(&cache, true).unwrap();
+        store.pack_history().unwrap();
+        assert!(store.delivery.packs());
+        store.delivery.save_blocking().unwrap();
+        assert_eq!(std::fs::read(&cache).unwrap(), original);
+        drop(store);
+        let again = StateStore::open(&cache, true).unwrap();
+        assert_eq!(Value::Object(again.delivery.read(Obj::clone)), root);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -135,6 +135,12 @@ impl App {
     ) -> Result<Arc<Self>, String> {
         let config = config::load(config_path)?;
         let state = StateStore::open(cache_path, !dry_run).map_err(|e| e.to_string())?;
+        // `Settings.CompactHistory` (on unless `false`, read at start).
+        if crate::js::get(crate::js::get(&config.root, "Settings"), "CompactHistory")
+            != &json!(false)
+        {
+            state.pack_history().map_err(|e| e.to_string())?;
+        }
         let base = config::absolute(config_path)
             .parent()
             .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
@@ -256,15 +262,26 @@ impl App {
         if self.dry_run {
             return Ok(false);
         }
+        let packs = self.state.delivery.packs();
         let removed = self.state.delivery.with(|root| {
             root.get_mut(bucket)
                 .and_then(Value::as_object_mut)
                 .and_then(|b| b.get_mut(feed))
-                .and_then(Value::as_array_mut)
-                .is_some_and(|list| {
+                .is_some_and(|value| {
+                    let Value::Array(mut list) = crate::state::unpacked(value) else {
+                        return false;
+                    };
                     let before = list.len();
                     list.retain(|v| v.as_str() != Some(id));
-                    list.len() != before
+                    if list.len() == before {
+                        return false;
+                    }
+                    *value = if packs {
+                        crate::state::pack(Value::Array(list))
+                    } else {
+                        Value::Array(list)
+                    };
+                    true
                 })
         })?;
         if removed {
@@ -793,7 +810,7 @@ impl App {
             if let Some(channel) = root.get(bucket_key).and_then(Value::as_object) {
                 for key in history_keys(source) {
                     if let Some(value) = channel.get(&key) {
-                        history.insert(key, value.clone());
+                        history.insert(key, crate::state::unpacked(value));
                     }
                 }
             }
@@ -807,6 +824,7 @@ impl App {
         if self.dry_run {
             return Ok(());
         }
+        let packs = self.state.delivery.packs();
         self.state.delivery.with(|root| {
             let channel = root
                 .entry(bucket_key.to_string())
@@ -816,7 +834,11 @@ impl App {
             }
             let channel = channel.as_object_mut().expect("object");
             for (key, value) in cache {
-                channel.insert(key.clone(), value.clone());
+                let value = packs
+                    .then(|| crate::state::packed_copy(value))
+                    .flatten()
+                    .unwrap_or_else(|| value.clone());
+                channel.insert(key.clone(), value);
             }
         })?;
         let started = Instant::now();
@@ -2105,6 +2127,19 @@ mod tests {
             .unwrap();
         runtime.block_on(app.persist("bucket", &history)).unwrap();
         let bucket = app.state.delivery.read(|root| root["bucket"].clone());
+        // Packed in memory (`Settings.CompactHistory` is on by default).
+        assert!(crate::state::packed_ids(&bucket["https://a.example/feed::webhook"]).is_some());
+        let unpack = |value: &Value| -> Value {
+            Value::Object(
+                value
+                    .as_object()
+                    .unwrap()
+                    .iter()
+                    .map(|(k, v)| (k.clone(), crate::state::unpacked(v)))
+                    .collect(),
+            )
+        };
+        let bucket = unpack(&bucket);
         let keys: Vec<&String> = bucket.as_object().unwrap().keys().collect();
         assert_eq!(
             keys,
@@ -2125,7 +2160,7 @@ mod tests {
         // A channel without a bucket gets one.
         runtime.block_on(app.persist("new", &history)).unwrap();
         assert_eq!(
-            app.state.delivery.read(|root| root["new"].clone()),
+            unpack(&app.state.delivery.read(|root| root["new"].clone())),
             Value::Object(history)
         );
         let _ = std::fs::remove_dir_all(&dir);
@@ -2166,7 +2201,9 @@ mod tests {
         assert_ne!(new, old);
         let (moved, gone) = app.state.delivery.read(|root| {
             (
-                root.get(&new).and_then(|b| b.get(bucket)).cloned(),
+                root.get(&new)
+                    .and_then(|b| b.get(bucket))
+                    .map(crate::state::unpacked),
                 !root.contains_key(&old),
             )
         });

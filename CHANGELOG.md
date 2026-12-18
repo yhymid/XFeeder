@@ -7,6 +7,11 @@ section below as its description.
 
 ### Added
 
+- EA game news (`src/ea_news.rs`): `https://www.ea.com/games/<franchise>/<game>/news` (also
+  `?type=game-updates`, `patch-notes`, …) from the page's `__NEXT_DATA__` (`initialNewsData`:
+  the featured article and the newest 13). Links are the page plus the slug (checked: 200, a
+  wrong slug 404); type as category, developer as author. Live on 19.12.2026: Apex Legends
+  game updates 14 entries, EA SPORTS FC 27 news 14 entries.
 - Fall Guys news (`src/epic_news.rs`): `https://www.fallguys.com/news?lang=en-US` holds its 20
   newest posts in `__NEXT_DATA__` (`newsList`: title, path, date and time, card image, author).
   Live on 19.12.2026: 20 entries, all with an image. Also found: Rocket League's `news.data`

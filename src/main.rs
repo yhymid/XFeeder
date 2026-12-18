@@ -12,6 +12,7 @@ mod dashboard;
 mod deliver;
 mod diag;
 mod diagnostics;
+mod ea_news;
 mod epic_news;
 mod feed;
 mod filter;

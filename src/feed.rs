@@ -1424,6 +1424,8 @@ impl Pipeline<'_> {
             Some("parseBluesky")
         } else if crate::runeterra::is_api(url) {
             Some("parseRuneterra")
+        } else if crate::ea_news::is_page(url) {
+            Some("parseEaNews")
         } else {
             None
         };
@@ -1446,6 +1448,9 @@ impl Pipeline<'_> {
             || (own == Some("parseRuneterra")
                 && crate::runeterra::answered(&body)
                 && crate::runeterra::parse(url, &body).is_empty())
+            || (own == Some("parseEaNews")
+                && crate::ea_news::answered(&body)
+                && crate::ea_news::parse(url, &body).is_empty())
             || (own == Some("parseFreeGames")
                 && crate::free_games::answered(url, &body)
                 && crate::free_games::parse(url, &body).is_empty());

@@ -217,7 +217,7 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | R.E.P.O. | [games/steam.pl.md](games/steam.pl.md) | Steam 3241660 | ✅ JSON wydarzeń / RSS |
 | Raft | [games/steam.pl.md](games/steam.pl.md) | Steam 648800 | ✅ JSON wydarzeń / RSS |
 | Rainbow Six Siege | [games/steam.pl.md](games/steam.pl.md) | Steam 359550 | ✅ JSON wydarzeń / RSS |
-| Rainbow Six Siege | [games/publishers.pl.md](games/publishers.pl.md) | publisher | 🔧 potrzebny adapter |
+| Rainbow Six Siege | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ adapter `ubisoft_news.rs` (Beta 9e9a072) |
 | Ready or Not | [games/steam.pl.md](games/steam.pl.md) | Steam 1144200 | ✅ JSON wydarzeń / RSS |
 | Red Dead Redemption 2 | [games/steam.pl.md](games/steam.pl.md) | Steam 1174180 | ✅ JSON wydarzeń / RSS |
 | Red Dead Redemption 2 | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ adapter `rockstar.rs` (Beta f22fde4) |

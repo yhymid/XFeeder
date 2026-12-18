@@ -217,7 +217,7 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | R.E.P.O. | [games/steam.md](games/steam.md) | Steam 3241660 | ✅ events JSON / RSS |
 | Raft | [games/steam.md](games/steam.md) | Steam 648800 | ✅ events JSON / RSS |
 | Rainbow Six Siege | [games/steam.md](games/steam.md) | Steam 359550 | ✅ events JSON / RSS |
-| Rainbow Six Siege | [games/publishers.md](games/publishers.md) | publisher | 🔧 adapter needed |
+| Rainbow Six Siege | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `ubisoft_news.rs` (Beta 9e9a072) |
 | Ready or Not | [games/steam.md](games/steam.md) | Steam 1144200 | ✅ events JSON / RSS |
 | Red Dead Redemption 2 | [games/steam.md](games/steam.md) | Steam 1174180 | ✅ events JSON / RSS |
 | Red Dead Redemption 2 | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `rockstar.rs` (Beta f22fde4) |

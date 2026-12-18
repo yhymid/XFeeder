@@ -264,7 +264,7 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | Steam Deck | [games/steam.pl.md](games/steam.pl.md) | Steam 1675200 | ✅ JSON wydarzeń / RSS |
 | Steam News | [games/steam.pl.md](games/steam.pl.md) | Steam 593110 | ✅ JSON wydarzeń / RSS |
 | Steam: free to keep | [free-stuff.pl.md](free-stuff.pl.md) | free games | ✅ parseFreeGames (Beta 95be43f) |
-| Steam: free weekend | [free-stuff.pl.md](free-stuff.pl.md) | free games | 🔧 potrzebny adapter |
+| Steam: free weekend | [free-stuff.pl.md](free-stuff.pl.md) | free games | ✅ dla wybranych gier: `IStoreBrowseService/GetItems` z ich appid (Beta c3d1491; pola `free_weekend` z protobufów Steama, zapytanie sprawdzone 18.12); wykrywanie w całym sklepie 🔧 |
 | Stellaris | [games/steam.pl.md](games/steam.pl.md) | Steam 281990 | ✅ JSON wydarzeń / RSS |
 | Subnautica 2 | [games/steam.pl.md](games/steam.pl.md) | Steam 1962700 | ✅ JSON wydarzeń / RSS |
 | Subnautica: Below Zero | [games/steam.pl.md](games/steam.pl.md) | Steam 848450 | ✅ JSON wydarzeń / RSS |

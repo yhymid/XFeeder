@@ -143,6 +143,18 @@ section below as its description.
 
   Tests compare the new escaping and the byte check with the old code on 30,000 generated
   texts each; the 106 corpus feeds give byte-identical output.
+- Less memory for feed snapshots: the saved entries of each feed (replayed for an unchanged
+  body or a failed download) are kept in memory as their JSON text instead of a tree of
+  values, which took 2.4 times as much (15.9 MB for the 6.5 MB feed store of the test
+  corpus), and reading a feed's health or validators no longer copies all its entries. The
+  feed store file is written byte for byte as before.
+
+  ```
+  worker, 106 corpus feeds every minute, 200 s     before     after
+  RSS (VmRSS = VmHWM at the end)                   93.0 MB    74.0 MB   (-19.0 MB, -20 %)
+  CPU (user + system)                              1.58 s     1.43 s    (-9.5 %)
+  cache.feeds.json                                 6,652,256  6,652,256 bytes
+  ```
 - Fewer capture searches in the post text: where a replacement needs only parts that sit at
   fixed places in the match (the inside of `<pre>`, `<blockquote>`, headings, spoilers and
   struck text, list tags, HTML entities, the link markers, WordPress' trailer line), the

@@ -35,6 +35,9 @@ pub struct JsonStore {
     write_lock: tokio::sync::Mutex<u64>,
     /// Indented JSON (people read `cache.json`); the feed store is compact.
     pretty: bool,
+    /// The feed store keeps each snapshot's `items` as its JSON text in
+    /// memory (`compact_items`) and writes that text back as the array.
+    raw_items: bool,
 }
 
 fn sync_dir(dir: &Path) -> std::io::Result<()> {
@@ -92,6 +95,7 @@ impl JsonStore {
             blocked: Mutex::new(None),
             write_lock: tokio::sync::Mutex::new(0),
             pretty: true,
+            raw_items: false,
         })
     }
 
@@ -189,6 +193,9 @@ impl JsonStore {
 
     fn snapshot(&self) -> Vec<u8> {
         let data = self.data.lock().expect("lock");
+        if self.raw_items {
+            return serde_json::to_vec(&RawItems(&data)).unwrap_or_default();
+        }
         if self.pretty {
             serde_json::to_vec_pretty(&*data).unwrap_or_default()
         } else {
@@ -231,6 +238,74 @@ impl JsonStore {
                 self.path.display()
             ))
         })
+    }
+}
+
+/// A feed snapshot's entries are kept as their compact JSON text: a tree of
+/// `Value`s took 2.4 times the text (15.9 MB for the 6.5 MB feed store of
+/// the 102-feed test corpus, 18.12), and every `feed_state` call cloned it
+/// whole. Written back as the same array, so the file is byte for byte what
+/// it was.
+fn compact_items(snapshot: &mut Value) {
+    if let Some(items) = snapshot.get_mut("items")
+        && items.is_array()
+    {
+        *items = Value::String(serde_json::to_string(items).unwrap_or_else(|_| "[]".into()));
+    }
+}
+
+/// The entries of a snapshot, from their text (or an array, as a 2.x
+/// `cache.json` still holds them).
+fn snapshot_items(snapshot: &Value) -> Vec<Value> {
+    match snapshot.get("items") {
+        Some(Value::String(text)) => serde_json::from_str(text).unwrap_or_default(),
+        Some(Value::Array(items)) => items.clone(),
+        _ => Vec::new(),
+    }
+}
+
+/// The feed store as `serde_json::to_vec` wrote it, with each snapshot's
+/// `items` text written as the JSON it is.
+struct RawItems<'a>(&'a Obj);
+
+impl serde::Serialize for RawItems<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::{Error, SerializeMap};
+        fn map<S: serde::Serializer>(
+            serializer: S,
+            object: &Obj,
+            depth: u8,
+        ) -> Result<S::Ok, S::Error> {
+            struct Level<'a>(&'a Obj, u8);
+            impl serde::Serialize for Level<'_> {
+                fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                    map(s, self.0, self.1)
+                }
+            }
+            let mut out = serializer.serialize_map(Some(object.len()))?;
+            for (key, value) in object {
+                // root → __xfeeder → feedSnapshots → <url> → items
+                let next = match (depth, key.as_str()) {
+                    (0, META_KEY) => Some(1),
+                    (1, "feedSnapshots") => Some(2),
+                    (2, _) => Some(3),
+                    _ => None,
+                };
+                match (depth, key.as_str(), value) {
+                    (3, "items", Value::String(text)) => {
+                        let raw: &serde_json::value::RawValue =
+                            serde_json::from_str(text).map_err(S::Error::custom)?;
+                        out.serialize_entry(key, raw)?;
+                    }
+                    (_, _, Value::Object(inner)) if next.is_some() => {
+                        out.serialize_entry(key, &Level(inner, next.unwrap_or(0)))?;
+                    }
+                    _ => out.serialize_entry(key, value)?,
+                }
+            }
+            out.end()
+        }
+        map(serializer, self.0, 0)
     }
 }
 
@@ -293,6 +368,7 @@ impl StateStore {
             delivery: JsonStore::open(cache_path)?,
             feeds: JsonStore {
                 pretty: false,
+                raw_items: true,
                 ..JsonStore::open(&feeds_path)?
             },
             persist,
@@ -300,6 +376,11 @@ impl StateStore {
             feeds_saved: Mutex::new(std::time::Instant::now()),
             body_keys: Mutex::new(std::collections::HashMap::new()),
         };
+        store.feeds.with(|map| {
+            for snapshot in snapshots_mut(map).values_mut() {
+                compact_items(snapshot);
+            }
+        })?;
         store.migrate_legacy_snapshots()?;
         if persist {
             let channels = store
@@ -326,8 +407,9 @@ impl StateStore {
         let added = self.feeds.with(|feeds| {
             let target = snapshots_mut(feeds);
             let mut added = false;
-            for (url, snapshot) in legacy {
+            for (url, mut snapshot) in legacy {
                 if !target.contains_key(&url) {
+                    compact_items(&mut snapshot);
                     target.insert(url, snapshot);
                     added = true;
                 }
@@ -408,11 +490,7 @@ impl StateStore {
     }
 
     pub fn feed_items(&self, url: &str) -> Vec<Value> {
-        self.feed_state(url)
-            .get("items")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default()
+        snapshot_items(&self.feed_state(url))
     }
 
     /// Whether the feed's snapshot was parsed from the body with this key.
@@ -444,13 +522,15 @@ impl StateStore {
         let mut next = old.as_object().cloned().unwrap_or_default();
         next.insert("etag".into(), json!(etag));
         next.insert("lastModified".into(), json!(last_modified));
-        next.insert("items".into(), Value::Array(items.to_vec()));
+        let text = serde_json::to_string(items).unwrap_or_else(|_| "[]".into());
         let unchanged = crate::js::to_string_or_empty(&old["etag"]) == etag
             && crate::js::to_string_or_empty(&old["lastModified"]) == last_modified
-            && old
-                .get("items")
-                .and_then(Value::as_array)
-                .map_or(items.is_empty(), |list| list.as_slice() == items);
+            && match old.get("items") {
+                Some(Value::String(old_text)) => *old_text == text,
+                Some(Value::Array(list)) => list.as_slice() == items,
+                _ => items.is_empty(),
+            };
+        next.insert("items".into(), Value::String(text));
         if unchanged {
             return Ok(());
         }
@@ -633,6 +713,54 @@ mod tests {
         let delivery: Value = serde_json::from_slice(&std::fs::read(&cache).unwrap()).unwrap();
         assert!(delivery.get(META_KEY).is_none());
         assert!(dir.join("cache.feeds.json").exists());
+    }
+
+    #[tokio::test]
+    async fn snapshots_are_kept_as_text_and_written_as_before() {
+        let dir = temp_dir("rawitems");
+        let cache = dir.join("cache.json");
+        let items = vec![
+            json!({ "title": "Zażółć \"gęślą\" \\ jaźń \u{1F600}", "link": "https://a/1?x=1&y=<2>",
+                    "n": 1.5, "big": 12345678901234567890u64, "neg": -3, "none": null,
+                    "nested": { "b": [1, "2", { "c": true }], "a": "" }, "categories": [] }),
+            json!({ "title": "</script>\u{2028}", "contentText": "line\nbreak\ttab" }),
+        ];
+        // The file as 3.1 wrote it: the whole tree through serde_json.
+        let tree = json!({ META_KEY: { "feedSnapshots": {
+            "https://f": { "etag": "e", "lastModified": "", "items": items, "health": { "ok": 1 } },
+            "https://g": { "etag": "", "items": [] },
+            "https://h": { "health": { "fails": 2 } },
+        } } });
+        let old_bytes = serde_json::to_vec(&tree).unwrap();
+        std::fs::write(dir.join("cache.feeds.json"), &old_bytes).unwrap();
+        let store = StateStore::open(&cache, true).unwrap();
+        assert_eq!(store.feed_items("https://f"), items);
+        assert!(store.feed_items("https://h").is_empty());
+        assert!(store.feed_state("https://f")["items"].is_string());
+        // Written back byte for byte.
+        store.feeds.save().await.unwrap();
+        assert_eq!(
+            std::fs::read(dir.join("cache.feeds.json")).unwrap(),
+            old_bytes
+        );
+        // A new snapshot: same file as serde_json writes for the array.
+        store
+            .set_feed_snapshot("https://g", "e2", "lm", &items[1..])
+            .await
+            .unwrap();
+        store.flush().await.unwrap();
+        let mut expected = tree.clone();
+        expected[META_KEY]["feedSnapshots"]["https://g"] =
+            json!({ "etag": "e2", "items": items[1..], "lastModified": "lm" });
+        let written: Value =
+            serde_json::from_slice(&std::fs::read(dir.join("cache.feeds.json")).unwrap()).unwrap();
+        assert_eq!(written, expected);
+        // Reopened: the same entries.
+        drop(store);
+        let again = StateStore::open(&cache, true).unwrap();
+        assert_eq!(again.feed_items("https://g"), items[1..].to_vec());
+        assert_eq!(again.feed_items("https://f"), items);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

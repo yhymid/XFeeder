@@ -6,6 +6,9 @@ section below as its description.
 ## Unreleased
 
 ### Added
+- Steam news events of type 31 (a free trial, a "Play for Free" weekend of the game) get the
+  category `Free trial` besides `News` and `event_type:31`, so a channel can pick or drop them;
+  a channel that includes `News` keeps getting them.
 - osu! changelog as a source (`src/osu.rs`): `osu.ppy.sh/home/changelog?stream=<stream>`. The
   page carries osu-web's index JSON in `<script id="json-index">`; it is read from there, or
   from the whole answer when `Accept: application/json` is set. One entry per build

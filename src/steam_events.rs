@@ -81,6 +81,17 @@ fn class(event_type: i64, tags: &[String], title: &str) -> Option<&'static str> 
     }
 }
 
+/// The label, the raw type (`event_type:31`) and, for a free trial (a "Play
+/// for Free" weekend of the game), `Free trial`. That stays a `News` post, so a
+/// channel that includes `News` keeps it; `Free trial` picks or drops it.
+fn categories(label: &str, event_type: i64) -> Vec<String> {
+    let mut categories = vec![label.to_string(), format!("event_type:{event_type}")];
+    if event_type == 31 {
+        categories.push("Free trial".to_string());
+    }
+    categories
+}
+
 fn iso(seconds: i64) -> Value {
     chrono::DateTime::from_timestamp(seconds, 0).map_or(Value::Null, |d| {
         json!(d.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
@@ -274,7 +285,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                 "enclosure": image,
                 "author": Value::Null,
                 "guid": link,
-                "categories": [label, format!("event_type:{event_type}")],
+                "categories": categories(label, event_type),
             });
             if let Some(summary) = summary {
                 item["contentSummary"] = json!(summary);
@@ -427,6 +438,19 @@ mod tests {
         assert!(!is_api(
             "http://store.steampowered.com/events/ajaxgetadjacentpartnerevents/?appid=1"
         ));
+    }
+
+    #[test]
+    fn a_free_trial_keeps_news_and_gets_its_own_category() {
+        assert_eq!(
+            categories("News", 31),
+            ["News", "event_type:31", "Free trial"]
+        );
+        assert_eq!(categories("News", 28), ["News", "event_type:28"]);
+        assert_eq!(
+            class(31, &[], "PAYDAY 3 is free to play this weekend"),
+            Some("News")
+        );
     }
 
     #[test]

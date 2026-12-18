@@ -149,6 +149,20 @@ section below as its description.
   A test checks on generated HTML that the parts by position are exactly the groups the
   capture search returns for each of these patterns; the 106 corpus feeds give byte-identical
   output.
+- Faster XML reading, same tree: element text is moved into the tree instead of copied, a
+  child is attached with one map lookup instead of two, an attribute value without references
+  is copied once instead of twice, and the five XML entities (`&lt;` `&gt;` `&amp;` `&quot;`
+  `&apos;`, nearly every reference in RSS that carries escaped HTML) are written without
+  building and parsing `&name;` again.
+
+  ```
+  callgrind, preview of 9 sample feeds      instructions
+  before                                    597.6 M
+  after                                     570.1 M   (-27.5 M, -4.6 %)
+  ```
+
+  A test checks the entity shortcut against quick-xml's own resolution; the 106 corpus feeds
+  give byte-identical output.
 - A feed that is not one of the source adapters' URLs (free games, Riot, Blizzard, NVIDIA, AMD,
   HoYoverse, Unity, osu!, Kuro, Markdown changelogs, help centers, Overwatch) no longer runs
   through those parsers, which only checked the URL and said no:

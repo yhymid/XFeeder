@@ -24,16 +24,35 @@ struct Frame {
 const MAX_DEPTH: usize = 256;
 
 /// Text stays text: xml2js-style number conversion turned "1.10" into
-/// "1.1" and changed the digits of 20-digit ids.
-fn convert_text(text: &str) -> Value {
-    Value::String(text.to_string())
+/// "1.1" and changed the digits of 20-digit ids. (Moved, not copied: the
+/// text of an item is most of a feed.)
+fn convert_text(text: String) -> Value {
+    Value::String(text)
 }
 
 /// `&name;` / `&#NN;` with XML and HTML5 names; unknown names stay literal.
-fn entity(name: &str) -> String {
-    let written = format!("&{name};");
-    quick_xml::escape::unescape_with(&written, quick_xml::escape::resolve_html5_entity)
-        .map_or(written.clone(), |s| s.into_owned())
+fn entity(name: &str, out: &mut String) {
+    // The five XML entities are nearly every reference in a feed (HTML
+    // escaped into RSS: `&lt;p&gt;`); they need no lookup or copy.
+    let known = match name {
+        "lt" => "<",
+        "gt" => ">",
+        "amp" => "&",
+        "quot" => "\"",
+        "apos" => "'",
+        _ => {
+            let written = format!("&{name};");
+            match quick_xml::escape::unescape_with(
+                &written,
+                quick_xml::escape::resolve_html5_entity,
+            ) {
+                Ok(text) => out.push_str(&text),
+                Err(_) => out.push_str(&written),
+            }
+            return;
+        }
+    };
+    out.push_str(known);
 }
 
 fn finish(frame: Frame) -> Value {
@@ -53,7 +72,7 @@ fn finish(frame: Frame) -> Value {
             return Value::String(text);
         }
     } else {
-        children.insert("VALUE".into(), convert_text(&text));
+        children.insert("VALUE".into(), convert_text(text));
     }
     if children.len() == 1 && children.contains_key("VALUE") {
         return children.remove("VALUE").expect("present");
@@ -62,15 +81,18 @@ fn finish(frame: Frame) -> Value {
 }
 
 fn attach(parent: &mut Map<String, Value>, name: String, value: Value) {
-    match parent.get_mut(&name) {
-        None => {
-            parent.insert(name, value);
+    // One lookup (entry) instead of a lookup and then an insert.
+    match parent.entry(name) {
+        serde_json::map::Entry::Vacant(slot) => {
+            slot.insert(value);
         }
-        Some(Value::Array(items)) => items.push(value),
-        Some(existing) => {
-            let previous = existing.take();
-            *existing = Value::Array(vec![previous, value]);
-        }
+        serde_json::map::Entry::Occupied(mut slot) => match slot.get_mut() {
+            Value::Array(items) => items.push(value),
+            existing => {
+                let previous = existing.take();
+                *existing = Value::Array(vec![previous, value]);
+            }
+        },
     }
 }
 
@@ -128,10 +150,15 @@ pub fn parse(xml: &str) -> Result<Value, String> {
         for attr in e.attributes() {
             let attr = attr.map_err(|err| err.to_string())?;
             let key = String::from_utf8_lossy(attr.key.as_ref()).into_owned();
-            let raw = String::from_utf8_lossy(&attr.value).into_owned();
-            let value =
-                quick_xml::escape::unescape_with(&raw, quick_xml::escape::resolve_html5_entity)
-                    .map_or_else(|_| raw.clone(), |s| s.into_owned());
+            let raw = String::from_utf8_lossy(&attr.value);
+            // A value without references is kept as read (one copy, not two).
+            let value = match quick_xml::escape::unescape_with(
+                &raw,
+                quick_xml::escape::resolve_html5_entity,
+            ) {
+                Ok(std::borrow::Cow::Owned(unescaped)) => unescaped,
+                Ok(std::borrow::Cow::Borrowed(_)) | Err(_) => raw.into_owned(),
+            };
             attrs.insert(key, Value::String(value));
         }
         Ok(Frame {
@@ -190,7 +217,7 @@ pub fn parse(xml: &str) -> Result<Value, String> {
             Event::GeneralRef(r) => {
                 if let Some(frame) = stack.last_mut() {
                     let name = r.decode().map_err(|e| e.to_string())?;
-                    frame.text.push_str(&entity(&name));
+                    entity(&name, &mut frame.text);
                 }
             }
             Event::CData(c) => {
@@ -257,6 +284,22 @@ mod tests {
         assert_eq!(doc["r"]["v"], json!("1.10"));
         assert_eq!(doc["r"]["id"], json!("12345678901234567890"));
         assert_eq!(doc["r"]["b"], json!("true"));
+    }
+
+    #[test]
+    fn entities_resolve_as_quick_xml_resolves_them() {
+        for name in [
+            "lt", "gt", "amp", "quot", "apos", "LT", "nbsp", "eacute", "#60", "#x3C", "#X3c", "#0",
+            "#xD800", "#1114112", "bogus", "", "#", "#x",
+        ] {
+            let written = format!("&{name};");
+            let expected =
+                quick_xml::escape::unescape_with(&written, quick_xml::escape::resolve_html5_entity)
+                    .map_or(written.clone(), |s| s.into_owned());
+            let mut out = String::new();
+            entity(name, &mut out);
+            assert_eq!(out, expected, "{name}");
+        }
     }
 
     #[test]

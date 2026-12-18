@@ -412,8 +412,8 @@ Channel requirements (checked by `--check-config`):
 
 Which URLs work as a feed:
 
-| Source | Example |
-|--------|---------|
+| Source | Example | Notes |
+|--------|---------|-------|
 | RSS / Atom | `https://example.com/feed.xml` |
 | JSON Feed / JSON API | `https://example.com/feed.json` |
 | YouTube channel | `https://www.youtube.com/feeds/videos.xml?channel_id=UC…` |

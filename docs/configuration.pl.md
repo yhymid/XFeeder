@@ -412,8 +412,8 @@ Wymagania kanału (sprawdza je `--check-config`):
 
 Jakie adresy działają jako feed:
 
-| Źródło | Przykład |
-|--------|----------|
+| Źródło | Przykład | Uwagi |
+|--------|----------|-------|
 | RSS / Atom | `https://example.com/feed.xml` |
 | JSON Feed / JSON API | `https://example.com/feed.json` |
 | Kanał YouTube | `https://www.youtube.com/feeds/videos.xml?channel_id=UC…` |

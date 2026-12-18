@@ -233,15 +233,16 @@ fn epic(json: &Value, now: i64) -> Vec<Value> {
             .map(|o| (o, "Free now"))
             .chain(upcoming.map(|o| (o, "Upcoming")))
         {
-            out.push(entry(
-                format!(
-                    "epic:{id}:{start}{}",
-                    if status == "Upcoming" {
-                        ":upcoming"
-                    } else {
-                        ""
-                    }
-                ),
+            let guid = format!(
+                "epic:{id}:{start}{}",
+                if status == "Upcoming" {
+                    ":upcoming"
+                } else {
+                    ""
+                }
+            );
+            let mut item = entry(
+                guid.clone(),
                 title.clone(),
                 link.clone(),
                 &text(get(game, "description")),
@@ -256,7 +257,15 @@ fn epic(json: &Value, now: i64) -> Vec<Value> {
                     ),
                     hidden,
                 ),
-            ));
+            );
+            // Every placeholder links to the free-games page, and the link
+            // was its identity: the second day's placeholder looked already
+            // sent (18.12: "Mystery Game 4" after "Mystery Game 3"). Revealed,
+            // a game gets its store page as link and identity, as before.
+            if hidden {
+                item["identityKey"] = json!(guid);
+            }
+            out.push(item);
         }
     }
     out
@@ -614,6 +623,60 @@ mod tests {
         assert_eq!(
             items[1]["categories"],
             json!(["Upcoming", "Epic Games", "Mystery"])
+        );
+        // The placeholder has an identity of its own, the revealed game none.
+        assert_eq!(
+            items[1]["identityKey"],
+            json!("epic:7b086ec5e2da42aa95a0197c4bea79e2:1797609600:upcoming")
+        );
+        assert_eq!(items[0].get("identityKey"), None);
+        // The answer of 18.12.2026, 16:06 UTC (trimmed): Mystery Game 3 kept
+        // its id when revealed as PlateUp!, and Mystery Game 4 is the next
+        // placeholder. The game of 17.12 has no promotion left.
+        let later = crate::text::parse_date_str("2026-12-18T16:06:00Z")
+            .unwrap()
+            .timestamp();
+        let mut sandrock = json["data"]["Catalog"]["searchStore"]["elements"][0].clone();
+        sandrock["promotions"] = Value::Null;
+        sandrock["categories"] = json!([{ "path": "games" }, { "path": "applications" }]);
+        let next = json!({ "data": { "Catalog": { "searchStore": { "elements": [
+            sandrock,
+            vault("PlateUp!", "7b086ec5e2da42aa95a0197c4bea79e2", "plateup-a99631",
+                "holidaysale-mysterygame3-2026",
+                offer("2026-12-18T16:00:00.000Z", "2026-12-19T16:00:00.000Z", 0), none.clone()),
+            vault("Mystery Game 4 - Holiday Sale 2026", "72467132b3e742c79481a79eaf6c9acc", "[]",
+                "holidaysale-mysterygame4-2026",
+                none.clone(), offer("2026-12-19T16:00:00.000Z", "2026-12-20T16:00:00.000Z", 0)),
+        ] } } } });
+        let next_items = crate::parsers::finish(
+            "https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions",
+            epic(&next, later),
+        );
+        assert_eq!(next_items.len(), 2, "{next_items:#?}");
+        assert_eq!(next_items[0]["title"], json!("PlateUp!"));
+        assert_eq!(
+            next_items[0]["categories"],
+            json!(["Free now", "Epic Games"])
+        );
+        let identity = |item: &Value| crate::text::entry_identity(item, false);
+        let first = crate::parsers::finish(
+            "https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions",
+            items.clone(),
+        );
+        // Before: both placeholders had the free-games page as identity.
+        let without_key = |item: &Value| {
+            let mut item = item.clone();
+            item.as_object_mut().unwrap().remove("identityKey");
+            identity(&item)
+        };
+        assert_eq!(without_key(&first[1]), without_key(&next_items[1]));
+        // Every post of the two days has an identity of its own.
+        let ids: std::collections::HashSet<String> =
+            first.iter().chain(&next_items).map(identity).collect();
+        assert_eq!(ids.len(), 4, "{ids:?}");
+        assert_eq!(
+            identity(&next_items[0]),
+            "https://store.epicgames.com/en-US/p/plateup-a99631"
         );
         // A free-to-play game without a price is still left out.
         let mut f2p = json["data"]["Catalog"]["searchStore"]["elements"][0].clone();

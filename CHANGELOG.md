@@ -384,7 +384,11 @@ section below as its description.
   every offer without a price was taken for a free-to-play game. An offer of the free-games vault
   (`freegames/vaulted`, `urlSlug` `…-mysterygameN-…`) is now read: the revealed game as `Free
   now` with its store page, the next one as `Upcoming` with the category `Mystery` while it is a
-  placeholder. On 17.12.2026 Epic's answer held only such offers, so the feed was empty.
+  placeholder. On 17.12.2026 Epic's answer held only such offers, so the feed was empty. Every
+  placeholder links to the free-games page, so a placeholder is identified by its offer and
+  start instead (`epic:<id>:<start>:upcoming`): by its link, the second day's placeholder
+  ("Mystery Game 4" on 18.12) looked already sent. A revealed game keeps its offer id (checked
+  18.12: "Mystery Game 3" became PlateUp! with the same id) and is posted under its store page.
 - A delivery-history save that had to wait for the write before it wrote the history it had
   read before waiting. With two channels sending at once, a newer send could drop out of
   `cache.json` until the next save, and a crash in between meant a repost. Each save now

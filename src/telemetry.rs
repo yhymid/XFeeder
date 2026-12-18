@@ -40,7 +40,10 @@ struct Series {
 
 #[derive(Default)]
 struct State {
-    events: VecDeque<Value>,
+    /// Each event as its JSON text: the activity file is written every two
+    /// seconds, and cloning and serializing 2,000 events each time was 43 %
+    /// of a worker's CPU (callgrind, 106 feeds, 18.12).
+    events: VecDeque<String>,
     sequence: u64,
     counters: [u64; 5],
     delivery: [[u64; 2]; 2],
@@ -167,7 +170,7 @@ pub fn observe(name: &str, details: &Value) {
     if state.events.len() >= CAPACITY {
         state.events.pop_front();
     }
-    state.events.push_back(event);
+    state.events.push_back(event.to_string());
     let source_id = source.as_str().map(str::to_string);
     match kind {
         "feed.fetch.completed" => {
@@ -282,13 +285,25 @@ pub fn metrics_snapshot() -> Value {
     })
 }
 
-fn events() -> Vec<Value> {
-    STATE
-        .lock()
-        .expect("lock")
-        .as_ref()
-        .map(|s| s.events.iter().cloned().collect())
-        .unwrap_or_default()
+/// The activity file: what `json!({ "schemaVersion": 1, "updatedAt",
+/// "events", "metrics" }).to_string()` wrote, with the events joined from
+/// their saved texts.
+fn activity_payload(events: &VecDeque<String>, updated_at: &str, metrics: &Value) -> String {
+    let size: usize = events.iter().map(|e| e.len() + 1).sum();
+    let mut out = String::with_capacity(size + 256);
+    out.push_str("{\"schemaVersion\":1,\"updatedAt\":");
+    out.push_str(&json!(updated_at).to_string());
+    out.push_str(",\"events\":[");
+    for (i, event) in events.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str(event);
+    }
+    out.push_str("],\"metrics\":");
+    out.push_str(&metrics.to_string());
+    out.push('}');
+    out
 }
 
 pub fn runtime_path(config_path: &Path) -> PathBuf {
@@ -337,8 +352,13 @@ impl Publisher {
             snapshot.to_string().as_bytes(),
             0o600,
         );
-        let activity = json!({ "schemaVersion": 1, "updatedAt": crate::text::now_iso(), "events": events(), "metrics": metrics_snapshot() });
-        let payload = activity.to_string();
+        let metrics = metrics_snapshot();
+        let payload = {
+            let guard = STATE.lock().expect("lock");
+            let none = VecDeque::new();
+            let events = guard.as_ref().map_or(&none, |state| &state.events);
+            activity_payload(events, &crate::text::now_iso(), &metrics)
+        };
         if payload.len() <= 2 * 1024 * 1024 {
             let _ = crate::state::write_atomic(
                 &activity_path(&self.config_path),
@@ -358,5 +378,32 @@ impl Publisher {
         if ours {
             let _ = std::fs::remove_file(path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_activity_file_is_written_as_before() {
+        let events = vec![
+            json!({ "id": 1, "time": "2026-12-18T12:00:00.000Z", "level": "info", "type": "feed.fetch.started",
+                    "channelId": "0123456789abcdef", "sourceId": null, "destination": null, "durationMs": null,
+                    "httpStatus": 200, "itemCount": 3, "errorCode": "E_\"x\"", "dryRun": false, "origin": "queue" }),
+            json!({ "id": 2, "time": "2026-12-18T12:00:01.000Z", "level": "error", "type": "feed.failed",
+                    "note": "zażółć \u{1F600} \\ \n", "durationMs": 18446744073709551615u64 }),
+        ];
+        let texts: VecDeque<String> = events.iter().map(Value::to_string).collect();
+        let metrics = json!({ "counters": { "feed_fetch_total": 2 }, "gauges": { "active_jobs": 0 }, "network": null });
+        let old = json!({ "schemaVersion": 1, "updatedAt": "2026-12-18T12:00:02.000Z", "events": events, "metrics": metrics })
+            .to_string();
+        assert_eq!(
+            activity_payload(&texts, "2026-12-18T12:00:02.000Z", &metrics),
+            old
+        );
+        let empty = json!({ "schemaVersion": 1, "updatedAt": "t", "events": [], "metrics": null })
+            .to_string();
+        assert_eq!(activity_payload(&VecDeque::new(), "t", &Value::Null), empty);
     }
 }

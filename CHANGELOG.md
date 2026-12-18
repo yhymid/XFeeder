@@ -279,6 +279,22 @@ section below as its description.
   build, -13.2 %), a 9-20 % longer clean build on 2 cores (140 -> 152 s; 122 -> 146 s in a
   busier run), CPU time on the corpus -0.8 %. `CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=4`
   builds the old way.
+- The worker's dashboard files cost far less CPU. Every 2 s the worker writes its activity
+  file (the last 2,000 events and the metrics); each time it copied every event, turned the
+  copy into a second JSON tree and then into text: 43.5 % of all the instructions of a busy
+  worker. Events are now kept as their JSON text and joined, so the file is written byte for
+  byte as before (a test compares it with the old serialization).
+
+  ```
+  worker, 106 corpus feeds every minute (always 200), callgrind 900 s, side by side
+                                       before      after
+  publishing the files, 451 times      20,352 M    216.7 M    (45.1 M -> 0.48 M per write)
+  all instructions                     46,762 M    26,633 M   (-43.0 %)
+
+  same worker without callgrind, 240 s, side by side
+  CPU (user + system)                  1.58 s      1.14 s     (-27.8 %)
+  RSS at the end                       68.5 MB     65.0 MB
+  ```
 
 ### Fixed
 - Undated entries of one feed now get one check time for the whole parse instead of the

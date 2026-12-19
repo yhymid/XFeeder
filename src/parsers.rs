@@ -745,6 +745,12 @@ pub fn parse_youtube(url: &str, body: &Body) -> Vec<Value> {
                 })
                 .unwrap_or(Value::Null);
             let guid = or(&[get(e, "id"), video_id, &link]).clone();
+            // The feed links a Short as `/shorts/<id>`: a category, so
+            // `Filters` can leave Shorts out.
+            let shorts = link
+                .as_str()
+                .and_then(|l| url::Url::parse(l).ok())
+                .is_some_and(|u| u.path().starts_with("/shorts/"));
             entry(
                 title,
                 link,
@@ -753,7 +759,7 @@ pub fn parse_youtube(url: &str, body: &Body) -> Vec<Value> {
                 image,
                 author,
                 string_value(&guid),
-                json!([]),
+                if shorts { json!(["Shorts"]) } else { json!([]) },
             )
         })
         .collect();
@@ -2298,6 +2304,24 @@ mod tests {
                 .unwrap()
                 .contains("youtube.com/watch")
         );
+        assert_eq!(yt[0]["categories"], json!([]));
+        // A Short: the feed links it as /shorts/<id>.
+        let feed = r#"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+ <entry>
+  <id>yt:video:hfmjQUMNF7g</id>
+  <yt:videoId>hfmjQUMNF7g</yt:videoId>
+  <title>10 years of Stoney</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/hfmjQUMNF7g"/>
+  <author><name>YouTube</name></author>
+  <published>2026-12-19T00:00:39+00:00</published>
+ </entry>
+</feed>"#;
+        let short = parse_youtube(
+            "https://www.youtube.com/feeds/videos.xml?channel_id=X",
+            &Body::new(feed.to_string()),
+        );
+        assert_eq!(short[0]["categories"], json!(["Shorts"]));
     }
 
     #[test]

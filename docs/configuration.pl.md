@@ -418,7 +418,7 @@ Jakie adresy działają jako feed:
 |--------|----------|-------|
 | RSS / Atom | `https://example.com/feed.xml` |
 | JSON Feed / JSON API | `https://example.com/feed.json` |
-| Kanał YouTube | `https://www.youtube.com/feeds/videos.xml?channel_id=UC…` |
+| Kanał YouTube | `https://www.youtube.com/feeds/videos.xml?channel_id=UC…` | Short (feed linkuje go jako `/shorts/<id>`) dostaje kategorię `Shorts`; `"Filters": { "Exclude": ["/^Shorts$/"], "Fields": ["categories"] }` pomija Shorty. |
 | Strona WordPress (REST API) | `https://wordpress.org/news/wp-json/wp/v2/posts?per_page=10&_embed` (bez ładnych linków: `https://example.com/?rest_route=/wp/v2/posts&_embed`; filtry: `categories=12`, `tags=`, `search=`) | Czytana własnym parserem: tytuł bez encji, zajawka, tekst artykułu (`Settings.PostText`), obrazek wyróżniający, autor i kategorie (`_embed` daje je w tej samej odpowiedzi). RSS strony też działa, bez obrazka i autora. |
 | Commity na GitHubie | `https://github.com/user/repo/commits/main.atom` |
 | Newsy gry na Steamie | `https://store.steampowered.com/feeds/news/app/730` |

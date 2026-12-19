@@ -418,7 +418,7 @@ Which URLs work as a feed:
 |--------|---------|-------|
 | RSS / Atom | `https://example.com/feed.xml` |
 | JSON Feed / JSON API | `https://example.com/feed.json` |
-| YouTube channel | `https://www.youtube.com/feeds/videos.xml?channel_id=UC…` |
+| YouTube channel | `https://www.youtube.com/feeds/videos.xml?channel_id=UC…` | A Short (the feed links it as `/shorts/<id>`) gets the category `Shorts`; `"Filters": { "Exclude": ["/^Shorts$/"], "Fields": ["categories"] }` leaves Shorts out. |
 | WordPress site (REST API) | `https://wordpress.org/news/wp-json/wp/v2/posts?per_page=10&_embed` (without pretty links: `https://example.com/?rest_route=/wp/v2/posts&_embed`; filters: `categories=12`, `tags=`, `search=`) | Read by its own parser: the title without entities, the excerpt, the article's text (`Settings.PostText`), the featured image, the author and the categories (`_embed` brings them in the same answer). The site's RSS works too, without the image and author. |
 | GitHub commits | `https://github.com/user/repo/commits/main.atom` |
 | GitHub issues, PRs, releases, branches | `https://api.github.com/repos/user/repo/releases`, see [6.1](#61-the-github-api-as-a-source-authgithubtoken) |

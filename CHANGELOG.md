@@ -7,6 +7,9 @@ section below as its description.
 
 ### Added
 
+- YouTube Shorts get the category `Shorts` (the channel feed links them as `/shorts/<id>`), so
+  `"Filters": { "Exclude": ["/^Shorts$/"], "Fields": ["categories"] }` leaves them out. Live
+  19.12.2026, YouTube's own channel feed: 12 of 15 entries are Shorts.
 - NC game boards as a source (`src/plaync.rs`), for AION 2, whose site is a JavaScript app: the
   boards' own list API (`api-global-community.plaync.com/<service>/board/<board>/article/search/moreArticle`).
   Announcements (`notice_en`) and patch notes (`update_en`), other languages by the board's

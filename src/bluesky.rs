@@ -214,6 +214,24 @@ fn picture(embed: &Value) -> Option<String> {
     }
 }
 
+/// The other pictures of an images embed (a post has up to four), after
+/// the first, which is the entry image: they go in the same gallery.
+fn more_pictures(embed: &Value) -> Vec<String> {
+    match get(embed, "$type").as_str() {
+        Some("app.bsky.embed.images#view") => get(embed, "images")
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|image| {
+                http_url(get(image, "fullsize")).or_else(|| http_url(get(image, "thumb")))
+            })
+            .skip(1)
+            .collect(),
+        Some("app.bsky.embed.recordWithMedia#view") => more_pictures(get(embed, "media")),
+        _ => Vec::new(),
+    }
+}
+
 /// The quoted post of an embed view (`viewRecord`), if it can be shown.
 fn quoted(embed: &Value) -> Option<&Value> {
     let record = match get(embed, "$type").as_str()? {
@@ -362,7 +380,7 @@ fn entry(item: &Value) -> Option<(String, Value)> {
         format!("bluesky:{uri}")
     };
     let image = (!sensitive).then(|| picture(embed)).flatten();
-    let entry = json!({
+    let mut entry = json!({
         "title": title,
         "link": link,
         "identityKey": identity,
@@ -374,6 +392,12 @@ fn entry(item: &Value) -> Option<(String, Value)> {
         "guid": uri,
         "categories": categories,
     });
+    if image.is_some() {
+        let more = more_pictures(embed);
+        if !more.is_empty() {
+            entry["images"] = json!(more);
+        }
+    }
     Some((date.unwrap_or_default(), entry))
 }
 
@@ -564,6 +588,57 @@ mod tests {
             html(text, &facets).contains("<a href=\"https://a.example\">https://a.example</a>")
         );
         assert!(!html(text, &facets).contains("z.example"));
+    }
+
+    #[test]
+    fn every_picture_of_a_post_is_kept() {
+        let images = |n: usize| -> Value {
+            (1..=n)
+                .map(|i| {
+                    json!({ "thumb": format!("https://cdn.bsky.app/t/{i}"),
+                                 "fullsize": format!("https://cdn.bsky.app/f/{i}") })
+                })
+                .collect()
+        };
+        let item = |embed: Value, labels: Value| {
+            json!({ "post": { "uri": "at://did:plc:a/app.bsky.feed.post/1",
+                "author": author("a.example", "A"),
+                "record": { "text": "Photos", "createdAt": "2026-12-18T10:00:00Z" },
+                "embed": embed, "labels": labels } })
+        };
+        let three = json!({ "$type": "app.bsky.embed.images#view", "images": images(3) });
+        let (_, post) = entry(&item(three.clone(), json!([]))).unwrap();
+        assert_eq!(post["enclosure"], "https://cdn.bsky.app/f/1");
+        assert_eq!(
+            post["images"],
+            json!(["https://cdn.bsky.app/f/2", "https://cdn.bsky.app/f/3"])
+        );
+        // With a quote around them, too.
+        let quoted = json!({ "$type": "app.bsky.embed.recordWithMedia#view", "media": three });
+        assert_eq!(
+            entry(&item(quoted, json!([]))).unwrap().1["images"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        // One picture: only the image. A sensitive post: none.
+        let one = json!({ "$type": "app.bsky.embed.images#view", "images": images(1) });
+        assert!(
+            entry(&item(one, json!([])))
+                .unwrap()
+                .1
+                .get("images")
+                .is_none()
+        );
+        let porn = json!([{ "val": "porn" }]);
+        let hidden = entry(&item(
+            json!({ "$type": "app.bsky.embed.images#view", "images": images(2) }),
+            porn,
+        ))
+        .unwrap()
+        .1;
+        assert!(hidden["enclosure"].is_null() && hidden.get("images").is_none());
     }
 
     #[test]

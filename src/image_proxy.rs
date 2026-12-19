@@ -95,6 +95,14 @@ pub fn with_proxy(root: &Value, channel_raw: &Value, entry: &Value) -> Option<Va
     let proxied = proxy.apply(image)?;
     let mut entry = entry.clone();
     entry["enclosure"] = Value::String(proxied);
+    // The other pictures of the post (`images`) go the same way.
+    if let Some(images) = entry.get_mut("images").and_then(Value::as_array_mut) {
+        for image in images {
+            if let Some(proxied) = image.as_str().and_then(|i| proxy.apply(i)) {
+                *image = Value::String(proxied);
+            }
+        }
+    }
     Some(entry)
 }
 
@@ -175,5 +183,15 @@ mod tests {
             "https://relay.example.com/https://blocked.example/1.jpg"
         );
         assert!(with_proxy(&root, &json!({}), &json!({ "enclosure": null })).is_none());
+        // The other pictures of a post go through the relay too.
+        let entry = json!({ "enclosure": "https://blocked.example/1.jpg",
+                            "images": ["https://blocked.example/2.jpg", "https://other.example/3.jpg"] });
+        assert_eq!(
+            with_proxy(&root, &json!({}), &entry).unwrap()["images"],
+            json!([
+                "https://relay.example.com/https://blocked.example/2.jpg",
+                "https://other.example/3.jpg"
+            ])
+        );
     }
 }

@@ -78,7 +78,8 @@ section below as its description.
 - Bluesky as a source (`src/bluesky.rs`): the public API's `getAuthorFeed`, `getFeed` and
   `getListFeed` (`https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=…&filter=posts_no_replies`),
   no sign-in. A post's first line is its title; links (facets) are written out, the first image
-  (else the video's or the link card's picture) is the image, and a link card or quoted post goes
+  (else the video's or the link card's picture) is the image, the other images of the post (up
+  to four in all, `images`) join it in one Discord gallery, and a link card or quoted post goes
   under the text. A repost is its own entry (`bluesky:<repost uri>`, the time of the repost, the
   reposter in the author line). Categories `Repost`, `Reply`, `Quote`, `Pinned`, `Video` and
   `Sensitive` (a moderation label: no image) for `Filters`. Accounts labelled

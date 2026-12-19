@@ -436,10 +436,16 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
         } else {
             c.text(heading);
             c.text(body);
-            c.media(vec![(
-                image.clone(),
-                js::or(&[title, &json!("Media")]).clone(),
-            )]);
+            let description = js::or(&[title, &json!("Media")]).clone();
+            // The entry image and the other pictures of the post (`images`,
+            // a Bluesky post has up to four) in one gallery.
+            let more = get(entry, "images").as_array().into_iter().flatten();
+            c.media(
+                std::iter::once(image)
+                    .chain(more)
+                    .map(|i| (i.clone(), description.clone()))
+                    .collect(),
+            );
         }
         if let Some(line) = offer_line(entry, false) {
             c.text(line);
@@ -1788,6 +1794,35 @@ mod tests {
         assert_eq!(
             media["items"][0]["media"]["url"],
             json!("https://i.ytimg.com/vi/Z7BLIwA17jM/hqdefault.jpg")
+        );
+    }
+
+    #[test]
+    fn the_other_pictures_join_the_gallery() {
+        let (payload, _) =
+            webhook_payload(&json!({ "title": "Photos", "link": "https://bsky.app/p/1",
+            "enclosure": "https://cdn.bsky.app/f/1",
+            "images": ["https://cdn.bsky.app/f/2", "https://cdn.bsky.app/f/3"] }));
+        let text = payload.to_string();
+        let gallery = payload["components"][0]["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["type"] == 12)
+            .unwrap_or_else(|| panic!("{text}"));
+        let urls: Vec<&str> = gallery["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["media"]["url"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            urls,
+            [
+                "https://cdn.bsky.app/f/1",
+                "https://cdn.bsky.app/f/2",
+                "https://cdn.bsky.app/f/3"
+            ]
         );
     }
 

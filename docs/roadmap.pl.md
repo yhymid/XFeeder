@@ -30,6 +30,7 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 | Funkcja | Skąd pomysł | Uwagi |
 |---|---|---|
 | Długie posty na Telegramie (`Telegram.LongPosts`) | RSS-to-Telegram-Bot, flowerss-bot | Tekst posta z Discorda jako HTML Telegrama, podzielony na wiadomości po najwyżej 4096; domyślnie wyłączone. |
+| Albumy na Telegramie przy kilku obrazkach (`Telegram.MediaGroups`) | RSS-to-Telegram-Bot | Obrazki z galerii Discorda jako jedno `sendMediaGroup`; domyślnie wyłączone. |
 | Pełny tekst dla wpisów z małą ilością tekstu (kanał `FullText`) | morss, rss-proxy | Domyślnie wyłączone; tylko adresy publiczne, pierwszy 1 MB, zapamiętane na godzinę. Obrazki: `OgImage`. |
 | API REST WordPressa jako źródło (`/wp-json/wp/v2/posts`) | TheLovinator1/discord-rss-bot | Obrazek wyróżniający, autor, kategorie, tekst artykułu; link zostaje tożsamością. |
 | Eksport i import OPML na stronie Kanały (`/channels/opml`, `/channels/import-opml`) | rss-to-telegram-worker, FreshRSS | Import dodaje feedy wklejonego pliku do jednego kanału, pomija te, które ma, i zachowuje jego klucz historii. |
@@ -46,7 +47,7 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 
 | Funkcja | Źródło | Dlaczego / koszt |
 |---|---|---|
-| Grupy mediów na Telegramie przy kilku obrazkach; strony Telegraph | RSS-to-Telegram-Bot, flowerss-bot | Długie posty są zrobione (`Telegram.LongPosts`). Średni. |
+| Strony Telegraph dla długich postów na Telegramie | RSS-to-Telegram-Bot, flowerss-bot | Długie posty (`Telegram.LongPosts`) i albumy (`Telegram.MediaGroups`) są zrobione. Wymaga konta Telegraph i jego tokenu. Średni. |
 | Szablony wiadomości na kanał (Discord i Telegram) | TheLovinator1/discord-rss-bot | Własny układ na feed. Średni (Components V2). |
 | Rozszerzenia stron: szczegóły YouTube | TheLovinator1/discord-rss-bot | Bogatsze posty dla popularnych źródeł (Steam i WordPress są zrobione). Średni. |
 | Tryb podsumowania | MultiNotify | Wpisy z okna ciszy jako jedno podsumowanie zamiast osobno (same godziny ciszy są zrobione). Średni. |

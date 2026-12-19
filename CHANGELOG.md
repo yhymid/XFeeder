@@ -7,6 +7,12 @@ section below as its description.
 
 ### Added
 
+- Telegram albums (`Telegram.MediaGroups`, off by default, needs `SendPhoto`): an entry with
+  several pictures (the Discord gallery's: the other images of a Bluesky post, a Discord
+  message's image attachments; at most 10) goes as one `sendMediaGroup`, the text being the
+  caption of the first picture, when the text fits a caption (1024). When Telegram refuses a
+  picture, the usual one-photo message is sent instead. Not checked against Telegram itself
+  (needs a bot token and a chat); the payload follows the Bot API page of 19.12.2026.
 - Long Telegram posts (`Telegram.LongPosts`, off by default): Telegram gets the post text
   Discord shows (`contentText`) converted to Telegram HTML (links, bold, inline code, fenced code
   as `<pre>`, quotes as `<blockquote>`, Discord's backslash escapes removed) instead of the

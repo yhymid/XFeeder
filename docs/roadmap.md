@@ -30,6 +30,7 @@ rejected, so the review does not have to be repeated.
 | Feature | Source of the idea | Notes |
 |---|---|---|
 | Long Telegram posts (`Telegram.LongPosts`) | RSS-to-Telegram-Bot, flowerss-bot | The Discord post text as Telegram HTML, split into messages of at most 4096; off by default. |
+| Telegram albums for several pictures (`Telegram.MediaGroups`) | RSS-to-Telegram-Bot | The pictures of the Discord gallery as one `sendMediaGroup`; off by default. |
 | Full text for entries with little text (channel `FullText`) | morss, rss-proxy | Off by default; public addresses only, the first 1 MB, remembered an hour. Images: `OgImage`. |
 | WordPress REST API as a source (`/wp-json/wp/v2/posts`) | TheLovinator1/discord-rss-bot | Featured image, author, categories, article text; the link stays the identity. |
 | OPML export and import on the Channels page (`/channels/opml`, `/channels/import-opml`) | rss-to-telegram-worker, FreshRSS | Import adds a pasted file's feeds to one channel, skips what it has, keeps its history key. |
@@ -46,7 +47,7 @@ rejected, so the review does not have to be repeated.
 
 | Feature | Source | Why / cost |
 |---|---|---|
-| Telegram media groups for several images; Telegraph pages | RSS-to-Telegram-Bot, flowerss-bot | Long posts are done (`Telegram.LongPosts`). Medium. |
+| Telegraph pages for long posts on Telegram | RSS-to-Telegram-Bot, flowerss-bot | Long posts (`Telegram.LongPosts`) and albums (`Telegram.MediaGroups`) are done. Needs a Telegraph account and its token. Medium. |
 | Per-channel message templates (Discord and Telegram) | TheLovinator1/discord-rss-bot | Custom layout per feed. Medium (Components V2). |
 | Site extensions: YouTube details | TheLovinator1/discord-rss-bot | Richer posts for common sources (Steam and WordPress are done). Medium. |
 | Digest mode | MultiNotify | Post the entries of a quiet window as one summary instead of one by one (quiet hours themselves are done). Medium. |

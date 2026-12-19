@@ -799,6 +799,8 @@ pub struct Telegram {
     pub send_photo: bool,
     /// `LongPosts`: the whole post text, in several messages when needed.
     pub long_posts: bool,
+    /// `MediaGroups`: several pictures of an entry as one album.
+    pub media_groups: bool,
     pub timeout_ms: u64,
 }
 
@@ -1015,6 +1017,7 @@ fn merge_telegram(root: &Value, local: &Value) -> Option<Telegram> {
         disable_preview: get("DisableWebPagePreview") == &Value::Bool(true),
         send_photo: get("SendPhoto") != &Value::Bool(false),
         long_posts: get("LongPosts") == &Value::Bool(true),
+        media_groups: get("MediaGroups") == &Value::Bool(true),
         timeout_ms: if !timeout_value.is_null() && timeout.is_finite() && timeout > 0.0 {
             (timeout.floor() as u64).max(1)
         } else {

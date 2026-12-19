@@ -1360,6 +1360,61 @@ fn telegram_photo(entry: &Value) -> Option<String> {
     http_url(image)
 }
 
+/// Pictures for an album (`MediaGroups`), in the order of the Discord
+/// gallery: the entry image, a Discord message's embed picture, the other
+/// pictures of the post (`images`) and a message's image attachments (by
+/// file name: the others are files). No repeats, at most ten.
+fn telegram_album(entry: &Value) -> Vec<String> {
+    let picture_file = |url: &String| {
+        let path = url.split(['?', '#']).next().unwrap_or("");
+        let path = path.to_ascii_lowercase();
+        [".png", ".jpg", ".jpeg", ".webp"]
+            .iter()
+            .any(|e| path.ends_with(e))
+    };
+    let list = |key: &str| {
+        get(entry, key)
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(http_url)
+    };
+    let mut album: Vec<String> = Vec::new();
+    for url in telegram_photo(entry)
+        .into_iter()
+        .chain(http_url(get(entry, "embedThumbnail")))
+        .chain(list("images"))
+        .chain(list("attachments").filter(picture_file))
+    {
+        if album.len() == MAX_MEDIA {
+            break;
+        }
+        if !album.contains(&url) {
+            album.push(url);
+        }
+    }
+    album
+}
+
+/// `sendMediaGroup` payload: the text is the caption of the first picture.
+fn telegram_album_payload(base: &Value, album: &[String], caption: &str) -> Value {
+    let media: Vec<Value> = album
+        .iter()
+        .enumerate()
+        .map(|(index, url)| match index {
+            0 => json!({ "type": "photo", "media": url, "caption": caption, "parse_mode": "HTML" }),
+            _ => json!({ "type": "photo", "media": url }),
+        })
+        .collect();
+    let mut payload = base.clone();
+    if let Some(fields) = payload.as_object_mut() {
+        // A message setting; an album sets it per picture.
+        fields.remove("parse_mode");
+    }
+    payload["media"] = json!(media);
+    payload
+}
+
 pub async fn send_telegram(
     config: &Telegram,
     entry: &Value,
@@ -1411,6 +1466,25 @@ pub async fn send_telegram(
             }
         }
         return Ok(());
+    }
+    // `MediaGroups`: several pictures as one album. When Telegram refuses
+    // a picture, the one-photo message below is tried.
+    if config.send_photo && config.media_groups && len16(&text) <= TELEGRAM_CAPTION_MAX {
+        let album = telegram_album(entry);
+        if album.len() > 1 {
+            let payload = telegram_album_payload(&base, &album, &text);
+            match telegram_call(config, "sendMediaGroup", &payload, cancel).await {
+                Ok(()) => return Ok(()),
+                Err((_, status, description)) if telegram_photo_rejected(status, &description) => {
+                    crate::warn!(
+                        "Telegram",
+                        "Album rejected ({}); sending one photo",
+                        crate::diag::sanitize_text(&description)
+                    );
+                }
+                Err((error, _, _)) => return Err(error),
+            }
+        }
     }
     // A photo carries the text as its caption (max 1024 characters).
     if config.send_photo
@@ -1823,6 +1897,36 @@ mod tests {
                 "https://cdn.bsky.app/f/2",
                 "https://cdn.bsky.app/f/3"
             ]
+        );
+    }
+
+    #[test]
+    fn album_pictures_and_payload() {
+        let entry = json!({ "enclosure": "https://cdn.bsky.app/f/1",
+            "images": ["https://cdn.bsky.app/f/2", "https://cdn.bsky.app/f/1", "javascript:x"] });
+        assert_eq!(
+            telegram_album(&entry),
+            ["https://cdn.bsky.app/f/1", "https://cdn.bsky.app/f/2"]
+        );
+        // A Discord message: its image attachments, not its other files.
+        let message = json!({ "enclosure": "https://cdn.discordapp.com/attachments/1/2/a.PNG?ex=1",
+            "attachments": ["https://cdn.discordapp.com/attachments/1/2/a.PNG?ex=1",
+                            "https://cdn.discordapp.com/attachments/1/3/notes.zip",
+                            "https://cdn.discordapp.com/attachments/1/4/b.webp"] });
+        assert_eq!(telegram_album(&message).len(), 2);
+        // A profile picture is no photo; ten at most.
+        let avatar = json!({ "enclosure": "https://avatars.githubusercontent.com/u/1?s=460",
+            "images": (0..12).map(|i| format!("https://i.example/{i}.jpg")).collect::<Vec<_>>() });
+        let album = telegram_album(&avatar);
+        assert_eq!(album.len(), MAX_MEDIA);
+        assert_eq!(album[0], "https://i.example/0.jpg");
+        let base = json!({ "chat_id": "@c", "parse_mode": "HTML", "message_thread_id": 7 });
+        let payload = telegram_album_payload(&base, &album[..2], "<b>T</b>");
+        assert_eq!(
+            payload,
+            json!({ "chat_id": "@c", "message_thread_id": 7, "media": [
+                { "type": "photo", "media": "https://i.example/0.jpg", "caption": "<b>T</b>", "parse_mode": "HTML" },
+                { "type": "photo", "media": "https://i.example/1.jpg" }] })
         );
     }
 

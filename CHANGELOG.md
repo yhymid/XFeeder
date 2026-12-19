@@ -573,6 +573,10 @@ section below as its description.
 
 ### Fixed
 
+- `xfeeder preview --json` with `Proxy.Enabled` printed the log line "Proxy enabled: …" on
+  standard output before the JSON, so the output could not be read as JSON. The preview now
+  turns its logs off before the network setup.
+
 - Channel `Slack` and `Mattermost` written as objects (`{ "Webhook", "Username", … }`) were
   reported as "Unsupported configuration section … is not executed" although they work. The
   channel keys XFeeder reads are now one list for both checks.

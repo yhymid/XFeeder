@@ -439,8 +439,10 @@ pub async fn run(args: Vec<String>) -> ExitCode {
                 .to_string()
         })
         .filter(|p| !p.is_empty());
-    crate::http::net().configure(&config.network, proxy);
+    // Quiet first: the network setup logs the proxy, and with --json the
+    // standard output must hold only the JSON.
     crate::diag::set_verbose(false);
+    crate::http::net().configure(&config.network, proxy);
     // An empty, never-saved history: each fetch is a full first download.
     let scratch = std::env::temp_dir().join(format!("xfeeder-preview-{}", std::process::id()));
     let state = match StateStore::open(&scratch.join("cache.json"), false) {

@@ -701,6 +701,7 @@ or override them with its own `Telegram` object.
 | `DisableWebPagePreview` | `true` / `false` | `false`   | Turns off the link preview under the message. |
 | `SendPhoto`             | `true` / `false` | `true`    | An entry with an image is sent as a photo with a caption (up to 1024 characters). When Telegram rejects the image, a plain message is sent. |
 | `TimeoutMs`             | number (ms)      | `15000`   | Timeout of one request to Telegram. |
+| `LongPosts`             | `true` / `false` | `false`   | Telegram gets the post text Discord shows (`contentText`, up to about 4000 characters, from `Settings.PostText` sources and `FullText`) with links, bold, code and quotes, instead of the short plain text (at most 2600 characters), in as many messages as it takes, about one a second. The entry counts as sent with the first message; a later part that fails is logged, not sent again. Such a post goes as text, without `SendPhoto`. |
 
 An empty `BotToken` or `ChatID` in a channel (`""`) means "use the value from the main
 section".

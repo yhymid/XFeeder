@@ -873,6 +873,172 @@ fn escape_limited_text(input: &str, max: usize) -> String {
 }
 
 const TELEGRAM_CAPTION_MAX: usize = 1024;
+/// Text of one Telegram message (UTF-16 units, after entity parsing; the
+/// markup counts too here, which keeps a margin).
+const TELEGRAM_TEXT_MAX: usize = 4096;
+
+/// Discord post text (`contentText`, see `text::html_to_rich`) as Telegram
+/// HTML blocks: links, bold and inline code kept, fenced code as `<pre>`,
+/// quote lines as `<blockquote>`, Discord's backslash escapes removed.
+fn rich_to_telegram(markdown: &str) -> Vec<String> {
+    static TOKEN: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static ESCAPE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let token = TOKEN.get_or_init(|| {
+        regex::Regex::new(r"\[([^\]\n]+)\]\((https?://[^\s)]+)\)|\*\*([^*\n]+)\*\*|`([^`\n]+)`")
+            .expect("static regex")
+    });
+    let escape = ESCAPE.get_or_init(|| {
+        regex::Regex::new(r"\\([\\`*_{}\[\]()#+\-.!|>~<:])").expect("static regex")
+    });
+    let plain = |text: &str| escape_html(&escape.replace_all(text, "$1"));
+    let inline = |line: &str| {
+        let mut out = String::with_capacity(line.len() + 16);
+        let mut last = 0;
+        for caps in token.captures_iter(line) {
+            let whole = caps.get(0).expect("match");
+            out.push_str(&plain(&line[last..whole.start()]));
+            if let (Some(text), Some(url)) = (caps.get(1), caps.get(2)) {
+                out.push_str(&format!(
+                    "<a href=\"{}\">{}</a>",
+                    escape_html(url.as_str()),
+                    plain(text.as_str())
+                ));
+            } else if let Some(bold) = caps.get(3) {
+                out.push_str(&format!("<b>{}</b>", plain(bold.as_str())));
+            } else if let Some(code) = caps.get(4) {
+                out.push_str(&format!("<code>{}</code>", escape_html(code.as_str())));
+            }
+            last = whole.end();
+        }
+        out.push_str(&plain(&line[last..]));
+        out
+    };
+    let mut blocks: Vec<String> = Vec::new();
+    let mut paragraph: Vec<String> = Vec::new();
+    let flush = |paragraph: &mut Vec<String>, blocks: &mut Vec<String>| {
+        if !paragraph.is_empty() {
+            blocks.push(paragraph.join("\n"));
+            paragraph.clear();
+        }
+    };
+    let mut lines = markdown.lines().peekable();
+    while let Some(line) = lines.next() {
+        if line.trim_start().starts_with("```") {
+            flush(&mut paragraph, &mut blocks);
+            let mut code: Vec<&str> = Vec::new();
+            for next in lines.by_ref() {
+                if next.trim_start().starts_with("```") {
+                    break;
+                }
+                code.push(next);
+            }
+            blocks.push(format!("<pre>{}</pre>", escape_html(&code.join("\n"))));
+            continue;
+        }
+        if let Some(first) = quoted(line) {
+            flush(&mut paragraph, &mut blocks);
+            let mut quote = vec![inline(first)];
+            while let Some(next) = lines.peek().and_then(|l| quoted(l)) {
+                quote.push(inline(next));
+                lines.next();
+            }
+            blocks.push(format!("<blockquote>{}</blockquote>", quote.join("\n")));
+            continue;
+        }
+        if line.trim().is_empty() {
+            flush(&mut paragraph, &mut blocks);
+            continue;
+        }
+        paragraph.push(inline(line));
+    }
+    flush(&mut paragraph, &mut blocks);
+    blocks
+}
+
+/// A quote line of Discord markdown, without its `> `.
+fn quoted(line: &str) -> Option<&str> {
+    line.strip_prefix("> ")
+        .or_else(|| (line == ">").then_some(""))
+}
+
+/// Telegram messages for a long post: the head, then the blocks, then the
+/// tail (the article link), each message at most `max` UTF-16 units. A
+/// block too long for one message goes as plain text, cut at lines, or at
+/// `max` when a line is longer.
+fn telegram_chunks(head: &str, blocks: &[String], tail: &str, max: usize) -> Vec<String> {
+    let mut pieces: Vec<String> = Vec::new();
+    for block in blocks {
+        if len16(block) <= max {
+            pieces.push(block.clone());
+            continue;
+        }
+        let text = escape_html(&crate::text::html_to_text(&block.replace('\n', "<br>")));
+        let mut current = String::new();
+        for line in text.lines() {
+            let mut line = line.to_string();
+            while len16(&line) > max {
+                let cut = js::prefix16(&line, max).len();
+                pieces.push(line[..cut].to_string());
+                line = line[cut..].to_string();
+            }
+            if !current.is_empty() && len16(&current) + 1 + len16(&line) > max {
+                pieces.push(std::mem::take(&mut current));
+            }
+            if !current.is_empty() {
+                current.push('\n');
+            }
+            current.push_str(&line);
+        }
+        if !current.is_empty() {
+            pieces.push(current);
+        }
+    }
+    let mut chunks: Vec<String> = vec![head.to_string()];
+    for piece in pieces
+        .into_iter()
+        .chain((!tail.is_empty()).then(|| tail.to_string()))
+    {
+        let last = chunks.last_mut().expect("a chunk");
+        if last.is_empty() || len16(last) + 2 + len16(&piece) <= max {
+            if !last.is_empty() {
+                last.push_str("\n\n");
+            }
+            last.push_str(&piece);
+        } else {
+            chunks.push(piece);
+        }
+    }
+    chunks
+}
+
+/// The messages of a long post (`Telegram.LongPosts`), or `None` when the
+/// entry has no longer text (`contentText`) than the usual message holds.
+fn telegram_long(entry: &Value) -> Option<Vec<String>> {
+    let text = js::trimmed_str(get(entry, "contentText"))?;
+    let title = escape_limited(js::or(&[get(entry, "title"), &json!("New entry")]), 480);
+    let author = escape_limited(get(entry, "author"), 300);
+    let date = telegram_time(get(entry, "isoDate"));
+    let meta = [author, date]
+        .into_iter()
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let offer = offer_line(entry, true).unwrap_or_default();
+    let head = [format!("<b>{title}</b>"), offer, meta]
+        .into_iter()
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let tail = http_url(get(entry, "link"))
+        .map(|link| format!("<a href=\"{}\">Open article</a>", escape_html(&link)))
+        .unwrap_or_default();
+    Some(telegram_chunks(
+        &head,
+        &rich_to_telegram(text),
+        &tail,
+        TELEGRAM_TEXT_MAX,
+    ))
+}
 
 /// The entry date as Telegram's `<tg-time>` (Bot API "date_time"): each
 /// reader sees it in their own time zone and language. The text inside is
@@ -1162,6 +1328,42 @@ pub async fn send_telegram(
     let mut base = json!({ "chat_id": config.chat_id, "parse_mode": "HTML" });
     if let Some(thread) = config.message_thread_id {
         base["message_thread_id"] = json!(thread);
+    }
+    // `LongPosts`: the whole text, in as many messages as it takes. The
+    // entry counts as sent with the first message; a later one that fails
+    // is reported, not retried (retrying would post the first one again).
+    if config.long_posts
+        && let Some(chunks) = telegram_long(entry)
+    {
+        let total = chunks.len();
+        for (index, chunk) in chunks.into_iter().enumerate() {
+            if index > 0 {
+                // About one message a second per chat.
+                tokio::select! {
+                    () = tokio::time::sleep(std::time::Duration::from_millis(1_100)) => {}
+                    () = cancel.cancelled() => return Ok(()),
+                }
+            }
+            let mut payload = base.clone();
+            payload["text"] = json!(chunk);
+            if config.disable_preview || index > 0 {
+                payload["link_preview_options"] = json!({ "is_disabled": true });
+            }
+            match telegram_call(config, "sendMessage", &payload, cancel).await {
+                Ok(()) => {}
+                Err((error, _, _)) if index == 0 => return Err(error),
+                Err((_, _, description)) => {
+                    crate::warn!(
+                        "Telegram",
+                        "Part {}/{total} of a long post was not sent ({})",
+                        index + 1,
+                        crate::diag::sanitize_text(&description)
+                    );
+                    break;
+                }
+            }
+        }
+        return Ok(());
     }
     // A photo carries the text as its caption (max 1024 characters).
     if config.send_photo
@@ -1546,6 +1748,50 @@ mod tests {
             media["items"][0]["media"]["url"],
             json!("https://i.ytimg.com/vi/Z7BLIwA17jM/hqdefault.jpg")
         );
+    }
+
+    #[test]
+    fn discord_text_becomes_telegram_html() {
+        let markdown = "**Patch 1.2**\nFixed a \\*crash\\* in [the menu](https://example.com/m?a=1&b=2) & `x<y`.\n\n> Quoted **line**\n> second\n\n```\nfn main() { 1 < 2 }\n```\nhttps://example.com/raw_link";
+        let blocks = rich_to_telegram(markdown);
+        assert_eq!(
+            blocks,
+            [
+                "<b>Patch 1.2</b>\nFixed a *crash* in <a href=\"https://example.com/m?a=1&amp;b=2\">the menu</a> &amp; <code>x&lt;y</code>.",
+                "<blockquote>Quoted <b>line</b>\nsecond</blockquote>",
+                "<pre>fn main() { 1 &lt; 2 }</pre>",
+                "https://example.com/raw_link",
+            ]
+        );
+    }
+
+    #[test]
+    fn long_posts_are_cut_between_blocks() {
+        let blocks: Vec<String> = (0..5).map(|i| format!("{i}{}", "a".repeat(30))).collect();
+        let chunks = telegram_chunks(
+            "<b>T</b>",
+            &blocks,
+            "<a href=\"https://x\">Open article</a>",
+            80,
+        );
+        assert!(chunks.iter().all(|c| len16(c) <= 80), "{chunks:?}");
+        assert!(chunks[0].starts_with("<b>T</b>\n\n0aaa"));
+        assert!(chunks.last().unwrap().ends_with("Open article</a>"));
+        let joined = chunks.join("\n\n");
+        for i in 0..5 {
+            assert_eq!(joined.matches(&format!("{i}aaa")).count(), 1);
+        }
+        // A block longer than a message goes as plain text, cut at lines.
+        let big = vec![format!("<b>{}</b>\n{}", "b".repeat(50), "c".repeat(50))];
+        let chunks = telegram_chunks("H", &big, "", 60);
+        assert_eq!(chunks, [format!("H\n\n{}", "b".repeat(50)), "c".repeat(50)]);
+        // Only a longer text makes a long post.
+        let entry = json!({ "title": "T", "link": "https://example.com/1", "contentText": "Body **bold**" });
+        let messages = telegram_long(&entry).unwrap();
+        assert_eq!(messages.len(), 1);
+        assert!(messages[0].contains("Body <b>bold</b>"));
+        assert!(messages[0].ends_with("<a href=\"https://example.com/1\">Open article</a>"));
+        assert!(telegram_long(&json!({ "title": "T", "contentSnippet": "x" })).is_none());
     }
 
     #[test]

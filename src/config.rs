@@ -797,6 +797,8 @@ pub struct Telegram {
     pub disable_preview: bool,
     /// Send entries with an image as a photo with caption (`SendPhoto`).
     pub send_photo: bool,
+    /// `LongPosts`: the whole post text, in several messages when needed.
+    pub long_posts: bool,
     pub timeout_ms: u64,
 }
 
@@ -1012,6 +1014,7 @@ fn merge_telegram(root: &Value, local: &Value) -> Option<Telegram> {
             .then_some(thread as u64),
         disable_preview: get("DisableWebPagePreview") == &Value::Bool(true),
         send_photo: get("SendPhoto") != &Value::Bool(false),
+        long_posts: get("LongPosts") == &Value::Bool(true),
         timeout_ms: if !timeout_value.is_null() && timeout.is_finite() && timeout > 0.0 {
             (timeout.floor() as u64).max(1)
         } else {

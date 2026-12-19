@@ -7,6 +7,13 @@ section below as its description.
 
 ### Added
 
+- Long Telegram posts (`Telegram.LongPosts`, off by default): Telegram gets the post text
+  Discord shows (`contentText`) converted to Telegram HTML (links, bold, inline code, fenced code
+  as `<pre>`, quotes as `<blockquote>`, Discord's backslash escapes removed) instead of the
+  short plain text, split between blocks into messages of at most 4096 units, about one a
+  second. The entry counts as sent with the first message; a later part that fails is logged,
+  never sent again. Checked on four saved live articles (through `FullText`): 1-2 messages
+  each, every message under 4096 with its tags closed.
 - Full text for entries with little text (`src/full_text.rs`, channel or `ChannelDefaults`
   `FullText: true`, off by default): an entry with under 200 characters of text gets its
   article page's text as the post body (`contentText`) and short text: the page's `<article>`

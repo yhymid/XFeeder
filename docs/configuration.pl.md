@@ -701,6 +701,7 @@ nadpisać swoim obiektem `Telegram`.
 | `DisableWebPagePreview` | `true` / `false` | `false`   | Wyłącza podgląd linku pod wiadomością. |
 | `SendPhoto`             | `true` / `false` | `true`    | Wpis z obrazkiem idzie jako zdjęcie z podpisem (do 1024 znaków). Gdy Telegram odrzuci obrazek, idzie zwykła wiadomość. |
 | `TimeoutMs`             | liczba (ms)      | `15000`   | Limit czasu jednego zapytania do Telegrama. |
+| `LongPosts`             | `true` / `false` | `false`   | Telegram dostaje tekst posta, który pokazuje Discord (`contentText`, do około 4000 znaków, ze źródeł `Settings.PostText` i z `FullText`), z linkami, pogrubieniem, kodem i cytatami, zamiast krótkiego zwykłego tekstu (najwyżej 2600 znaków), w tylu wiadomościach, ile trzeba, mniej więcej jedna na sekundę. Wpis liczy się jako wysłany po pierwszej wiadomości; dalsza część, która się nie wyśle, trafia do logu i nie idzie drugi raz. Taki post idzie jako tekst, bez `SendPhoto`. |
 
 Pusty `BotToken` lub `ChatID` w kanale (`""`) oznacza „użyj wartości z głównej sekcji”.
 

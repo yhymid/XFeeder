@@ -17,7 +17,8 @@
 //! text of the first `titleSelector` match (an item without one is left
 //! out), the link the `href` of the first `linkSelector` match or of the
 //! item itself (a card that is one `<a>`), the date the `datetime`
-//! attribute or the text of the first `dateSelector` match, the picture the
+//! attribute or the text of the first `dateSelector` match (else its
+//! `data-date` attribute), the picture the
 //! first `imageSelector` match (`src`, `data-src` or the first `srcset`
 //! address), and the post text the HTML of the first `contentSelector`
 //! match (none unless it is set). The link is the entry's identity, so a
@@ -205,7 +206,11 @@ pub fn parse(html: &str, options: &Map<String, Value>) -> Vec<Value> {
                     .attr("datetime")
                     .map(str::to_string)
                     .unwrap_or_else(|| text(&el));
-                crate::text::parse_date_str(&written)
+                crate::text::parse_date_str(&written).or_else(|| {
+                    // "Last updated: 3 days ago" with the date in `data-date`
+                    // (Call of Duty patch notes).
+                    crate::text::parse_date_str(el.value().attr("data-date")?)
+                })
             })
             .map(crate::text::iso)
             .unwrap_or_else(|| now.get_or_init(crate::text::now_iso).clone());
@@ -251,6 +256,25 @@ mod tests {
         <a class="card" href="/news/untitled"><time>Oct 1, 2026</time></a>
         <div class="card"><h3>No link, no date</h3><div class="body"><p>Hello <b>world</b></p></div></div>
       </body></html>"#;
+
+    #[test]
+    fn a_date_in_data_date_when_the_text_is_none() {
+        let page = r#"<html><body>
+            <div class="card"><a href="/pn/s1"><span class="t">Season 1</span></a>
+              <div class="when" data-date="December 02, 2026">Last updated: <span>…</span></div></div>
+            <div class="card"><a href="/pn/s0"><span class="t">Season 0</span></a>
+              <div class="when" data-date="December 02, 2026">November 02, 2026</div></div>
+        </body></html>"#;
+        let items = parse(
+            page,
+            &opts(
+                json!({ "itemSelector": ".card", "titleSelector": ".t", "dateSelector": ".when" }),
+            ),
+        );
+        assert_eq!(items[0]["isoDate"], "2026-12-02T00:00:00.000Z");
+        // A date in the text wins, as before.
+        assert_eq!(items[1]["isoDate"], "2026-11-02T00:00:00.000Z");
+    }
 
     #[test]
     fn cards_become_entries() {

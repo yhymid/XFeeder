@@ -308,6 +308,10 @@ section below as its description.
 
 ### Changed
 
+- `Settings.HtmlLists`: when the text of the `dateSelector` match is no date ("Last updated: 3
+  days ago"), its `data-date` attribute is read. Call of Duty's patch notes page keeps the date
+  of its newest card there: those 3 cards had the check time as their date, now 2026-12-02 and
+  2026-11-05 (38 entries, parse 5 ms).
 - `__NEXT_DATA__` (Riot, EA, Fall Guys) is found by plain search instead of a regex with a
   capture, which crawled through the 100-500 KB page. Same JSON; an upper-case `<SCRIPT>` is
   now accepted too. Release build, live pages, `xfeeder preview --bench 7`, parse ms:

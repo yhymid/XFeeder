@@ -7,6 +7,14 @@ section below as its description.
 
 ### Added
 
+- Message templates (channel `Template`, also in `ChannelDefaults`; `src/template.rs`): the text
+  of a channel's feed posts in its own words, for Discord (`Discord`) and Telegram (`Telegram`),
+  with `{title}`, `{text}`, `{link}`, `{author}`, `{site}`, `{date}`, `{categories}` and `{offer}`,
+  each escaped for its destination. A line whose placeholders are all empty is left out. The
+  image, buttons and Steam/SteamDB line stay; YouTube, Discord-message and Steam PICS posts keep
+  their layouts; an empty result or a Telegram text over 4096 falls back to the usual layout.
+  `xfeeder rerender` applies the current template. Without `Template` nothing changes. Not
+  checked on a real Discord or Telegram chat (payloads checked in tests).
 - Quiet hours digest (`QuietHours.Digest`, off by default): the first check after the quiet
   window gathers the new entries of all the channel's feeds and sends Discord and Telegram one
   message listing them (title linked to the entry, author or site; oldest first, at most 50; a

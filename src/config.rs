@@ -714,7 +714,7 @@ pub fn from_value(raw: &Value, env: &Env) -> Result<Config, String> {
 // -------------------------------------------------------------- channels --
 
 const FEED_FIELDS: [&str; 4] = ["RSS", "Feeds", "URLs", "Sources"];
-const CHANNEL_HINTS: [&str; 18] = [
+const CHANNEL_HINTS: [&str; 19] = [
     "RSS",
     "Feeds",
     "URLs",
@@ -732,6 +732,7 @@ const CHANNEL_HINTS: [&str; 18] = [
     "Mattermost",
     "JsonWebhook",
     "QuietHours",
+    "Template",
     "Matrix",
 ];
 /// The channel keys XFeeder reads: all hints but the last (`Matrix`, which
@@ -1227,6 +1228,9 @@ pub fn validate_channels(channels: &[Channel]) -> Vec<String> {
         if let Some(problem) = crate::quiet::QuietHours::problem(&channel.raw) {
             warnings.push(format!("[Config] {label}: {problem}"));
         }
+        if let Some(problem) = crate::template::problem(&channel.raw) {
+            warnings.push(format!("[Config] {label}: {problem}"));
+        }
         if let Some(discord) = &channel.discord {
             let has_ids = match js::get(discord, "ChannelIDs") {
                 Value::Array(ids) => !ids.is_empty(),
@@ -1468,6 +1472,7 @@ mod tests {
             json!({ "Webhook": "https://mm.example.com/hooks/x" });
         hooked["channels"][0]["JsonWebhook"] = json!("https://n8n.example.com/webhook/x");
         hooked["channels"][0]["QuietHours"] = json!({ "From": "23:00", "To": "07:00" });
+        hooked["channels"][0]["Template"] = json!({ "Discord": "**{title}**\n{link}" });
         let (a, b) = (&collect_channels(&plain)[0], &collect_channels(&hooked)[0]);
         assert_eq!(a.cache_key, b.cache_key);
         assert_eq!(a.legacy_cache_key, b.legacy_cache_key);

@@ -135,7 +135,8 @@ pub async fn run(args: Vec<String>) -> ExitCode {
             );
             continue;
         }
-        let entry: Value = record.entry.clone();
+        let entry: Value = crate::template::attach(&channel.raw, &record.entry)
+            .unwrap_or_else(|| record.entry.clone());
         match deliver::edit_webhook(
             &channel.webhook,
             channel.thread.as_deref(),

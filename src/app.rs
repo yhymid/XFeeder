@@ -1156,6 +1156,9 @@ impl App {
             };
             let entry = page_text.as_ref().unwrap_or(entry);
             let entry = &self.with_working_image(entry).await;
+            // `Template`: the channel's own text for the post.
+            let templated = crate::template::attach(&channel.raw, entry);
+            let entry = templated.as_ref().unwrap_or(entry);
             // `ImageProxy`: the image the post will show, through the relay.
             let proxied = crate::image_proxy::with_proxy(&self.config().root, &channel.raw, entry);
             let entry = proxied.as_ref().unwrap_or(entry);

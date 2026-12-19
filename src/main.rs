@@ -60,6 +60,7 @@ mod steam_events;
 mod steam_merge;
 mod steam_pics;
 mod telemetry;
+mod template;
 mod text;
 mod ubisoft_news;
 mod unity;

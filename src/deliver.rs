@@ -431,7 +431,61 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
         let budget = TOTAL_TEXT.saturating_sub(len16(&heading) + 400);
         let body = crate::text::cut_text(&post_body(entry), budget);
         let image = get(entry, "enclosure");
-        if crate::text::is_avatar(image) {
+        // The channel's `Template`: its text instead of the heading, body,
+        // offer and author lines.
+        let templated = crate::template::of(entry, "Discord")
+            .map(|template| {
+                let site = http_url(link)
+                    .and_then(|l| url::Url::parse(&l).ok())
+                    .and_then(|u| {
+                        u.host_str()
+                            .map(|h| h.trim_start_matches("www.").to_string())
+                    })
+                    .unwrap_or_default();
+                let author =
+                    crate::text::escape_markdown(&js::to_string_or_empty(get(entry, "author")));
+                let categories = get(entry, "categories")
+                    .as_array()
+                    .map(|list| {
+                        list.iter()
+                            .filter_map(js::trimmed_str)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    })
+                    .unwrap_or_default();
+                let date = js::trimmed_str(get(entry, "isoDate"))
+                    .map(discord_time)
+                    .unwrap_or_default();
+                crate::template::fill(
+                    template,
+                    &[
+                        ("title", post_title(title)),
+                        ("text", body.clone()),
+                        ("link", http_url(link).unwrap_or_default()),
+                        ("author", author.trim().to_string()),
+                        ("site", site),
+                        ("date", date),
+                        ("categories", crate::text::escape_markdown(&categories)),
+                        ("offer", offer_line(entry, false).unwrap_or_default()),
+                    ],
+                )
+            })
+            .filter(|text| !text.is_empty());
+        if let Some(text) = &templated {
+            if crate::text::is_avatar(image) {
+                c.section(vec![text.clone()], image);
+            } else {
+                c.text(text.clone());
+                let description = js::or(&[title, &json!("Media")]).clone();
+                let more = get(entry, "images").as_array().into_iter().flatten();
+                c.media(
+                    std::iter::once(image)
+                        .chain(more)
+                        .map(|i| (i.clone(), description.clone()))
+                        .collect(),
+                );
+            }
+        } else if crate::text::is_avatar(image) {
             c.section(vec![heading, body], image);
         } else {
             c.text(heading);
@@ -447,7 +501,9 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
                     .collect(),
             );
         }
-        if let Some(line) = offer_line(entry, false) {
+        if templated.is_none()
+            && let Some(line) = offer_line(entry, false)
+        {
             c.text(line);
         }
         // Who wrote it, or else which site it is from (feeds like Steam,
@@ -471,7 +527,7 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
             .filter(|t| !t.is_empty())
             .map(|t| format!("🕒 {t}"));
         let meta: Vec<String> = [who, when].into_iter().flatten().collect();
-        if !meta.is_empty() {
+        if templated.is_none() && !meta.is_empty() {
             c.text(meta.join(" • "));
         }
         // Steam announcement merged with its SteamDB build (`SteamMerge`).
@@ -1147,6 +1203,52 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
 
 pub fn telegram_text(entry: &Value) -> Result<String, String> {
     const MAX: usize = 4096;
+    // The channel's `Template`, when it gives a text that fits.
+    if let Some(template) = crate::template::of(entry, "Telegram") {
+        let categories = get(entry, "categories")
+            .as_array()
+            .map(|list| {
+                list.iter()
+                    .filter_map(js::trimmed_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default();
+        let site = http_url(get(entry, "link"))
+            .and_then(|l| url::Url::parse(&l).ok())
+            .and_then(|u| {
+                u.host_str()
+                    .map(|h| h.trim_start_matches("www.").to_string())
+            })
+            .unwrap_or_default();
+        let text = crate::template::fill(
+            template,
+            &[
+                (
+                    "title",
+                    escape_limited(js::or(&[get(entry, "title"), &json!("New entry")]), 480),
+                ),
+                (
+                    "text",
+                    escape_limited_lines(&json!(with_summary(entry)), TELEGRAM_SNIPPET_MAX),
+                ),
+                (
+                    "link",
+                    http_url(get(entry, "link"))
+                        .map(|l| escape_html(&l))
+                        .unwrap_or_default(),
+                ),
+                ("author", escape_limited(get(entry, "author"), 300)),
+                ("site", escape_html(&site)),
+                ("date", telegram_time(get(entry, "isoDate"))),
+                ("categories", escape_html(&categories)),
+                ("offer", offer_line(entry, true).unwrap_or_default()),
+            ],
+        );
+        if !text.is_empty() && len16(&text) <= MAX {
+            return Ok(text);
+        }
+    }
     let title = escape_limited(js::or(&[get(entry, "title"), &json!("New entry")]), 480);
     let snippet = escape_limited_lines(&json!(with_summary(entry)), TELEGRAM_SNIPPET_MAX);
     let author = escape_limited(get(entry, "author"), 300);
@@ -2089,6 +2191,49 @@ mod tests {
             json!({ "chat_id": "@c", "message_thread_id": 7, "media": [
                 { "type": "photo", "media": "https://i.example/0.jpg", "caption": "<b>T</b>", "parse_mode": "HTML" },
                 { "type": "photo", "media": "https://i.example/1.jpg" }] })
+        );
+    }
+
+    #[test]
+    fn a_channel_template_writes_the_post_text() {
+        let raw = json!({ "Template": {
+            "Discord": "🎮 **{title}**\n{text}\n👤 {author}\n🔗 {link} · {site} · {categories}",
+            "Telegram": "<b>{title}</b>\n{text}\n<a href=\"{link}\">More</a> · {author}" } });
+        let entry = json!({ "title": "Patch *1.2*", "link": "https://www.game.example/p?a=1&b=2",
+            "contentSnippet": "Fixes <crashes> & more.", "enclosure": "https://game.example/i.png",
+            "isoDate": "2026-12-18T10:00:00.000Z", "categories": ["Patch notes", "PC"] });
+        let entry = crate::template::attach(&raw, &entry).unwrap();
+        let (payload, _) = webhook_payload(&entry);
+        let parts = payload["components"][0]["components"].as_array().unwrap();
+        assert_eq!(
+            parts[0]["content"],
+            "🎮 **Patch \\*1.2\\***\nFixes <crashes> & more.\n🔗 https://www.game.example/p?a=1&b=2 · game.example · Patch notes, PC"
+        );
+        // The image and the button stay; no author line of the usual layout.
+        assert_eq!(parts[1]["type"], 12);
+        assert_eq!(parts.last().unwrap()["type"], 1);
+        assert_eq!(parts.len(), 3, "{payload}");
+        assert_eq!(
+            telegram_text(&entry).unwrap(),
+            "<b>Patch *1.2*</b>\nFixes &lt;crashes&gt; &amp; more.\n<a href=\"https://www.game.example/p?a=1&amp;b=2\">More</a> ·"
+        );
+        // A template that gives nothing, or too much for Telegram: the usual layout.
+        let empty = crate::template::attach(
+            &json!({ "Template": { "Discord": "{author}", "Telegram": format!("{}{{title}}", "x".repeat(5000)) } }),
+            &entry,
+        )
+        .unwrap();
+        let (usual, _) = webhook_payload(&empty);
+        assert!(
+            usual["components"][0]["components"][0]["content"]
+                .as_str()
+                .unwrap()
+                .starts_with("📰 **Patch")
+        );
+        assert!(
+            telegram_text(&empty)
+                .unwrap()
+                .starts_with("<b>Patch *1.2*</b>")
         );
     }
 

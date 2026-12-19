@@ -17,6 +17,7 @@ mod epic_news;
 mod feed;
 mod filter;
 mod free_games;
+mod full_text;
 mod gamepass;
 mod github_api;
 mod helpcenter;

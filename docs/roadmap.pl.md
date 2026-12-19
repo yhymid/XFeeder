@@ -29,6 +29,7 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 
 | Funkcja | Skąd pomysł | Uwagi |
 |---|---|---|
+| Pełny tekst dla wpisów z małą ilością tekstu (kanał `FullText`) | morss, rss-proxy | Domyślnie wyłączone; tylko adresy publiczne, pierwszy 1 MB, zapamiętane na godzinę. Obrazki: `OgImage`. |
 | API REST WordPressa jako źródło (`/wp-json/wp/v2/posts`) | TheLovinator1/discord-rss-bot | Obrazek wyróżniający, autor, kategorie, tekst artykułu; link zostaje tożsamością. |
 | Eksport i import OPML na stronie Kanały (`/channels/opml`, `/channels/import-opml`) | rss-to-telegram-worker, FreshRSS | Import dodaje feedy wklejonego pliku do jednego kanału, pomija te, które ma, i zachowuje jego klucz historii. |
 | Godziny ciszy (kanał `QuietHours`) | MultiNotify | W oknie kanał nie jest sprawdzany automatycznie; następne sprawdzenie wysyła to, co przyszło. Czas lokalny albo `UtcOffset`. |
@@ -48,7 +49,6 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 | Szablony wiadomości na kanał (Discord i Telegram) | TheLovinator1/discord-rss-bot | Własny układ na feed. Średni (Components V2). |
 | Rozszerzenia stron: szczegóły YouTube | TheLovinator1/discord-rss-bot | Bogatsze posty dla popularnych źródeł (Steam i WordPress są zrobione). Średni. |
 | Tryb podsumowania | MultiNotify | Wpisy z okna ciszy jako jedno podsumowanie zamiast osobno (same godziny ciszy są zrobione). Średni. |
-| Pełna treść (pobranie artykułu) | morss, rss-proxy | Lepsze fragmenty i obrazki dla feedów z samymi tytułami. Średni; jedno zapytanie na wpis. |
 | Klient HTTP podszywający się pod TLS przeglądarki | curl-impersonate-rs, warpsock, cuimp | Tylko jeśli `Solver`/Scrapling nie wystarczą; dodaje natywne zależności. |
 | Reddit jako źródło (OAuth, `.json`) | discord-feed-bot | RSS Reddita ma limity dla anonimowych klientów. Średni. |
 | Osie czasu Mastodona/Misskey | cf-fedi-timeline-rss-worker | Publiczne konta Mastodona mają już `/@user.rss`; API potrzebne tylko dla osi domowych. Niski priorytet. |

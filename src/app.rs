@@ -1087,6 +1087,14 @@ impl App {
                 crate::og_image::with_page_image(&channel.raw, entry, &self.cancel).await
             };
             let entry = page_image.as_ref().unwrap_or(entry);
+            // `FullText`: the article's text for an entry with little text
+            // of its own (never in a dry run either).
+            let page_text = if self.dry_run {
+                None
+            } else {
+                crate::full_text::with_text(&channel.raw, entry, &self.cancel).await
+            };
+            let entry = page_text.as_ref().unwrap_or(entry);
             let entry = &self.with_working_image(entry).await;
             // `ImageProxy`: the image the post will show, through the relay.
             let proxied = crate::image_proxy::with_proxy(&self.config().root, &channel.raw, entry);

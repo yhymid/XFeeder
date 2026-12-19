@@ -7,6 +7,15 @@ section below as its description.
 
 ### Added
 
+- Full text for entries with little text (`src/full_text.rs`, channel or `ChannelDefaults`
+  `FullText: true`, off by default): an entry with under 200 characters of text gets its
+  article page's text as the post body (`contentText`) and short text: the page's `<article>`
+  (or `main`, or the usual article-body classes), else the block with the most paragraph text;
+  headings, paragraphs, lists, quotes and code with their links, page chrome (nav, aside,
+  footer, scripts) left out. Public addresses only, the first 1 MB, 10 s, remembered for an
+  hour (at most 300 pages); never fetched in a dry run. Checked on five saved live pages
+  (WordPress news, Lost Ark, War Thunder changelog, League of Legends patch notes, Artificial
+  Analysis): each gave the article text.
 - WordPress sites through the REST API (`src/wordpress.rs`): `/wp-json/wp/v2/posts` (or
   `?rest_route=/wp/v2/posts`), best with `_embed`: title without entities, excerpt, article
   text, featured image, author and categories. Before, the generic JSON parser posted such an

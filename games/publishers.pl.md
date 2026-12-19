@@ -63,8 +63,8 @@ Legenda formatów:
 | War Thunder | https://warthunder.com/en/game/changelog/ | HTML | cała strona = changelog | ✅ 200 | Steam 236390 |
 | Escape from Tarkov | strona to aplikacja JS, bez feedu (ponownie sprawdzone 2026-11-23: `/news` nie ma linków w HTML, `/rss` 404) | — | — | ❌ | **Steam 3932890** |
 | Hytale | https://hytale.com/rss.xml | **RSS** | tytuł `/PATCH NOTES\|HOTFIX/i` (blog miesza z postami fabularnymi) | ✅ 200 z domu i z VPS-a (86 wpisów, 2026-11-23) | — |
-| Splitgate 2 | nowa nazwa **SPLITGATE: Arena Reloaded**; https://www.splitgate.com/news to aplikacja Nuxt; jej dane to https://www.splitgate.com/news/_payload.json (200 bez id buildu, 2026-12-19) | JSON (devalue Nuxta) | — | 🔧 potrzebny dekoder devalue | **Steam 2918300** (JSON wydarzeń ✅) |
-| AION 2 | https://aion2.plaync.com/ to aplikacja JS (bez linków do newsów w HTML, 2026-11-23) | — | — | ❌ brak feedu na stronie | **Steam 3393110** |
+| Splitgate 2 | nowa nazwa **SPLITGATE: Arena Reloaded**; https://www.splitgate.com/news to aplikacja Nuxt; jej dane to https://www.splitgate.com/news/_payload.json (200 bez id buildu, 2026-12-19) | JSON (devalue Nuxta) | — | 🔧 potrzebny dekoder devalue; **teraz się nie opłaca**: najnowszy artykuł (2026-12-15) to podsumowanie 1047 Games po zakończeniu Splitgate, poprzedni jest z kwietnia 2026 | **Steam 2918300** (JSON wydarzeń ✅) |
+| AION 2 | ogłoszenia https://api-global-community.plaync.com/aion2_global/board/notice_en/article/search/moreArticle?isVote=true&moreSize=18&moreDirection=BEFORE&previousArticleId=0 · notki aktualizacji: to samo z `update_en` (własne API tablic strony JS, znalezione w jej zapytaniach; inne języki `_de`, `_fr`, `_es`, `_pt`) | JSON | tablica `update_en` (tytuły `[Notice] Patch Notes \| …`) | ✅ 200, `plaync.rs` (Beta 211a1cd; 18 i 12 wpisów 2026-12-19) | Steam 3393110 |
 
 ## Szczegóły według wydawcy
 

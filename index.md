@@ -21,7 +21,7 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | Age of Empires II: Definitive Edition | [games/steam.md](games/steam.md) | Steam 813780 | ✅ events JSON / RSS |
 | Age of Empires IV | [games/steam.md](games/steam.md) | Steam 1466860 | ✅ events JSON / RSS |
 | AION 2 | [games/steam.md](games/steam.md) | Steam 3393110 | ✅ events JSON / RSS |
-| AION 2 | [games/publishers.md](games/publishers.md) | publisher | ❌ no official source (JS site; use Steam) |
+| AION 2 | [games/publishers.md](games/publishers.md) | publisher | ✅ board API (announcements, patch notes) |
 | Albion Online | [games/steam.md](games/steam.md) | Steam 761890 | ✅ events JSON / RSS |
 | AMD Chipset | [drivers.md](drivers.md) | driver | ✅ adapter `amd.rs` (Beta 6e15575) |
 | AMD Radeon (Adrenalin) | [drivers.md](drivers.md) | driver | ✅ adapter `amd.rs` (Beta 6e15575) |
@@ -249,7 +249,7 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | SMITE 2 | [games/steam.md](games/steam.md) | Steam 2437170 | ✅ events JSON / RSS |
 | Sons Of The Forest | [games/steam.md](games/steam.md) | Steam 1326470 | ✅ events JSON / RSS |
 | Space Engineers | [games/steam.md](games/steam.md) | Steam 244850 | ✅ events JSON / RSS |
-| Splitgate 2 | [games/publishers.md](games/publishers.md) | publisher | 🔧 Nuxt `_payload.json` found (needs a decoder); Steam works |
+| Splitgate 2 | [games/publishers.md](games/publishers.md) | publisher | 🔧 Nuxt `_payload.json` found (needs a decoder); the studio posted its postmortem on 2026-12-15; Steam works |
 | Splitgate 2 | [games/steam.md](games/steam.md) | Steam 2918300 | ✅ events JSON / RSS |
 | Squad | [games/steam.md](games/steam.md) | Steam 393380 | ✅ events JSON / RSS |
 | STALZONE | [games/steam.md](games/steam.md) | Steam 1818450 | ✅ events JSON / RSS |

@@ -29,6 +29,7 @@ rejected, so the review does not have to be repeated.
 
 | Feature | Source of the idea | Notes |
 |---|---|---|
+| WordPress REST API as a source (`/wp-json/wp/v2/posts`) | TheLovinator1/discord-rss-bot | Featured image, author, categories, article text; the link stays the identity. |
 | OPML export and import on the Channels page (`/channels/opml`, `/channels/import-opml`) | rss-to-telegram-worker, FreshRSS | Import adds a pasted file's feeds to one channel, skips what it has, keeps its history key. |
 | Quiet hours (channel `QuietHours`) | MultiNotify | Not checked automatically in the window; the next check sends what came in. Local time or `UtcOffset`. |
 | Bluesky as a source (`public.api.bsky.app` `getAuthorFeed`, `getFeed`, `getListFeed`) | DiscordNewsBot, Tausendsassa | No sign-in. Reposts, quotes, link cards and images; accounts labelled `!no-unauthenticated` are skipped. |
@@ -45,7 +46,7 @@ rejected, so the review does not have to be repeated.
 |---|---|---|
 | Split long Telegram posts; media groups for several images; Telegraph pages | RSS-to-Telegram-Bot, flowerss-bot | Photo with caption is done; long posts are still trimmed. Medium. |
 | Per-channel message templates (Discord and Telegram) | TheLovinator1/discord-rss-bot | Custom layout per feed. Medium (Components V2). |
-| Site extensions: Steam, YouTube details, WordPress API | TheLovinator1/discord-rss-bot | Richer posts for common sources. Medium per source. |
+| Site extensions: YouTube details | TheLovinator1/discord-rss-bot | Richer posts for common sources (Steam and WordPress are done). Medium. |
 | Digest mode | MultiNotify | Post the entries of a quiet window as one summary instead of one by one (quiet hours themselves are done). Medium. |
 | Full-text content (fetch the article) | morss, rss-proxy | Better snippets and images for feeds with only titles. Medium; one request per entry. |
 | TLS-impersonating HTTP client | curl-impersonate-rs, warpsock, cuimp | Only if `Solver`/Scrapling are not enough; adds native dependencies. |

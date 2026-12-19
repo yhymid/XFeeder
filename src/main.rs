@@ -61,6 +61,7 @@ mod telemetry;
 mod text;
 mod ubisoft_news;
 mod unity;
+mod wordpress;
 mod xmltree;
 
 use std::path::PathBuf;

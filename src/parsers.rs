@@ -45,7 +45,7 @@ pub type Parser = fn(&str, &Body) -> Vec<Value>;
 /// Parsers that read only their own source's URLs (each checks its URL
 /// first and gives nothing for any other). The feed pipeline routes those
 /// URLs to them by name and skips them for every other feed.
-pub const OWN_ONLY: [&str; 18] = [
+pub const OWN_ONLY: [&str; 19] = [
     "parseFreeGames",
     "parseRiot",
     "parseBlizzard",
@@ -64,9 +64,10 @@ pub const OWN_ONLY: [&str; 18] = [
     "parseRuneterra",
     "parseEaNews",
     "parseUbisoftNews",
+    "parseWordPress",
 ];
 
-pub const PARSERS: [(&str, Parser); 29] = [
+pub const PARSERS: [(&str, Parser); 30] = [
     ("parseYouTube", parse_youtube),
     ("parseGitHubAPI", crate::github_api::parse),
     ("parseSteamEvents", crate::steam_events::parse),
@@ -89,6 +90,7 @@ pub const PARSERS: [(&str, Parser); 29] = [
     ("parseRuneterra", crate::runeterra::parse),
     ("parseEaNews", crate::ea_news::parse),
     ("parseUbisoftNews", crate::ubisoft_news::parse),
+    ("parseWordPress", crate::wordpress::parse),
     ("parseAtom", parse_atom),
     ("parseXML", parse_xml),
     ("parseJSON", parse_json),

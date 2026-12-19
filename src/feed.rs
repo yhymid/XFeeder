@@ -1428,6 +1428,8 @@ impl Pipeline<'_> {
             Some("parseEaNews")
         } else if crate::ubisoft_news::is_page(url) {
             Some("parseUbisoftNews")
+        } else if crate::wordpress::is_api(url) {
+            Some("parseWordPress")
         } else {
             None
         };
@@ -1457,6 +1459,9 @@ impl Pipeline<'_> {
             }
             Some("parseUbisoftNews") => Some((crate::ubisoft_news::parse, |_, b| {
                 crate::ubisoft_news::answered(b)
+            })),
+            Some("parseWordPress") => Some((crate::wordpress::parse, |_, b| {
+                crate::wordpress::answered(b)
             })),
             Some("parseFreeGames") => Some((crate::free_games::parse, crate::free_games::answered)),
             _ => None,

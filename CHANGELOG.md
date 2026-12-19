@@ -7,6 +7,12 @@ section below as its description.
 
 ### Added
 
+- WordPress sites through the REST API (`src/wordpress.rs`): `/wp-json/wp/v2/posts` (or
+  `?rest_route=/wp/v2/posts`), best with `_embed`: title without entities, excerpt, article
+  text, featured image, author and categories. Before, the generic JSON parser posted such an
+  answer with `[object Object]` as the title and no text; the link stays the entry's identity,
+  as it was, so a feed that already used the URL posts nothing again. Live on 19.12.2026
+  (wordpress.org news): 3 entries with author and image.
 - OPML on the dashboard's Channels page (`src/opml.rs`): **Export OPML**
   (`GET /channels/opml`, every channel's feeds, a folder per channel, as written in
   `config.json`) and **Add feeds** (`POST /channels/import-opml`: pasted OPML text, nested

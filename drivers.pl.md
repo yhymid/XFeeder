@@ -63,6 +63,30 @@ Parametry:
   - `…/ReleaseNotes_<build>_WHQL.pdf`: najważniejsze zmiany są **tylko w tym PDF-ie**
   - `…/readme.txt`: wersja + data buildu, tanie drugie sprawdzenie
 - **Z VPS-a obie strony zwracają 403** z UA przeglądarki i z UA XFeedera. Opcje: zapasowa przeglądarka Scrapling w XFeederze albo inne oficjalne źródło (jeszcze nie znalezione).
+- **Sprawdzone 2026-12-19 z sieci tej sesji:** obie strony odpowiadają 200 klientowi, który mówi, czym jest (`curl/…` albo `XFeeder (+https://github.com/yhymid/XFeeder)`), a 403 domyślnemu User-Agentowi XFeedera, który udaje przeglądarkę. Z configiem poniżej `xfeeder preview` czyta jeden wpis na stronę, najnowszy sterownik: Arc „Version 32.0.101.9261 WHQL Certified”, 2026-12-11, z linkiem do PDF-a z notkami (nowy sterownik = nowy link); Arc Pro „32.0.101.8976 - Q3.26 (Latest)” bez daty (jego „9/25/2026” to miesiąc/dzień, czego XFeeder nie zgaduje). `img.no-image` niczego nie znajduje, więc ikonka nie idzie do posta. Na VPS-ie trzeba to jeszcze sprawdzić: tam było 403 z każdym User-Agentem.
+
+```json
+{ "Settings": {
+  "RequestHeaders": {
+    "https://www.intel.com/": { "User-Agent": "XFeeder (+https://github.com/yhymid/XFeeder)" }
+  },
+  "HtmlLists": {
+    "https://www.intel.com/content/www/us/en/download/": {
+      "itemSelector": "body",
+      "titleSelector": ".cmp-teaser__info-section span.cmp-teaser__required-info:nth-of-type(1)",
+      "linkSelector": "a[href*=\"downloadmirror.intel.com\"][href$=\".pdf\"]",
+      "dateSelector": ".cmp-teaser__info-section span.cmp-teaser__required-info:nth-of-type(2)",
+      "imageSelector": "img.no-image"
+    },
+    "https://www.intel.com/content/www/us/en/download/741626/": {
+      "itemSelector": "body",
+      "titleSelector": "#version-driver-select option[selected]",
+      "linkSelector": "a[href*=\"downloadmirror.intel.com\"][href$=\".pdf\"]",
+      "imageSelector": "img.no-image"
+    }
+  }
+} }
+```
 - Nie nadają się: feed danych DSA (ZIP z DLL-em) i stary RSS społeczności (przeniesiony).
 
 ## Linux

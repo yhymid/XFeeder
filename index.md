@@ -147,8 +147,8 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | Hunt: Showdown 1896 | [games/steam.md](games/steam.md) | Steam 594650 | ✅ events JSON / RSS |
 | Hytale | [games/publishers.md](games/publishers.md) | publisher | ✅ RSS |
 | ICARUS | [games/steam.md](games/steam.md) | Steam 1149460 | ✅ events JSON / RSS |
-| Intel Arc | [drivers.md](drivers.md) | driver | 🔧 adapter needed |
-| Intel Arc Pro | [drivers.md](drivers.md) | driver | 🔧 adapter needed |
+| Intel Arc | [drivers.md](drivers.md) | driver | ✅ `Settings.HtmlLists` + an honest User-Agent (config in drivers.md; checked 2026-12-19; VPS to recheck) |
+| Intel Arc Pro | [drivers.md](drivers.md) | driver | ✅ `Settings.HtmlLists` + an honest User-Agent (config in drivers.md; checked 2026-12-19; VPS to recheck) |
 | Intel compute-runtime (Linux) | [drivers.md](drivers.md) | driver | ✅ Atom |
 | inZOI | [games/steam.md](games/steam.md) | Steam 2456740 | ✅ events JSON / RSS |
 | iRacing | [games/steam.md](games/steam.md) | Steam 266410 | ✅ events JSON / RSS |

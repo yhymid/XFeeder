@@ -1404,6 +1404,39 @@ struct Schedule {
     failures: u32,
     /// When the last successful run finished (0 = never).
     last_run_at: u64,
+    /// "Check now" from the dashboard: runs even in quiet hours.
+    forced: bool,
+}
+
+/// Channels in their quiet hours wait for the window's end (`QuietHours`);
+/// a channel already running or checked on request is left alone. Returns
+/// the channels that were just held, for the log.
+fn hold_quiet(
+    channels: &[Channel],
+    schedules: &mut HashMap<String, Schedule>,
+    active: &[String],
+    now: chrono::DateTime<chrono::Utc>,
+) -> Vec<(String, String)> {
+    let mut held = Vec::new();
+    for channel in channels {
+        let Some(quiet) = channel.quiet else {
+            continue;
+        };
+        if active.contains(&channel.cache_key) {
+            continue;
+        }
+        let Some(end) = quiet.ends(now) else {
+            continue;
+        };
+        let schedule = schedules.entry(channel.cache_key.clone()).or_default();
+        let end_ms = u64::try_from(end.timestamp_millis()).unwrap_or(0);
+        if schedule.forced || schedule.next_run_at >= end_ms {
+            continue;
+        }
+        schedule.next_run_at = end_ms;
+        held.push((channel.label(), quiet.end_text()));
+    }
+    held
 }
 
 /// How long the queue may sleep when no channel is due: until the earliest
@@ -1548,6 +1581,12 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
                 apply_interval(schedule, channel.time_checker);
             }
         }
+        for (label, until) in hold_quiet(channels, &mut schedules, &active, chrono::Utc::now()) {
+            crate::info!(
+                "Scheduler",
+                "Quiet hours: {label} is checked again at {until}"
+            );
+        }
         let due = channels
             .iter()
             .filter(|c| {
@@ -1596,6 +1635,9 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
             channels.len()
         );
         let due_at = schedules.get(&key).map_or(0, |s| s.next_run_at);
+        if let Some(schedule) = schedules.get_mut(&key) {
+            schedule.forced = false;
+        }
         expert(
             "queue.channel.selected",
             json!({
@@ -1653,7 +1695,9 @@ async fn apply_requests(
             crate::requests::Request::Check { channel } => {
                 match channels.iter().find(|c| c.cache_key == channel) {
                     Some(found) => {
-                        schedules.entry(channel.clone()).or_default().next_run_at = 0;
+                        let schedule = schedules.entry(channel.clone()).or_default();
+                        schedule.next_run_at = 0;
+                        schedule.forced = true;
                         app.clear_feed_due(&channel);
                         crate::info!("Requests", "Checking {} now (dashboard)", found.label());
                     }
@@ -2578,6 +2622,48 @@ mod tests {
         let backoff = failing.next_run_at;
         apply_interval(&mut failing, 1);
         assert_eq!(failing.next_run_at, backoff, "backoff is kept");
+    }
+
+    #[test]
+    fn quiet_channels_wait_for_the_end_of_the_window() {
+        let root = json!({ "channels": [
+            { "RSS": ["https://a/f"], "Webhook": "https://discord.com/api/webhooks/1/x",
+              "QuietHours": { "From": "23:00", "To": "07:00", "UtcOffset": "+01:00" } },
+            { "RSS": ["https://b/f"], "Webhook": "https://discord.com/api/webhooks/1/x" }
+        ] });
+        let channels = config::collect_channels(&root);
+        let (quiet, loud) = (&channels[0], &channels[1]);
+        let night = chrono::DateTime::parse_from_rfc3339("2026-12-18T23:30:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        let end = 1_797_660_000_000; // 2026-12-19T06:00:00Z = 07:00 at +01:00
+        let mut schedules: HashMap<String, Schedule> = HashMap::new();
+        let held = hold_quiet(&channels, &mut schedules, &[], night);
+        assert_eq!(held, vec![(quiet.label(), "07:00".to_string())]);
+        assert_eq!(schedules[&quiet.cache_key].next_run_at, end);
+        assert!(!schedules.contains_key(&loud.cache_key));
+        // Held once; a later pass changes nothing.
+        assert!(hold_quiet(&channels, &mut schedules, &[], night).is_empty());
+        // "Check now" runs it anyway; so does a run already going.
+        let schedule = schedules.get_mut(&quiet.cache_key).unwrap();
+        schedule.next_run_at = 0;
+        schedule.forced = true;
+        assert!(hold_quiet(&channels, &mut schedules, &[], night).is_empty());
+        assert_eq!(schedules[&quiet.cache_key].next_run_at, 0);
+        schedules.get_mut(&quiet.cache_key).unwrap().forced = false;
+        assert!(
+            hold_quiet(
+                &channels,
+                &mut schedules,
+                std::slice::from_ref(&quiet.cache_key),
+                night
+            )
+            .is_empty()
+        );
+        // Outside the window nothing waits.
+        let day = night + chrono::Duration::hours(8);
+        assert!(hold_quiet(&channels, &mut schedules, &[], day).is_empty());
+        assert_eq!(schedules[&quiet.cache_key].next_run_at, 0);
     }
 
     #[test]

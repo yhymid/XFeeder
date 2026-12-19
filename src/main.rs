@@ -40,6 +40,7 @@ mod ping;
 mod preview;
 #[cfg(test)]
 mod profile_tests;
+mod quiet;
 #[cfg(test)]
 mod render_tests;
 mod requests;

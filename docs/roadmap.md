@@ -29,6 +29,7 @@ rejected, so the review does not have to be repeated.
 
 | Feature | Source of the idea | Notes |
 |---|---|---|
+| Quiet hours (channel `QuietHours`) | MultiNotify | Not checked automatically in the window; the next check sends what came in. Local time or `UtcOffset`. |
 | Bluesky as a source (`public.api.bsky.app` `getAuthorFeed`, `getFeed`, `getListFeed`) | DiscordNewsBot, Tausendsassa | No sign-in. Reposts, quotes, link cards and images; accounts labelled `!no-unauthenticated` are skipped. |
 | Slack, Mattermost and JSON webhooks (channel `Slack`, `Mattermost`, `JsonWebhook`) | MultiNotify | Each with its own history, so adding one sends nothing old. Feed text cannot ping anyone (zero-width space after `@`, Slack escaping). |
 | `rsshub://route` with your instance (`Settings.RssHub`) | RSSHub, RSSWorker | No default instance; the feed keeps its `rsshub://` address. |
@@ -44,7 +45,7 @@ rejected, so the review does not have to be repeated.
 | Split long Telegram posts; media groups for several images; Telegraph pages | RSS-to-Telegram-Bot, flowerss-bot | Photo with caption is done; long posts are still trimmed. Medium. |
 | Per-channel message templates (Discord and Telegram) | TheLovinator1/discord-rss-bot | Custom layout per feed. Medium (Components V2). |
 | Site extensions: Steam, YouTube details, WordPress API | TheLovinator1/discord-rss-bot | Richer posts for common sources. Medium per source. |
-| Quiet hours and digest mode | MultiNotify | Collect entries at night and post one summary. Medium. |
+| Digest mode | MultiNotify | Post the entries of a quiet window as one summary instead of one by one (quiet hours themselves are done). Medium. |
 | Full-text content (fetch the article) | morss, rss-proxy | Better snippets and images for feeds with only titles. Medium; one request per entry. |
 | TLS-impersonating HTTP client | curl-impersonate-rs, warpsock, cuimp | Only if `Solver`/Scrapling are not enough; adds native dependencies. |
 | OPML import/export in the dashboard | rss-to-telegram-worker, FreshRSS | Bulk add feeds (e.g. from plenaryapp/awesome-rss-feeds). Medium (dashboard UI). |

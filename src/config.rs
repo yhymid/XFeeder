@@ -714,7 +714,7 @@ pub fn from_value(raw: &Value, env: &Env) -> Result<Config, String> {
 // -------------------------------------------------------------- channels --
 
 const FEED_FIELDS: [&str; 4] = ["RSS", "Feeds", "URLs", "Sources"];
-const CHANNEL_HINTS: [&str; 17] = [
+const CHANNEL_HINTS: [&str; 18] = [
     "RSS",
     "Feeds",
     "URLs",
@@ -731,6 +731,7 @@ const CHANNEL_HINTS: [&str; 17] = [
     "Slack",
     "Mattermost",
     "JsonWebhook",
+    "QuietHours",
     "Matrix",
 ];
 /// The channel keys XFeeder reads: all hints but the last (`Matrix`, which
@@ -840,6 +841,8 @@ pub struct Channel {
     pub mattermost: Option<crate::hooks::ChatHook>,
     /// `JsonWebhook`: entries POSTed as plain JSON.
     pub json_webhook: Option<String>,
+    /// `QuietHours`: not checked automatically in this window.
+    pub quiet: Option<crate::quiet::QuietHours>,
     pub raw: Value,
     /// Identity used for delivery state (3.0 fingerprint unless overridden).
     pub cache_key: String,
@@ -1179,6 +1182,7 @@ pub fn collect_channels(root: &Value) -> Vec<Channel> {
                     crate::hooks::Chat::Mattermost,
                 ),
                 json_webhook: crate::hooks::json_webhook(&raw),
+                quiet: crate::quiet::QuietHours::from_channel(&raw),
                 source_key,
                 raw,
                 cache_key: String::new(),
@@ -1213,6 +1217,9 @@ pub fn validate_channels(channels: &[Channel]) -> Vec<String> {
             warnings.push(format!(
                 "[Config] {label}: missing feed sources or Discord source."
             ));
+        }
+        if let Some(problem) = crate::quiet::QuietHours::problem(&channel.raw) {
+            warnings.push(format!("[Config] {label}: {problem}"));
         }
         if let Some(discord) = &channel.discord {
             let has_ids = match js::get(discord, "ChannelIDs") {
@@ -1454,10 +1461,12 @@ mod tests {
         hooked["channels"][0]["Mattermost"] =
             json!({ "Webhook": "https://mm.example.com/hooks/x" });
         hooked["channels"][0]["JsonWebhook"] = json!("https://n8n.example.com/webhook/x");
+        hooked["channels"][0]["QuietHours"] = json!({ "From": "23:00", "To": "07:00" });
         let (a, b) = (&collect_channels(&plain)[0], &collect_channels(&hooked)[0]);
         assert_eq!(a.cache_key, b.cache_key);
         assert_eq!(a.legacy_cache_key, b.legacy_cache_key);
         assert!(b.slack.is_some() && b.mattermost.is_some() && b.json_webhook.is_some());
+        assert!(a.quiet.is_none() && b.quiet.is_some());
         assert!(!a.has_hooks() && b.has_hooks());
         // A channel with only a hook is complete.
         let only = json!({ "channels": [{ "JsonWebhook": "https://n8n.example.com/webhook/x",

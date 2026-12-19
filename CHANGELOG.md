@@ -7,6 +7,12 @@ section below as its description.
 
 ### Added
 
+- Quiet hours (`src/quiet.rs`, channel or `ChannelDefaults` `QuietHours`:
+  `{ "From": "23:00", "To": "07:00" }`, optional `"UtcOffset": "+01:00"`; off unless set): the
+  queue does not check the channel in that window (local time, or the offset), so nothing is
+  posted; the first check after it sends what came in. "Check now" in the dashboard and
+  `--once` check anyway. Checked with a dry run: of two channels on one local feed, only the one
+  without quiet hours was fetched. Digest mode (one summary for the window) is not done yet.
 - Ubisoft game news (`src/ubisoft_news.rs`): `https://www.ubisoft.com/<locale>/game/…/news-updates`
   from the server-rendered `window.__PRELOADED_STATE__` (`Updates.highlight` and
   `Updates.feed.items`), dates in JavaScript's `Date` text. Live on 19.12.2026: Rainbow Six

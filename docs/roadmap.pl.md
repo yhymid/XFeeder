@@ -29,6 +29,7 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 
 | Funkcja | Skąd pomysł | Uwagi |
 |---|---|---|
+| Godziny ciszy (kanał `QuietHours`) | MultiNotify | W oknie kanał nie jest sprawdzany automatycznie; następne sprawdzenie wysyła to, co przyszło. Czas lokalny albo `UtcOffset`. |
 | Bluesky jako źródło (`public.api.bsky.app` `getAuthorFeed`, `getFeed`, `getListFeed`) | DiscordNewsBot, Tausendsassa | Bez logowania. Reposty, cytaty, karty linków i obrazki; konta z etykietą `!no-unauthenticated` są pomijane. |
 | Webhooki Slacka, Mattermosta i JSON (kanał `Slack`, `Mattermost`, `JsonWebhook`) | MultiNotify | Każdy z własną historią, więc dodanie go nie wysyła starych wpisów. Tekst z feedu nikogo nie oznaczy (spacja o zerowej szerokości po `@`, escaping Slacka). |
 | `rsshub://ścieżka` z własną instancją (`Settings.RssHub`) | RSSHub, RSSWorker | Bez domyślnej instancji; feed zachowuje adres `rsshub://`. |
@@ -44,7 +45,7 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 | Dzielenie długich postów na Telegramie; grupy mediów przy kilku obrazkach; strony Telegraph | RSS-to-Telegram-Bot, flowerss-bot | Zdjęcie z podpisem jest zrobione; długie posty są wciąż przycinane. Średni. |
 | Szablony wiadomości na kanał (Discord i Telegram) | TheLovinator1/discord-rss-bot | Własny układ na feed. Średni (Components V2). |
 | Rozszerzenia stron: Steam, szczegóły YouTube, API WordPressa | TheLovinator1/discord-rss-bot | Bogatsze posty dla popularnych źródeł. Średni na źródło. |
-| Godziny ciszy i tryb podsumowania | MultiNotify | Zbieranie wpisów w nocy i jeden post z podsumowaniem. Średni. |
+| Tryb podsumowania | MultiNotify | Wpisy z okna ciszy jako jedno podsumowanie zamiast osobno (same godziny ciszy są zrobione). Średni. |
 | Pełna treść (pobranie artykułu) | morss, rss-proxy | Lepsze fragmenty i obrazki dla feedów z samymi tytułami. Średni; jedno zapytanie na wpis. |
 | Klient HTTP podszywający się pod TLS przeglądarki | curl-impersonate-rs, warpsock, cuimp | Tylko jeśli `Solver`/Scrapling nie wystarczą; dodaje natywne zależności. |
 | Import/eksport OPML w dashboardzie | rss-to-telegram-worker, FreshRSS | Hurtowe dodawanie feedów (np. z plenaryapp/awesome-rss-feeds). Średni (interfejs dashboardu). |

@@ -60,3 +60,25 @@ Each game pairs the official store RSS with SteamDB's patch-notes RSS, and XFeed
 
 - **SteamDB is a community source**: `https://steamdb.info/api/PatchnotesRSS/?appid=<APPID>` (200 on 2026-11-23). It sees build changes that Valve never announces, but robots.txt `Disallow`s `/api/PatchnotesRSS/` and the SteamDB FAQ says the RSS is not meant for automatic monitoring. The same build data comes from Steam directly through anonymous SteamCMD/PICS; see [games/steam.md](games/steam.md#build-and-branch-changes-what-steamdbs-history-tab-shows).
 - To split patches from news, the store events JSON can replace the store RSS without reposts (see [games/steam.md](games/steam.md)).
+
+## Check of 2026-12-19 (Beta 3.1.0, from a cloud machine)
+
+`xfeeder preview` on every feed above that this machine could reach, from a datacenter IP like
+the VPS. GitHub was not checked (this machine reaches only some repositories) and neither was
+SteamDB (its robots.txt `Disallow`s the patch-notes RSS).
+
+```
+feed                         entries  parser        newest      note
+FMHY tracker                       5  parseXML      2026-12-19
+boop.pl                            0  -             -           403, Cloudflare challenge ("Weryfikacja"): needs the Solver, as in production
+gry-wideo.pl /feed/               10  parseXML      2026-12-18
+lowcygier.pl /feed/               30  parseXML      2026-12-18
+Onet Wiadomości                   20  parseXML      2026-12-19
+MARMAK git mirror                  0  -             -           403, Cloudflare "Just a moment..." challenge: new since 2026-11-23, check it on the VPS
+YouTube Yhym's                    15  parseYouTube  2026-12-09
+YouTube Olek47                     0  -             -           the channel has no public videos (empty feed, not an error)
+YouTube kirvor1012                 0  -             -           the channel has no public videos (empty feed, not an error)
+YouTube wasapiku                  13  parseYouTube  2025-06-23
+Steam store RSS (10 apps)     10 each  parseXML      CS2 2026-12-16, Rust 2026-12-17, s&box 2026-12-18, Deck 2026-12-18
+Steam group 39049601               5  parseXML      2026-12-17
+```

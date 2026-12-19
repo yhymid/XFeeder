@@ -7,6 +7,20 @@ section below as its description.
 
 ### Added
 
+- YouTube page addresses as feeds (`src/youtube.rs`): `/channel/UC…` is its feed, its tabs
+  `/videos`, `/shorts` and `/streams` the playlist feeds `UULF…` (videos without Shorts),
+  `UUSH…` and `UULV…`, and `/playlist?list=…` the playlist's feed, without fetching the page.
+  An `@name`, `/c/…` or `/user/…` page is fetched once: its feed link lies far past the
+  `<head>` that feed discovery reads, so such pages gave no entries before. The feed's address
+  keys the history, as for any discovered feed. Live 19.12.2026 (`xfeeder preview --bench 3`):
+
+  ```
+  address                                   entries  Shorts  first check            later checks
+  /@YouTube                                      15      12  2 requests, 2527 KB    1 request, 31-42 ms
+  /@YouTube/videos                               15       0  2 requests            1 request
+  /channel/UC…/shorts                            15      15  1 request, 16 KB       1 request
+  /playlist?list=UULF…                           15       0  1 request             1 request
+  ```
 - YouTube Shorts get the category `Shorts` (the channel feed links them as `/shorts/<id>`), so
   `"Filters": { "Exclude": ["/^Shorts$/"], "Fields": ["categories"] }` leaves them out. Live
   19.12.2026, YouTube's own channel feed: 12 of 15 entries are Shorts.

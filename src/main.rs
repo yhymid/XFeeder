@@ -65,6 +65,7 @@ mod ubisoft_news;
 mod unity;
 mod wordpress;
 mod xmltree;
+mod youtube;
 
 use std::path::PathBuf;
 use std::process::ExitCode;

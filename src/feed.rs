@@ -1151,6 +1151,15 @@ impl Pipeline<'_> {
             }
             None => url.to_string(),
         };
+        // A YouTube channel or playlist page: its feed, kept in the history
+        // under the feed's own address, like a feed found on its page.
+        let fetch_url = match crate::youtube::feed_url(&fetch_url) {
+            Some(feed) => {
+                *discovered = Some(feed.clone());
+                feed
+            }
+            None => fetch_url,
+        };
         let started = Instant::now();
         let validator = self.state.validator(url);
         expert(
@@ -1170,6 +1179,7 @@ impl Pipeline<'_> {
             && !dl.not_modified
             && !looks_like_feed(&dl.data)
             && let Some(found) = parsers::discover_feed(&fetch_url, &dl.data)
+                .or_else(|| crate::youtube::feed_in_page(&fetch_url, &dl.data))
         {
             // The address comes from the page, not the config: public
             // addresses only, and no browser or solver fetching it for us.
@@ -1181,6 +1191,8 @@ impl Pipeline<'_> {
                     sanitize_url(url),
                     sanitize_url(&found)
                 );
+                // A YouTube channel page is not fetched again while XFeeder runs.
+                crate::youtube::remember(&fetch_url, &found);
                 // Validators of the discovered feed must not be sent to the page.
                 dl = Download {
                     headers: Map::new(),

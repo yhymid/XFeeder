@@ -7,6 +7,13 @@ section below as its description.
 
 ### Added
 
+- NC game boards as a source (`src/plaync.rs`), for AION 2, whose site is a JavaScript app: the
+  boards' own list API (`api-global-community.plaync.com/<service>/board/<board>/article/search/moreArticle`).
+  Announcements (`notice_en`) and patch notes (`update_en`), other languages by the board's
+  suffix. The article link comes from the board's pattern (`{lang}-{country}` filled in as the
+  announcement boards of that language write it); the summary gets its cut entity dropped,
+  run-together sentences spaced and "…" when the list cut it. Live 19.12.2026: announcements
+  18 entries, patch notes 12, one request each, parse under 1 ms.
 - Telegram albums (`Telegram.MediaGroups`, off by default, needs `SendPhoto`): an entry with
   several pictures (the Discord gallery's: the other images of a Bluesky post, a Discord
   message's image attachments; at most 10) goes as one `sendMediaGroup`, the text being the

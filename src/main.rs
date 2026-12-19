@@ -39,6 +39,7 @@ mod parsers;
 #[cfg(feature = "live-pics")]
 mod pics_live;
 mod ping;
+mod plaync;
 mod preview;
 #[cfg(test)]
 mod profile_tests;

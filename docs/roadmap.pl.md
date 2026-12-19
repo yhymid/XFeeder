@@ -29,6 +29,7 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 
 | Funkcja | Skąd pomysł | Uwagi |
 |---|---|---|
+| Eksport i import OPML na stronie Kanały (`/channels/opml`, `/channels/import-opml`) | rss-to-telegram-worker, FreshRSS | Import dodaje feedy wklejonego pliku do jednego kanału, pomija te, które ma, i zachowuje jego klucz historii. |
 | Godziny ciszy (kanał `QuietHours`) | MultiNotify | W oknie kanał nie jest sprawdzany automatycznie; następne sprawdzenie wysyła to, co przyszło. Czas lokalny albo `UtcOffset`. |
 | Bluesky jako źródło (`public.api.bsky.app` `getAuthorFeed`, `getFeed`, `getListFeed`) | DiscordNewsBot, Tausendsassa | Bez logowania. Reposty, cytaty, karty linków i obrazki; konta z etykietą `!no-unauthenticated` są pomijane. |
 | Webhooki Slacka, Mattermosta i JSON (kanał `Slack`, `Mattermost`, `JsonWebhook`) | MultiNotify | Każdy z własną historią, więc dodanie go nie wysyła starych wpisów. Tekst z feedu nikogo nie oznaczy (spacja o zerowej szerokości po `@`, escaping Slacka). |
@@ -48,7 +49,6 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 | Tryb podsumowania | MultiNotify | Wpisy z okna ciszy jako jedno podsumowanie zamiast osobno (same godziny ciszy są zrobione). Średni. |
 | Pełna treść (pobranie artykułu) | morss, rss-proxy | Lepsze fragmenty i obrazki dla feedów z samymi tytułami. Średni; jedno zapytanie na wpis. |
 | Klient HTTP podszywający się pod TLS przeglądarki | curl-impersonate-rs, warpsock, cuimp | Tylko jeśli `Solver`/Scrapling nie wystarczą; dodaje natywne zależności. |
-| Import/eksport OPML w dashboardzie | rss-to-telegram-worker, FreshRSS | Hurtowe dodawanie feedów (np. z plenaryapp/awesome-rss-feeds). Średni (interfejs dashboardu). |
 | Reddit jako źródło (OAuth, `.json`) | discord-feed-bot | RSS Reddita ma limity dla anonimowych klientów. Średni. |
 | Osie czasu Mastodona/Misskey | cf-fedi-timeline-rss-worker | Publiczne konta Mastodona mają już `/@user.rss`; API potrzebne tylko dla osi domowych. Niski priorytet. |
 

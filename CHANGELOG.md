@@ -7,6 +7,13 @@ section below as its description.
 
 ### Added
 
+- OPML on the dashboard's Channels page (`src/opml.rs`): **Export OPML**
+  (`GET /channels/opml`, every channel's feeds, a folder per channel, as written in
+  `config.json`) and **Add feeds** (`POST /channels/import-opml`: pasted OPML text, nested
+  folders too, up to 2 MB, added to one channel). Feeds the channel has and addresses that are
+  not http(s), `rsshub://` or `steampics://` are skipped; the channel goes through the same
+  save as the channel form, so a list channel's history key is pinned and nothing old is
+  posted. Polish texts included.
 - Quiet hours (`src/quiet.rs`, channel or `ChannelDefaults` `QuietHours`:
   `{ "From": "23:00", "To": "07:00" }`, optional `"UtcOffset": "+01:00"`; off unless set): the
   queue does not check the channel in that window (local time, or the offset), so nothing is

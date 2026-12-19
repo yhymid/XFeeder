@@ -31,6 +31,7 @@ mod md_changelog;
 mod mojang;
 mod nvidia;
 mod og_image;
+mod opml;
 mod osu;
 mod overwatch;
 mod parsers;

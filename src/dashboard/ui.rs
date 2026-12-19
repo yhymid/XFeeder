@@ -476,6 +476,8 @@ pub(super) async fn handle(server: &Server, req: &Req<'_>) -> Response {
         (true, "/channels/delete") => channel_delete(server, req),
         (true, "/config/remove-section") => remove_section(server, req),
         (true, "/channels/duplicate") => channel_duplicate(server, req),
+        (false, "/channels/opml") => channels_opml(server),
+        (true, "/channels/import-opml") => channels_import_opml(server, req),
         (false, "/activity") => activity(server, req),
         (false, "/channel") => channel_page(server, req).await,
         (false, "/channel/history") => channel_history_page(server, req),
@@ -2921,7 +2923,119 @@ async fn channels(server: &Server, req: &Req<'_>) -> Response {
         );
     }
     body.push_str("</tbody></table>");
+    body.push_str(&opml_section(&entries, &config, &rev));
     page(req, StatusCode::OK, "Channels", &body)
+}
+
+/// OPML: every channel's feeds as a file, and a pasted OPML file's feeds
+/// added to one channel.
+fn opml_section(entries: &[(String, String, Value)], config: &Value, rev: &str) -> String {
+    let mut options = String::new();
+    for (i, (group, key, _)) in entries.iter().enumerate() {
+        let object = config.get(group).is_some_and(Value::is_object);
+        let _ = write!(
+            options,
+            "<option value=\"{i}\">{}</option>",
+            esc(&channel_label(group, key, object))
+        );
+    }
+    format!(
+        "<h2>OPML</h2><p class=\"row\"><a class=\"button secondary\" href=\"/channels/opml\">Export OPML</a>\
+         <span class=\"muted\">Every channel's feeds as one file, a folder per channel.</span></p>\
+         <form method=\"post\" action=\"/channels/import-opml\" class=\"stack\">{}\
+         <label>Add the feeds of an OPML file to <select name=\"channel\">{options}</select></label>\
+         <label>OPML text<textarea name=\"opml\" rows=\"6\" placeholder=\"&lt;opml version=&quot;2.0&quot;&gt;…\"></textarea></label>\
+         <p class=\"muted\">Feeds the channel already has are skipped. Like saving the channel, adding feeds keeps its delivery history.</p>\
+         <div class=\"row\"><button>Add feeds</button></div></form>",
+        hidden("rev", rev)
+    )
+}
+
+fn channels_opml(server: &Server) -> Response {
+    let text = read_text(&server.paths.config);
+    let config: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!({}));
+    let channels: Vec<(String, Vec<String>)> = runtime_channels(&config)
+        .iter()
+        .map(|c| (c.label(), c.feeds.clone()))
+        .collect();
+    let created = chrono::Utc::now().to_rfc2822();
+    Response::builder()
+        .header(header::CONTENT_TYPE, "text/x-opml; charset=utf-8")
+        .header(
+            header::CONTENT_DISPOSITION,
+            "attachment; filename=\"xfeeder.opml\"",
+        )
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::from(crate::opml::export(&channels, &created)))
+        .expect("response")
+}
+
+fn channels_import_opml(server: &Server, req: &Req) -> Response {
+    let text = read_text(&server.paths.config);
+    let Ok(mut config) = serde_json::from_str::<Value>(&text) else {
+        return redirect("/channels", "config.json is not valid JSON.", true);
+    };
+    if stale(req, &revision(&text)) {
+        return redirect("/channels", STALE, true);
+    }
+    if is_v2(&config) {
+        return redirect("/channels", "Schema v2: edit channels in Advanced.", true);
+    }
+    let entries = channel_entries(&config);
+    let Some((group, key, raw)) = req
+        .f("channel")
+        .parse::<usize>()
+        .ok()
+        .and_then(|i| entries.get(i).cloned())
+    else {
+        return redirect("/channels", "Channel not found.", true);
+    };
+    let found = match crate::opml::feeds(req.f("opml")) {
+        Ok(found) => found,
+        Err(message) => return redirect("/channels", &message, true),
+    };
+    let existing = feed_list(&channel_data(&raw));
+    let (usable, unusable): (Vec<String>, Vec<String>) =
+        found.into_iter().partition(|url| config::is_http(url));
+    let (known, new): (Vec<String>, Vec<String>) =
+        usable.into_iter().partition(|url| existing.contains(url));
+    let object = config.get(&group).is_some_and(Value::is_object);
+    let label = channel_label(&group, &key, object);
+    let summary = format!(
+        "{} already in the channel, {} not an http(s), rsshub:// or steampics:// address",
+        known.len(),
+        unusable.len()
+    );
+    if new.is_empty() {
+        return redirect(
+            "/channels",
+            &format!("No new feeds for {label} ({summary})."),
+            true,
+        );
+    }
+    let mut form = ChannelForm::from_value(&group, &key, &raw);
+    form.sources = existing
+        .iter()
+        .chain(new.iter())
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut value = match form.build(Some(&raw)) {
+        Ok(value) => value,
+        Err(message) => return redirect("/channels", &message, true),
+    };
+    keep_delivery_key(server, &config, Some((&group, &key)), &mut value);
+    if let Err(message) = place(&mut config, Some((&group, &key)), &group, &key, value) {
+        return redirect("/channels", &message, true);
+    }
+    match server.store(&config, &text, true) {
+        Ok(()) => redirect(
+            "/channels",
+            &format!("Added {} feed(s) to {label} ({summary}).", new.len()),
+            false,
+        ),
+        Err(p) => redirect("/channels", &p.errors.join("; "), true),
+    }
 }
 
 #[derive(Default, Debug)]
@@ -3490,18 +3604,7 @@ fn channel_save(server: &Server, req: &Req) -> Response {
         Ok(v) => v,
         Err(message) => return fail(message, &form),
     };
-    // A channel in a list group is keyed by its webhook, thread and feeds:
-    // editing them would start its delivery history over. Keep the current
-    // key, unless the channel already has one of its own.
-    if let (Some((group, key)), Some(map)) = (orig, value.as_object_mut())
-        && config.get(group).is_some_and(Value::is_array)
-        && !["ID", "Key", "CacheKey"]
-            .iter()
-            .any(|k| map.contains_key(*k))
-        && let Some(current) = delivery_key(server, group, key)
-    {
-        map.insert("CacheKey".into(), json!(current));
-    }
+    keep_delivery_key(server, &config, orig, &mut value);
     if let Err(message) = place(&mut config, orig, &form.group, &form.name, value) {
         return fail(message, &form);
     }
@@ -3516,6 +3619,26 @@ fn channel_save(server: &Server, req: &Req) -> Response {
                 &channel_form_html(&form, &rev, &groups, &notice),
             )
         }
+    }
+}
+
+/// A channel in a list group is keyed by its webhook, thread and feeds:
+/// editing them would start its delivery history over. Keep the current
+/// key, unless the channel already has one of its own.
+fn keep_delivery_key(
+    server: &Server,
+    config: &Value,
+    orig: Option<(&str, &str)>,
+    value: &mut Value,
+) {
+    if let (Some((group, key)), Some(map)) = (orig, value.as_object_mut())
+        && config.get(group).is_some_and(Value::is_array)
+        && !["ID", "Key", "CacheKey"]
+            .iter()
+            .any(|k| map.contains_key(*k))
+        && let Some(current) = delivery_key(server, group, key)
+    {
+        map.insert("CacheKey".into(), json!(current));
     }
 }
 

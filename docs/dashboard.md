@@ -90,6 +90,12 @@ warning), the real check interval and the feeds.
   `Filters`, `FirstRunSend`, …). Saving a channel of a list group pins its current history
   key (`CacheKey`), so editing it does not post old entries again.
 - **Duplicate** and **Delete** (with a confirmation page).
+- **OPML** (under the list): **Export OPML** downloads every channel's feeds as one OPML
+  2.0 file, a folder per channel, the addresses as written in `config.json`. **Add feeds**
+  takes pasted OPML text (from another reader, nested folders too, up to 2 MB) and adds its
+  feeds to the chosen channel: feeds the channel already has and addresses that are not
+  http(s), `rsshub://` or `steampics://` are skipped, and the history key is pinned as when
+  the channel is saved, so nothing old is posted because of the new list.
 - Clicking a channel opens its **channel page**:
   - destination, interval, posts in the last 7 days, number of remembered entries,
     webhook check;

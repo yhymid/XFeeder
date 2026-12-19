@@ -1873,6 +1873,97 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn opml_export_and_import_keep_the_history_key() {
+        let dir = std::env::temp_dir().join(format!("xfeeder-opml-ui-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = r#"{ "channels": [ { "Label": "Games", "Webhook": "https://discord.com/api/webhooks/1/x",
+            "RSS": ["https://a.example/feed"] } ] }"#;
+        std::fs::write(dir.join("config.json"), config).unwrap();
+        let before = config::collect_channels(&serde_json::from_str(config).unwrap())[0]
+            .cache_key
+            .clone();
+        let server = test_server(&dir, "pw");
+        let origin = [("origin", "http://127.0.0.1:3000")];
+        let (_, headers, _) = call(&server, Method::POST, "/login", "password=pw", &origin).await;
+        let cookie = headers[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+        let auth = [
+            ("cookie", cookie.as_str()),
+            ("origin", "http://127.0.0.1:3000"),
+        ];
+        let (status, headers, body) = call(&server, Method::GET, "/channels/opml", "", &auth).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            headers[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .starts_with("text/x-opml")
+        );
+        assert!(body.contains("<outline text=\"Games\""));
+        assert!(body.contains("xmlUrl=\"https://a.example/feed\""));
+
+        let (_, _, page) = call(&server, Method::GET, "/channels", "", &auth).await;
+        assert!(page.contains("action=\"/channels/import-opml\""));
+        let rev = page
+            .split("name=\"rev\" value=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .unwrap()
+            .to_string();
+        let opml = r#"<opml version="2.0"><body><outline text="x">
+            <outline xmlUrl="https://a.example/feed"/><outline xmlUrl="https://b.example/rss"/>
+            <outline xmlUrl="ftp://c.example/feed"/></outline></body></opml>"#;
+        let form = format!(
+            "rev={}&channel=0&opml={}",
+            url::form_urlencoded::byte_serialize(rev.as_bytes()).collect::<String>(),
+            url::form_urlencoded::byte_serialize(opml.as_bytes()).collect::<String>()
+        );
+        let (status, headers, _) =
+            call(&server, Method::POST, "/channels/import-opml", &form, &auth).await;
+        assert_eq!(status, StatusCode::SEE_OTHER);
+        let location = headers[header::LOCATION].to_str().unwrap();
+        assert!(location.contains("ok="), "{location}");
+        let saved: Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("config.json")).unwrap())
+                .unwrap();
+        let channel = &saved["channels"][0];
+        assert_eq!(
+            channel["RSS"],
+            json!(["https://a.example/feed", "https://b.example/rss"])
+        );
+        // The feeds key a list channel's history: the old key is kept.
+        assert_eq!(channel["CacheKey"], json!(before));
+        // Nothing new: refused with a notice, the file is unchanged.
+        let (_, _, page) = call(&server, Method::GET, "/channels", "", &auth).await;
+        let rev = page
+            .split("name=\"rev\" value=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .unwrap()
+            .to_string();
+        let form = format!(
+            "rev={}&channel=0&opml={}",
+            url::form_urlencoded::byte_serialize(rev.as_bytes()).collect::<String>(),
+            url::form_urlencoded::byte_serialize(opml.as_bytes()).collect::<String>()
+        );
+        let (_, headers, _) =
+            call(&server, Method::POST, "/channels/import-opml", &form, &auth).await;
+        assert!(
+            headers[header::LOCATION]
+                .to_str()
+                .unwrap()
+                .contains("error=")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
     async fn html_ui_end_to_end() {
         let dir = std::env::temp_dir().join(format!("xfeeder-ui-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

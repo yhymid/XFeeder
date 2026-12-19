@@ -168,6 +168,29 @@ const EXACT: &[(&str, &str)] = &[
     ("Max age (hours)", "Maks. wiek (godziny)"),
     ("Discord", "Discord"),
     ("Discord + Telegram", "Discord + Telegram"),
+    ("Export OPML", "Eksportuj OPML"),
+    (
+        "Every channel's feeds as one file, a folder per channel.",
+        "Feedy wszystkich kanałów w jednym pliku, folder na kanał.",
+    ),
+    (
+        "Add the feeds of an OPML file to",
+        "Dodaj feedy z pliku OPML do",
+    ),
+    ("OPML text", "Tekst OPML"),
+    (
+        "Feeds the channel already has are skipped. Like saving the channel, adding feeds keeps its delivery history.",
+        "Feedy, które kanał już ma, są pomijane. Tak jak przy zapisie kanału, dodanie feedów zachowuje jego historię wysyłek.",
+    ),
+    ("Add feeds", "Dodaj feedy"),
+    (
+        "This is not an OPML file (no <opml> element).",
+        "To nie jest plik OPML (brak elementu <opml>).",
+    ),
+    (
+        "The OPML text is too long (at most 2 MB).",
+        "Tekst OPML jest za długi (najwyżej 2 MB).",
+    ),
     ("Telegram", "Telegram"),
     (
         "One URL per line: RSS, Atom, JSON Feed, YouTube or a web page with a feed link.",
@@ -959,6 +982,27 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         rule(r"^Paused until (.+)$", |c| {
             format!("Wstrzymany do {}", &c[1])
         }),
+        rule(
+            r"^Added (\d+) feed\(s\) to (.+) \((\d+) already in the channel, (\d+) not an http\(s\), rsshub:// or steampics:// address\)\.$",
+            |c| {
+                format!(
+                    "Dodano feedy: {} do {} (już w kanale: {}, bez adresu http(s), rsshub:// ani steampics://: {}).",
+                    &c[1], &c[2], &c[3], &c[4]
+                )
+            },
+        ),
+        rule(
+            r"^No new feeds for (.+) \((\d+) already in the channel, (\d+) not an http\(s\), rsshub:// or steampics:// address\)\.$",
+            |c| {
+                format!(
+                    "Brak nowych feedów dla {} (już w kanale: {}, bez adresu http(s), rsshub:// ani steampics://: {}).",
+                    &c[1], &c[2], &c[3]
+                )
+            },
+        ),
+        rule(r"^The OPML text is not valid XML \((.+)\)\.$", |c| {
+            format!("Tekst OPML nie jest poprawnym XML ({}).", &c[1])
+        }),
         rule(r"^(\d+) s ago$", |c| format!("{} s temu", &c[1])),
         rule(r"^(\d+) min ago$", |c| format!("{} min temu", &c[1])),
         rule(r"^(\d+) h ago$", |c| format!("{} h temu", &c[1])),
@@ -1462,6 +1506,15 @@ pub(super) fn to_polish(html: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opml_notices_are_translated() {
+        assert_eq!(
+            translate_text("Added 2 feed(s) to Games (1 already in the channel, 0 not an http(s), rsshub:// or steampics:// address).").as_deref(),
+            Some("Dodano feedy: 2 do Games (już w kanale: 1, bez adresu http(s), rsshub:// ani steampics://: 0).")
+        );
+        assert_eq!(translate_text("Add feeds").as_deref(), Some("Dodaj feedy"));
+    }
 
     #[test]
     fn translates_ui_and_keeps_data() {

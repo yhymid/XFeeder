@@ -92,6 +92,12 @@ rzeczywistym odstępem sprawdzania i feedami.
   odstęp, `Filters`, `FirstRunSend`, …). Zapis kanału z grupy-listy przypina jego obecny
   klucz historii (`CacheKey`), więc edycja nie wyśle ponownie starych wpisów.
 - **Duplikuj** i **Usuń** (ze stroną potwierdzenia).
+- **OPML** (pod listą): **Eksportuj OPML** pobiera feedy wszystkich kanałów jako jeden plik
+  OPML 2.0, folder na kanał, adresy tak, jak są zapisane w `config.json`. **Dodaj feedy**
+  bierze wklejony tekst OPML (z innego czytnika, także z zagnieżdżonymi folderami, do 2 MB) i
+  dodaje jego feedy do wybranego kanału: feedy, które kanał już ma, i adresy inne niż http(s),
+  `rsshub://` i `steampics://` są pomijane, a klucz historii zostaje przypięty jak przy
+  zapisie kanału, więc nowa lista nie wyśle niczego starego.
 - Kliknięcie kanału otwiera **stronę kanału**:
   - cel, odstęp, posty z ostatnich 7 dni, liczba zapamiętanych wpisów, sprawdzenie
     webhooka;

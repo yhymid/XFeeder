@@ -537,6 +537,10 @@ section below as its description.
   ```
 
 ### Fixed
+
+- Channel `Slack` and `Mattermost` written as objects (`{ "Webhook", "Username", … }`) were
+  reported as "Unsupported configuration section … is not executed" although they work. The
+  channel keys XFeeder reads are now one list for both checks.
 - Undated entries of one feed now get one check time for the whole parse instead of the
   moment each was read. Two undated posts that share a link and a guid but differ in title or
   text are told apart by which is older, and that came down to whether they were read in the

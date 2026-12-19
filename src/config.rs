@@ -733,6 +733,9 @@ const CHANNEL_HINTS: [&str; 17] = [
     "JsonWebhook",
     "Matrix",
 ];
+/// The channel keys XFeeder reads: all hints but the last (`Matrix`, which
+/// only marks a channel group and is reported as unsupported).
+const SUPPORTED_KEYS: &[&str] = CHANNEL_HINTS.split_last().unwrap().1;
 const RESERVED_ROOT: [&str; 9] = [
     "Settings",
     "Solver",
@@ -757,9 +760,7 @@ fn looks_like_channel(value: &Value) -> bool {
     match value {
         Value::String(text) => is_http(text),
         Value::Array(items) => items.iter().all(|item| item.as_str().is_some_and(is_http)),
-        Value::Object(map) => map
-            .keys()
-            .any(|key| CHANNEL_HINTS[..16].contains(&key.as_str())),
+        Value::Object(map) => map.keys().any(|key| SUPPORTED_KEYS.contains(&key.as_str())),
         _ => false,
     }
 }
@@ -1258,7 +1259,7 @@ pub fn unsupported_sections(root: &Value, channels: &[Channel]) -> Vec<String> {
     let mut warnings: Vec<String> = Vec::new();
     let mut report = |label: String| {
         let text = format!(
-            "Unsupported configuration section \"{label}\" is not executed. Supported delivery destinations: Discord, Telegram."
+            "Unsupported configuration section \"{label}\" is not executed. Supported delivery destinations: Discord, Telegram, Slack, Mattermost, JsonWebhook."
         );
         if !warnings.contains(&text) {
             warnings.push(text);
@@ -1274,7 +1275,7 @@ pub fn unsupported_sections(root: &Value, channels: &[Channel]) -> Vec<String> {
     }
     let mut inspect = |raw: &Value, label: &str| {
         for (key, value) in raw.as_object().into_iter().flatten() {
-            if !CHANNEL_HINTS[..13].contains(&key.as_str())
+            if !SUPPORTED_KEYS.contains(&key.as_str())
                 && !matches!(key.as_str(), "Filters" | "AdaptivePolling" | "Ping")
                 && value.is_object()
             {
@@ -1429,6 +1430,19 @@ mod tests {
         assert_eq!(channel.time_checker, 30);
         assert_eq!(channel.request_send, 5);
         assert_eq!(channel.thread.as_deref(), Some("42"));
+    }
+
+    #[test]
+    fn object_hooks_are_supported_and_matrix_is_not() {
+        let root = json!({ "channels": [{ "Label": "Games", "RSS": ["https://a.example/feed"],
+            "Slack": { "Webhook": "https://hooks.slack.com/services/T/B/x", "Username": "XFeeder" },
+            "Mattermost": { "Webhook": "https://mm.example.com/hooks/x" },
+            "Matrix": { "Room": "!r:example.org" } }] });
+        let channels = collect_channels(&root);
+        assert_eq!(
+            unsupported_sections(&root, &channels),
+            vec!["Unsupported configuration section \"Games.Matrix\" is not executed. Supported delivery destinations: Discord, Telegram, Slack, Mattermost, JsonWebhook.".to_string()]
+        );
     }
 
     #[test]

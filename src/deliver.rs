@@ -876,6 +876,8 @@ const TELEGRAM_CAPTION_MAX: usize = 1024;
 /// Text of one Telegram message (UTF-16 units, after entity parsing; the
 /// markup counts too here, which keeps a margin).
 const TELEGRAM_TEXT_MAX: usize = 4096;
+/// The most of the entry text a usual Telegram message shows.
+const TELEGRAM_SNIPPET_MAX: usize = 2600;
 
 /// Discord post text (`contentText`, see `text::html_to_rich`) as Telegram
 /// HTML blocks: links, bold and inline code kept, fenced code as `<pre>`,
@@ -1011,10 +1013,51 @@ fn telegram_chunks(head: &str, blocks: &[String], tail: &str, max: usize) -> Vec
     chunks
 }
 
+/// Telegram HTML as the reader sees it: tags left out, the entities
+/// `escape_html` writes turned back (only what `rich_to_telegram` writes).
+fn shown_text(html: &str) -> String {
+    let mut text = String::with_capacity(html.len());
+    let mut chars = html.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '<' => chars.by_ref().take_while(|&c| c != '>').for_each(drop),
+            '&' => {
+                let entity: String = chars.by_ref().take_while(|&c| c != ';').collect();
+                text.push(match entity.as_str() {
+                    "lt" => '<',
+                    "gt" => '>',
+                    "quot" => '"',
+                    _ => '&',
+                });
+            }
+            c => text.push(c),
+        }
+    }
+    text
+}
+
 /// The messages of a long post (`Telegram.LongPosts`), or `None` when the
-/// entry has no longer text (`contentText`) than the usual message holds.
+/// entry has no text (`contentText`) longer than the usual message shows:
+/// a short post (Bluesky, a news ticker) stays one message with its photo.
 fn telegram_long(entry: &Value) -> Option<Vec<String>> {
+    // Slack for what the two texts write differently (blank lines,
+    // links written out in the snippet).
+    const SLACK: usize = 50;
     let text = js::trimmed_str(get(entry, "contentText"))?;
+    let blocks = rich_to_telegram(text);
+    let plain = blocks.iter().map(|b| shown_text(b)).collect::<Vec<_>>();
+    let plain = plain.join("\n");
+    let mut shown = len16(&with_summary(entry)).min(TELEGRAM_SNIPPET_MAX);
+    // A text that starts with the title (Bluesky makes its first line the
+    // title, and the snippet the rest) shows the title in the usual message.
+    let title = js::to_string_or_empty(get(entry, "title"));
+    let title = title.trim().trim_end_matches('…').trim_end();
+    if !title.is_empty() && plain.trim_start().starts_with(title) {
+        shown += len16(title);
+    }
+    if len16(&plain) <= shown + SLACK {
+        return None;
+    }
     let title = escape_limited(js::or(&[get(entry, "title"), &json!("New entry")]), 480);
     let author = escape_limited(get(entry, "author"), 300);
     let date = telegram_time(get(entry, "isoDate"));
@@ -1032,12 +1075,7 @@ fn telegram_long(entry: &Value) -> Option<Vec<String>> {
     let tail = http_url(get(entry, "link"))
         .map(|link| format!("<a href=\"{}\">Open article</a>", escape_html(&link)))
         .unwrap_or_default();
-    Some(telegram_chunks(
-        &head,
-        &rich_to_telegram(text),
-        &tail,
-        TELEGRAM_TEXT_MAX,
-    ))
+    Some(telegram_chunks(&head, &blocks, &tail, TELEGRAM_TEXT_MAX))
 }
 
 /// The entry date as Telegram's `<tg-time>` (Bot API "date_time"): each
@@ -1104,7 +1142,7 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
 pub fn telegram_text(entry: &Value) -> Result<String, String> {
     const MAX: usize = 4096;
     let title = escape_limited(js::or(&[get(entry, "title"), &json!("New entry")]), 480);
-    let snippet = escape_limited_lines(&json!(with_summary(entry)), 2600);
+    let snippet = escape_limited_lines(&json!(with_summary(entry)), TELEGRAM_SNIPPET_MAX);
     let author = escape_limited(get(entry, "author"), 300);
     let date = telegram_time(get(entry, "isoDate"));
     let meta = [author, date]
@@ -1348,6 +1386,9 @@ pub async fn send_telegram(
             payload["text"] = json!(chunk);
             if config.disable_preview || index > 0 {
                 payload["link_preview_options"] = json!({ "is_disabled": true });
+            } else if let Some(link) = http_url(get(entry, "link")) {
+                // The article, not the first link in its text.
+                payload["link_preview_options"] = json!({ "url": link });
             }
             match telegram_call(config, "sendMessage", &payload, cancel).await {
                 Ok(()) => {}
@@ -1785,13 +1826,36 @@ mod tests {
         let big = vec![format!("<b>{}</b>\n{}", "b".repeat(50), "c".repeat(50))];
         let chunks = telegram_chunks("H", &big, "", 60);
         assert_eq!(chunks, [format!("H\n\n{}", "b".repeat(50)), "c".repeat(50)]);
-        // Only a longer text makes a long post.
-        let entry = json!({ "title": "T", "link": "https://example.com/1", "contentText": "Body **bold**" });
+        // Only a text longer than the usual message shows makes a long post.
+        let body = format!("Body **bold** {}", "word ".repeat(30));
+        let entry = json!({ "title": "T", "link": "https://example.com/1",
+                            "contentSnippet": "Body bold", "contentText": body });
         let messages = telegram_long(&entry).unwrap();
         assert_eq!(messages.len(), 1);
         assert!(messages[0].contains("Body <b>bold</b>"));
         assert!(messages[0].ends_with("<a href=\"https://example.com/1\">Open article</a>"));
         assert!(telegram_long(&json!({ "title": "T", "contentSnippet": "x" })).is_none());
+        // The snippet already holds the text: one usual message (with its photo).
+        let same =
+            json!({ "title": "T", "contentSnippet": body.replace("**", ""), "contentText": body });
+        assert!(telegram_long(&same).is_none());
+        assert!(telegram_long(&json!({ "title": "T", "contentText": "Body **bold**" })).is_none());
+    }
+
+    #[test]
+    fn shown_text_leaves_out_tags_and_turns_entities_back() {
+        assert_eq!(
+            shown_text("<b>a&amp;b</b> <a href=\"https://x?a=1&amp;b=2\">l</a>"),
+            "a&b l"
+        );
+        assert_eq!(
+            shown_text("<pre>x &lt; 2 &gt; &quot;</pre>😀"),
+            "x < 2 > \"😀"
+        );
+        // A one-line Bluesky post: the title is the text, the snippet empty.
+        let post = json!({ "title": "Night and day illustrations I did",
+                           "contentText": "Night and day illustrations I did for [@bsky.app](https://bsky.app/profile/x) earlier this year!" });
+        assert!(telegram_long(&post).is_none());
     }
 
     #[test]

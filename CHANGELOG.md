@@ -11,9 +11,23 @@ section below as its description.
   Discord shows (`contentText`) converted to Telegram HTML (links, bold, inline code, fenced code
   as `<pre>`, quotes as `<blockquote>`, Discord's backslash escapes removed) instead of the
   short plain text, split between blocks into messages of at most 4096 units, about one a
-  second. The entry counts as sent with the first message; a later part that fails is logged,
-  never sent again. Checked on four saved live articles (through `FullText`): 1-2 messages
-  each, every message under 4096 with its tags closed.
+  second. Only when that text is longer than the usual message shows (title and snippet, 50
+  characters of slack): shorter posts stay one usual message with their photo. The first
+  message previews the article link, not the first link in the text. The entry counts as sent
+  with the first message; a later part that fails is logged, never sent again. Checked on four
+  saved live articles (through `FullText`): 1-2 messages each, every message under 4096 with
+  its tags closed. Live feeds, entries that become long posts:
+
+  ```
+  feed                        entries  with contentText  long posts  messages
+  Bluesky (bsky.app)               30                26           0         0
+  WordPress REST (wordpress.org)   10                10          10        15
+  blog.rust-lang.org (Atom)        10                10          10        14
+  Steam news (CS2)                 10                10           8         8
+  Ars Technica (RSS)               15                15          15        15
+  The Verge (Atom)                 10                10          10        11
+  Phoronix (RSS)                   15                15           2         2
+  ```
 - Full text for entries with little text (`src/full_text.rs`, channel or `ChannelDefaults`
   `FullText: true`, off by default): an entry with under 200 characters of text gets its
   article page's text as the post body (`contentText`) and short text: the page's `<article>`
@@ -576,7 +590,6 @@ section below as its description.
 - `xfeeder preview --json` with `Proxy.Enabled` printed the log line "Proxy enabled: …" on
   standard output before the JSON, so the output could not be read as JSON. The preview now
   turns its logs off before the network setup.
-
 - Channel `Slack` and `Mattermost` written as objects (`{ "Webhook", "Username", … }`) were
   reported as "Unsupported configuration section … is not executed" although they work. The
   channel keys XFeeder reads are now one list for both checks.

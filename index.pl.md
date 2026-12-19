@@ -51,7 +51,7 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | Borderlands 4 | [games/steam.pl.md](games/steam.pl.md) | Steam 1285190 | ✅ JSON wydarzeń / RSS |
 | Brawlhalla | [games/steam.pl.md](games/steam.pl.md) | Steam 291550 | ✅ JSON wydarzeń / RSS |
 | Brighter Shores | [games/steam.pl.md](games/steam.pl.md) | Steam 2791440 | ✅ JSON wydarzeń / RSS |
-| Call of Duty / Warzone | [games/publishers.pl.md](games/publishers.pl.md) | publisher | 🔧 potrzebny adapter |
+| Call of Duty / Warzone | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ `Settings.HtmlLists` (selektory w games/publishers.pl.md; 38 wpisów 2026-12-19) |
 | Call of Duty: Modern Warfare 4 | [games/steam.pl.md](games/steam.pl.md) | Steam 4435490 | ✅ JSON wydarzeń / RSS |
 | ChatGPT | [ai.pl.md](ai.pl.md) | AI tool | ✅ adapter `helpcenter.rs` (Beta 6b7f53f) |
 | Cities: Skylines II | [games/steam.pl.md](games/steam.pl.md) | Steam 949230 | ✅ JSON wydarzeń / RSS |

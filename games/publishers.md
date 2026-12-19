@@ -38,7 +38,7 @@ Format legend:
 | Red Dead Redemption 2 | the same API with `tagId%3A736` (Red Dead Online) or `tagId%3A40` (Red Dead Redemption) | JSON | none needed | ✅ 200 (2026-12-18) | Steam 1174180 |
 | Apex Legends | https://www.ea.com/games/apex-legends/apex-legends/news?type=game-updates | NEXT | title `/patch notes\|latest update/i` | ✅ 200, `ea_news.rs` (Beta c852a18; 14 entries on 2026-12-19) | **Steam 1172470 is better** ("Latest Update" posts) |
 | EA SPORTS FC | https://www.ea.com/games/ea-sports-fc/fc-27/news (**slug changes every year**) | NEXT | title `/Title Update\|Pitch Notes/i` | ✅ 200, `ea_news.rs` (Beta c852a18; 14 entries on 2026-12-19) | Steam 4080220 (FC 27) |
-| Call of Duty / Warzone | https://www.callofduty.com/patchnotes | HTML | links `/patchnotes/YYYY/MM/<slug>` | ✅ 200 | — (pages are living documents) |
+| Call of Duty / Warzone | https://www.callofduty.com/patchnotes | HTML | links `/patchnotes/YYYY/MM/<slug>` | ✅ 200, `Settings.HtmlLists` (selectors below; 38 entries on 2026-12-19) | — (pages are living documents) |
 | Rainbow Six Siege | https://www.ubisoft.com/en-us/game/rainbow-six/siege/news-updates | HTML + `window.__PRELOADED_STATE__` | title `/patch notes/i` | ✅ 200, `ubisoft_news.rs` (Beta 9e9a072; 7 entries on 2026-12-19; also any `…/news-updates` page, e.g. The Division 2) | Steam 359550 |
 | Fortnite | https://www.fortnite.com/news.data?lang=en-US (data twin of the news page; tag pages `/news/tag/<tag>.data`) | JSON (React Router turbo-stream) | title heuristics or a tag page; Epic rarely posts patch notes now | ✅ 200 in the cloud browser (2026-12-18; the HTML page gave 403 to a Chrome UA from home on 2026-11-23, not rechecked) | status RSS https://status.epicgames.com/history.rss (incidents only) |
 | Rocket League | https://www.rocketleague.com/news.data?lang=en (data twin of the news page) | JSON (React Router turbo-stream) | title `/Patch Notes/` (articles carry no tags) | ✅ 200 (2026-12-18) in a browser; **403 to XFeeder's own client (2026-12-19): needs Scrapling** | — |
@@ -151,12 +151,23 @@ purpose: the list writes no time zone, so XFeeder uses the time it first sees a 
     "itemSelector": "td.thread",
     "titleSelector": ".thread_title .title a",
     "linkSelector": ".thread_title .title a"
+  },
+  "https://www.callofduty.com/patchnotes": {
+    "itemSelector": ".blog-card-item, .post-grid-accordion__list li",
+    "titleSelector": ".title a, .post-title",
+    "linkSelector": "a[href]",
+    "dateSelector": ".news-published, .pub-date",
+    "imageSelector": "img.blog-image"
   }
 } } }
 ```
 
-Call of Duty (`/patchnotes`): XFeeder's own client gets the page (200, 164 KB), but curl and
-headless Chrome were turned away, so its markup could not be checked here: no selectors yet.
+Call of Duty (`/patchnotes`, checked 2026-12-19 through XFeeder's own client, which gets the
+page; curl and headless Chrome were turned away earlier): one card per game (Modern Warfare 4,
+Warzone, Black Ops 7) with the newest patch notes, and a list of the older ones under it: 38
+entries with titles, links and dates, the cards with images. A card's date is in `data-date`
+("Last updated: … days ago" in the text): read since Beta d681d7c. The pages are living
+documents (edited in place); XFeeder posts each URL once.
 
 ### Others
 - **Path of Exile forums** have no RSS; a `/rss` suffix returns the same HTML. The dates in the list have no time zone.

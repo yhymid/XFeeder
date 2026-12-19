@@ -113,7 +113,7 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | Forza Horizon 6 | [games/steam.md](games/steam.md) | Steam 2483190 | ✅ events JSON / RSS |
 | FragPunk | [games/steam.md](games/steam.md) | Steam 2943650 | ✅ events JSON / RSS |
 | Garry's Mod | [games/steam.md](games/steam.md) | Steam 4000 | ✅ events JSON / RSS |
-| Gemini (app) | [ai.md](ai.md) | AI tool | 🔧 adapter needed |
+| Gemini (app) | [ai.md](ai.md) | AI tool | ✅ `Settings.HtmlLists` (selectors in ai.md; 20 entries on 2026-12-19, no link per note) |
 | Gemini (blog) | [ai.md](ai.md) | AI tool | ✅ RSS/Atom |
 | Gemini API | [ai.md](ai.md) | AI tool | ✅ adapter `md_changelog.rs` (Beta 541bb2c) |
 | Genshin Impact | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `hoyoverse.rs` (Beta 40bee27) |

@@ -49,3 +49,17 @@ Sprawdzone **2026-11-23**. Żadne źródło tutaj nie wymaga przeglądarki bez i
   }
 } } }
 ```
+- **Notki wydań Gemini (aplikacja)** nie mają feedu ani linku do pojedynczej notki. Jedna karta na dzień działa z `Settings.HtmlLists` (sprawdzone 2026-12-19 przez `xfeeder preview` na `/release-notes/` i `/us/release-notes/?hl=en`: 20 wpisów, data z `h2`, pierwsza funkcja jako tytuł, wszystkie funkcje jako tekst, parsowanie 11 ms). Bez linku tożsamością jest tytuł (`linkSelector` celowo wskazuje na nic: pierwszy link w karcie jest w jej tekście). Nazwy klas mają hash buildu, stąd `[class*=…]`.
+
+```json
+{ "Settings": { "HtmlLists": {
+  "https://gemini.google/": {
+    "itemSelector": "[class*=\"_releaseNoteCard_\"]",
+    "titleSelector": "h3",
+    "linkSelector": "h2 a[href]",
+    "dateSelector": "h2",
+    "contentSelector": "[class*=\"_features_\"]",
+    "maxItems": 20
+  }
+} } }
+```

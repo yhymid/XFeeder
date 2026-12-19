@@ -49,3 +49,17 @@ Checked **2026-11-23**. No source here needs a headless browser.
   }
 } } }
 ```
+- **Gemini (app) release notes** have no feed and no link per note. One card per day works with `Settings.HtmlLists` (checked 2026-12-19 with `xfeeder preview` on `/release-notes/` and `/us/release-notes/?hl=en`: 20 entries, date from the `h2`, the first feature as the title, all features as the text, parse 11 ms). With no link, the title is the identity (`linkSelector` points at nothing on purpose: the first link in a card is one inside its text). The class names carry a build hash, hence `[class*=…]`.
+
+```json
+{ "Settings": { "HtmlLists": {
+  "https://gemini.google/": {
+    "itemSelector": "[class*=\"_releaseNoteCard_\"]",
+    "titleSelector": "h3",
+    "linkSelector": "h2 a[href]",
+    "dateSelector": "h2",
+    "contentSelector": "[class*=\"_features_\"]",
+    "maxItems": 20
+  }
+} } }
+```

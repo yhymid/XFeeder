@@ -113,7 +113,7 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | Forza Horizon 6 | [games/steam.pl.md](games/steam.pl.md) | Steam 2483190 | ✅ JSON wydarzeń / RSS |
 | FragPunk | [games/steam.pl.md](games/steam.pl.md) | Steam 2943650 | ✅ JSON wydarzeń / RSS |
 | Garry's Mod | [games/steam.pl.md](games/steam.pl.md) | Steam 4000 | ✅ JSON wydarzeń / RSS |
-| Gemini (app) | [ai.pl.md](ai.pl.md) | AI tool | 🔧 potrzebny adapter |
+| Gemini (app) | [ai.pl.md](ai.pl.md) | AI tool | ✅ `Settings.HtmlLists` (selektory w ai.pl.md; 20 wpisów 2026-12-19, bez linku do notki) |
 | Gemini (blog) | [ai.pl.md](ai.pl.md) | AI tool | ✅ RSS/Atom |
 | Gemini API | [ai.pl.md](ai.pl.md) | AI tool | ✅ adapter `md_changelog.rs` (Beta 541bb2c) |
 | Genshin Impact | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ adapter `hoyoverse.rs` (Beta 40bee27) |

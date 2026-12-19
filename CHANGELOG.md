@@ -7,6 +7,15 @@ section below as its description.
 
 ### Added
 
+- Quiet hours digest (`QuietHours.Digest`, off by default): the first check after the quiet
+  window gathers the new entries of all the channel's feeds and sends Discord and Telegram one
+  message listing them (title linked to the entry, author or site; oldest first, at most 50; a
+  long list in several messages of at most 3800 / 4096 units) instead of a post for each. Every
+  confirmed digest message records its entries in their feeds' history in one write before the
+  next message; whatever it did not take (a single entry, Slack, Mattermost and JSON webhooks, a
+  message that failed, entries past 50) then goes the usual way. Tested end to end against a
+  local feed and webhook: 3 new entries in 2 feeds became 1 post, the next checks posted
+  nothing, and 1 new entry after a quiet night got its usual post.
 - YouTube page addresses as feeds (`src/youtube.rs`): `/channel/UC…` is its feed, its tabs
   `/videos`, `/shorts` and `/streams` the playlist feeds `UULF…` (videos without Shorts),
   `UUSH…` and `UULV…`, and `/playlist?list=…` the playlist's feed, without fetching the page.

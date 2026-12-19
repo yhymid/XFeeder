@@ -2,11 +2,13 @@
 //! channel is not checked automatically between `From` and `To`, so nothing
 //! is posted then. The first check after the window sends what came in
 //! meanwhile, as any check does (`RequestSend` per feed and check still
-//! limits it). "Check now" in the dashboard checks anyway.
+//! limits it). "Check now" in the dashboard checks anyway. With `Digest`
+//! that first check sends one message listing the new entries instead
+//! (Discord and Telegram; see `App::send_digest`).
 //!
 //! ```json
 //! "QuietHours": { "From": "23:00", "To": "07:00" }
-//! "QuietHours": { "From": "23:00", "To": "07:00", "UtcOffset": "+01:00" }
+//! "QuietHours": { "From": "23:00", "To": "07:00", "UtcOffset": "+01:00", "Digest": true }
 //! ```
 //!
 //! The times are the machine's local time (the `TZ` variable, or
@@ -22,6 +24,7 @@ pub struct QuietHours {
     from: NaiveTime,
     to: NaiveTime,
     offset: Option<FixedOffset>,
+    digest: bool,
 }
 
 /// `+01:00`, `-05:30`, `+0100`, `Z` or `UTC`.
@@ -63,7 +66,19 @@ impl QuietHours {
             None => None,
             Some(text) => Some(parse_offset(text)?),
         };
-        Some(Self { from, to, offset })
+        let digest = get(quiet, "Digest") == &Value::Bool(true);
+        Some(Self {
+            from,
+            to,
+            offset,
+            digest,
+        })
+    }
+
+    /// `Digest`: the first check after the window sends one message listing
+    /// the new entries instead of a post for each.
+    pub fn digest(&self) -> bool {
+        self.digest
     }
 
     /// A config problem to report: set but not usable.

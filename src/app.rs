@@ -161,7 +161,47 @@ pub struct App {
     first_seen: Mutex<HashMap<String, i64>>,
     /// `AdaptivePolling`: when each feed (channel key + URL) is due again.
     feed_due: Mutex<HashMap<String, u64>>,
+    /// Channels held by their quiet hours: their next run is the first after
+    /// the window (`QuietHours.Digest`).
+    digest_due: Mutex<std::collections::HashSet<String>>,
+    /// A dry run records nothing, so the entries a simulated digest listed
+    /// (channel, source, identity, target) are left out of that run's usual
+    /// delivery.
+    dry_digested: Mutex<std::collections::HashSet<String>>,
 }
+
+/// An entry a digest lists: its feed's history source and its identity.
+struct Digested {
+    source: String,
+    identity: String,
+    entry: Value,
+}
+
+/// What a digest run gathers: the pending entries, and per feed the ids it
+/// lists now (history trimming never drops these, as in `process`).
+#[derive(Default)]
+struct Gathered {
+    entries: Vec<Digested>,
+    keep: HashMap<String, std::collections::HashSet<String>>,
+}
+
+/// Digest entries in the order they were published (undated last).
+fn digest_order(entries: &mut [Digested]) {
+    entries.sort_by(|a, b| {
+        let date = |d: &Digested| {
+            crate::js::trimmed_str(crate::js::get(&d.entry, "isoDate")).map(str::to_string)
+        };
+        match (date(a), date(b)) {
+            (Some(x), Some(y)) => x.cmp(&y),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        }
+    });
+}
+
+/// The most entries one digest lists; the rest are posted as usual.
+const DIGEST_MAX: usize = 50;
 
 pub struct ChannelResult {
     pub failure: Option<String>,
@@ -208,6 +248,8 @@ impl App {
             loaded_from: Mutex::new(None),
             first_seen: Mutex::new(HashMap::new()),
             feed_due: Mutex::new(HashMap::new()),
+            digest_due: Mutex::new(std::collections::HashSet::new()),
+            dry_digested: Mutex::new(std::collections::HashSet::new()),
         });
         let current = app.config();
         app.apply(&current, false);
@@ -934,6 +976,9 @@ impl App {
 
     /// Deliver up to `RequestSend` pending entries of one source, oldest
     /// first; every confirmed delivery is persisted before the next one.
+    /// With `collect`, the pending entries (all of them, with an identity)
+    /// go there instead, for a digest; the history is kept as usual.
+    #[allow(clippy::too_many_arguments)]
     async fn process(
         &self,
         channel: &Channel,
@@ -942,6 +987,7 @@ impl App {
         entries: Vec<Value>,
         targets: &Targets,
         discord: bool,
+        collect: Option<&mut Gathered>,
     ) -> Result<bool, Stop> {
         let kinds = targets.list();
         let label = channel.label();
@@ -1075,6 +1121,20 @@ impl App {
         if pending.is_empty() {
             return Ok(false);
         }
+        if let Some(gathered) = collect {
+            gathered.keep.insert(source.to_string(), keep.clone());
+            gathered.entries.extend(
+                pending
+                    .iter()
+                    .filter(|(identity, _)| !identity.is_empty())
+                    .map(|(identity, entry)| Digested {
+                        source: source.to_string(),
+                        identity: identity.clone(),
+                        entry: entry.clone(),
+                    }),
+            );
+            return Ok(false);
+        }
         let selected: Vec<&(String, Value)> =
             pending.into_iter().take(channel.request_send).collect();
         let mut failed = false;
@@ -1102,6 +1162,15 @@ impl App {
             for target in Self::pending(cache, source, identity, &kinds) {
                 if targets.is_unreachable(target) {
                     failed = true;
+                    continue;
+                }
+                if self.dry_run
+                    && self.dry_digested.lock().expect("lock").contains(&format!(
+                        "{}\n{source}\n{identity}\n{}",
+                        channel.cache_key,
+                        target.kind()
+                    ))
+                {
                     continue;
                 }
                 let delivered = self
@@ -1190,6 +1259,157 @@ impl App {
         Ok(failed)
     }
 
+    /// `QuietHours.Digest`: one message (more when long) listing `digested`
+    /// for each Discord and Telegram target that has at least two of them
+    /// to send. Every confirmed message records its entries as sent, all
+    /// feeds in one history write, before the next message. Other targets,
+    /// and the entries of a message that failed, are left to the usual
+    /// delivery. Returns whether a message failed.
+    async fn send_digest(
+        &self,
+        channel: &Channel,
+        bucket_key: &str,
+        targets: &Targets,
+        gathered: &Gathered,
+    ) -> Result<bool, Stop> {
+        let label = channel.label();
+        let digested = &gathered.entries;
+        let mut failed = false;
+        for target in targets.list() {
+            if !matches!(target, Target::Webhook | Target::Telegram)
+                || targets.is_unreachable(target)
+            {
+                continue;
+            }
+            let mut wanted: Vec<&Digested> = Vec::new();
+            for item in digested {
+                let mut history = self.source_history(bucket_key, &item.source)?;
+                if !Self::pending(&mut history, &item.source, &item.identity, &[target]).is_empty()
+                {
+                    wanted.push(item);
+                }
+            }
+            if wanted.len() < 2 {
+                continue;
+            }
+            let entries: Vec<&Value> = wanted.iter().map(|d| &d.entry).collect();
+            let messages = match target {
+                Target::Webhook => deliver::digest_discord(&entries),
+                _ => deliver::digest_telegram(&entries),
+            };
+            for (index, (text, members)) in messages.iter().enumerate() {
+                if self.cancel.is_cancelled() {
+                    return Err(Stop::Cancelled);
+                }
+                if index > 0 && !self.dry_run {
+                    self.sleep(SEND_DELAY).await?;
+                }
+                let result = if self.dry_run {
+                    println!(
+                        "[Dry Run] {label}: digest of {} entries -> {}",
+                        members.len(),
+                        target.kind()
+                    );
+                    let mut listed = self.dry_digested.lock().expect("lock");
+                    for &i in members {
+                        listed.insert(format!(
+                            "{}\n{}\n{}\n{}",
+                            channel.cache_key,
+                            wanted[i].source,
+                            wanted[i].identity,
+                            target.kind()
+                        ));
+                    }
+                    Ok(())
+                } else if target == Target::Webhook {
+                    let mention = targets.ping.as_ref().and_then(|p| {
+                        members
+                            .iter()
+                            .find_map(|&i| p.mention(&wanted[i].entry, &wanted[i].source))
+                    });
+                    deliver::send_webhook_digest(
+                        &targets.webhook,
+                        targets.thread.as_deref(),
+                        text,
+                        mention.as_ref(),
+                        &self.cancel,
+                    )
+                    .await
+                } else {
+                    match &targets.telegram {
+                        Some(telegram) => {
+                            deliver::send_telegram_digest(telegram, text, &self.cancel).await
+                        }
+                        None => Ok(()),
+                    }
+                };
+                match result {
+                    Ok(()) => {
+                        // Each feed's history for this target, with the entries
+                        // the message listed; written once for all of them.
+                        let mut written = Map::new();
+                        let name_of = |source: &str| format!("{source}::{}", target.kind());
+                        for &i in members {
+                            let item = wanted[i];
+                            let name = name_of(&item.source);
+                            if !written.contains_key(&name) {
+                                let mut history = self.source_history(bucket_key, &item.source)?;
+                                Self::pending(&mut history, &item.source, "", &[target]);
+                                written.insert(
+                                    name.clone(),
+                                    history.remove(&name).unwrap_or(Value::Array(Vec::new())),
+                                );
+                            }
+                            let none = std::collections::HashSet::new();
+                            let keep = gathered.keep.get(&item.source).unwrap_or(&none);
+                            let bucket = written[&name].as_array().cloned().unwrap_or_default();
+                            if !bucket.iter().any(|v| v.as_str() == Some(&item.identity)) {
+                                written.insert(
+                                    name,
+                                    Value::Array(crate::state::push_cache_keeping(
+                                        &bucket,
+                                        &[json!(item.identity)],
+                                        CACHE_LIMIT,
+                                        keep,
+                                    )),
+                                );
+                            }
+                        }
+                        self.persist(bucket_key, &written).await?;
+                        crate::info!(
+                            "Channel",
+                            "{label}: digest of {} entries sent to {}",
+                            members.len(),
+                            target.kind()
+                        );
+                    }
+                    Err(SendError::Cancelled) => return Err(Stop::Cancelled),
+                    Err(SendError::Unreachable(message)) => {
+                        crate::error!(
+                            "Channel",
+                            "{label}: {} destination unreachable ({}); skipping its remaining entries this run.",
+                            target.kind(),
+                            sanitize_text(&message)
+                        );
+                        targets.mark_unreachable(target);
+                        failed = true;
+                        break;
+                    }
+                    Err(SendError::Gone | SendError::Failed(_)) => {
+                        crate::error!(
+                            "Channel",
+                            "{label}: digest to {} failed; its entries are posted one by one",
+                            target.kind()
+                        );
+                        failed = true;
+                        break;
+                    }
+                }
+            }
+        }
+        Ok(failed)
+    }
+
     pub async fn run_channel(&self, channel: &Channel) -> Result<ChannelResult, Stop> {
         let started = Instant::now();
         let label = channel.label();
@@ -1245,6 +1465,7 @@ impl App {
                                 messages,
                                 &targets,
                                 true,
+                                None,
                             )
                             .await?
                         {
@@ -1274,6 +1495,18 @@ impl App {
         .with_hooks(channel);
         let mut next_due: Option<u64> = None;
         let max_ms = channel.time_checker * 60_000;
+        // `QuietHours.Digest`: the first run after the quiet window gathers
+        // the new entries of every feed first, sends them as one digest, and
+        // then delivers as usual what the digest did not take (one entry, the
+        // other targets, a digest that failed).
+        let digest = channel.quiet.is_some_and(|q| q.digest())
+            && self
+                .digest_due
+                .lock()
+                .expect("lock")
+                .remove(&channel.cache_key);
+        let mut digested = Gathered::default();
+        let mut gathered: Vec<(String, Vec<Value>)> = Vec::new();
         for url in &channel.feeds {
             if self.cancel.is_cancelled() {
                 return Err(Stop::Cancelled);
@@ -1342,6 +1575,20 @@ impl App {
                 continue;
             }
             let source = outcome.source.as_deref().unwrap_or(url);
+            if digest {
+                self.process(
+                    channel,
+                    &mut self.source_history(&bucket_key, source)?,
+                    source,
+                    outcome.items.clone(),
+                    &targets,
+                    false,
+                    Some(&mut digested),
+                )
+                .await?;
+                gathered.push((source.to_string(), outcome.items));
+                continue;
+            }
             if self
                 .process(
                     channel,
@@ -1350,11 +1597,43 @@ impl App {
                     outcome.items,
                     &targets,
                     false,
+                    None,
                 )
                 .await?
             {
                 failure.get_or_insert_with(|| "Delivery failed".into());
             }
+        }
+        if digest {
+            digest_order(&mut digested.entries);
+            digested.entries.truncate(DIGEST_MAX);
+            if self
+                .send_digest(channel, &bucket_key, &targets, &digested)
+                .await?
+            {
+                failure.get_or_insert_with(|| "Digest delivery failed".into());
+            }
+            for (source, items) in gathered {
+                if self
+                    .process(
+                        channel,
+                        &mut self.source_history(&bucket_key, &source)?,
+                        &source,
+                        items,
+                        &targets,
+                        false,
+                        None,
+                    )
+                    .await?
+                {
+                    failure.get_or_insert_with(|| "Delivery failed".into());
+                }
+            }
+            let own = format!("{}\n", channel.cache_key);
+            self.dry_digested
+                .lock()
+                .expect("lock")
+                .retain(|key| !key.starts_with(&own));
         }
         expert(
             "channel.process.complete",
@@ -1418,13 +1697,13 @@ struct Schedule {
 
 /// Channels in their quiet hours wait for the window's end (`QuietHours`);
 /// a channel already running or checked on request is left alone. Returns
-/// the channels that were just held, for the log.
+/// the channels that were just held (key, name, end of the window).
 fn hold_quiet(
     channels: &[Channel],
     schedules: &mut HashMap<String, Schedule>,
     active: &[String],
     now: chrono::DateTime<chrono::Utc>,
-) -> Vec<(String, String)> {
+) -> Vec<(String, String, String)> {
     let mut held = Vec::new();
     for channel in channels {
         let Some(quiet) = channel.quiet else {
@@ -1442,7 +1721,7 @@ fn hold_quiet(
             continue;
         }
         schedule.next_run_at = end_ms;
-        held.push((channel.label(), quiet.end_text()));
+        held.push((channel.cache_key.clone(), channel.label(), quiet.end_text()));
     }
     held
 }
@@ -1589,7 +1868,15 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
                 apply_interval(schedule, channel.time_checker);
             }
         }
-        for (label, until) in hold_quiet(channels, &mut schedules, &active, chrono::Utc::now()) {
+        for (key, label, until) in hold_quiet(channels, &mut schedules, &active, chrono::Utc::now())
+        {
+            // `QuietHours.Digest`: the run after the window sends a digest.
+            if channels
+                .iter()
+                .any(|c| c.cache_key == key && c.quiet.is_some_and(|q| q.digest()))
+            {
+                app.digest_due.lock().expect("lock").insert(key);
+            }
             crate::info!(
                 "Scheduler",
                 "Quiet hours: {label} is checked again at {until}"
@@ -2288,6 +2575,174 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A local site: `/feed/<n>` answers the RSS the test set for feed n,
+    /// `/api/webhooks/…` records each post's body and answers like Discord.
+    async fn digest_site(feeds: Arc<Mutex<Vec<String>>>, posts: Arc<Mutex<Vec<Value>>>) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    return;
+                };
+                let (feeds, posts) = (feeds.clone(), posts.clone());
+                tokio::spawn(async move {
+                    let mut request = Vec::new();
+                    let mut chunk = vec![0u8; 65_536];
+                    // Headers, then as much body as Content-Length says.
+                    loop {
+                        let Ok(n) = socket.read(&mut chunk).await else {
+                            return;
+                        };
+                        if n == 0 {
+                            break;
+                        }
+                        request.extend_from_slice(&chunk[..n]);
+                        let text = String::from_utf8_lossy(&request).to_string();
+                        if let Some(end) = text.find("\r\n\r\n") {
+                            let length = text[..end]
+                                .lines()
+                                .find_map(|l| {
+                                    l.to_ascii_lowercase()
+                                        .strip_prefix("content-length:")
+                                        .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                                })
+                                .unwrap_or(0);
+                            if request.len() >= end + 4 + length {
+                                break;
+                            }
+                        }
+                    }
+                    let text = String::from_utf8_lossy(&request).to_string();
+                    let path = text.split_whitespace().nth(1).unwrap_or("/").to_string();
+                    let (kind, body) = if let Some(n) = path.strip_prefix("/feed/") {
+                        let n: usize = n.parse().unwrap_or(0);
+                        ("application/rss+xml", feeds.lock().unwrap()[n].clone())
+                    } else {
+                        let body = text.split("\r\n\r\n").nth(1).unwrap_or("");
+                        posts
+                            .lock()
+                            .unwrap()
+                            .push(serde_json::from_str(body).unwrap_or(Value::Null));
+                        (
+                            "application/json",
+                            r#"{"id":"1","channel_id":"2"}"#.to_string(),
+                        )
+                    };
+                    let reply = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nX-RateLimit-Remaining: 5\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = socket.write_all(reply.as_bytes()).await;
+                });
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    fn rss(items: &[(&str, &str)]) -> String {
+        let items: String = items
+            .iter()
+            .map(|(id, date)| {
+                format!(
+                    "<item><title>Post {id}</title><link>https://site.example/{id}</link><guid>https://site.example/{id}</guid><pubDate>{date}</pubDate></item>"
+                )
+            })
+            .collect();
+        format!(
+            "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>T</title><link>https://site.example/</link>{items}</channel></rss>"
+        )
+    }
+
+    #[test]
+    fn a_digest_lists_the_new_entries_of_every_feed_once() {
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let dir = std::env::temp_dir().join(format!("xfeeder-test-digest-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let old = [("a1", "Thu, 17 Dec 2026 10:00:00 GMT")];
+        let feeds = Arc::new(Mutex::new(vec![
+            rss(&old),
+            rss(&[("b1", "Thu, 17 Dec 2026 11:00:00 GMT")]),
+        ]));
+        let posts = Arc::new(Mutex::new(Vec::new()));
+        let site = runtime.block_on(digest_site(feeds.clone(), posts.clone()));
+        let (config, cache) = (dir.join("config.json"), dir.join("cache.json"));
+        let raw = json!({ "channels": [{
+            // Its own path: webhook pacing is kept per path, shared by tests.
+            "Webhook": format!("{site}/api/webhooks/9/digest-test"),
+            "RSS": [format!("{site}/feed/0"), format!("{site}/feed/1")],
+            "QuietHours": { "From": "23:00", "To": "07:00", "Digest": true },
+        }] });
+        std::fs::write(&config, raw.to_string()).unwrap();
+        let app = App::new(&config, &cache, false, false).unwrap();
+        let channel = app.config().channels[0].clone();
+        // First check: what the feeds list now is history, nothing is posted.
+        runtime.block_on(app.run_channel(&channel)).unwrap();
+        assert!(posts.lock().unwrap().is_empty());
+        // The night: two new posts in one feed, one in the other.
+        feeds.lock().unwrap()[0] = rss(&[
+            ("a3", "Fri, 18 Dec 2026 03:00:00 GMT"),
+            ("a2", "Fri, 18 Dec 2026 01:00:00 GMT"),
+            old[0],
+        ]);
+        feeds.lock().unwrap()[1] = rss(&[
+            ("b2", "Fri, 18 Dec 2026 02:00:00 GMT"),
+            ("b1", "Thu, 17 Dec 2026 11:00:00 GMT"),
+        ]);
+        app.digest_due
+            .lock()
+            .unwrap()
+            .insert(channel.cache_key.clone());
+        runtime.block_on(app.run_channel(&channel)).unwrap();
+        let sent = posts.lock().unwrap().clone();
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        let text = sent[0]["components"][0]["components"][0]["content"]
+            .as_str()
+            .unwrap();
+        assert!(
+            text.starts_with("🌙 **Quiet hours: 3 new posts**"),
+            "{text}"
+        );
+        let a2 = text.find("Post a2").unwrap();
+        let b2 = text.find("Post b2").unwrap();
+        let a3 = text.find("Post a3").unwrap();
+        assert!(a2 < b2 && b2 < a3, "oldest first across feeds: {text}");
+        assert_eq!(sent[0]["allowed_mentions"], json!({ "parse": [] }));
+        // Recorded: the next check posts nothing, digest or not.
+        runtime.block_on(app.run_channel(&channel)).unwrap();
+        app.digest_due
+            .lock()
+            .unwrap()
+            .insert(channel.cache_key.clone());
+        runtime.block_on(app.run_channel(&channel)).unwrap();
+        assert_eq!(posts.lock().unwrap().len(), 1);
+        // One new entry after a quiet night: the usual post.
+        feeds.lock().unwrap()[1] = rss(&[
+            ("b3", "Sat, 19 Dec 2026 02:00:00 GMT"),
+            ("b2", "Fri, 18 Dec 2026 02:00:00 GMT"),
+        ]);
+        app.digest_due
+            .lock()
+            .unwrap()
+            .insert(channel.cache_key.clone());
+        runtime.block_on(app.run_channel(&channel)).unwrap();
+        let sent = posts.lock().unwrap().clone();
+        assert_eq!(sent.len(), 2);
+        assert!(!sent[1].to_string().contains("Quiet hours"), "{}", sent[1]);
+        assert!(sent[1].to_string().contains("Post b3"));
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_source_works_on_its_own_history() {
         let _stores = crate::GLOBAL_STORES
@@ -2647,7 +3102,10 @@ mod tests {
         let end = 1_797_660_000_000; // 2026-12-19T06:00:00Z = 07:00 at +01:00
         let mut schedules: HashMap<String, Schedule> = HashMap::new();
         let held = hold_quiet(&channels, &mut schedules, &[], night);
-        assert_eq!(held, vec![(quiet.label(), "07:00".to_string())]);
+        assert_eq!(
+            held,
+            vec![(quiet.cache_key.clone(), quiet.label(), "07:00".to_string())]
+        );
         assert_eq!(schedules[&quiet.cache_key].next_run_at, end);
         assert!(!schedules.contains_key(&loud.cache_key));
         // Held once; a later pass changes nothing.

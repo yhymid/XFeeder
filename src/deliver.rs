@@ -1516,6 +1516,168 @@ pub async fn send_telegram(
         .map_err(|(error, _, _)| error)
 }
 
+// ------------------------------------------------------------------ Digest --
+
+/// Who an entry is from, for a digest line: its author, else its site.
+fn digest_who(entry: &Value) -> String {
+    let author = js::to_string_or_empty(get(entry, "author"));
+    let author = js::collapse_ws(&author).trim().to_string();
+    if !author.is_empty() {
+        return js::prefix16(&author, 60).to_string();
+    }
+    http_url(get(entry, "link"))
+        .and_then(|l| url::Url::parse(&l).ok())
+        .and_then(|u| {
+            u.host_str()
+                .map(|h| h.trim_start_matches("www.").to_string())
+        })
+        .unwrap_or_default()
+}
+
+/// The plain one-line title of a digest line, at most 150 characters.
+fn digest_title(entry: &Value) -> String {
+    let title = js::to_string(js::or(&[get(entry, "title"), &json!("New entry")]));
+    let title = crate::text::clean_invisible(&crate::text::strip_html(&title));
+    let title = js::collapse_ws(&title).trim().replace('\n', " ");
+    if len16(&title) > 150 {
+        format!("{}…", js::trim_end(prefix16(&title, 149)))
+    } else {
+        title
+    }
+}
+
+/// Digest lines as Discord markdown: the title linked to the entry, then
+/// who it is from.
+fn digest_line_discord(entry: &Value) -> String {
+    // A bracket in the link text would end the link early.
+    let title = digest_title(entry).replace('[', "(").replace(']', ")");
+    let title = crate::text::escape_markdown(&title);
+    let who = crate::text::escape_markdown(&digest_who(entry));
+    let item = match http_url(get(entry, "link")) {
+        Some(link) => format!("[{title}]({link})"),
+        None => title,
+    };
+    if who.is_empty() {
+        format!("• {item}")
+    } else {
+        format!("• {item} · {who}")
+    }
+}
+
+/// Digest lines as Telegram HTML.
+fn digest_line_telegram(entry: &Value) -> String {
+    let title = escape_html(&digest_title(entry));
+    let who = escape_html(&digest_who(entry));
+    let item = match http_url(get(entry, "link")) {
+        Some(link) => format!("<a href=\"{}\">{title}</a>", escape_html(&link)),
+        None => title,
+    };
+    if who.is_empty() {
+        format!("• {item}")
+    } else {
+        format!("• {item} · {who}")
+    }
+}
+
+/// The messages of a digest: a heading, then as many lines as fit in `max`
+/// UTF-16 units; the rest in more messages. Each message comes with the
+/// positions of the entries it lists.
+fn digest_messages(
+    lines: &[String],
+    max: usize,
+    heading: impl Fn(usize, usize) -> String,
+) -> Vec<(String, Vec<usize>)> {
+    // The longest heading this digest can have, so a split never overflows.
+    let room = max.saturating_sub(len16(&heading(99, 99)) + 2);
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    let mut used = room;
+    for (index, line) in lines.iter().enumerate() {
+        let length = len16(line).min(room) + 1;
+        if used + length > room {
+            groups.push(Vec::new());
+            used = 0;
+        }
+        groups.last_mut().expect("a group").push(index);
+        used += length;
+    }
+    let total = groups.len();
+    groups
+        .into_iter()
+        .enumerate()
+        .map(|(part, members)| {
+            let body: Vec<&str> = members.iter().map(|&i| prefix16(&lines[i], room)).collect();
+            (
+                format!("{}\n\n{}", heading(part + 1, total), body.join("\n")),
+                members,
+            )
+        })
+        .collect()
+}
+
+/// A digest of `entries` as Discord messages (`QuietHours.Digest`).
+pub fn digest_discord(entries: &[&Value]) -> Vec<(String, Vec<usize>)> {
+    let lines: Vec<String> = entries.iter().map(|e| digest_line_discord(e)).collect();
+    let count = entries.len();
+    digest_messages(&lines, TOTAL_TEXT - 200, |part, parts| {
+        let heading = format!("🌙 **Quiet hours: {count} new posts**");
+        if parts > 1 {
+            format!("{heading} ({part}/{parts})")
+        } else {
+            heading
+        }
+    })
+}
+
+/// A digest of `entries` as Telegram messages (`QuietHours.Digest`).
+pub fn digest_telegram(entries: &[&Value]) -> Vec<(String, Vec<usize>)> {
+    let lines: Vec<String> = entries.iter().map(|e| digest_line_telegram(e)).collect();
+    let count = entries.len();
+    digest_messages(&lines, TELEGRAM_TEXT_MAX, |part, parts| {
+        let heading = format!("🌙 <b>Quiet hours: {count} new posts</b>");
+        if parts > 1 {
+            format!("{heading} ({part}/{parts})")
+        } else {
+            heading
+        }
+    })
+}
+
+/// Post one digest message through a Discord webhook.
+pub async fn send_webhook_digest(
+    webhook: &str,
+    thread: Option<&str>,
+    text: &str,
+    mention: Option<&crate::ping::Mention>,
+    cancel: &CancellationToken,
+) -> Result<(), SendError> {
+    let url = webhook_url(webhook, thread, None)?;
+    let payload = json!({ "flags": COMPONENTS_V2,
+        "components": [{ "type": 17, "components": [{ "type": 10, "content": text }] }] });
+    let payload = with_mention(payload, mention, true);
+    webhook_call(&url, &payload, false, "digest", cancel).await?;
+    Ok(())
+}
+
+/// Post one digest message to Telegram (no link preview: the first link
+/// would pick one entry).
+pub async fn send_telegram_digest(
+    config: &Telegram,
+    text: &str,
+    cancel: &CancellationToken,
+) -> Result<(), SendError> {
+    if !config.enabled {
+        return Err(SendError::Failed("Telegram target is disabled.".into()));
+    }
+    let mut payload = json!({ "chat_id": config.chat_id, "parse_mode": "HTML", "text": text,
+        "link_preview_options": { "is_disabled": true } });
+    if let Some(thread) = config.message_thread_id {
+        payload["message_thread_id"] = json!(thread);
+    }
+    telegram_call(config, "sendMessage", &payload, cancel)
+        .await
+        .map_err(|(error, _, _)| error)
+}
+
 // ----------------------------------------------------------- Discord source --
 
 fn channel_ids(config: &Value) -> Vec<String> {
@@ -1928,6 +2090,43 @@ mod tests {
                 { "type": "photo", "media": "https://i.example/0.jpg", "caption": "<b>T</b>", "parse_mode": "HTML" },
                 { "type": "photo", "media": "https://i.example/1.jpg" }] })
         );
+    }
+
+    #[test]
+    fn digests_list_entries_and_split_when_long() {
+        let entries = [
+            json!({ "title": "Patch *1.2* [beta]", "link": "https://example.com/a", "author": "Dev Team" }),
+            json!({ "title": "<b>News</b> & more", "link": "https://www.site.example/n?a=1&b=2" }),
+            json!({ "title": "No link" }),
+        ];
+        let refs: Vec<&Value> = entries.iter().collect();
+        let discord = digest_discord(&refs);
+        assert_eq!(discord.len(), 1);
+        assert_eq!(discord[0].1, [0, 1, 2]);
+        assert_eq!(
+            discord[0].0,
+            "🌙 **Quiet hours: 3 new posts**\n\n• [Patch \\*1.2\\* (beta)](https://example.com/a) · Dev Team\n• [News & more](https://www.site.example/n?a=1&b=2) · site.example\n• No link"
+        );
+        let telegram = digest_telegram(&refs);
+        assert_eq!(
+            telegram[0].0,
+            "🌙 <b>Quiet hours: 3 new posts</b>\n\n• <a href=\"https://example.com/a\">Patch *1.2* [beta]</a> · Dev Team\n• <a href=\"https://www.site.example/n?a=1&amp;b=2\">News &amp; more</a> · site.example\n• No link"
+        );
+        // Many entries: several messages, each within the limit, every entry once.
+        let many: Vec<Value> = (0..120)
+            .map(|i| json!({ "title": format!("Entry {i} {}", "x".repeat(60)), "link": format!("https://example.com/{i}") }))
+            .collect();
+        let refs: Vec<&Value> = many.iter().collect();
+        for (messages, max) in [
+            (digest_discord(&refs), TOTAL_TEXT - 200),
+            (digest_telegram(&refs), TELEGRAM_TEXT_MAX),
+        ] {
+            assert!(messages.len() > 1);
+            assert!(messages.iter().all(|(text, _)| len16(text) <= max));
+            assert!(messages[0].0.contains("(1/"));
+            let listed: Vec<usize> = messages.iter().flat_map(|(_, m)| m.clone()).collect();
+            assert_eq!(listed, (0..120).collect::<Vec<_>>());
+        }
     }
 
     #[test]

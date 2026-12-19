@@ -46,7 +46,7 @@ These are odd things found while checking real feeds on 2026-11-23. Each one can
 | HTTP 200 with an HTML error page | `steamcommunity.com/games/<numeric id>/rss` for vanity apps | check that the body is a feed |
 | HTTP 200 with `Success:"0"` | NVIDIA driver API, nothing found | treat as "no data" |
 | HTTP 200 with a bot-challenge page | Black Desert (Incapsula), gitlab.freedesktop.org (Anubis) | treat as blocked, use the fallback |
-| Browser UA blocked, bot UA allowed | intel.com (home IP), Codeberg, fortnite.com | send an honest feed-reader UA |
+| Browser UA blocked, bot UA allowed | intel.com (home IP), Codeberg, fortnite.com, osu.ppy.sh (from a datacenter IP, 2026-12-19) | send an honest feed-reader UA. Not as a default: on 2026-12-19, 295 catalogued feeds gave the same result with the browser UA and with `XFeeder (+…)` (277 working), so only per site |
 | Bot UA stalls, browser UA allowed | amd.com (home IP) | per-host UA; datacenter IPs may behave differently, so test from the server |
 | Datacenter IP blocked (403) | lowcygier.pl, boop.pl (anti-bot challenge) from the XFeeder VPS; both 200 from home | browser fallback on the server |
 | Images blocked from a datacenter IP | blender.org `wp-content/uploads` images (403 from the VPS) | post without the image, or fetch it from home |

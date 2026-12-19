@@ -46,7 +46,7 @@ To dziwne rzeczy znalezione przy sprawdzaniu prawdziwych feedów 2026-11-23. Ka�
 | HTTP 200 ze stroną błędu w HTML | `steamcommunity.com/games/<id liczbowe>/rss` dla aplikacji z nazwą własną | sprawdzić, czy treść to feed |
 | HTTP 200 z `Success:"0"` | API sterowników NVIDII, nic nie znaleziono | traktować jako „brak danych” |
 | HTTP 200 ze stroną wyzwania dla botów | Black Desert (Incapsula), gitlab.freedesktop.org (Anubis) | traktować jako blokadę, użyć zapasowego sposobu |
-| UA przeglądarki zablokowany, UA bota dozwolony | intel.com (IP domowe), Codeberg, fortnite.com | wysyłać uczciwy UA czytnika feedów |
+| UA przeglądarki zablokowany, UA bota dozwolony | intel.com (IP domowe), Codeberg, fortnite.com, osu.ppy.sh (z IP centrum danych, 2026-12-19) | wysyłać uczciwy UA czytnika feedów. Nie jako domyślny: 2026-12-19 295 feedów z katalogu dało ten sam wynik z UA przeglądarki i z `XFeeder (+…)` (277 działa), więc tylko dla konkretnej strony |
 | UA bota się zawiesza, UA przeglądarki dozwolony | amd.com (IP domowe) | UA per host; IP z centrum danych mogą zachowywać się inaczej, więc testować z serwera |
 | IP z centrum danych zablokowane (403) | lowcygier.pl, boop.pl (wyzwanie antybotowe) z VPS-a XFeedera; oba 200 z domu | zapasowa przeglądarka na serwerze |
 | Obrazki zablokowane dla IP z centrum danych | obrazki `wp-content/uploads` z blender.org (403 z VPS-a) | wysłać post bez obrazka albo pobrać go z domu |

@@ -33,6 +33,7 @@ rejected, so the review does not have to be repeated.
 | Telegram albums for several pictures (`Telegram.MediaGroups`) | RSS-to-Telegram-Bot | The pictures of the Discord gallery as one `sendMediaGroup`; off by default. |
 | Full text for entries with little text (channel `FullText`) | morss, rss-proxy | Off by default; public addresses only, the first 1 MB, remembered an hour. Images: `OgImage`. |
 | WordPress REST API as a source (`/wp-json/wp/v2/posts`) | TheLovinator1/discord-rss-bot | Featured image, author, categories, article text; the link stays the identity. |
+| YouTube: channel, tab and playlist pages as feeds; the `Shorts` category | TheLovinator1/discord-rss-bot | `/videos` reads videos without Shorts (`UULF…`), `/shorts` and `/streams` their own feeds; an `@name` page is fetched once. |
 | OPML export and import on the Channels page (`/channels/opml`, `/channels/import-opml`) | rss-to-telegram-worker, FreshRSS | Import adds a pasted file's feeds to one channel, skips what it has, keeps its history key. |
 | Quiet hours (channel `QuietHours`) | MultiNotify | Not checked automatically in the window; the next check sends what came in. Local time or `UtcOffset`. |
 | Bluesky as a source (`public.api.bsky.app` `getAuthorFeed`, `getFeed`, `getListFeed`) | DiscordNewsBot, Tausendsassa | No sign-in. Reposts, quotes, link cards and images; accounts labelled `!no-unauthenticated` are skipped. |
@@ -49,7 +50,6 @@ rejected, so the review does not have to be repeated.
 |---|---|---|
 | Telegraph pages for long posts on Telegram | RSS-to-Telegram-Bot, flowerss-bot | Long posts (`Telegram.LongPosts`) and albums (`Telegram.MediaGroups`) are done. Needs a Telegraph account and its token. Medium. |
 | Per-channel message templates (Discord and Telegram) | TheLovinator1/discord-rss-bot | Custom layout per feed. Medium (Components V2). |
-| Site extensions: YouTube details | TheLovinator1/discord-rss-bot | Richer posts for common sources (Steam and WordPress are done). Medium. |
 | Digest mode | MultiNotify | Post the entries of a quiet window as one summary instead of one by one (quiet hours themselves are done). Medium. |
 | TLS-impersonating HTTP client | curl-impersonate-rs, warpsock, cuimp | Only if `Solver`/Scrapling are not enough; adds native dependencies. |
 | Reddit as a source (OAuth, `.json`) | discord-feed-bot | Reddit RSS is rate-limited for anonymous clients. Medium. |

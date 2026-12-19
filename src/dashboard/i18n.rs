@@ -806,6 +806,14 @@ const EXACT: &[(&str, &str)] = &[
     ("Optional.", "Opcjonalne."),
     ("Send the image as a photo", "Wysyłaj obrazek jako zdjęcie"),
     ("Turn off link previews", "Wyłącz podgląd linków"),
+    (
+        "Long posts in several messages",
+        "Długie posty w kilku wiadomościach",
+    ),
+    (
+        "Several pictures as one album",
+        "Kilka obrazków jako jeden album",
+    ),
     ("Timeout (ms)", "Limit czasu (ms)"),
     ("Empty = 15000.", "Puste = 15000."),
     (

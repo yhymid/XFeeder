@@ -4369,7 +4369,7 @@ fn features_form(config: &Value, rev: &str) -> String {
          <fieldset><legend>Adaptive polling</legend><p class=\"muted\">Feeds that post often are checked more often (never less often than the channel's “Check every”). Off = every feed is checked at its channel's interval.</p>{}<div class=\"grid3\">{}{}{}</div></fieldset>\
          <fieldset><legend>Steam + SteamDB in one post</legend><p class=\"muted\">A SteamDB patch note and the Steam news about the same update become one post (edited when the second arrives).</p>{}<div class=\"grid3\">{}</div></fieldset>\
          <fieldset><legend>Cloudflare</legend>{}<small>Reuses a solved Cloudflare clearance for plain requests until it expires, so the browser is started less often. Temporary mechanism.</small></fieldset>\
-         <fieldset><legend>Telegram (defaults for all channels)</legend>{}<div class=\"grid3\">{}{}{}</div><div class=\"grid3\">{}{}{}</div></fieldset>\
+         <fieldset><legend>Telegram (defaults for all channels)</legend>{}<div class=\"grid3\">{}{}{}</div><div class=\"grid3\">{}{}{}{}{}</div></fieldset>\
          <div class=\"row\">{}<button>Save</button></div></form>",
         hidden("rev", rev),
         checkbox("Enabled", "adaptive", feature_on(adaptive)),
@@ -4436,6 +4436,16 @@ fn features_form(config: &Value, rev: &str) -> String {
             "Turn off link previews",
             "tg_nopreview",
             js::get(telegram, "DisableWebPagePreview") == &json!(true)
+        ),
+        checkbox(
+            "Long posts in several messages",
+            "tg_long",
+            js::get(telegram, "LongPosts") == &json!(true)
+        ),
+        checkbox(
+            "Several pictures as one album",
+            "tg_album",
+            js::get(telegram, "MediaGroups") == &json!(true)
         ),
         text_input(
             "Timeout (ms)",
@@ -4610,6 +4620,12 @@ fn settings_features(server: &Server, req: &Req) -> Response {
             "DisableWebPagePreview".into(),
             json!(req.checked("tg_nopreview")),
         );
+        // Written once set, so a save leaves configs without them as they are.
+        for (field, key) in [("tg_long", "LongPosts"), ("tg_album", "MediaGroups")] {
+            if req.checked(field) || tg.contains_key(key) {
+                tg.insert(key.into(), json!(req.checked(field)));
+            }
+        }
         match timeout {
             Some(n) => tg.insert("TimeoutMs".into(), as_json(n)),
             None => tg.shift_remove("TimeoutMs"),

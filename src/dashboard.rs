@@ -2364,6 +2364,31 @@ mod tests {
         assert!(crate::adaptive::from_config(&json!({}), &saved).is_none());
         assert!(crate::steam_merge::from_config(&saved).is_none());
         assert_eq!(saved["Scrapling"]["ReuseClearance"], json!(false));
+
+        // Telegram's long posts and albums: written once switched on.
+        let save_telegram = async |extra: &str| {
+            let rev = revision(&std::fs::read_to_string(dir.join("config.json")).unwrap());
+            let (status, _, body) = call(
+                &server,
+                Method::POST,
+                "/settings/features",
+                &format!("rev={rev}&adaptive_min=4&adaptive_burst=&adaptive_divisor=8&merge_hours=2.5&tg_enabled=on&tg_token=123456%3AABCdef&tg_chat=%40news&tg_thread=&tg_timeout={extra}"),
+                &auth,
+            )
+            .await;
+            assert_eq!(status, StatusCode::SEE_OTHER, "{body}");
+            serde_json::from_str::<Value>(
+                &std::fs::read_to_string(dir.join("config.json")).unwrap(),
+            )
+            .unwrap()["Telegram"]
+                .clone()
+        };
+        let telegram = save_telegram("&tg_long=on").await;
+        assert_eq!(telegram["LongPosts"], json!(true));
+        assert!(telegram.get("MediaGroups").is_none(), "{telegram}");
+        let telegram = save_telegram("").await;
+        assert_eq!(telegram["LongPosts"], json!(false));
+        assert!(telegram.get("MediaGroups").is_none(), "{telegram}");
         let written = std::fs::read_to_string(dir.join("config.json")).unwrap();
 
         // Advanced editor rejects invalid JSON without touching the file.

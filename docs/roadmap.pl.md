@@ -33,6 +33,7 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 | Albumy na Telegramie przy kilku obrazkach (`Telegram.MediaGroups`) | RSS-to-Telegram-Bot | Obrazki z galerii Discorda jako jedno `sendMediaGroup`; domyślnie wyłączone. |
 | Pełny tekst dla wpisów z małą ilością tekstu (kanał `FullText`) | morss, rss-proxy | Domyślnie wyłączone; tylko adresy publiczne, pierwszy 1 MB, zapamiętane na godzinę. Obrazki: `OgImage`. |
 | API REST WordPressa jako źródło (`/wp-json/wp/v2/posts`) | TheLovinator1/discord-rss-bot | Obrazek wyróżniający, autor, kategorie, tekst artykułu; link zostaje tożsamością. |
+| Szablony wiadomości na kanał (kanał `Template`, Discord i Telegram) | TheLovinator1/discord-rss-bot | Tekst posta z `{title}`, `{text}`, `{link}`, `{author}`, `{site}`, `{date}`, `{categories}`, `{offer}`; obrazek i przyciski zostają. Całkiem własne układy (inne komponenty) nie są zrobione. |
 | YouTube: strony kanału, zakładek i playlist jako feedy; kategoria `Shorts` | TheLovinator1/discord-rss-bot | `/videos` czyta filmy bez Shortów (`UULF…`), `/shorts` i `/streams` własne feedy; strona `@nazwa` jest pobierana raz. |
 | Eksport i import OPML na stronie Kanały (`/channels/opml`, `/channels/import-opml`) | rss-to-telegram-worker, FreshRSS | Import dodaje feedy wklejonego pliku do jednego kanału, pomija te, które ma, i zachowuje jego klucz historii. |
 | Godziny ciszy (kanał `QuietHours`) | MultiNotify | W oknie kanał nie jest sprawdzany automatycznie; następne sprawdzenie wysyła to, co przyszło. Czas lokalny albo `UtcOffset`. Z `Digest` to sprawdzenie wysyła na Discorda i Telegrama jedną wiadomość z listą (domyślnie wyłączone). |
@@ -49,7 +50,6 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 | Funkcja | Źródło | Dlaczego / koszt |
 |---|---|---|
 | Strony Telegraph dla długich postów na Telegramie | RSS-to-Telegram-Bot, flowerss-bot | Długie posty (`Telegram.LongPosts`) i albumy (`Telegram.MediaGroups`) są zrobione. Wymaga konta Telegraph i jego tokenu. Średni. |
-| Szablony wiadomości na kanał (Discord i Telegram) | TheLovinator1/discord-rss-bot | Własny układ na feed. Średni (Components V2). |
 | Klient HTTP podszywający się pod TLS przeglądarki | curl-impersonate-rs, warpsock, cuimp | Tylko jeśli `Solver`/Scrapling nie wystarczą; dodaje natywne zależności. |
 | Reddit jako źródło (OAuth, `.json`) | discord-feed-bot | RSS Reddita ma limity dla anonimowych klientów. Średni. |
 | Osie czasu Mastodona/Misskey | cf-fedi-timeline-rss-worker | Publiczne konta Mastodona mają już `/@user.rss`; API potrzebne tylko dla osi domowych. Niski priorytet. |

@@ -35,7 +35,7 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 | API REST WordPressa jako źródło (`/wp-json/wp/v2/posts`) | TheLovinator1/discord-rss-bot | Obrazek wyróżniający, autor, kategorie, tekst artykułu; link zostaje tożsamością. |
 | YouTube: strony kanału, zakładek i playlist jako feedy; kategoria `Shorts` | TheLovinator1/discord-rss-bot | `/videos` czyta filmy bez Shortów (`UULF…`), `/shorts` i `/streams` własne feedy; strona `@nazwa` jest pobierana raz. |
 | Eksport i import OPML na stronie Kanały (`/channels/opml`, `/channels/import-opml`) | rss-to-telegram-worker, FreshRSS | Import dodaje feedy wklejonego pliku do jednego kanału, pomija te, które ma, i zachowuje jego klucz historii. |
-| Godziny ciszy (kanał `QuietHours`) | MultiNotify | W oknie kanał nie jest sprawdzany automatycznie; następne sprawdzenie wysyła to, co przyszło. Czas lokalny albo `UtcOffset`. |
+| Godziny ciszy (kanał `QuietHours`) | MultiNotify | W oknie kanał nie jest sprawdzany automatycznie; następne sprawdzenie wysyła to, co przyszło. Czas lokalny albo `UtcOffset`. Z `Digest` to sprawdzenie wysyła na Discorda i Telegrama jedną wiadomość z listą (domyślnie wyłączone). |
 | Bluesky jako źródło (`public.api.bsky.app` `getAuthorFeed`, `getFeed`, `getListFeed`) | DiscordNewsBot, Tausendsassa | Bez logowania. Reposty, cytaty, karty linków i obrazki; konta z etykietą `!no-unauthenticated` są pomijane. |
 | Webhooki Slacka, Mattermosta i JSON (kanał `Slack`, `Mattermost`, `JsonWebhook`) | MultiNotify | Każdy z własną historią, więc dodanie go nie wysyła starych wpisów. Tekst z feedu nikogo nie oznaczy (spacja o zerowej szerokości po `@`, escaping Slacka). |
 | `rsshub://ścieżka` z własną instancją (`Settings.RssHub`) | RSSHub, RSSWorker | Bez domyślnej instancji; feed zachowuje adres `rsshub://`. |
@@ -50,7 +50,6 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 |---|---|---|
 | Strony Telegraph dla długich postów na Telegramie | RSS-to-Telegram-Bot, flowerss-bot | Długie posty (`Telegram.LongPosts`) i albumy (`Telegram.MediaGroups`) są zrobione. Wymaga konta Telegraph i jego tokenu. Średni. |
 | Szablony wiadomości na kanał (Discord i Telegram) | TheLovinator1/discord-rss-bot | Własny układ na feed. Średni (Components V2). |
-| Tryb podsumowania | MultiNotify | Wpisy z okna ciszy jako jedno podsumowanie zamiast osobno (same godziny ciszy są zrobione). Średni. |
 | Klient HTTP podszywający się pod TLS przeglądarki | curl-impersonate-rs, warpsock, cuimp | Tylko jeśli `Solver`/Scrapling nie wystarczą; dodaje natywne zależności. |
 | Reddit jako źródło (OAuth, `.json`) | discord-feed-bot | RSS Reddita ma limity dla anonimowych klientów. Średni. |
 | Osie czasu Mastodona/Misskey | cf-fedi-timeline-rss-worker | Publiczne konta Mastodona mają już `/@user.rss`; API potrzebne tylko dla osi domowych. Niski priorytet. |

@@ -35,7 +35,7 @@ rejected, so the review does not have to be repeated.
 | WordPress REST API as a source (`/wp-json/wp/v2/posts`) | TheLovinator1/discord-rss-bot | Featured image, author, categories, article text; the link stays the identity. |
 | YouTube: channel, tab and playlist pages as feeds; the `Shorts` category | TheLovinator1/discord-rss-bot | `/videos` reads videos without Shorts (`UULF…`), `/shorts` and `/streams` their own feeds; an `@name` page is fetched once. |
 | OPML export and import on the Channels page (`/channels/opml`, `/channels/import-opml`) | rss-to-telegram-worker, FreshRSS | Import adds a pasted file's feeds to one channel, skips what it has, keeps its history key. |
-| Quiet hours (channel `QuietHours`) | MultiNotify | Not checked automatically in the window; the next check sends what came in. Local time or `UtcOffset`. |
+| Quiet hours (channel `QuietHours`) | MultiNotify | Not checked automatically in the window; the next check sends what came in. Local time or `UtcOffset`. With `Digest` that check sends Discord and Telegram one list message instead (off by default). |
 | Bluesky as a source (`public.api.bsky.app` `getAuthorFeed`, `getFeed`, `getListFeed`) | DiscordNewsBot, Tausendsassa | No sign-in. Reposts, quotes, link cards and images; accounts labelled `!no-unauthenticated` are skipped. |
 | Slack, Mattermost and JSON webhooks (channel `Slack`, `Mattermost`, `JsonWebhook`) | MultiNotify | Each with its own history, so adding one sends nothing old. Feed text cannot ping anyone (zero-width space after `@`, Slack escaping). |
 | `rsshub://route` with your instance (`Settings.RssHub`) | RSSHub, RSSWorker | No default instance; the feed keeps its `rsshub://` address. |
@@ -50,7 +50,6 @@ rejected, so the review does not have to be repeated.
 |---|---|---|
 | Telegraph pages for long posts on Telegram | RSS-to-Telegram-Bot, flowerss-bot | Long posts (`Telegram.LongPosts`) and albums (`Telegram.MediaGroups`) are done. Needs a Telegraph account and its token. Medium. |
 | Per-channel message templates (Discord and Telegram) | TheLovinator1/discord-rss-bot | Custom layout per feed. Medium (Components V2). |
-| Digest mode | MultiNotify | Post the entries of a quiet window as one summary instead of one by one (quiet hours themselves are done). Medium. |
 | TLS-impersonating HTTP client | curl-impersonate-rs, warpsock, cuimp | Only if `Solver`/Scrapling are not enough; adds native dependencies. |
 | Reddit as a source (OAuth, `.json`) | discord-feed-bot | Reddit RSS is rate-limited for anonymous clients. Medium. |
 | Mastodon/Misskey timelines | cf-fedi-timeline-rss-worker | Public Mastodon accounts already have `/@user.rss`; only home timelines need the API. Low priority. |

@@ -308,6 +308,20 @@ section below as its description.
 
 ### Changed
 
+- Whole-pass measurement of this release against 3.1.0 (main ae46130): one `--once --dry-run`
+  pass (first check: fetch and parse, nothing sent) over 125 live feeds in 11 channels (50 Steam
+  store RSS, the rest publishers, AI, drivers, free games and tools from the URL catalogue),
+  from a cloud machine, two runs each in alternating order:
+
+  ```
+  build            wall      CPU (user+sys)   peak RSS
+  3.1.0 (main)     45.2 s    1.12 s           36.9 MB
+  3.1.0 (main)     41.7 s    1.14 s           36.1 MB
+  Beta             43.5 s    0.86 s           30.7 MB
+  Beta             41.1 s    0.86 s           30.4 MB
+  ```
+
+  CPU -24 %, peak memory -16 %; the wall time is the network's.
 - `Settings.HtmlLists`: when the text of the `dateSelector` match is no date ("Last updated: 3
   days ago"), its `data-date` attribute is read. Call of Duty's patch notes page keeps the date
   of its newest card there: those 3 cards had the check time as their date, now 2026-12-02 and

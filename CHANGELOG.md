@@ -7,6 +7,15 @@ section below as its description.
 
 ### Added
 
+- More ways to write a date are read (`src/dates.rs`), in feeds, JSON and `Settings.HtmlLists`: a
+  one-digit hour (`6 Dec 2026 9:05:00 GMT`), no zone, `2:30 pm`, `Sept`, the year last
+  (`Wed Dec 16 14:30:00 +0000 2026`), `GMT+1` and 20 more zone names, `16.12.2026 14:30`,
+  `16-Dec-2026`, `20261216T143000Z`, Unix times as text or in micro- and nanoseconds, and months
+  by name in Polish, German, French, Spanish, Italian and Portuguese (`środa, 16 grudnia 2026 r.
+  o godz. 14:30`). Such entries had no date, or in a page list the time of the check. Nothing is
+  guessed: `05/06/2026` stays undated, `12/16/2026` is read. On 314 saved feeds and pages (6,415
+  entries) the formats read before give the same dates, identities and posts, but for the
+  "no date" values below.
 - Message templates (channel `Template`, also in `ChannelDefaults`; `src/template.rs`): the text
   of a channel's feed posts in its own words, for Discord (`Discord`) and Telegram (`Telegram`),
   with `{title}`, `{text}`, `{link}`, `{author}`, `{site}`, `{date}`, `{categories}` and `{offer}`,
@@ -664,6 +673,10 @@ section below as its description.
   the update and passes now. 3.1 is affected too. Also `url` 2.5.9 (RUSTSEC-2026-0592,
   `Url::origin()` on nested `blob:` addresses; XFeeder asks for the origin of `http(s)`
   addresses only).
+- Dates that were wrong: `02:30 PM` was read as 02:30 ("PM" passed for a time zone), `Dec 2026`
+  and a version `26.12.1` as days of the year 26, and the ways programs write "no date" as dates
+  (`0001-01-01`, seen in Star Citizen's status feed; 1900; 1.1.1970; year 9999). They have the
+  right date now, or none.
 - `FullText` read article pages without the nesting check every other page gets, and their
   addresses come from feed content: 40,000 nested `<div>` (195 KB) took 5.0 s of a worker thread
   and twice as many five times that, 60,000 short paragraphs (469 KB) 2.0 s. Such nesting is

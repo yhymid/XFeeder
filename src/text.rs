@@ -1713,7 +1713,8 @@ pub fn now_iso() -> String {
     iso(Utc::now())
 }
 
-/// `parseDate`: RFC 2822, ISO 8601 and Unix timestamps → ISO string.
+/// `parseDate`: a date text ([`parse_date_str`]) or a Unix timestamp →
+/// ISO string.
 pub fn parse_date(value: &Value) -> Option<String> {
     if !js::truthy(value) {
         return None;
@@ -1721,8 +1722,15 @@ pub fn parse_date(value: &Value) -> Option<String> {
     match value {
         Value::Number(number) => {
             let n = number.as_f64()?;
-            let digits = js::to_string(value).len();
-            let millis = if digits == 10 { n * 1000.0 } else { n };
+            // Seconds, milli-, micro- or nanoseconds, by size (1973–2286).
+            let millis = match n {
+                1e8..1e10 => n * 1e3,
+                1e11..1e13 => n,
+                1e14..1e16 => n / 1e3,
+                1e17..1e19 => n / 1e6,
+                // 20261216
+                _ => return crate::dates::loose(&js::to_string(value)).map(iso),
+            };
             Utc.timestamp_millis_opt(millis as i64).single().map(iso)
         }
         Value::String(text) => parse_date_str(text).map(iso),
@@ -1730,7 +1738,16 @@ pub fn parse_date(value: &Value) -> Option<String> {
     }
 }
 
+/// A date text: the standard formats first, then the ones feeds and pages
+/// also write (`dates::loose`). A date that cannot be real (year 1, the
+/// Unix epoch, a year read from a day) is no date.
 pub fn parse_date_str(text: &str) -> Option<DateTime<Utc>> {
+    standard_date(text)
+        .filter(crate::dates::plausible)
+        .or_else(|| crate::dates::loose(text))
+}
+
+fn standard_date(text: &str) -> Option<DateTime<Utc>> {
     let text = text.trim();
     // As written: the weekday rule below also eats a month ("November 4").
     let written = text;
@@ -1765,23 +1782,15 @@ pub fn parse_date_str(text: &str) -> Option<DateTime<Utc>> {
     {
         return Some(Utc.from_utc_datetime(&naive));
     }
-    // RFC 822 dates with a named zone chrono does not know (e.g. "CEST").
+    // RFC 822 dates with a named zone chrono does not know (e.g. "CEST");
+    // a name nobody knows is taken as UTC. "PM" is no zone.
     static ZONE: OnceLock<Regex> = OnceLock::new();
-    if let Some(caps) = re(&ZONE, r"^(.*\d{1,2}:\d{2}(?::\d{2})?)\s+([A-Z]{2,5})$").captures(text) {
-        let offset = match &caps[2] {
-            "CET" => "+0100",
-            "CEST" => "+0200",
-            "BST" => "+0100",
-            "IST" => "+0530",
-            "JST" => "+0900",
-            "AEST" => "+1000",
-            "MSK" => "+0300",
-            "EET" => "+0200",
-            "EEST" => "+0300",
-            _ => "+0000",
-        };
-        if let Ok(dt) = DateTime::parse_from_rfc2822(&format!("{} {offset}", &caps[1])) {
-            return Some(dt.with_timezone(&Utc));
+    if let Some(caps) = re(&ZONE, r"^(.*\d{1,2}:\d{2}(?::\d{2})?)\s+([A-Z]{2,5})$").captures(text)
+        && !matches!(&caps[2], "AM" | "PM")
+    {
+        let offset = crate::dates::zone_offset(&caps[2]).unwrap_or(0);
+        if let Ok(dt) = DateTime::parse_from_rfc2822(&format!("{} +0000", &caps[1])) {
+            return Some(dt.with_timezone(&Utc) - chrono::Duration::minutes(i64::from(offset)));
         }
     }
     for format in [
@@ -1892,10 +1901,42 @@ pub(crate) mod tests {
             iso("Tue Nov 03 2026 12:30:00 GMT+0200 (Central European Summer Time)").as_deref(),
             Some("2026-11-03T10:30:00.000Z")
         );
-        // Still not read: ambiguous or yearless days.
-        assert_eq!(iso("9/25/2026"), None);
+        // Still not read: ambiguous or yearless days (only 25 can be the
+        // day of the first one).
+        assert_eq!(
+            iso("9/25/2026").as_deref(),
+            Some("2026-09-25T00:00:00.000Z")
+        );
+        assert_eq!(iso("9/5/2026"), None);
         assert_eq!(iso("Nov 19"), None);
         assert_eq!(iso("Monday"), None);
+        // "PM" was taken for a time zone (02:30), a month and a year for a
+        // day of the year 26, and "no date" values for dates.
+        assert_eq!(
+            iso("Wed, 16 Dec 2026 02:30 PM").as_deref(),
+            Some("2026-12-16T14:30:00.000Z")
+        );
+        for none in [
+            "Dec 2026",
+            "26.12.1",
+            "0001-01-01T00:00:00Z",
+            "Mon, 01 Jan 0001 00:00:00 +0000",
+            "Thu, 01 Jan 1970 00:00:00 GMT",
+            "9999-12-31T23:59:59Z",
+        ] {
+            assert_eq!(iso(none), None, "{none}");
+        }
+        // Unix times by their size, and a day written as one number.
+        for (number, expected) in [
+            (json!(1_797_431_400), "2026-12-16T14:30:00.000Z"),
+            (json!(1_797_431_400_000_u64), "2026-12-16T14:30:00.000Z"),
+            (json!(1_797_431_400.5), "2026-12-16T14:30:00.500Z"),
+            (json!(1_797_431_400_000_000_u64), "2026-12-16T14:30:00.000Z"),
+            (json!(20_261_216), "2026-12-16T00:00:00.000Z"),
+        ] {
+            assert_eq!(parse_date(&number).as_deref(), Some(expected), "{number}");
+        }
+        assert_eq!(parse_date(&json!(7)), None);
         // The forms read before are unchanged.
         assert_eq!(
             iso("Mon, 02 Jan 2024 10:00:00 +0000").as_deref(),

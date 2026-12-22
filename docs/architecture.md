@@ -51,7 +51,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `preview.rs`, `rerender.rs` | `xfeeder preview` (what a feed gives, timings, benchmarks) and `xfeeder rerender` (rebuild sent posts). |
 | `profile_tests.rs` | Snapshot tests on saved production feeds (`profiles/`). |
 | `build.rs` (crate root) | Embeds the short git commit (`XFEEDER_GIT_COMMIT`) shown on the dashboard. |
-| `text.rs`, `js.rs`, `diag.rs` | HTML/entity/date helpers and link normalisation, JavaScript-compatible value semantics, redacting logger. |
+| `text.rs`, `dates.rs`, `js.rs`, `diag.rs` | HTML/entity/date helpers and link normalisation, dates as feeds and pages really write them, JavaScript-compatible value semantics, redacting logger. |
 
 ## Delivery identity and cache
 

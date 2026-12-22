@@ -51,7 +51,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `preview.rs`, `rerender.rs` | `xfeeder preview` (co daje feed, czasy, benchmarki) i `xfeeder rerender` (przebudowa wysłanych postów). |
 | `profile_tests.rs` | Testy migawkowe na zapisanych feedach z produkcji (`profiles/`). |
 | `build.rs` (główny folder) | Wpisuje krótki commit gita (`XFEEDER_GIT_COMMIT`) pokazywany w dashboardzie. |
-| `text.rs`, `js.rs`, `diag.rs` | Pomocnicze funkcje HTML, encji i dat oraz normalizacja linków, semantyka wartości zgodna z JavaScriptem, logger maskujący sekrety. |
+| `text.rs`, `dates.rs`, `js.rs`, `diag.rs` | Pomocnicze funkcje HTML, encji i dat oraz normalizacja linków, daty tak, jak naprawdę piszą je feedy i strony, semantyka wartości zgodna z JavaScriptem, logger maskujący sekrety. |
 
 ## Tożsamość wpisu i cache
 

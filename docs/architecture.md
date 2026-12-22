@@ -27,6 +27,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `config.rs` | `.env` parsing, `${VAR}` resolution, 2.x and schema-v2 configs, channel collection and validation, network settings, cache-key fingerprints (current and 2.x legacy). |
 | `app.rs` | Channel runner (pending detection, per-destination buckets, burst limit, 500 ms send pacing, persist after every confirmed send) and the round-robin scheduler (30 s tick, per-channel interval, failure backoff, optional concurrency, graceful shutdown). |
 | `feed.rs` | Feed pipeline: conditional download, fallbacks, parser chain, saved-snapshot replay on failure, per-feed circuit breaker. |
+| `essence.rs` | Which parts of an answer decide its entries (`Settings.SkipUnchangedBody`): generation times, counters and Steam's image host are left out of the key that recognises an answer without news. |
 | `http.rs` | Shared `reqwest` client(s), GET retries with `Retry-After`, bandwidth shaping and concurrency permits, optional public-only outbound policy, byte/rate accounting. |
 | `parsers.rs`, `xmltree.rs` | Feed parsers (YouTube, Atom, XML/RSS, JSON, API, regex RSS, HTML fallback) and an xml2js-compatible XML tree; blocked/challenge page detection. |
 | `solver.rs` | Optional FlareSolverr-compatible `/v1` client; unwraps browser XML/JSON viewer markup. |

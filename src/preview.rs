@@ -161,7 +161,10 @@ async fn fetch_once(
 ) -> Result<Run, String> {
     crate::diag::capture_start();
     let started = Instant::now();
-    let outcome = pipeline.fetch(url).await.map_err(|e| format!("{e:?}"))?;
+    let outcome = pipeline
+        .fetch(url, None)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
     let fetched_ms = started.elapsed().as_millis() as u64;
     let events = crate::diag::capture_take();
     let mut timing = Timing {

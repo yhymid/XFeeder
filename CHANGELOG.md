@@ -317,6 +317,19 @@ section below as its description.
 
 ### Changed
 
+- A check that brings nothing new costs a fraction of the CPU (`Settings.SkipUnchangedBody`, on as
+  before; `false` = always parse and compare). An unchanged answer was only recognised byte for
+  byte, and that is rare: of 293 live feeds asked twice within 200 s (22.12.2026) 238 had other
+  bytes and 1 had news. Every Steam news feed names the time it was generated and takes turns
+  between image hosts, so each check parsed all of them again. Now the key of an answer leaves out
+  what no entry is made of (`src/essence.rs`): 218 of the 238 are recognised, none wrongly (their
+  entries were parsed and compared), for 17 ms instead of 2,043 ms. A recognised answer is not
+  checked for a block page or a feed link, and a feed with nothing left to send is not compared
+  with the history again until its entries, the config or the history change. A page that did
+  change is checked for a block once, not three times. The same 293 feeds as a running worker,
+  both answers in turns over TLS, static binary: 1.9 s of CPU for a check of all of them before,
+  0.4 s now, and 40.7 MB of memory (RSS) before, 35.9 MB now.
+
 - A feed that was down for some hours is noticed sooner once it is back (`Settings.QuickRecovery`,
   on by default, `false` = as before). YouTube's channel feeds answer 404 or 500 for hours at
   night, as readers report since spring 2026, and the doubling pause kept them waiting long

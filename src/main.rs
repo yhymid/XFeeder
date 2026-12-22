@@ -15,6 +15,7 @@ mod diag;
 mod diagnostics;
 mod ea_news;
 mod epic_news;
+mod essence;
 mod feed;
 mod filter;
 mod free_games;

@@ -655,8 +655,11 @@ pub struct StateStore {
     /// Per feed, the key of the 200 body its snapshot was parsed from
     /// (`feed::body_key`), also kept in the snapshot for the same build
     /// (`load_body_keys`).
-    body_keys: Mutex<std::collections::HashMap<String, [u8; 20]>>,
+    body_keys: Mutex<std::collections::HashMap<String, BodyKey>>,
 }
+
+/// See `feed::body_key`.
+pub type BodyKey = u64;
 
 /// The feed store (snapshots, validators, health) is written at most this
 /// often, as compact JSON. It is rewritten whole, and with one save per
@@ -792,17 +795,23 @@ impl StateStore {
     }
 
     pub fn feed_state(&self, url: &str) -> Value {
+        self.with_feed_state(url, Value::clone)
+    }
+
+    /// Reads the feed's saved state (`Null`: none) without copying it: its
+    /// entries can be hundreds of kilobytes of text.
+    pub fn with_feed_state<R>(&self, url: &str, read: impl Fn(&Value) -> R) -> R {
         let lookup = |map: &Obj| {
             map.get(META_KEY)
                 .and_then(|m| m.get("feedSnapshots"))
                 .and_then(|s| s.get(url))
-                .cloned()
+                .map(|state| state.is_object().then(|| read(state)))
         };
         self.feeds
             .read(lookup)
             .or_else(|| self.delivery.read(lookup))
-            .filter(Value::is_object)
-            .unwrap_or(Value::Null)
+            .flatten()
+            .unwrap_or_else(|| read(&Value::Null))
     }
 
     pub async fn set_feed_state(&self, url: &str, value: Value) -> Result<(), UnsafeState> {
@@ -837,12 +846,13 @@ impl StateStore {
     }
 
     pub fn validator(&self, url: &str) -> Option<(String, String)> {
-        let state = self.feed_state(url);
-        state.is_object().then(|| {
-            (
-                crate::js::to_string_or_empty(&state["etag"]),
-                crate::js::to_string_or_empty(&state["lastModified"]),
-            )
+        self.with_feed_state(url, |state| {
+            state.is_object().then(|| {
+                (
+                    crate::js::to_string_or_empty(&state["etag"]),
+                    crate::js::to_string_or_empty(&state["lastModified"]),
+                )
+            })
         })
     }
 
@@ -871,7 +881,7 @@ impl StateStore {
         let Some(build) = body_key_build() else {
             return;
         };
-        let keys: Vec<(String, [u8; 20])> = self.feeds.read(|map| {
+        let keys: Vec<(String, BodyKey)> = self.feeds.read(|map| {
             map.get(META_KEY)
                 .and_then(|m| m.get("feedSnapshots"))
                 .and_then(Value::as_object)
@@ -879,8 +889,8 @@ impl StateStore {
                 .flatten()
                 .filter(|(_, snapshot)| snapshot["bodyKeyBuild"].as_str() == Some(build.as_str()))
                 .filter_map(|(url, snapshot)| {
-                    let key = hex::decode(snapshot["bodyKey"].as_str()?).ok()?;
-                    Some((url.clone(), <[u8; 20]>::try_from(key).ok()?))
+                    let key = snapshot["bodyKey"].as_str().filter(|k| k.len() == 16)?;
+                    Some((url.clone(), BodyKey::from_str_radix(key, 16).ok()?))
                 })
                 .collect()
         });
@@ -890,13 +900,41 @@ impl StateStore {
             .extend(keys);
     }
 
-    /// Whether the feed's snapshot was parsed from the body with this key.
-    pub fn same_body(&self, url: &str, key: &[u8; 20]) -> bool {
+    /// The key of the body the feed's snapshot was parsed from, when known.
+    pub fn saved_body(&self, url: &str) -> Option<BodyKey> {
         self.body_keys
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(url)
-            == Some(key)
+            .copied()
+    }
+
+    /// The validators of an answer whose body the snapshot was already parsed
+    /// from; its entries stay as they are.
+    pub fn set_validators(
+        &self,
+        url: &str,
+        etag: &str,
+        last_modified: &str,
+    ) -> Result<(), UnsafeState> {
+        let changed = self.feeds.with(|map| {
+            let Some(Value::Object(snapshot)) = snapshots_mut(map).get_mut(url) else {
+                return false;
+            };
+            let mut changed = false;
+            for (name, value) in [("etag", etag), ("lastModified", last_modified)] {
+                if snapshot.get(name).and_then(Value::as_str) != Some(value) {
+                    snapshot.insert(name.into(), json!(value));
+                    changed = true;
+                }
+            }
+            changed
+        })?;
+        if changed && self.persist {
+            self.feeds_dirty
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        Ok(())
     }
 
     /// Store a 200 response snapshot, keeping health metadata.
@@ -909,7 +947,7 @@ impl StateStore {
         etag: &str,
         last_modified: &str,
         items: &[Value],
-        body_key: Option<[u8; 20]>,
+        body_key: Option<BodyKey>,
     ) -> Result<(), UnsafeState> {
         let body_key = body_key.filter(|_| !items.is_empty());
         {
@@ -929,7 +967,7 @@ impl StateStore {
         next.remove("bodyKey");
         next.remove("bodyKeyBuild");
         if let (Some(key), Some(build)) = (body_key, body_key_build()) {
-            next.insert("bodyKey".into(), json!(hex::encode(key)));
+            next.insert("bodyKey".into(), json!(format!("{key:016x}")));
             next.insert("bodyKeyBuild".into(), json!(build));
         }
         let text = serde_json::to_string(items).unwrap_or_else(|_| "[]".into());
@@ -1315,7 +1353,7 @@ mod tests {
         let cache = dir.join("cache.json");
         let store = StateStore::open(&cache, true).unwrap();
         let items = vec![json!({ "title": "a", "link": "https://f/1" })];
-        let key = [7u8; 20];
+        let key = 0x0707_0000_0000_0001;
         store
             .set_feed_snapshot("https://f", "e", "", &items, Some(key))
             .await
@@ -1325,15 +1363,22 @@ mod tests {
             .await
             .unwrap();
         store
-            .set_feed_snapshot("https://h", "", "", &[], Some([9u8; 20]))
+            .set_feed_snapshot("https://h", "", "", &[], Some(9))
             .await
             .unwrap();
-        assert!(store.same_body("https://f", &key));
-        assert!(!store.same_body("https://g", &key));
-        assert!(
-            !store.same_body("https://h", &[9u8; 20]),
-            "no items, no key"
+        assert_eq!(store.saved_body("https://f"), Some(key));
+        assert_eq!(store.saved_body("https://g"), None);
+        assert_eq!(store.saved_body("https://h"), None, "no items, no key");
+        // New validators of the same body: the entries and the key stay.
+        store.set_validators("https://f", "e1", "lm").unwrap();
+        store.set_validators("https://unknown", "e1", "lm").unwrap();
+        assert_eq!(
+            store.validator("https://f"),
+            Some(("e1".into(), "lm".into()))
         );
+        assert_eq!(store.validator("https://unknown"), None);
+        assert_eq!(store.feed_items("https://f"), items);
+        assert_eq!(store.saved_body("https://f"), Some(key));
         store.flush().await.unwrap();
         drop(store);
         // A build without a known commit neither saves nor reads keys.
@@ -1342,10 +1387,10 @@ mod tests {
         };
         // After a restart of the same build the key is trusted again.
         let again = StateStore::open(&cache, true).unwrap();
-        assert!(again.same_body("https://f", &key));
-        assert!(!again.same_body("https://g", &key));
+        assert_eq!(again.saved_body("https://f"), Some(key));
+        assert_eq!(again.saved_body("https://g"), None);
         let record = again.feed_state("https://f");
-        assert_eq!(record["bodyKey"], json!(hex::encode(key)));
+        assert_eq!(record["bodyKey"], json!("0707000000000001"));
         assert_eq!(record["bodyKeyBuild"], json!(build));
         assert!(again.feed_state("https://h").get("bodyKey").is_none());
         // A snapshot without a key drops the old one, in memory and on disk.
@@ -1353,7 +1398,7 @@ mod tests {
             .set_feed_snapshot("https://f", "e2", "", &items, None)
             .await
             .unwrap();
-        assert!(!again.same_body("https://f", &key));
+        assert_eq!(again.saved_body("https://f"), None);
         assert!(again.feed_state("https://f").get("bodyKey").is_none());
         // The keys of another build are not trusted.
         again
@@ -1367,7 +1412,7 @@ mod tests {
         assert!(text.contains(&build));
         std::fs::write(&path, text.replace(&build, "0.0.0+0000000")).unwrap();
         let other = StateStore::open(&cache, true).unwrap();
-        assert!(!other.same_body("https://f", &key));
+        assert_eq!(other.saved_body("https://f"), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -1971,26 +1971,29 @@ fn interstitial() -> &'static Regex {
     )
 }
 
+/// Whether a document (without a byte order mark or leading space) has an
+/// RSS, Atom or RDF root.
+pub(crate) fn starts_as_feed(source: &str) -> bool {
+    static FEED: OnceLock<Regex> = OnceLock::new();
+    re(
+        &FEED,
+        // A prolog may carry comments and a stylesheet (Steam store RSS,
+        // World of Tanks).
+        r"(?is)^(?:<\?xml[^>]*>\s*|<!--.*?-->\s*|<\?xml-stylesheet[^>]*>\s*|<!DOCTYPE[^>]*>\s*)*<(?:rss|feed|rdf:RDF)(?-u:\b)",
+    )
+    .is_match(source)
+}
+
 /// Challenge/error document detection (never scans entry prose).
 pub fn is_blocked_page(body: &str, status: u16, headers: &serde_json::Map<String, Value>) -> bool {
     if status >= 400 {
         return true;
     }
     let source = js::trim(body.trim_start_matches('\u{feff}'));
-    static FEED: OnceLock<Regex> = OnceLock::new();
     static HTML: OnceLock<Regex> = OnceLock::new();
     // A feed document is never a challenge page, even when the headers of a
     // solved request still carry `cf-mitigated: challenge`.
-    if source.starts_with('{')
-        || source.starts_with('[')
-        || re(
-            &FEED,
-            // A prolog may carry comments and a stylesheet (Steam store RSS,
-            // World of Tanks).
-            r"(?is)^(?:<\?xml[^>]*>\s*|<!--.*?-->\s*|<\?xml-stylesheet[^>]*>\s*|<!DOCTYPE[^>]*>\s*)*<(?:rss|feed|rdf:RDF)(?-u:\b)",
-        )
-        .is_match(source)
-    {
+    if source.starts_with('{') || source.starts_with('[') || starts_as_feed(source) {
         return false;
     }
     if headers.iter().any(|(k, v)| {

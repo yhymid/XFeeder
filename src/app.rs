@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -171,6 +171,31 @@ pub struct App {
     /// (channel, source, identity, target) are left out of that run's usual
     /// delivery.
     dry_digested: Mutex<std::collections::HashSet<String>>,
+    /// Feeds with nothing left to send (`feed_key`).
+    settled: Mutex<HashMap<String, Settled>>,
+    /// Writes of the delivery history so far (`persist`).
+    history_writes: AtomicU64,
+}
+
+/// A feed whose entries are all in the history of every destination. While
+/// it answers with the same body, and neither the config nor the history
+/// changes, its entries are not read and compared again.
+#[derive(Clone)]
+struct Settled {
+    body: crate::state::BodyKey,
+    config: [u8; 20],
+    bucket: String,
+    /// `AdaptivePolling`: the entries' dates.
+    dates: Vec<i64>,
+}
+
+/// What came of one feed's entries.
+struct Processed {
+    /// A delivery failed: the channel backs off.
+    failed: bool,
+    /// Nothing was waiting to be sent and the history stayed as it was, so
+    /// the same entries would come to nothing again.
+    settled: bool,
 }
 
 /// An entry a digest lists: its feed's history source, its identity and the
@@ -255,6 +280,8 @@ impl App {
             feed_due: Mutex::new(HashMap::new()),
             digest_due: Mutex::new(std::collections::HashSet::new()),
             dry_digested: Mutex::new(std::collections::HashSet::new()),
+            settled: Mutex::new(HashMap::new()),
+            history_writes: AtomicU64::new(0),
         });
         let current = app.config();
         app.apply(&current, false);
@@ -330,6 +357,7 @@ impl App {
                     return false;
                 }
                 self.apply(&next, quiet);
+                self.settled.lock().expect("lock").clear();
                 expert(
                     "config.loaded",
                     json!({ "channelCount": next.channels.len() }),
@@ -410,6 +438,7 @@ impl App {
                 })
         })?;
         if removed {
+            self.settled.lock().expect("lock").clear();
             self.state.delivery.save().await?;
         }
         Ok(removed)
@@ -981,6 +1010,7 @@ impl App {
         if self.dry_run {
             return Ok(());
         }
+        self.history_writes.fetch_add(1, Ordering::Relaxed);
         let packs = self.state.delivery.packs();
         self.state.delivery.with(|root| {
             let channel = root
@@ -1024,7 +1054,8 @@ impl App {
         targets: &Targets,
         discord: bool,
         collect: Option<&mut Gathered>,
-    ) -> Result<bool, Stop> {
+    ) -> Result<Processed, Stop> {
+        let history_writes = self.history_writes.load(Ordering::Relaxed);
         let kinds = targets.list();
         let label = channel.label();
         let bucket_key = self.bucket_key(channel);
@@ -1155,7 +1186,10 @@ impl App {
             json!({ "channel": label, "url": source, "fetched": kept, "pending": pending.len() }),
         );
         if pending.is_empty() {
-            return Ok(false);
+            return Ok(Processed {
+                failed: false,
+                settled: self.history_writes.load(Ordering::Relaxed) == history_writes,
+            });
         }
         if let Some(gathered) = collect {
             gathered.keep.insert(source.to_string(), keep.clone());
@@ -1170,7 +1204,10 @@ impl App {
                         entry: entry.clone(),
                     }),
             );
-            return Ok(false);
+            return Ok(Processed {
+                failed: false,
+                settled: false,
+            });
         }
         let selected: Vec<&(String, Value)> =
             pending.into_iter().take(channel.request_send).collect();
@@ -1305,7 +1342,10 @@ impl App {
             "channel.feed.delivery_summary",
             json!({ "channel": label, "url": source, "completed": completed, "selected": selected.len(), "partial": partial, "dryRun": self.dry_run }),
         );
-        Ok(failed)
+        Ok(Processed {
+            failed,
+            settled: false,
+        })
     }
 
     /// `QuietHours.Digest`: one message (more when long) listing `digested`
@@ -1536,6 +1576,7 @@ impl App {
                                 None,
                             )
                             .await?
+                            .failed
                         {
                             failure.get_or_insert_with(|| "Discord delivery failed".into());
                         }
@@ -1581,6 +1622,7 @@ impl App {
                 return Err(Stop::Cancelled);
             }
             let due_key = format!("{}|{url}", channel.cache_key);
+            let feed_key = format!("{}|{url}", channel.index);
             if channel.adaptive.is_some() {
                 let due = self.feed_due.lock().expect("lock").get(&due_key).copied();
                 if let Some(due) = due.filter(|d| *d > now_ms()) {
@@ -1596,11 +1638,31 @@ impl App {
                 "channel.feed.begin",
                 json!({ "channel": label, "url": url }),
             );
-            let outcome = pipeline.fetch(url).await?;
+            // Diagnostics look at every entry at every check.
+            let known = self
+                .settled
+                .lock()
+                .expect("lock")
+                .get(&feed_key)
+                .filter(|s| {
+                    !digest
+                        && !crate::diagnostics::enabled()
+                        && s.config == config.fingerprint
+                        && s.bucket == bucket_key
+                })
+                .cloned();
+            let outcome = pipeline.fetch(url, known.as_ref().map(|s| s.body)).await?;
             if let Some(adaptive) = &channel.adaptive {
                 let fetched_at = now_ms();
                 let (interval, reason) = if outcome.failure.is_some() {
                     (max_ms, "failed")
+                } else if let Some(known) = known.as_ref().filter(|_| outcome.settled) {
+                    crate::adaptive::interval_from(
+                        &known.dates,
+                        fetched_at as i64,
+                        max_ms,
+                        adaptive,
+                    )
                 } else {
                     crate::adaptive::interval_ms(
                         &outcome.items,
@@ -1621,13 +1683,20 @@ impl App {
             // not hold back the channel's other feeds (channels12: 232 feeds
             // waited 2–8× their interval for one broken one). Only failed
             // deliveries back off the whole channel.
-            read |= outcome.failure.is_none() && !outcome.items.is_empty();
+            read |= outcome.failure.is_none() && (outcome.settled || !outcome.items.is_empty());
             unread |= outcome.failure.is_some();
             if let Some(error) = outcome.failure {
                 expert(
                     "channel.feed.failed",
                     json!({ "channel": label, "url": url, "error": { "message": error } }),
                 );
+            }
+            if outcome.settled {
+                expert(
+                    "channel.feed.settled",
+                    json!({ "channel": label, "url": url }),
+                );
+                continue;
             }
             if outcome.items.is_empty() {
                 expert(
@@ -1660,7 +1729,11 @@ impl App {
                 gathered.push((source.to_string(), outcome.items));
                 continue;
             }
-            if self
+            let dates = match channel.adaptive {
+                Some(_) => crate::adaptive::dates(&outcome.items),
+                None => Vec::new(),
+            };
+            let done = self
                 .process(
                     channel,
                     &mut self.source_history(&bucket_key, source)?,
@@ -1670,10 +1743,23 @@ impl App {
                     false,
                     None,
                 )
-                .await?
-            {
+                .await?;
+            if done.failed {
                 failure.get_or_insert_with(|| "Delivery failed".into());
             }
+            let mut settled = self.settled.lock().expect("lock");
+            match outcome.body.filter(|_| done.settled) {
+                Some(body) => settled.insert(
+                    feed_key,
+                    Settled {
+                        body,
+                        config: config.fingerprint,
+                        bucket: bucket_key.clone(),
+                        dates,
+                    },
+                ),
+                None => settled.remove(&feed_key),
+            };
         }
         if digest && unread && !read {
             // No feed could be read (the network was down when the window
@@ -1705,6 +1791,7 @@ impl App {
                         None,
                     )
                     .await?
+                    .failed
                 {
                     failure.get_or_insert_with(|| "Delivery failed".into());
                 }
@@ -2938,6 +3025,117 @@ mod tests {
                 assert_eq!(posts.lock().unwrap().len(), total, "retry {retry}");
                 assert_eq!(result.failure.is_some(), failed, "retry {retry}");
             }
+            drop(app);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn a_feed_with_nothing_to_send_is_not_compared_again() {
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        for skip in [true, false] {
+            let dir = std::env::temp_dir().join(format!(
+                "xfeeder-test-settled-{skip}-{}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            // Built anew for every answer, like most feeds.
+            let feed = |built: u32, items: &[(&str, &str)]| {
+                rss(items).replace(
+                    "<channel>",
+                    &format!("<channel><lastBuildDate>{built}</lastBuildDate>"),
+                )
+            };
+            let old = ("a1", "Thu, 17 Dec 2026 10:00:00 GMT");
+            let feeds = Arc::new(Mutex::new(vec![feed(1, &[old])]));
+            let posts = Arc::new(Mutex::new(Vec::new()));
+            let site = runtime.block_on(digest_site(feeds.clone(), posts.clone()));
+            let (config, cache) = (dir.join("config.json"), dir.join("cache.json"));
+            let raw = json!({
+                "Settings": { "SkipUnchangedBody": skip },
+                "ChannelDefaults": { "AdaptivePolling": { "MinMinutes": 1 } },
+                "channels": [{
+                    "Webhook": format!("{site}/api/webhooks/9/settled-{skip}"),
+                    "RSS": [format!("{site}/feed/0")],
+                }],
+            });
+            std::fs::write(&config, raw.to_string()).unwrap();
+            let app = App::new(&config, &cache, false, false).unwrap();
+            let channel = app.config().channels[0].clone();
+            let bucket = app.bucket_key(&channel);
+            let check = |n: u32, items: &[(&str, &str)]| {
+                feeds.lock().unwrap()[0] = feed(n, items);
+                app.feed_due.lock().unwrap().clear();
+                let result = runtime.block_on(app.run_channel(&channel)).unwrap();
+                let minutes = |due: u64| (due.saturating_sub(now_ms()) + 30_000) / 60_000;
+                let settled = app.settled.lock().unwrap().len();
+                (
+                    posts.lock().unwrap().len(),
+                    settled,
+                    result.next_due_ms.map(minutes),
+                )
+            };
+            let done = usize::from(skip);
+            // The first check records the feed; the second finds nothing to
+            // do, and the third does not look at the entries at all.
+            assert_eq!((check(1, &[old]).0, check(2, &[old]).0), (0, 0));
+            assert_eq!(app.settled.lock().unwrap().len(), done);
+            // Behind the worker's back: only a check that compares sees it.
+            let wipe = || {
+                app.state
+                    .delivery
+                    .with(|root| {
+                        root[&bucket] =
+                            json!({ format!("{site}/feed/0::webhook"): ["https://x/1"] });
+                    })
+                    .unwrap();
+            };
+            wipe();
+            let (sent, settled, due) = check(3, &[old]);
+            assert_eq!((sent, settled), (usize::from(!skip), done), "skip {skip}");
+            assert_eq!(due, Some(30), "still scheduled by its dates");
+            // The dashboard's "forget" takes effect at the next check.
+            let id = "https://site.example/a1";
+            let source = format!("{site}/feed/0::webhook");
+            let before = posts.lock().unwrap().len();
+            runtime
+                .block_on(
+                    app.persist(
+                        &bucket,
+                        json!({ source.clone(): ["https://x/1", id] })
+                            .as_object()
+                            .unwrap(),
+                    ),
+                )
+                .unwrap();
+            assert!(
+                runtime
+                    .block_on(app.forget_entry(&bucket, &source, id))
+                    .unwrap()
+            );
+            assert_eq!(app.settled.lock().unwrap().len(), 0);
+            assert_eq!(check(4, &[old]).0, before + 1);
+            // News is news, whatever was settled.
+            check(5, &[old]);
+            assert_eq!(app.settled.lock().unwrap().len(), done);
+            let new = ("a2", "Fri, 18 Dec 2026 10:00:00 GMT");
+            assert_eq!(check(6, &[new, old]).0, before + 2);
+            check(7, &[new, old]);
+            assert_eq!(check(8, &[new, old]), (before + 2, done, Some(30)));
+            // Another config: compared again.
+            let mut changed = raw.clone();
+            changed["channels"][0]["RequestSend"] = json!(3);
+            std::fs::write(&config, changed.to_string()).unwrap();
+            assert!(app.refresh(true));
+            assert_eq!(app.settled.lock().unwrap().len(), 0);
             drop(app);
             let _ = std::fs::remove_dir_all(&dir);
         }

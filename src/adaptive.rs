@@ -88,16 +88,34 @@ pub fn interval_ms(
     max_ms: u64,
     adaptive: &Adaptive,
 ) -> (u64, &'static str) {
-    let min_ms = adaptive.min_ms.min(max_ms);
-    let mut dates: Vec<i64> = items
+    interval_from(&dates(items), fetched_at_ms, max_ms, adaptive)
+}
+
+/// The dates of the entries, for `interval_from`.
+pub fn dates(items: &[Value]) -> Vec<i64> {
+    items
         .iter()
         .filter_map(|item| {
             let text = js::get(item, "isoDate").as_str()?;
-            let ms = crate::text::parse_date_str(text)?.timestamp_millis();
-            // Filled in by the parser (no date in the feed), or in the future.
-            let filled = (fetched_at_ms - ms).abs() < 5_000;
-            (!filled && ms <= fetched_at_ms + 3_600_000).then_some(ms)
+            Some(crate::text::parse_date_str(text)?.timestamp_millis())
         })
+        .collect()
+}
+
+/// `interval_ms`, from the dates alone.
+pub fn interval_from(
+    dates: &[i64],
+    fetched_at_ms: i64,
+    max_ms: u64,
+    adaptive: &Adaptive,
+) -> (u64, &'static str) {
+    let min_ms = adaptive.min_ms.min(max_ms);
+    // Filled in by the parser (no date in the feed), or in the future.
+    let filled = |ms: i64| (fetched_at_ms - ms).abs() < 5_000;
+    let mut dates: Vec<i64> = dates
+        .iter()
+        .copied()
+        .filter(|&ms| !filled(ms) && ms <= fetched_at_ms + 3_600_000)
         .collect();
     dates.sort_unstable_by(|a, b| b.cmp(a));
     dates.dedup();

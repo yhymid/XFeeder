@@ -15,7 +15,7 @@ use crate::diag::{expert, sanitize_url};
 use crate::http::{self, HttpError};
 use crate::parsers::{self, Body};
 use crate::scrapling::{self, ScraplingConfig, Signals};
-use crate::state::{StateStore, UnsafeState};
+use crate::state::{BodyKey, StateStore, UnsafeState};
 
 #[derive(Debug)]
 pub enum Stop {
@@ -31,12 +31,18 @@ impl From<UnsafeState> for Stop {
 
 /// Items plus an optional failure that marks the channel run as failed
 /// (backoff) without stopping other feeds of the channel.
+#[derive(Default)]
 pub struct Outcome {
     pub items: Vec<Value>,
     pub failure: Option<String>,
     /// Feed URL discovered on the configured web page, if one was used.
     /// Delivery history is kept under this URL.
     pub source: Option<String>,
+    /// The body the items were read from, now or at an earlier check (only
+    /// with `SkipUnchangedBody`).
+    pub body: Option<BodyKey>,
+    /// It is the body the caller is done with: `items` was not read.
+    pub settled: bool,
 }
 
 #[derive(Debug, Default)]
@@ -46,24 +52,43 @@ struct Download {
     headers: Map<String, Value>,
     data: String,
     not_modified: bool,
+    /// `data` passed the block-page check (with these headers): it is not
+    /// asked again, which for a web page means parsing it again.
+    checked: bool,
     /// `body_key` of `data`, once computed (only with `SkipUnchangedBody`).
-    body_key: Option<[u8; 20]>,
+    body_key: Option<BodyKey>,
+    /// The feed's saved entries were parsed from this body (`body_key`).
+    unchanged: bool,
     scrapling: bool,
     reason: Option<&'static str>,
     error: Option<String>,
 }
 
-/// Key of a downloaded body. The same key means the same parse result: the
-/// same feed, the same bytes and the same config (filters and parser options
-/// live there), read by the same build (`StateStore::load_body_keys`).
-fn body_key(config: &Config, url: &str, body: &str) -> [u8; 20] {
-    use sha1::{Digest, Sha1};
-    let mut hash = Sha1::new();
-    hash.update(config.fingerprint);
-    hash.update(url.as_bytes());
-    hash.update([0]);
-    hash.update(body.as_bytes());
-    hash.finalize().into()
+impl Download {
+    /// Whether the answer is a challenge or error page instead of content.
+    fn blocked_page(&self) -> bool {
+        self.ok
+            && !self.not_modified
+            && !self.checked
+            && parsers::is_blocked_page(&self.data, self.status.unwrap_or(200), &self.headers)
+    }
+}
+
+/// Key of a downloaded body. The same key means the same entries: the same
+/// feed, the same bytes where entries come from (`essence`) and the same
+/// config (filters and parser options live there), read by the same build
+/// (`StateStore::load_body_keys`).
+fn body_key(config: &Config, url: &str, body: &str) -> BodyKey {
+    use std::hash::{DefaultHasher, Hasher};
+    let mut hash = DefaultHasher::new();
+    hash.write(&config.fingerprint);
+    hash.write(url.as_bytes());
+    hash.write_u8(0);
+    crate::essence::parts(url, body, &mut |part| {
+        hash.write(part.as_bytes());
+        hash.write_u8(0xff);
+    });
+    hash.finish()
 }
 
 fn accept_auto() -> String {
@@ -88,9 +113,21 @@ struct Ctx<'a> {
     config: &'a Config,
     base: &'a Path,
     cancel: &'a CancellationToken,
+    /// The configured feed and the store with its saved entries, when a body
+    /// they were parsed from need not be read again (`SkipUnchangedBody`).
+    known: Option<(&'a StateStore, &'a str)>,
 }
 
 impl Ctx<'_> {
+    /// The key of `body`, and whether the saved entries come from it.
+    fn recognise(&self, body: &str) -> (Option<BodyKey>, bool) {
+        let Some((state, url)) = self.known else {
+            return (None, false);
+        };
+        let key = body_key(self.config, url, body);
+        (Some(key), state.saved_body(url) == Some(key))
+    }
+
     fn scrapling(&self) -> (ScraplingConfig<'_>, Option<&'static scrapling::Runtime>) {
         let cfg = ScraplingConfig::new(&self.config.root);
         let runtime = if cfg.enabled() {
@@ -107,10 +144,16 @@ impl Ctx<'_> {
         status: Option<u16>,
         headers: &Map<String, Value>,
         body: &str,
+        blocked_page: bool,
+        unchanged: bool,
     ) -> Option<Signals> {
         let (cfg, runtime) = self.scrapling();
         runtime?;
         if cfg.url_config(url).get("enabled") == Some(&Value::Bool(false)) {
+            return None;
+        }
+        // Entries were read from this very page before.
+        if unchanged && !cfg.should_use(url, status) {
             return None;
         }
         let anti = cfg.antibot(url);
@@ -127,7 +170,7 @@ impl Ctx<'_> {
         // answers 401/403/429/503, or a page the checks below recognise.
         let plain_error = status.is_some_and(|s| s >= 400 && !matches!(s, 401 | 403 | 429 | 503));
         if !plain_error {
-            signals.blocked |= parsers::is_blocked_page(body, status.unwrap_or(200), headers);
+            signals.blocked |= blocked_page;
         }
         if cfg.should_use(url, status)
             || ((cfg.auto_fallback() || cfg.url_fallback(url)) && anti.enabled && signals.blocked)
@@ -248,6 +291,7 @@ impl Ctx<'_> {
                         status: fetched.status,
                         headers: fetched.headers,
                         data: fetched.html,
+                        checked: true,
                         scrapling: true,
                         ..Default::default()
                     });
@@ -299,14 +343,13 @@ impl Ctx<'_> {
         let forced = solver.as_ref().is_some_and(|s| s.forced(url));
         if !forced {
             let dl = self.download_direct(url, validator, allow_browser).await?;
-            let challenge = matches!(dl.reason, Some("ANTIBOT_CHALLENGE_UNRESOLVED"))
-                || (dl.ok
-                    && !dl.not_modified
-                    && parsers::is_blocked_page(&dl.data, dl.status.unwrap_or(200), &dl.headers));
-            let retry = !dl.ok || challenge;
-            match &solver {
-                Some(s) if retry && allow_browser && s.retry(dl.status, challenge) => {}
-                _ => return Ok(dl),
+            let Some(solver) = solver.as_ref().filter(|_| allow_browser) else {
+                return Ok(dl);
+            };
+            let challenge =
+                matches!(dl.reason, Some("ANTIBOT_CHALLENGE_UNRESOLVED")) || dl.blocked_page();
+            if (dl.ok && !challenge) || !solver.retry(dl.status, challenge) {
+                return Ok(dl);
             }
         }
         let Some(solver) = solver else {
@@ -344,6 +387,7 @@ impl Ctx<'_> {
                     status: Some(solved.status),
                     headers: solved.headers,
                     data: solved.body,
+                    checked: true,
                     ..Default::default()
                 })
             }
@@ -441,6 +485,7 @@ impl Ctx<'_> {
                 status: Some(response.status),
                 headers: response.headers,
                 data: response.body,
+                checked: true,
                 ..Default::default()
             }
         }))
@@ -691,12 +736,17 @@ impl Ctx<'_> {
                         ..Default::default()
                     });
                 }
+                let (body_key, unchanged) = self.recognise(&response.body);
+                let blocked_page = !unchanged
+                    && parsers::is_blocked_page(&response.body, response.status, &response.headers);
                 if allow
                     && let Some(signals) = self.evaluate(
                         url,
                         Some(response.status),
                         &response.headers,
                         &response.body,
+                        blocked_page,
+                        unchanged,
                     )
                 {
                     expert(
@@ -716,7 +766,7 @@ impl Ctx<'_> {
                         });
                     }
                 }
-                if parsers::is_blocked_page(&response.body, response.status, &response.headers) {
+                if blocked_page {
                     return Ok(Download {
                         status: Some(response.status),
                         reason: Some("ANTIBOT_CHALLENGE_UNRESOLVED"),
@@ -728,6 +778,9 @@ impl Ctx<'_> {
                     status: Some(response.status),
                     headers: response.headers,
                     data: response.body,
+                    checked: true,
+                    body_key,
+                    unchanged,
                     ..Default::default()
                 })
             }
@@ -750,6 +803,12 @@ impl Ctx<'_> {
                         Some(response.status),
                         &response.headers,
                         &response.body,
+                        parsers::is_blocked_page(
+                            &response.body,
+                            response.status,
+                            &response.headers,
+                        ),
+                        false,
                     )
                 {
                     let fallback = self.with_scrapling(url, Some(&signals)).await?;
@@ -897,7 +956,7 @@ impl Circuit {
     }
 
     async fn succeeded(state: &StateStore, url: &str, quick: bool) -> Result<(), UnsafeState> {
-        let health = health_of(&state.feed_state(url));
+        let health = state.with_feed_state(url, health_of);
         if health.consecutive_failures == 0
             && health.browser_failures == 0
             && health.next_retry_at == 0
@@ -945,7 +1004,7 @@ impl Circuit {
         for other in &paused {
             let health = Health {
                 next_retry_at: 0,
-                ..health_of(&state.feed_state(other))
+                ..state.with_feed_state(other, health_of)
             };
             Self::store(state, other, health).await?;
         }
@@ -966,7 +1025,7 @@ impl Circuit {
     /// Fetched again from the next check on: a disabled feed is enabled, a
     /// paused one retried. `false` when it was neither.
     pub async fn enable(state: &StateStore, url: &str) -> Result<bool, UnsafeState> {
-        let health = health_of(&state.feed_state(url));
+        let health = state.with_feed_state(url, health_of);
         if health.disabled_at == 0 && health.next_retry_at == 0 {
             return Ok(false);
         }
@@ -989,7 +1048,7 @@ impl Circuit {
         scrapling: bool,
         root: &Value,
     ) -> Result<(), UnsafeState> {
-        let health = health_of(&state.feed_state(url));
+        let health = state.with_feed_state(url, health_of);
         let at = now_ms();
         let disable_after = disable_after(root);
         let streak = (health.consecutive_failures + 1).min(1000);
@@ -1082,8 +1141,10 @@ fn header(headers: &Map<String, Value>, name: &str) -> String {
 }
 
 impl Pipeline<'_> {
-    pub async fn fetch(&self, url: &str) -> Result<Outcome, Stop> {
-        let health = health_of(&self.state.feed_state(url));
+    /// `settled`: the body whose entries the caller is done with; when the
+    /// feed still answers with it, its saved entries are not even read.
+    pub async fn fetch(&self, url: &str, settled: Option<BodyKey>) -> Result<Outcome, Stop> {
+        let health = self.state.with_feed_state(url, health_of);
         let at = now_ms();
         let disable_after = disable_after(&self.config.root);
         // Without the setting a disabled mark is ignored (the old behaviour);
@@ -1094,9 +1155,7 @@ impl Pipeline<'_> {
                 json!({ "url": url, "status": "Disabled", "disabledAt": health.disabled_at }),
             );
             return Ok(Outcome {
-                items: Vec::new(),
-                failure: None,
-                source: None,
+                ..Default::default()
             });
         }
         let probe = health.consecutive_failures >= FAILURE_THRESHOLD;
@@ -1109,8 +1168,7 @@ impl Pipeline<'_> {
                 );
                 return Ok(Outcome {
                     items: Vec::new(),
-                    failure: None,
-                    source: None,
+                    ..Default::default()
                 });
             }
             if probe {
@@ -1119,7 +1177,9 @@ impl Pipeline<'_> {
         }
         let allow_scrapling = health.scrapling_cooldown_until <= at;
         let mut discovered = None;
-        let result = self.fetch_core(url, allow_scrapling, &mut discovered).await;
+        let result = self
+            .fetch_core(url, allow_scrapling, settled, &mut discovered)
+            .await;
         if probe {
             self.circuit.probes.lock().expect("lock").remove(url);
         }
@@ -1158,8 +1218,9 @@ impl Pipeline<'_> {
     }
 
     /// `Settings.SkipUnchangedBody` (on unless `false`): a 200 whose body is
-    /// the one the saved snapshot was parsed from replays that snapshot like
-    /// a 304 instead of parsing again. Not in dry runs (no snapshots) and not
+    /// the one the saved snapshot was parsed from, but for what no entry is
+    /// made of (`essence`), replays that snapshot like a 304 instead of
+    /// parsing again. Not in dry runs (no snapshots) and not
     /// for the free-game APIs, whose entries also depend on the time (an
     /// upcoming Epic offer becomes a current one with the same answer).
     fn skip_unchanged(&self, url: &str) -> bool {
@@ -1176,6 +1237,7 @@ impl Pipeline<'_> {
         &self,
         url: &str,
         allow_scrapling: bool,
+        settled: Option<BodyKey>,
         discovered: &mut Option<String>,
     ) -> Result<(Outcome, Option<(String, bool)>), Stop> {
         if crate::steam_pics::is_url(url) {
@@ -1198,7 +1260,7 @@ impl Pipeline<'_> {
                 Outcome {
                     items: got.items,
                     failure: got.failure,
-                    source: None,
+                    ..Default::default()
                 },
                 report,
             ));
@@ -1217,7 +1279,7 @@ impl Pipeline<'_> {
                 Outcome {
                     items: got.items,
                     failure: got.failure,
-                    source: None,
+                    ..Default::default()
                 },
                 report,
             ));
@@ -1232,7 +1294,7 @@ impl Pipeline<'_> {
                     Outcome {
                         items: Vec::new(),
                         failure: Some(problem),
-                        source: None,
+                        ..Default::default()
                     },
                     Some(("RSSHUB_NOT_SET".to_string(), false)),
                 ));
@@ -1259,17 +1321,21 @@ impl Pipeline<'_> {
             "feed.begin",
             json!({ "url": url, "hasEtag": validator.as_ref().is_some_and(|v| !v.0.is_empty()), "hasLastModified": validator.as_ref().is_some_and(|v| !v.1.is_empty()) }),
         );
+        let known = self.skip_unchanged(url).then_some((self.state, url));
         let ctx = Ctx {
             config: self.config,
             base: self.base,
             cancel: self.cancel,
+            known,
         };
         let mut dl = ctx
             .download(&fetch_url, validator.as_ref(), allow_scrapling)
             .await?;
         // A web page instead of a feed: follow the feed it advertises.
+        let mut unread_feed = false;
         if dl.ok
             && !dl.not_modified
+            && !dl.unchanged
             && !looks_like_feed(&dl.data)
             && let Some(found) = parsers::discover_feed(&fetch_url, &dl.data)
                 .or_else(|| crate::youtube::feed_in_page(&fetch_url, &dl.data))
@@ -1292,6 +1358,10 @@ impl Pipeline<'_> {
                     ..next
                 };
                 *discovered = Some(found);
+            } else {
+                // Tried again at every check, so the page's own entries are
+                // saved without the key that would skip it.
+                unread_feed = true;
             }
         }
         expert(
@@ -1304,10 +1374,7 @@ impl Pipeline<'_> {
                 "sentValidator": validator.is_some(),
             }),
         );
-        let blocked = dl.ok
-            && !dl.not_modified
-            && parsers::is_blocked_page(&dl.data, dl.status.unwrap_or(200), &dl.headers);
-        if blocked
+        if dl.blocked_page()
             || matches!(
                 dl.reason,
                 Some("ANTIBOT_CHALLENGE_UNRESOLVED" | "SCRAPLING_BLOCKED")
@@ -1331,46 +1398,64 @@ impl Pipeline<'_> {
                 Outcome {
                     items: Vec::new(),
                     failure: Some("Challenge/error page rejected".into()),
-                    source: None,
+                    ..Default::default()
                 },
                 Some((reason, dl.scrapling)),
             ));
         }
         if dl.ok && dl.not_modified {
-            let items = self.state.feed_items(url);
+            let body = known.and_then(|_| self.state.saved_body(url));
+            let settled = body.is_some() && body == settled;
+            let items = if settled {
+                Vec::new()
+            } else {
+                self.state.feed_items(url)
+            };
             expert(
                 "feed.not_modified",
-                json!({ "url": url, "replayedItems": items.len(), "durationMs": started.elapsed().as_millis() as u64 }),
+                json!({ "url": url, "replayedItems": items.len(), "settled": settled, "durationMs": started.elapsed().as_millis() as u64 }),
             );
             return Ok((
                 Outcome {
                     items,
-                    failure: None,
-                    source: None,
+                    body,
+                    settled,
+                    ..Default::default()
                 },
                 None,
             ));
         }
-        if dl.ok && self.skip_unchanged(url) {
-            let key = body_key(self.config, url, &dl.data);
-            dl.body_key = Some(key);
-            let items = if self.state.same_body(url, &key) {
-                self.state.feed_items(url)
-            } else {
+        if dl.ok && !unread_feed && dl.body_key.is_none() {
+            (dl.body_key, dl.unchanged) = ctx.recognise(&dl.data);
+        } else if unread_feed {
+            dl.body_key = None;
+        }
+        if dl.ok && dl.unchanged {
+            let settled = settled.is_some() && dl.body_key == settled;
+            let items = if settled {
                 Vec::new()
+            } else {
+                self.state.feed_items(url)
             };
-            if !items.is_empty() {
+            if settled || !items.is_empty() {
                 expert(
                     "feed.unchanged_body",
-                    json!({ "url": url, "replayedItems": items.len(), "bodyBytes": dl.data.len(), "durationMs": started.elapsed().as_millis() as u64 }),
+                    json!({ "url": url, "replayedItems": items.len(), "settled": settled, "bodyBytes": dl.data.len(), "durationMs": started.elapsed().as_millis() as u64 }),
                 );
-                // Keeps the validators of this answer.
-                self.save(url, &dl, &items).await?;
+                if self.cancel.is_cancelled() {
+                    return Err(Stop::Cancelled);
+                }
+                self.state.set_validators(
+                    url,
+                    &header(&dl.headers, "etag"),
+                    &header(&dl.headers, "last-modified"),
+                )?;
                 return Ok((
                     Outcome {
                         items,
-                        failure: None,
-                        source: None,
+                        body: dl.body_key,
+                        settled,
+                        ..Default::default()
                     },
                     None,
                 ));
@@ -1386,8 +1471,7 @@ impl Pipeline<'_> {
             return Ok((
                 Outcome {
                     items: Vec::new(),
-                    failure: None,
-                    source: None,
+                    ..Default::default()
                 },
                 Some((dl.reason.unwrap_or_default().to_string(), false)),
             ));
@@ -1411,7 +1495,7 @@ impl Pipeline<'_> {
                 Outcome {
                     items,
                     failure: Some(message),
-                    source: None,
+                    ..Default::default()
                 },
                 Some((reason.to_string(), dl.scrapling)),
             ));
@@ -1440,8 +1524,8 @@ impl Pipeline<'_> {
                 return Ok((
                     Outcome {
                         items,
-                        failure: None,
-                        source: None,
+                        body: dl.body_key,
+                        ..Default::default()
                     },
                     None,
                 ));
@@ -1468,8 +1552,8 @@ impl Pipeline<'_> {
                 return Ok((
                     Outcome {
                         items,
-                        failure: None,
-                        source: None,
+                        body: dl.body_key,
+                        ..Default::default()
                     },
                     None,
                 ));
@@ -1628,8 +1712,8 @@ impl Pipeline<'_> {
                 return Ok((
                     Outcome {
                         items,
-                        failure: None,
-                        source: None,
+                        body: dl.body_key,
+                        ..Default::default()
                     },
                     None,
                 ));
@@ -1653,8 +1737,8 @@ impl Pipeline<'_> {
             return Ok((
                 Outcome {
                     items,
-                    failure: None,
-                    source: None,
+                    body: dl.body_key,
+                    ..Default::default()
                 },
                 None,
             ));
@@ -1680,9 +1764,7 @@ impl Pipeline<'_> {
         );
         Ok((
             Outcome {
-                items: Vec::new(),
-                failure: None,
-                source: None,
+                ..Default::default()
             },
             None,
         ))
@@ -1783,7 +1865,10 @@ mod tests {
                 .collect()
         };
         let mut found = None;
-        let (first, _) = pipeline.fetch_core(&url, false, &mut found).await.unwrap();
+        let (first, _) = pipeline
+            .fetch_core(&url, false, None, &mut found)
+            .await
+            .unwrap();
         assert_eq!(titles(&first.items), ["One"]);
         // Mark the snapshot: a replay returns the mark, a parse does not.
         // Saved with the body's key, as `save` does; a snapshot saved
@@ -1794,24 +1879,77 @@ mod tests {
             .set_feed_snapshot(&url, "", "", &marked, None)
             .await
             .unwrap();
-        assert!(!state.same_body(&url, &body_key(&config, &url, ONE)));
+        assert_ne!(state.saved_body(&url), Some(body_key(&config, &url, ONE)));
         state
             .set_feed_snapshot(&url, "", "", &marked, Some(body_key(&config, &url, ONE)))
             .await
             .unwrap();
-        let (second, _) = pipeline.fetch_core(&url, false, &mut found).await.unwrap();
+        let (second, _) = pipeline
+            .fetch_core(&url, false, None, &mut found)
+            .await
+            .unwrap();
         assert_eq!(titles(&second.items), ["From the snapshot"]);
         // `"SkipUnchangedBody": false` parses the same body again.
         let parsing = Pipeline {
             config: &off,
             ..pipeline
         };
-        let (third, _) = parsing.fetch_core(&url, false, &mut found).await.unwrap();
+        let (third, _) = parsing
+            .fetch_core(&url, false, None, &mut found)
+            .await
+            .unwrap();
         assert_eq!(titles(&third.items), ["One"]);
         // A changed body is parsed.
-        let (fourth, _) = pipeline.fetch_core(&url, false, &mut found).await.unwrap();
+        let (fourth, _) = pipeline
+            .fetch_core(&url, false, None, &mut found)
+            .await
+            .unwrap();
         assert_eq!(titles(&fourth.items), ["Two"]);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_page_with_the_same_cards_is_not_read_again() {
+        const PAGE: &str = r#"<!doctype html><html><head><title>News</title></head><body><ul>
+            <li class="post"><a href="/notes/1"><h2>First</h2></a></li></ul></body></html>"#;
+        // This one names a feed, which cannot be read (not a public address).
+        const NAMES_A_FEED: &str = r#"<!doctype html><html><head><title>News</title>
+            <link rel="alternate" type="application/rss+xml" href="/rss.xml"></head><body><ul>
+            <li class="post"><a href="/notes/1"><h2>First</h2></a></li></ul></body></html>"#;
+        for (page, kept) in [(PAGE, true), (NAMES_A_FEED, false)] {
+            let url = serve(vec![page; 3]).await;
+            let dir = std::env::temp_dir()
+                .join(format!("xfeeder-same-page-{kept}-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let config = crate::config::from_value(
+                &json!({ "Settings": { "HtmlLists": { url.clone(): { "itemSelector": "li.post" } } } }),
+                &crate::config::Env::new(),
+            )
+            .unwrap();
+            let state = StateStore::open(&dir.join("cache.json"), true).unwrap();
+            let (circuit, cancel) = (Circuit::new(), CancellationToken::new());
+            let pipeline = Pipeline {
+                config: &config,
+                state: &state,
+                circuit: &circuit,
+                base: &dir,
+                cancel: &cancel,
+            };
+            let first = pipeline.fetch(&url, None).await.unwrap();
+            assert_eq!(first.items.len(), 1);
+            assert_eq!(first.body.is_some(), kept);
+            assert_eq!(state.saved_body(&url), first.body);
+            // The same page: its saved entries, or none for a caller that is
+            // done with them.
+            let second = pipeline.fetch(&url, None).await.unwrap();
+            assert_eq!((second.items.len(), second.settled), (1, false));
+            let third = pipeline.fetch(&url, first.body).await.unwrap();
+            assert_eq!(
+                (third.items.len(), third.settled),
+                (usize::from(!kept), kept)
+            );
+            std::fs::remove_dir_all(&dir).ok();
+        }
     }
 
     #[tokio::test]
@@ -1840,7 +1978,10 @@ mod tests {
             cancel: &cancel,
         };
         let mut found = None;
-        let (listed, _) = pipeline.fetch_core(&url, false, &mut found).await.unwrap();
+        let (listed, _) = pipeline
+            .fetch_core(&url, false, None, &mut found)
+            .await
+            .unwrap();
         let items = crate::parsers::finish(&url, listed.items);
         let links: Vec<&str> = items.iter().map(|i| i["link"].as_str().unwrap()).collect();
         let base = url.trim_end_matches("/feed.xml");
@@ -1854,7 +1995,10 @@ mod tests {
             config: &other,
             ..pipeline
         };
-        let (unlisted, _) = plain.fetch_core(&url, false, &mut found).await.unwrap();
+        let (unlisted, _) = plain
+            .fetch_core(&url, false, None, &mut found)
+            .await
+            .unwrap();
         assert!(unlisted.items.is_empty());
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -1904,11 +2048,11 @@ mod tests {
         };
         let mut found = None;
         pipeline
-            .fetch_core(&profiled, false, &mut found)
+            .fetch_core(&profiled, false, None, &mut found)
             .await
             .unwrap();
         pipeline
-            .fetch_core(&plain, false, &mut found)
+            .fetch_core(&plain, false, None, &mut found)
             .await
             .unwrap();
         let seen = seen.lock().unwrap().clone();
@@ -1954,7 +2098,7 @@ mod tests {
             cancel: &cancel,
         };
         let feed = "rsshub://feed.xml";
-        let outcome = pipeline.fetch(feed).await.unwrap();
+        let outcome = pipeline.fetch(feed, None).await.unwrap();
         assert_eq!(outcome.items.len(), 1);
         assert_eq!(outcome.items[0]["title"], "One");
         assert_eq!(state.feed_items(feed).len(), 1, "saved under rsshub://");
@@ -1967,7 +2111,10 @@ mod tests {
             base: &dir,
             cancel: &cancel,
         };
-        let outcome = without.fetch("rsshub://github/trending").await.unwrap();
+        let outcome = without
+            .fetch("rsshub://github/trending", None)
+            .await
+            .unwrap();
         assert!(outcome.failure.unwrap().contains("Settings.RssHub"));
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -2069,7 +2216,7 @@ mod tests {
             base: &dir,
             cancel: &cancel,
         };
-        let outcome = pipeline.fetch(&url).await.unwrap();
+        let outcome = pipeline.fetch(&url, None).await.unwrap();
         assert!(outcome.items.is_empty() && outcome.failure.is_none());
         assert_eq!(health_of(&state.feed_state(&url)).consecutive_failures, 3);
         // Enabled from the dashboard: fetched again, and a success clears
@@ -2104,7 +2251,7 @@ mod tests {
             base: &dir,
             cancel: &cancel,
         };
-        let outcome = plain.fetch(&url).await.unwrap();
+        let outcome = plain.fetch(&url, None).await.unwrap();
         assert_eq!(outcome.items.len(), 1);
         let health = health_of(&state.feed_state(&url));
         assert_eq!((health.disabled_at, health.consecutive_failures), (0, 0));

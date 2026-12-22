@@ -317,6 +317,21 @@ section below as its description.
 
 ### Changed
 
+- A feed that was down for some hours is noticed sooner once it is back (`Settings.QuickRecovery`,
+  on by default, `false` = as before). YouTube's channel feeds answer 404 or 500 for hours at
+  night, as readers report since spring 2026, and the doubling pause kept them waiting long
+  after they were back. The pause is at most a quarter of how long the feed has been failing (30 min at least),
+  and the first feed of a host that is back ends the pauses of those that failed with it. A
+  channel checked every 30 min, one feed, by how long the feed was down:
+
+  ```text
+  down for     fetched after it is back (mean, worst)     tries
+  1–3 h          22 ->  22 min,   59 ->  59 min         5.4 ->  5.4
+  3–6 h          71 ->  36 min,  174 ->  89 min         8.1 ->  8.3
+  6–12 h        157 ->  60 min,  324 -> 143 min         9.7 -> 11.1
+  30 days                                               128 ->  131
+  ```
+
 - Whole-pass measurement of this release against 3.1.0 (main ae46130): one `--once --dry-run`
   pass (first check: fetch and parse, nothing sent) over 125 live feeds in 11 channels (50 Steam
   store RSS, the rest publishers, AI, drivers, free games and tools from the URL catalogue),

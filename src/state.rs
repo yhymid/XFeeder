@@ -850,6 +850,20 @@ impl StateStore {
         snapshot_items(&self.feed_state(url))
     }
 
+    /// The feeds whose saved state `pick` accepts (address, state).
+    pub fn feeds_where(&self, pick: impl Fn(&str, &Value) -> bool) -> Vec<String> {
+        self.feeds.read(|map| {
+            map.get(META_KEY)
+                .and_then(|m| m.get("feedSnapshots"))
+                .and_then(Value::as_object)
+                .into_iter()
+                .flatten()
+                .filter(|(url, state)| pick(url, state))
+                .map(|(url, _)| url.clone())
+                .collect()
+        })
+    }
+
     /// Body keys saved with the snapshots by this build (`body_key_build`)
     /// are trusted again after a restart; another build may parse the same
     /// body differently, so its keys are not.

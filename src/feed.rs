@@ -805,6 +805,9 @@ pub struct Health {
     /// When `Settings.DisableAfterFailures` disabled the feed (0 = never):
     /// it is not fetched until it is enabled on the dashboard.
     pub disabled_at: u64,
+    /// The first of the failures in a row (0 = not failing, or a state
+    /// saved before this was kept).
+    pub failing_since: u64,
 }
 
 fn health_of(state: &Value) -> Health {
@@ -823,6 +826,7 @@ fn health_of(state: &Value) -> Health {
         last_failure_at: field("lastFailureAt"),
         last_success_at: field("lastSuccessAt"),
         disabled_at: field("disabledAt"),
+        failing_since: field("failingSince"),
     }
 }
 
@@ -839,6 +843,33 @@ pub fn poll_delay_ms(streak: u64) -> u64 {
         return 0;
     }
     (BASE_DELAY_MS << (streak - FAILURE_THRESHOLD).min(16)).min(MAX_DELAY_MS)
+}
+
+/// `Settings.QuickRecovery` (on unless `false`): a feed that fails only for
+/// some hours is noticed soon after it is back. YouTube's feeds answer 404
+/// or 500 for hours at night, and with the doubling pause alone a feed back
+/// after 8 hours waited up to 5 more.
+///
+/// - the pause is at most a quarter of how long the feed has been failing,
+///   and at least 30 minutes;
+/// - a feed that is back ends the pauses of the other feeds of its host
+///   that began to fail with it.
+fn quick_recovery(root: &Value) -> bool {
+    crate::js::get(crate::js::get(root, "Settings"), "QuickRecovery") != &Value::Bool(false)
+}
+
+const SHORTEST_CAP_MS: u64 = 30 * 60 * 1000;
+
+/// [`poll_delay_ms`], but at most a quarter of `failing_for`.
+fn quick_delay_ms(streak: u64, failing_for: u64) -> u64 {
+    poll_delay_ms(streak).min((failing_for / 4).max(SHORTEST_CAP_MS))
+}
+
+/// Feeds of one host that began to fail this close together share an outage.
+const SAME_OUTAGE_MS: u64 = 60 * 60 * 1000;
+
+fn host_of(url: &str) -> Option<String> {
+    url::Url::parse(url).ok()?.host_str().map(str::to_string)
 }
 
 pub struct Circuit {
@@ -865,7 +896,7 @@ impl Circuit {
         state.set_feed_state(url, Value::Object(record)).await
     }
 
-    async fn succeeded(state: &StateStore, url: &str) -> Result<(), UnsafeState> {
+    async fn succeeded(state: &StateStore, url: &str, quick: bool) -> Result<(), UnsafeState> {
         let health = health_of(&state.feed_state(url));
         if health.consecutive_failures == 0
             && health.browser_failures == 0
@@ -881,14 +912,54 @@ impl Circuit {
             next_retry_at: 0,
             scrapling_cooldown_until: 0,
             disabled_at: 0,
+            failing_since: 0,
             last_success_at: now_ms(),
-            ..health
+            last_failure_at: health.last_failure_at,
         };
         Self::store(state, url, updated).await?;
         expert(
             "feed.circuit.recovered",
             json!({ "url": url, "status": "Healthy" }),
         );
+        if quick && health.failing_since > 0 {
+            Self::wake_host(state, url, health.failing_since).await?;
+        }
+        Ok(())
+    }
+
+    /// End the pauses of `url`'s host for the feeds whose failures began
+    /// with this one's: the outage is over. Their failures stay counted, so
+    /// one that is really gone pauses again after its next failure.
+    async fn wake_host(state: &StateStore, url: &str, since: u64) -> Result<(), UnsafeState> {
+        let Some(host) = host_of(url) else {
+            return Ok(());
+        };
+        let now = now_ms();
+        let paused = state.feeds_where(|other, saved| {
+            let health = health_of(saved);
+            health.next_retry_at > now
+                && health.failing_since.abs_diff(since) <= SAME_OUTAGE_MS
+                && other != url
+                && host_of(other).as_deref() == Some(host.as_str())
+        });
+        for other in &paused {
+            let health = Health {
+                next_retry_at: 0,
+                ..health_of(&state.feed_state(other))
+            };
+            Self::store(state, other, health).await?;
+        }
+        if !paused.is_empty() {
+            crate::info!(
+                "Feed pipeline",
+                "{host} answers again: {} more of its feeds are fetched at their next check",
+                paused.len()
+            );
+            expert(
+                "feed.circuit.host_recovered",
+                json!({ "host": host, "feeds": paused.len() }),
+            );
+        }
         Ok(())
     }
 
@@ -903,6 +974,7 @@ impl Circuit {
             consecutive_failures: 0,
             next_retry_at: 0,
             disabled_at: 0,
+            failing_since: 0,
             ..health
         };
         Self::store(state, url, updated).await?;
@@ -915,11 +987,20 @@ impl Circuit {
         url: &str,
         reason: &str,
         scrapling: bool,
-        disable_after: Option<u64>,
+        root: &Value,
     ) -> Result<(), UnsafeState> {
         let health = health_of(&state.feed_state(url));
         let at = now_ms();
+        let disable_after = disable_after(root);
         let streak = (health.consecutive_failures + 1).min(1000);
+        // A state saved before this was kept: failing since its last failure.
+        let failing_since = match health.failing_since {
+            0 if health.consecutive_failures > 0 && health.last_failure_at > 0 => {
+                health.last_failure_at
+            }
+            0 => at,
+            since => since,
+        };
         let browser = scrapling
             || [
                 "SCRAPLING",
@@ -935,7 +1016,11 @@ impl Circuit {
         } else {
             health.browser_failures
         };
-        let delay = poll_delay_ms(streak);
+        let delay = if quick_recovery(root) {
+            quick_delay_ms(streak, at.saturating_sub(failing_since))
+        } else {
+            poll_delay_ms(streak)
+        };
         let cooldown = if browser_failures >= BROWSER_THRESHOLD {
             at + BROWSER_COOLDOWN_MS
         } else {
@@ -949,6 +1034,7 @@ impl Circuit {
             scrapling_cooldown_until: health.scrapling_cooldown_until.max(cooldown),
             last_failure_at: at,
             disabled_at: if disabled_now { at } else { health.disabled_at },
+            failing_since,
             ..health
         };
         Self::store(state, url, updated).await?;
@@ -1041,9 +1127,12 @@ impl Pipeline<'_> {
         outcome.source = discovered;
         match report {
             Some((reason, scrapling)) => {
-                Circuit::failed(self.state, url, &reason, scrapling, disable_after).await?
+                Circuit::failed(self.state, url, &reason, scrapling, &self.config.root).await?
             }
-            None => Circuit::succeeded(self.state, url).await?,
+            None => {
+                let quick = quick_recovery(&self.config.root);
+                Circuit::succeeded(self.state, url, quick).await?
+            }
         }
         Ok(outcome)
     }
@@ -1884,6 +1973,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_host_that_answers_again_ends_the_pauses_of_its_feeds() {
+        let dir = std::env::temp_dir().join(format!("xfeeder-host-wake-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = StateStore::open(&dir.join("cache.json"), true).unwrap();
+        let root = json!({});
+        let feed = |n: u32| format!("https://www.youtube.com/feeds/videos.xml?channel_id={n}");
+        let elsewhere = "https://other.example/feed".to_string();
+        let gone = feed(9);
+        for url in [&feed(1), &feed(2), &feed(3), &elsewhere, &gone] {
+            for _ in 0..3 {
+                Circuit::failed(&state, url, "HTTP 404", false, &root)
+                    .await
+                    .unwrap();
+            }
+        }
+        // This one has been gone for a month.
+        let old = Health {
+            failing_since: now_ms() - 30 * 86_400_000,
+            ..health_of(&state.feed_state(&gone))
+        };
+        Circuit::store(&state, &gone, old).await.unwrap();
+        let paused = |url: &str| health_of(&state.feed_state(url)).next_retry_at > now_ms();
+        assert!(paused(&feed(1)) && paused(&feed(2)) && paused(&elsewhere) && paused(&gone));
+        // The old way: only the feed itself.
+        Circuit::succeeded(&state, &feed(3), false).await.unwrap();
+        assert!(!paused(&feed(3)) && paused(&feed(2)));
+        Circuit::succeeded(&state, &feed(1), true).await.unwrap();
+        assert!(!paused(&feed(1)) && !paused(&feed(2)));
+        assert!(paused(&elsewhere) && paused(&gone));
+        // Its failures stay counted: one more and it pauses again.
+        assert_eq!(
+            health_of(&state.feed_state(&feed(2))).consecutive_failures,
+            3
+        );
+        Circuit::failed(&state, &feed(2), "HTTP 404", false, &root)
+            .await
+            .unwrap();
+        assert!(paused(&feed(2)));
+        assert_eq!(health_of(&state.feed_state(&feed(1))).failing_since, 0);
+        assert!(!quick_recovery(
+            &json!({ "Settings": { "QuickRecovery": false } })
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
     async fn a_feed_failing_too_often_is_disabled_until_enabled() {
         const ONE: &str = r#"<?xml version="1.0"?><rss version="2.0"><channel><title>T</title><item><title>One</title><link>https://example.com/1</link></item></channel></rss>"#;
         let url = serve(vec![ONE]).await;
@@ -1903,12 +2039,12 @@ mod tests {
         let state = StateStore::open(&dir.join("cache.json"), true).unwrap();
         let (circuit, cancel) = (Circuit::new(), CancellationToken::new());
         for _ in 0..2 {
-            Circuit::failed(&state, &url, "HTTP 500", false, Some(3))
+            Circuit::failed(&state, &url, "HTTP 500", false, &on.root)
                 .await
                 .unwrap();
         }
         assert_eq!(health_of(&state.feed_state(&url)).disabled_at, 0);
-        Circuit::failed(&state, &url, "HTTP 500", false, Some(3))
+        Circuit::failed(&state, &url, "HTTP 500", false, &on.root)
             .await
             .unwrap();
         let health = health_of(&state.feed_state(&url));
@@ -1974,7 +2110,7 @@ mod tests {
         assert_eq!((health.disabled_at, health.consecutive_failures), (0, 0));
         // Never disabled without the setting.
         for _ in 0..5 {
-            Circuit::failed(&state, &url, "HTTP 500", false, None)
+            Circuit::failed(&state, &url, "HTTP 500", false, &off.root)
                 .await
                 .unwrap();
         }
@@ -1988,5 +2124,37 @@ mod tests {
         assert_eq!(poll_delay_ms(3), BASE_DELAY_MS);
         assert_eq!(poll_delay_ms(4), BASE_DELAY_MS * 2);
         assert_eq!(poll_delay_ms(40), MAX_DELAY_MS);
+        // A channel checked every 30 minutes, a feed down for `outage`
+        // minutes: how long after that it is fetched, and in how many tries.
+        let after = |outage: u64, quick: bool| {
+            let (mut now, mut streak, mut retry_at, mut tries) = (0, 0, 0, 0);
+            loop {
+                if now >= retry_at {
+                    tries += 1;
+                    if now >= outage {
+                        return (now - outage, tries);
+                    }
+                    streak += 1;
+                    let delay = if quick {
+                        quick_delay_ms(streak, now * 60_000)
+                    } else {
+                        poll_delay_ms(streak)
+                    };
+                    retry_at = now + delay / 60_000;
+                }
+                now += 30;
+            }
+        };
+        assert_eq!(after(45, false), (15, 3));
+        assert_eq!(after(45, true), (15, 3));
+        // 5 h 10 min and 8 h 10 min.
+        assert_eq!(after(310, false), (170, 9));
+        assert_eq!(after(310, true), (50, 9));
+        assert_eq!(after(490, false), (320, 10));
+        assert_eq!(after(490, true), (80, 11));
+        // A feed gone for good costs a few more requests on the first day,
+        // then as many as before.
+        assert_eq!(quick_delay_ms(40, 24 * 3_600_000), MAX_DELAY_MS);
+        assert!(after(3 * 1440, true).1 <= after(3 * 1440, false).1 + 8);
     }
 }

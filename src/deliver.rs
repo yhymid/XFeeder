@@ -461,7 +461,12 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
                     &[
                         ("title", post_title(title)),
                         ("text", body.clone()),
-                        ("link", http_url(link).unwrap_or_default()),
+                        (
+                            "link",
+                            http_url(link)
+                                .map(|l| crate::text::markdown_url(&l).into_owned())
+                                .unwrap_or_default(),
+                        ),
                         ("author", author.trim().to_string()),
                         ("site", site),
                         ("date", date),
@@ -1791,6 +1796,13 @@ fn digest_title(entry: &Value) -> String {
     }
 }
 
+/// The link of a digest line. A very long one (tracking data) is left out:
+/// it would take the room of other entries, and cut in half it would break
+/// the message.
+fn digest_link(entry: &Value) -> Option<String> {
+    http_url(get(entry, "link")).filter(|link| len16(link) <= 1000)
+}
+
 /// Digest lines as Discord markdown: the title linked to the entry, then
 /// who it is from.
 fn digest_line_discord(entry: &Value) -> String {
@@ -1798,8 +1810,8 @@ fn digest_line_discord(entry: &Value) -> String {
     let title = digest_title(entry).replace('[', "(").replace(']', ")");
     let title = crate::text::escape_markdown(&title);
     let who = crate::text::escape_markdown(&digest_who(entry));
-    let item = match http_url(get(entry, "link")) {
-        Some(link) => format!("[{title}]({link})"),
+    let item = match digest_link(entry) {
+        Some(link) => format!("[{title}]({})", crate::text::markdown_url(&link)),
         None => title,
     };
     if who.is_empty() {
@@ -1813,7 +1825,7 @@ fn digest_line_discord(entry: &Value) -> String {
 fn digest_line_telegram(entry: &Value) -> String {
     let title = escape_html(&digest_title(entry));
     let who = escape_html(&digest_who(entry));
-    let item = match http_url(get(entry, "link")) {
+    let item = match digest_link(entry) {
         Some(link) => format!("<a href=\"{}\">{title}</a>", escape_html(&link)),
         None => title,
     };
@@ -2466,6 +2478,34 @@ mod tests {
             json!({ "title": "T", "contentSnippet": body.replace("**", ""), "contentText": body });
         assert!(telegram_long(&same).is_none());
         assert!(telegram_long(&json!({ "title": "T", "contentText": "Body **bold**" })).is_none());
+    }
+
+    #[test]
+    fn digest_links_survive_brackets_and_very_long_ones_are_left_out() {
+        let wiki =
+            json!({ "title": "Foo", "link": "https://en.wikipedia.org/wiki/Foo_(bar)?a=1&b=2" });
+        assert_eq!(
+            digest_line_discord(&wiki),
+            "• [Foo](https://en.wikipedia.org/wiki/Foo_%28bar%29?a=1&b=2) · en.wikipedia.org"
+        );
+        assert_eq!(
+            digest_line_telegram(&wiki),
+            "• <a href=\"https://en.wikipedia.org/wiki/Foo_(bar)?a=1&amp;b=2\">Foo</a> · en.wikipedia.org"
+        );
+        let long =
+            json!({ "title": "T", "link": format!("https://a.example/{}", "x".repeat(5000)) });
+        assert_eq!(digest_line_discord(&long), "• T · a.example");
+        assert_eq!(digest_line_telegram(&long), "• T · a.example");
+        // `[{title}]({link})` in a template keeps its link too.
+        let mut entry = wiki.clone();
+        entry[crate::template::FIELD] = json!({ "Discord": "[{title}]({link})" });
+        let (payload, _) = webhook_payload(&entry);
+        assert!(
+            payload
+                .to_string()
+                .contains("[Foo](https://en.wikipedia.org/wiki/Foo_%28bar%29?a=1&b=2)"),
+            "{payload}"
+        );
     }
 
     #[test]

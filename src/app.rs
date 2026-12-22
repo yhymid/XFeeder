@@ -170,10 +170,12 @@ pub struct App {
     dry_digested: Mutex<std::collections::HashSet<String>>,
 }
 
-/// An entry a digest lists: its feed's history source and its identity.
+/// An entry a digest lists: its feed's history source, its identity and the
+/// guid recorded next to it (`guid_aliases`), as the usual delivery does.
 struct Digested {
     source: String,
     identity: String,
+    alias: Option<String>,
     entry: Value,
 }
 
@@ -1130,6 +1132,7 @@ impl App {
                     .map(|(identity, entry)| Digested {
                         source: source.to_string(),
                         identity: identity.clone(),
+                        alias: aliases.get(identity).cloned(),
                         entry: entry.clone(),
                     }),
             );
@@ -1366,12 +1369,17 @@ impl App {
                             let none = std::collections::HashSet::new();
                             let keep = gathered.keep.get(&item.source).unwrap_or(&none);
                             let bucket = written[&name].as_array().cloned().unwrap_or_default();
-                            if !bucket.iter().any(|v| v.as_str() == Some(&item.identity)) {
+                            let known = |id: &str| bucket.iter().any(|v| v.as_str() == Some(id));
+                            if !known(&item.identity) {
+                                let mut ids = vec![json!(item.identity)];
+                                ids.extend(
+                                    item.alias.iter().filter(|a| !known(a)).map(|a| json!(a)),
+                                );
                                 written.insert(
                                     name,
                                     Value::Array(crate::state::push_cache_keeping(
                                         &bucket,
-                                        &[json!(item.identity)],
+                                        &ids,
                                         CACHE_LIMIT,
                                         keep,
                                     )),
@@ -1510,6 +1518,7 @@ impl App {
                 .remove(&channel.cache_key);
         let mut digested = Gathered::default();
         let mut gathered: Vec<(String, Vec<Value>)> = Vec::new();
+        let (mut read, mut unread) = (false, false);
         for url in &channel.feeds {
             if self.cancel.is_cancelled() {
                 return Err(Stop::Cancelled);
@@ -1555,6 +1564,8 @@ impl App {
             // not hold back the channel's other feeds (channels12: 232 feeds
             // waited 2–8× their interval for one broken one). Only failed
             // deliveries back off the whole channel.
+            read |= outcome.failure.is_none() && !outcome.items.is_empty();
+            unread |= outcome.failure.is_some();
             if let Some(error) = outcome.failure {
                 expert(
                     "channel.feed.failed",
@@ -1606,6 +1617,15 @@ impl App {
             {
                 failure.get_or_insert_with(|| "Delivery failed".into());
             }
+        }
+        if digest && unread && !read {
+            // No feed could be read (the network was down when the window
+            // ended; saved entries are replayed): the digest waits for the
+            // next check.
+            self.digest_due
+                .lock()
+                .expect("lock")
+                .insert(channel.cache_key.clone());
         }
         if digest {
             digest_order(&mut digested.entries);
@@ -2652,7 +2672,15 @@ mod tests {
                     let path = text.split_whitespace().nth(1).unwrap_or("/").to_string();
                     let (kind, body) = if let Some(n) = path.strip_prefix("/feed/") {
                         let n: usize = n.parse().unwrap_or(0);
-                        ("application/rss+xml", feeds.lock().unwrap()[n].clone())
+                        let body = feeds.lock().unwrap()[n].clone();
+                        // An empty body in the test's list: no such page now.
+                        if body.is_empty() {
+                            let _ = socket
+                                .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                                .await;
+                            return;
+                        }
+                        ("application/rss+xml", body)
                     } else {
                         let body = text.split("\r\n\r\n").nth(1).unwrap_or("");
                         posts
@@ -2773,6 +2801,27 @@ mod tests {
         assert_eq!(sent.len(), 2);
         assert!(!sent[1].to_string().contains("Quiet hours"), "{}", sent[1]);
         assert!(sent[1].to_string().contains("Post b3"));
+        // No feed can be read when the window ends: the digest waits.
+        let saved = std::mem::replace(
+            &mut *feeds.lock().unwrap(),
+            vec![String::new(), String::new()],
+        );
+        app.digest_due
+            .lock()
+            .unwrap()
+            .insert(channel.cache_key.clone());
+        runtime.block_on(app.run_channel(&channel)).unwrap();
+        assert_eq!(posts.lock().unwrap().len(), 2);
+        *feeds.lock().unwrap() = saved;
+        feeds.lock().unwrap()[0] = rss(&[
+            ("a5", "Sun, 20 Dec 2026 03:00:00 GMT"),
+            ("a4", "Sun, 20 Dec 2026 01:00:00 GMT"),
+            ("a3", "Fri, 18 Dec 2026 03:00:00 GMT"),
+        ]);
+        runtime.block_on(app.run_channel(&channel)).unwrap();
+        let sent = posts.lock().unwrap().clone();
+        assert_eq!(sent.len(), 3, "{sent:?}");
+        assert!(sent[2].to_string().contains("Quiet hours: 2 new posts"));
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);
     }

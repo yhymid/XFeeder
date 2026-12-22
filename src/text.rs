@@ -1251,17 +1251,10 @@ fn rich_line_body(line: &str) -> Option<String> {
         let (text, address) = (&whole[3..mid], &whole[mid + 3..whole.len() - 3]);
         let raw = text.trim().replace(['[', ']'], "");
         let text = escape_markdown(&raw);
-        // Spaces and brackets would end the markdown link early; encoded,
-        // `Foo_(bar)` keeps its link. Junk like `https://(SWTOR.COM/…)` has
-        // no host and still shows only its text.
-        let encoded = address
-            .trim()
-            .replace(' ', "%20")
-            .replace('(', "%28")
-            .replace(')', "%29")
-            .replace('<', "%3C")
-            .replace('>', "%3E");
-        let url = encoded.as_str();
+        // Junk like `https://(SWTOR.COM/…)` has no host and shows only its
+        // text.
+        let encoded = markdown_url(address.trim());
+        let url = encoded.as_ref();
         let web = (url.starts_with("https://") || url.starts_with("http://"))
             && Url::parse(url).is_ok_and(|u| {
                 u.host_str().is_some_and(|h| {
@@ -1417,6 +1410,20 @@ fn marker_pairs(line: &str, mark: char, markdown: &str) -> String {
     line.replace(mark, markdown)
 }
 
+/// `url` inside a Discord masked link: a space or a bracket would end the
+/// link early; encoded, `Foo_(bar)` keeps its address.
+pub fn markdown_url(url: &str) -> std::borrow::Cow<'_, str> {
+    if !url.contains([' ', '(', ')', '<', '>']) {
+        return url.into();
+    }
+    url.replace(' ', "%20")
+        .replace('(', "%28")
+        .replace(')', "%29")
+        .replace('<', "%3C")
+        .replace('>', "%3E")
+        .into()
+}
+
 /// A line that is only a URL becomes a short named link.
 fn named_url(line: &str) -> Option<String> {
     let url = Url::parse(line).ok()?;
@@ -1436,7 +1443,7 @@ fn named_url(line: &str) -> Option<String> {
         ("youtu.be", _) | ("youtube.com", _) => "YouTube video".to_string(),
         _ => return None,
     };
-    Some(format!("[{label}]({line})"))
+    Some(format!("[{label}]({})", markdown_url(line)))
 }
 
 /// Cut a post text at the end of a line (or a word) before `max` UTF-16

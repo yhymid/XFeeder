@@ -664,6 +664,13 @@ section below as its description.
   the update and passes now. 3.1 is affected too. Also `url` 2.5.9 (RUSTSEC-2026-0592,
   `Url::origin()` on nested `blob:` addresses; XFeeder asks for the origin of `http(s)`
   addresses only).
+- Quiet hours digest: when no feed could be read as the window ended (no network), the digest was
+  used up and the night's entries went out one by one at the next check; it now waits for that
+  check. A link with a bracket (`…/Foo_(bar)`) ended the digest's Discord link early, and one of
+  thousands of characters could be cut inside the Telegram message's HTML, which Telegram
+  refuses: brackets are encoded, a link over 1000 characters is left out. `{link}` in
+  `Template.Discord` is encoded the same way, so `[{title}]({link})` keeps its address. A
+  digest records an entry's guid next to its link in the same write, like the usual delivery.
 - Quiet hours: "Quiet hours: … is checked again at 07:00" was logged on every pass of the queue
   (every 30 s, about 960 lines a night for each channel), because the shorter-interval rule moved
   the held check back each time and it was held again. Logged once per window now. A channel whose

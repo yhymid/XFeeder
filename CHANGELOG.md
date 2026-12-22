@@ -677,6 +677,8 @@ section below as its description.
   and a version `26.12.1` as days of the year 26, and the ways programs write "no date" as dates
   (`0001-01-01`, seen in Star Citizen's status feed; 1900; 1.1.1970; year 9999). They have the
   right date now, or none.
+- A feed in UTF-16 without a byte order mark was read as text full of zero bytes and gave no
+  entries; its first bytes say what it is (XML 1.0, appendix F).
 - `FullText` read article pages without the nesting check every other page gets, and their
   addresses come from feed content: 40,000 nested `<div>` (195 KB) took 5.0 s of a worker thread
   and twice as many five times that, 60,000 short paragraphs (469 KB) 2.0 s. Such nesting is

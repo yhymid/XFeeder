@@ -863,6 +863,17 @@ fn decode_body(bytes: Vec<u8>, charset: Option<&str>) -> String {
             .0
             .into_owned();
     }
+    // UTF-16 without a byte order mark: a document starts with `<`, and
+    // every other byte of it is zero (XML 1.0, appendix F). Those bytes are
+    // valid UTF-8 too, so this comes first.
+    let utf16 = match bytes.get(..4) {
+        Some([b'<', 0, _, 0]) => Some(encoding_rs::UTF_16LE),
+        Some([0, b'<', 0, _]) => Some(encoding_rs::UTF_16BE),
+        _ => None,
+    };
+    if let Some(encoding) = utf16 {
+        return encoding.decode_without_bom_handling(&bytes).0.into_owned();
+    }
     let bytes = match String::from_utf8(bytes) {
         Ok(text) => return text,
         Err(error) => error.into_bytes(),
@@ -1174,6 +1185,21 @@ mod tests {
         // Valid UTF-8 mislabelled as ISO-8859-2 stays UTF-8.
         let utf8 = "<?xml version=\"1.0\" encoding=\"ISO-8859-2\"?><t>Zażółć</t>";
         assert!(decode_body(utf8.as_bytes().to_vec(), Some("iso-8859-2")).contains("Zażółć"));
+        // UTF-16, with and without a byte order mark, and a .NET feed that
+        // says UTF-16 but is UTF-8.
+        let xml = "<?xml version=\"1.0\" encoding=\"utf-16\"?><t>Zażółć</t>";
+        let little: Vec<u8> = xml.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let big: Vec<u8> = xml.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        for (bytes, charset) in [
+            (little.clone(), None),
+            (big.clone(), None),
+            (little.clone(), Some("utf-16")),
+            ([&[0xFF, 0xFE], little.as_slice()].concat(), None),
+            ([&[0xFE, 0xFF], big.as_slice()].concat(), Some("utf-8")),
+            (xml.as_bytes().to_vec(), Some("utf-16")),
+        ] {
+            assert_eq!(decode_body(bytes, charset), xml);
+        }
         // BOM, Latin-1 header, invalid bytes without any declaration.
         assert_eq!(
             decode_body(b"\xEF\xBB\xBFabc".to_vec(), Some("iso-8859-2")),

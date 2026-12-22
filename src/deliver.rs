@@ -23,7 +23,10 @@ const MAX_429_RETRIES: u32 = 3;
 #[derive(Debug)]
 pub enum SendError {
     Cancelled,
+    /// Not posted: trying again cannot post twice.
     Failed(String),
+    /// Sent, but no answer came back: the post may be there or not.
+    Unconfirmed(String),
     /// The destination itself is gone or forbidden (deleted thread/webhook,
     /// revoked token, unknown chat); retrying other entries now is pointless.
     Unreachable(String),
@@ -50,6 +53,7 @@ impl From<HttpError> for SendError {
     fn from(error: HttpError) -> Self {
         match error {
             HttpError::Cancelled => Self::Cancelled,
+            HttpError::Unanswered(why) => Self::Unconfirmed(why),
             other => Self::Failed(other.to_string()),
         }
     }
@@ -751,6 +755,8 @@ async fn webhook_call(
                 }
             }
             Err(HttpError::Cancelled) => return Err(SendError::Cancelled),
+            // An edit made twice is the same message: asked once more.
+            Err(HttpError::Unanswered(_)) if edit && attempt == 0 && !cancel.is_cancelled() => {}
             Err(error) => {
                 let detail = error
                     .response()
@@ -781,7 +787,10 @@ async fn webhook_call(
                         )));
                     }
                 }
-                return Err(error.into());
+                return Err(match error.into() {
+                    SendError::Unconfirmed(why) if edit => SendError::Failed(why),
+                    error => error,
+                });
             }
         }
     }
@@ -1460,6 +1469,9 @@ async fn telegram_request(
     let response = match http::post_json(&url, payload, Some(config.timeout_ms), cancel).await {
         Ok(response) | Err(HttpError::Status(response)) => response,
         Err(HttpError::Cancelled) => return Err(((SendError::Cancelled, 0, String::new()), None)),
+        Err(HttpError::Unanswered(why)) => {
+            return Err(((SendError::Unconfirmed(why), 0, String::new()), None));
+        }
         Err(error) => {
             let message = format!("Telegram API request failed ({}).", error.code());
             return Err(((SendError::Failed(message), 0, String::new()), None));
@@ -2793,6 +2805,78 @@ mod pacing_tests {
             }
         });
         url::Url::parse(&format!("http://{addr}/api/webhooks/1/token")).unwrap()
+    }
+
+    /// A local server that reads each request, then writes `reply` (nothing
+    /// when empty) and closes. Counts the requests.
+    async fn abrupt(
+        reply: &'static str,
+    ) -> (url::Url, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = count.clone();
+        tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = vec![0u8; 65_536];
+                let _ = socket.read(&mut request).await;
+                seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let _ = socket.write_all(reply.as_bytes()).await;
+            }
+        });
+        let url = format!("http://{addr}/api/webhooks/{}/token", addr.port());
+        (url::Url::parse(&url).unwrap(), count)
+    }
+
+    #[tokio::test]
+    async fn a_post_without_an_answer_is_told_from_one_that_never_left() {
+        let cancel = CancellationToken::new();
+        let payload = json!({ "content": "x" });
+        let call = |url: url::Url, edit: bool| {
+            let (payload, cancel) = (&payload, &cancel);
+            async move { webhook_call(&url, payload, edit, "t", cancel).await }
+        };
+        let calls = |count: &std::sync::atomic::AtomicUsize| {
+            count.load(std::sync::atomic::Ordering::Relaxed)
+        };
+        // The connection ends, or the gateway stops waiting: maybe posted.
+        for reply in [
+            "",
+            "HTTP/1.1 504 Gateway Timeout\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        ] {
+            let (url, count) = abrupt(reply).await;
+            let result = call(url.clone(), false).await;
+            assert!(
+                matches!(result, Err(SendError::Unconfirmed(_))),
+                "{result:?}"
+            );
+            assert_eq!(calls(&count), 1);
+            // An edit is asked once more, then it is an ordinary failure.
+            let result = call(url, true).await;
+            assert!(matches!(result, Err(SendError::Failed(_))), "{result:?}");
+            assert_eq!(calls(&count), 3);
+        }
+        // Accepted, but the answer broke off: posted.
+        let (url, _) =
+            abrupt("HTTP/1.1 200 OK\r\nContent-Length: 500\r\nConnection: close\r\n\r\n{\"id\":")
+                .await;
+        assert_eq!(call(url, false).await.unwrap().body, "");
+        // Refused by the server, or never connected: not posted.
+        let (url, _) =
+            abrupt("HTTP/1.1 500 Oops\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+        assert!(matches!(call(url, false).await, Err(SendError::Failed(_))));
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let closed = url::Url::parse(&format!("http://127.0.0.1:{port}/x")).unwrap();
+        assert!(matches!(
+            call(closed, false).await,
+            Err(SendError::Failed(_))
+        ));
     }
 
     #[tokio::test]

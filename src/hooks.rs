@@ -227,7 +227,7 @@ async fn post(
     cancel: &CancellationToken,
 ) -> Result<(), SendError> {
     for attempt in 0..=MAX_RETRIES {
-        match http::post_json(url, payload, Some(15_000), cancel).await {
+        match http::post_json(url, payload, None, cancel).await {
             Ok(response) if (200..300).contains(&response.status) => return Ok(()),
             Ok(response) => {
                 return Err(SendError::Failed(format!(
@@ -252,6 +252,7 @@ async fn post(
                     SendError::Failed(message)
                 });
             }
+            Err(HttpError::Unanswered(why)) => return Err(SendError::Unconfirmed(why)),
             Err(_) if cancel.is_cancelled() => return Err(SendError::Cancelled),
             Err(error) => {
                 return Err(SendError::Failed(format!(

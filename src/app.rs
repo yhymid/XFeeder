@@ -68,6 +68,9 @@ struct Targets {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Sent {
     Yes,
+    /// Sent without an answer (`SendError::Unconfirmed`): kept as sent, and
+    /// nothing more goes to that destination in this run.
+    Unconfirmed,
     Failed,
     Unreachable,
 }
@@ -343,6 +346,29 @@ impl App {
 
     pub fn stopping(&self) -> bool {
         self.stopping.load(Ordering::Relaxed)
+    }
+
+    /// `Settings.RetryUnconfirmed`: post an entry again when no answer came
+    /// back for it (it may then be there twice). Without it the entry counts
+    /// as sent.
+    fn retry_unconfirmed(&self) -> bool {
+        crate::js::get(self.config().settings(), "RetryUnconfirmed") == &json!(true)
+    }
+
+    /// Report a post nobody confirmed; `kept`: it counts as sent.
+    fn report_unconfirmed(&self, label: &str, target: Target, what: &str, why: &str, kept: bool) {
+        crate::error!(
+            "Channel",
+            "{label}: {} did not confirm {}: {}. {}",
+            target.kind(),
+            sanitize_text(what),
+            sanitize_text(why),
+            if kept {
+                "Kept as sent, so it is not posted twice (Settings.RetryUnconfirmed)"
+            } else {
+                "Posted again at the next check (Settings.RetryUnconfirmed)"
+            }
+        );
     }
 
     pub fn begin_stop(&self) {
@@ -736,6 +762,19 @@ impl App {
                 Ok(Sent::Unreachable)
             }
             Err(SendError::Gone) => Ok(Sent::Failed),
+            Err(SendError::Unconfirmed(message)) => {
+                let kept = !self.retry_unconfirmed();
+                self.report_unconfirmed(label, target, &title, &message, kept);
+                expert(
+                    "delivery.failed",
+                    json!({ "channel": label, "target": target.kind(), "durationMs": started.elapsed().as_millis() as u64, "error": { "code": "UNCONFIRMED", "message": message } }),
+                );
+                Ok(if kept {
+                    Sent::Unconfirmed
+                } else {
+                    Sent::Failed
+                })
+            }
             Err(SendError::Failed(message)) => {
                 crate::error!(
                     "Channel",
@@ -1137,6 +1176,11 @@ impl App {
             pending.into_iter().take(channel.request_send).collect();
         let mut failed = false;
         for (identity, entry) in selected.iter() {
+            // No new post once the worker is stopping; the rest waits for
+            // the next start.
+            if self.stopping() {
+                return Err(Stop::Cancelled);
+            }
             // `OgImage`: the article page's preview image for an entry
             // without one (never in a dry run: nothing is fetched for it).
             let page_image = if self.dry_run {
@@ -1188,8 +1232,12 @@ impl App {
                 if delivered == Sent::Yes {
                     self.observe_sent(channel, source, target, identity, entry);
                 }
+                if delivered == Sent::Unconfirmed {
+                    targets.mark_unreachable(target);
+                    failed = true;
+                }
                 match delivered {
-                    Sent::Yes if !identity.is_empty() => {
+                    Sent::Yes | Sent::Unconfirmed if !identity.is_empty() => {
                         let name = format!("{source}::{}", target.kind());
                         let existing = cache
                             .get(&name)
@@ -1215,7 +1263,7 @@ impl App {
                             self.persist(&bucket_key, cache).await?;
                         }
                     }
-                    Sent::Yes => {}
+                    Sent::Yes | Sent::Unconfirmed => {}
                     Sent::Failed => failed = true,
                     Sent::Unreachable => {
                         targets.mark_unreachable(target);
@@ -1344,8 +1392,17 @@ impl App {
                         None => Ok(()),
                     }
                 };
+                let unconfirmed = match &result {
+                    Err(SendError::Unconfirmed(why)) => {
+                        let kept = !self.retry_unconfirmed();
+                        let what = format!("a digest of {} entries", members.len());
+                        self.report_unconfirmed(&label, target, &what, why, kept);
+                        kept
+                    }
+                    _ => false,
+                };
                 match result {
-                    Ok(()) => {
+                    _ if unconfirmed || result.is_ok() => {
                         // Each feed's history for this target, with the entries
                         // the message listed; written once for all of them.
                         let mut written = Map::new();
@@ -1382,6 +1439,11 @@ impl App {
                             }
                         }
                         self.persist(bucket_key, &written).await?;
+                        if unconfirmed {
+                            targets.mark_unreachable(target);
+                            failed = true;
+                            break;
+                        }
                         crate::info!(
                             "Channel",
                             "{label}: digest of {} entries sent to {}",
@@ -1401,7 +1463,7 @@ impl App {
                         failed = true;
                         break;
                     }
-                    Err(SendError::Gone | SendError::Failed(_)) => {
+                    _ => {
                         crate::error!(
                             "Channel",
                             "{label}: digest to {} failed; its entries are posted one by one",
@@ -1515,7 +1577,7 @@ impl App {
         let mut gathered: Vec<(String, Vec<Value>)> = Vec::new();
         let (mut read, mut unread) = (false, false);
         for url in &channel.feeds {
-            if self.cancel.is_cancelled() {
+            if self.cancel.is_cancelled() || self.stopping() {
                 return Err(Stop::Cancelled);
             }
             let due_key = format!("{}|{url}", channel.cache_key);
@@ -2682,6 +2744,10 @@ mod tests {
                             .lock()
                             .unwrap()
                             .push(serde_json::from_str(body).unwrap_or(Value::Null));
+                        // Taken, but never answered.
+                        if path.contains("/silent") {
+                            return;
+                        }
                         (
                             "application/json",
                             r#"{"id":"1","channel_id":"2"}"#.to_string(),
@@ -2819,6 +2885,62 @@ mod tests {
         assert!(sent[2].to_string().contains("Quiet hours: 2 new posts"));
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_post_nobody_confirmed_is_not_posted_twice() {
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        // Default, then `RetryUnconfirmed`.
+        for (retry, checks) in [
+            (false, [(1, true), (2, true), (2, false)]),
+            (true, [(2, true), (4, true), (6, true)]),
+        ] {
+            let dir = std::env::temp_dir().join(format!(
+                "xfeeder-test-unconfirmed-{retry}-{}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let feeds = Arc::new(Mutex::new(vec![rss(&[(
+                "a1",
+                "Thu, 17 Dec 2026 10:00:00 GMT",
+            )])]));
+            let posts = Arc::new(Mutex::new(Vec::new()));
+            let site = runtime.block_on(digest_site(feeds.clone(), posts.clone()));
+            let (config, cache) = (dir.join("config.json"), dir.join("cache.json"));
+            let raw = json!({
+                "Settings": { "RetryUnconfirmed": retry },
+                "channels": [{
+                    "Webhook": format!("{site}/api/webhooks/9/silent-{retry}"),
+                    "RSS": [format!("{site}/feed/0")],
+                }],
+            });
+            std::fs::write(&config, raw.to_string()).unwrap();
+            let app = App::new(&config, &cache, false, false).unwrap();
+            let channel = app.config().channels[0].clone();
+            runtime.block_on(app.run_channel(&channel)).unwrap();
+            feeds.lock().unwrap()[0] = rss(&[
+                ("a3", "Fri, 18 Dec 2026 03:00:00 GMT"),
+                ("a2", "Fri, 18 Dec 2026 01:00:00 GMT"),
+                ("a1", "Thu, 17 Dec 2026 10:00:00 GMT"),
+            ]);
+            // By default one entry a check: the destination does not
+            // answer, so the rest of that check is not tried.
+            for (total, failed) in checks {
+                let result = runtime.block_on(app.run_channel(&channel)).unwrap();
+                assert_eq!(posts.lock().unwrap().len(), total, "retry {retry}");
+                assert_eq!(result.failure.is_some(), failed, "retry {retry}");
+            }
+            drop(app);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]

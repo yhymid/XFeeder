@@ -374,8 +374,21 @@ async fn run_worker(options: Options) -> ExitCode {
             signal = shutdown_signal() => {
                 println!("\n[Shutdown] {signal}: saving state and exiting...");
                 app.begin_stop();
-                app.cancel.cancel();
-                run.await
+                // A post on its way gets the time to be answered; a second
+                // signal ends the wait.
+                let grace = Duration::from_millis(http::net().config().shutdown_grace_ms);
+                tokio::select! {
+                    result = &mut run => result,
+                    _ = async {
+                        tokio::select! {
+                            () = tokio::time::sleep(grace) => {}
+                            _ = shutdown_signal() => {}
+                        }
+                    } => {
+                        app.cancel.cancel();
+                        run.await
+                    }
+                }
             }
         };
         scrapling::close().await;

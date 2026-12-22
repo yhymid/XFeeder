@@ -143,7 +143,11 @@ Examples:
   keeps its own identity (`link#guid`) from then on, so neither is posted again when the
   other one disappears.
 - **A restart or a crash**: history is on disk, so after the restart only really new
-  entries are sent.
+  entries are sent. When stopping, no new post starts, and one on its way has
+  `shutdownGraceMs` to be answered.
+- **A post without an answer** (Discord took too long, the connection broke off): it may be
+  there or not, so it counts as sent, with an error in the log. `Settings.RetryUnconfirmed`
+  posts it again instead.
 
 Limits:
 

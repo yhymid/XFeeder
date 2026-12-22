@@ -1033,7 +1033,7 @@ fn merge_telegram(root: &Value, local: &Value) -> Option<Telegram> {
         timeout_ms: if !timeout_value.is_null() && timeout.is_finite() && timeout > 0.0 {
             (timeout.floor() as u64).max(1)
         } else {
-            15_000
+            crate::http::ANSWER_TIMEOUT_MS
         },
     })
 }

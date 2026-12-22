@@ -4446,7 +4446,7 @@ fn features_form(config: &Value, rev: &str) -> String {
             "Timeout (ms)",
             "tg_timeout",
             &js::to_string_or_empty(js::get(telegram, "TimeoutMs")),
-            "Empty = 15000.",
+            "Empty = 60000.",
             "text"
         ),
         checkbox("Save despite warnings", "accept", false),

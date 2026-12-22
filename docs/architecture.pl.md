@@ -140,7 +140,11 @@ Przykłady:
 - **Feed z dwoma wpisami pod jednym linkiem** (kernel.org, strony z notatkami wydań): każdy
   ma od tej pory własny identyfikator (`link#guid`), więc żaden nie wraca, gdy drugi zniknie.
 - **Restart albo awaria**: historia jest na dysku, więc po restarcie idą tylko naprawdę nowe
-  wpisy.
+  wpisy. Przy zatrzymaniu nie zaczyna się już żaden nowy post, a ten w drodze ma
+  `shutdownGraceMs` na odpowiedź.
+- **Post bez odpowiedzi** (Discord odpowiadał za długo, połączenie się zerwało): może tam być
+  albo nie, więc liczy się jako wysłany, z błędem w logu. `Settings.RetryUnconfirmed` wysyła
+  go zamiast tego ponownie.
 
 Ograniczenia:
 

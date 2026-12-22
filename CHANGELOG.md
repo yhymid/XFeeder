@@ -677,6 +677,19 @@ section below as its description.
   and a version `26.12.1` as days of the year 26, and the ways programs write "no date" as dates
   (`0001-01-01`, seen in Star Citizen's status feed; 1900; 1.1.1970; year 9999). They have the
   right date now, or none.
+- **A post could come twice when its answer was lost.** A post Discord, Telegram, Slack, Mattermost
+  or a JSON webhook took but did not answer in time (15 s; Telegram fetches a picture before it
+  answers, an n8n workflow may run longer), a connection that broke off after the request, and a
+  post cut off by a restart were all taken for failures and sent again at the next check. Now a
+  post waits 60 s for its answer, and one without an answer counts as sent: an error in the log,
+  nothing more to that destination in this check. A post that certainly did not arrive (no
+  connection, an error status) is tried again as before; an answer that breaks off after "200 OK"
+  is a success; an edit is asked once more. After SIGTERM no new post starts, and one on its way
+  gets `shutdownGraceMs` to be answered, also with `--once`.
+  `Settings.RetryUnconfirmed: true` = post it again, as up to 3.1. Checked against local servers
+  that take a post and close without an answer: 2 new entries, 3 checks, 2 posts (6 before);
+  and with SIGTERM during a post whose answer took 8 s: that entry came twice before, once now,
+  and nothing is missing after the restart. With 1 s answers the worker stops in 0.3 s (4.5 s).
 - A feed in UTF-16 without a byte order mark was read as text full of zero bytes and gave no
   entries; its first bytes say what it is (XML 1.0, appendix F).
 - `FullText` read article pages without the nesting check every other page gets, and their

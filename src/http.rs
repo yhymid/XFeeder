@@ -126,7 +126,12 @@ impl Response {
 pub enum HttpError {
     Status(Response),
     Timeout(String),
-    Network { code: &'static str, message: String },
+    Network {
+        code: &'static str,
+        message: String,
+    },
+    /// A post that may have arrived, but no answer came back.
+    Unanswered(String),
     Cancelled,
     Blocked(String),
     InvalidUrl(String),
@@ -152,6 +157,7 @@ impl HttpError {
             Self::Status(_) => "ERR_BAD_RESPONSE",
             Self::Timeout(_) => "ECONNABORTED",
             Self::Network { code, .. } => code,
+            Self::Unanswered(_) => "NO_ANSWER",
             Self::Cancelled => "ERR_CANCELED",
             Self::Blocked(_) => "OUTBOUND_TARGET_BLOCKED",
             Self::InvalidUrl(_) => "INVALID_URL",
@@ -174,6 +180,7 @@ impl std::fmt::Display for HttpError {
         match self {
             Self::Status(r) => write!(f, "Request failed with status code {}", r.status),
             Self::Timeout(m)
+            | Self::Unanswered(m)
             | Self::Blocked(m)
             | Self::InvalidUrl(m)
             | Self::UnsupportedProtocol(m) => f.write_str(m),
@@ -324,10 +331,7 @@ impl Net {
         } else {
             self.proxy.lock().expect("lock").clone()
         };
-        let key = format!(
-            "{proxy:?}|{}|{}|{}",
-            public, config.setup_timeout_ms, config.idle_timeout_ms
-        );
+        let key = format!("{proxy:?}|{public}|{}", config.setup_timeout_ms);
         let mut cache = if public {
             self.public_client.lock().expect("lock")
         } else {
@@ -354,11 +358,11 @@ impl Net {
                 })
             })
             .pool_idle_timeout(Duration::from_secs(30));
+        // The silence allowed in a download (`idleTimeoutMs`) is kept in
+        // `read_body`: as a client setting it would also end the wait for
+        // the answer to a post.
         if config.setup_timeout_ms > 0 {
             builder = builder.connect_timeout(Duration::from_millis(config.setup_timeout_ms));
-        }
-        if config.idle_timeout_ms > 0 {
-            builder = builder.read_timeout(Duration::from_millis(config.idle_timeout_ms));
         }
         if public {
             builder = builder.no_proxy().dns_resolver(Arc::new(PublicResolver));
@@ -803,9 +807,18 @@ async fn read_body(
         .min(32 << 20) as usize;
     let mut body: Vec<u8> = Vec::with_capacity(expected);
     let mut stream = response.bytes_stream();
+    let idle = Duration::from_millis(match config.idle_timeout_ms {
+        0 => 86_400_000,
+        ms => ms,
+    });
     loop {
         let chunk = tokio::select! {
-            chunk = stream.next() => chunk,
+            chunk = tokio::time::timeout(idle, stream.next()) => chunk.map_err(|_| {
+                HttpError::Timeout(format!(
+                    "timeout exceeded: nothing received for {}ms",
+                    config.idle_timeout_ms
+                ))
+            })?,
             () = cancel.cancelled() => return Err(HttpError::Cancelled),
             () = net.shutdown.cancelled() => return Err(HttpError::Cancelled),
         };
@@ -1020,6 +1033,10 @@ pub async fn post_json(
     send_json(reqwest::Method::POST, url, payload, timeout_ms, cancel).await
 }
 
+/// How long a post waits for its answer when nothing else is set. Long: a
+/// post given up on may still arrive, and nobody can tell.
+pub const ANSWER_TIMEOUT_MS: u64 = 60_000;
+
 /// PATCH with a JSON body (editing a webhook message).
 pub async fn patch_json(
     url: &str,
@@ -1073,16 +1090,46 @@ async fn post_inner(
         .request(method, parsed.clone())
         .header("content-type", "application/json")
         .body(body);
-    if let Some(ms) = timeout_ms.filter(|ms| *ms > 0) {
-        request = request.timeout(Duration::from_millis(ms));
+    let wait = timeout_ms.filter(|ms| *ms > 0).unwrap_or(ANSWER_TIMEOUT_MS);
+    request = request.timeout(Duration::from_millis(wait));
+    if cancel.is_cancelled() || net.shutdown.is_cancelled() {
+        return Err(HttpError::Cancelled);
     }
+    let unanswered = |why: &str| {
+        Err(HttpError::Unanswered(format!(
+            "no answer, it may have arrived ({why})"
+        )))
+    };
     let response = tokio::select! {
-        r = request.send() => r.map_err(|e| classify(&e))?,
-        () = cancel.cancelled() => return Err(HttpError::Cancelled),
-        () = net.shutdown.cancelled() => return Err(HttpError::Cancelled),
+        sent = request.send() => match sent {
+            Ok(response) => response,
+            // Nothing was sent before there was a connection.
+            Err(error) if error.is_connect() || error.is_builder() => return Err(classify(&error)),
+            Err(error) => return unanswered(&classify(&error).to_string()),
+        },
+        () = cancel.cancelled() => return unanswered("stopped"),
+        () = net.shutdown.cancelled() => return unanswered("stopped"),
     };
     *phases = Some((permitted, Instant::now()));
-    read_body(response, &config, cancel).await
+    let status = response.status().as_u16();
+    match read_body(response, &config, cancel).await {
+        // The gateway gave the request on and stopped waiting for the answer.
+        Err(HttpError::Status(r)) if matches!(r.status, 504 | 524) => {
+            unanswered(&format!("status code {}", r.status))
+        }
+        // Accepted; only what the answer says was lost.
+        Err(HttpError::Timeout(_) | HttpError::Network { .. } | HttpError::Cancelled)
+            if (200..300).contains(&status) =>
+        {
+            Ok(Response {
+                status,
+                headers: Map::new(),
+                body: String::new(),
+                moved: None,
+            })
+        }
+        result => result,
+    }
 }
 
 #[cfg(test)]

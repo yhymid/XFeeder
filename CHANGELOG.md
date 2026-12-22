@@ -664,6 +664,12 @@ section below as its description.
   the update and passes now. 3.1 is affected too. Also `url` 2.5.9 (RUSTSEC-2026-0592,
   `Url::origin()` on nested `blob:` addresses; XFeeder asks for the origin of `http(s)`
   addresses only).
+- `Template.Telegram` with HTML that Telegram cannot read (a tag that is not closed, `<br>`, a bare
+  `<`) stopped every entry of the channel's Telegram: "can't parse entities" came back on every
+  try, so nothing was ever delivered. The entry now goes out in the usual layout, with one
+  warning per template, and `--check-config` names the problem. A line left out because its
+  placeholders are empty also took its tags along (`<blockquote>{text}\n{author}</blockquote>` for
+  an entry without an author): the tags other lines need stay. Checked against a local Bot API.
 - hyper 1.13.1 (from 1.12.0), hyper-util 0.1.22 and h2 0.4.21: a request handed to a pooled
   connection at the moment the server closed it could wait without an end
   ([hyper#4202](https://github.com/hyperium/hyper/issues/4202), the HTTP/2 case in #4242). In

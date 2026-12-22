@@ -20,8 +20,8 @@
 //! The template replaces the text of an ordinary feed post; its image,
 //! buttons and Steam/SteamDB line stay. YouTube videos, Discord messages
 //! and Steam PICS changes keep their own layouts. A template that gives an
-//! empty text, or a Telegram text over 4096 characters, falls back to the
-//! usual layout.
+//! empty text, a Telegram text over 4096 characters, or HTML that Telegram
+//! refuses, falls back to the usual layout.
 use serde_json::{Value, json};
 
 use crate::js::{self, get};
@@ -56,10 +56,114 @@ pub fn problem(channel_raw: &Value) -> Option<String> {
         return None;
     }
     let text = |key: &str| matches!(get(template, key), Value::Null | Value::String(_));
-    if template.is_object() && text("Discord") && text("Telegram") {
-        return None;
+    if !(template.is_object() && text("Discord") && text("Telegram")) {
+        return Some("Template needs \"Discord\" and/or \"Telegram\" as text; ignored.".into());
     }
-    Some("Template needs \"Discord\" and/or \"Telegram\" as text; ignored.".into())
+    let problem = html_problem(js::trimmed_str(get(template, "Telegram"))?)?;
+    Some(format!(
+        "Template.Telegram: {problem}. Telegram refuses such a text, so posts use the usual layout."
+    ))
+}
+
+/// The entry without its template: the usual layout.
+pub fn without(entry: &Value) -> Value {
+    let mut entry = entry.clone();
+    if let Some(map) = entry.as_object_mut() {
+        map.shift_remove(FIELD);
+    }
+    entry
+}
+
+/// The tags Telegram reads in `parse_mode: HTML`.
+const TELEGRAM_TAGS: [&str; 17] = [
+    "b",
+    "strong",
+    "i",
+    "em",
+    "u",
+    "ins",
+    "s",
+    "strike",
+    "del",
+    "span",
+    "tg-spoiler",
+    "tg-emoji",
+    "tg-time",
+    "a",
+    "code",
+    "pre",
+    "blockquote",
+];
+
+/// The tags of `text` in order: where each one starts and ends, its name in
+/// lower case, and whether it is a closing tag. A `<` that starts no tag
+/// comes with an empty name.
+fn tags(text: &str) -> Vec<(std::ops::Range<usize>, String, bool)> {
+    let mut found = Vec::new();
+    let mut at = 0;
+    while let Some(start) = text[at..].find('<').map(|i| at + i) {
+        let rest = &text[start + 1..];
+        let closing = rest.starts_with('/');
+        let rest = rest.strip_prefix('/').unwrap_or(rest);
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .collect();
+        let end = text[start..].find('>').map(|i| start + i + 1);
+        match end {
+            Some(end) if !name.is_empty() => {
+                found.push((start..end, name.to_ascii_lowercase(), closing));
+                at = end;
+            }
+            _ => {
+                found.push((start..start + 1, String::new(), false));
+                at = start + 1;
+            }
+        }
+    }
+    found
+}
+
+/// Why Telegram would refuse `template` as HTML, if it would.
+fn html_problem(template: &str) -> Option<String> {
+    let mut open: Vec<String> = Vec::new();
+    for (range, name, closing) in tags(template) {
+        let tag = &template[range];
+        if name.is_empty() {
+            return Some("a \"<\" that is not a tag must be written \"&lt;\"".into());
+        }
+        if !TELEGRAM_TAGS.contains(&name.as_str()) {
+            return Some(format!("Telegram has no {tag} tag"));
+        }
+        if !closing {
+            open.push(name);
+        } else if open.pop().as_deref() != Some(name.as_str()) {
+            return Some(format!(
+                "{tag} closes a tag that is not the last one opened"
+            ));
+        }
+    }
+    open.pop().map(|name| format!("<{name}> is not closed"))
+}
+
+/// The tags of a left-out line that the other lines need: closing tags of
+/// elements opened above it, and opening tags closed below it.
+fn loose_tags(line: &str) -> (String, String) {
+    let (mut closers, mut open) = (String::new(), Vec::new());
+    for (range, name, closing) in tags(line) {
+        if name.is_empty() {
+            continue;
+        }
+        if !closing {
+            open.push((name, range));
+        } else if open.last().is_some_and(|(last, _)| *last == name) {
+            open.pop();
+        } else {
+            closers.push_str(&line[range]);
+        }
+    }
+    let openers = open.into_iter().map(|(_, range)| &line[range]).collect();
+    (closers, openers)
 }
 
 const NAMES: [&str; 8] = [
@@ -74,8 +178,9 @@ const NAMES: [&str; 8] = [
 ];
 
 /// Fill `template` with `values` (already escaped for the destination). A
-/// line whose placeholders are all empty is left out.
-pub fn fill(template: &str, values: &[(&str, String)]) -> String {
+/// line whose placeholders are all empty is left out; with `html`, a tag it
+/// closes or opens for the other lines stays.
+pub fn fill(template: &str, values: &[(&str, String)], html: bool) -> String {
     let value = |name: &str| {
         values
             .iter()
@@ -83,8 +188,11 @@ pub fn fill(template: &str, values: &[(&str, String)]) -> String {
             .map_or("", |(_, value)| value.as_str())
     };
     let mut lines: Vec<String> = Vec::new();
+    // Tags opened on a left-out line, for the next line that stays.
+    let mut opened = String::new();
     for line in template.split('\n') {
-        let mut out = String::with_capacity(line.len() + 64);
+        let mut out = std::mem::take(&mut opened);
+        out.reserve(line.len() + 64);
         let (mut found, mut filled) = (0, 0);
         let mut rest = line;
         while let Some(start) = rest.find('{') {
@@ -109,6 +217,12 @@ pub fn fill(template: &str, values: &[(&str, String)]) -> String {
         out.push_str(rest);
         if found == 0 || filled > 0 {
             lines.push(out);
+        } else if html {
+            let (closers, openers) = loose_tags(&out);
+            if let Some(last) = lines.last_mut() {
+                last.push_str(&closers);
+            }
+            opened = openers;
         }
     }
     lines.join("\n").trim().to_string()
@@ -128,7 +242,7 @@ mod tests {
         ];
         let template = "📰 **{title}**\n{text}\n👤 {author}\n{nope} {link}\n{\n";
         assert_eq!(
-            fill(template, &values),
+            fill(template, &values, false),
             "📰 **Patch 1.2**\nFixes.\n{nope} https://example.com/1\n{"
         );
         // A value is never read again as a placeholder.
@@ -136,7 +250,76 @@ mod tests {
             ("title", "{text}".to_string()),
             ("text", "body".to_string()),
         ];
-        assert_eq!(fill("{title} {text}", &tricky), "{text} body");
+        assert_eq!(fill("{title} {text}", &tricky, false), "{text} body");
+    }
+
+    #[test]
+    fn a_left_out_line_keeps_the_tags_other_lines_need() {
+        let values = |author: &str, offer: &str| {
+            [
+                ("title", "T".to_string()),
+                ("text", "Body".to_string()),
+                ("author", author.to_string()),
+                ("offer", offer.to_string()),
+            ]
+        };
+        let template = "<b>{title}</b>\n<blockquote>{offer}\n{text}\n<i>{author}</i></blockquote>";
+        assert_eq!(
+            fill(template, &values("Ann", "Free"), true),
+            "<b>T</b>\n<blockquote>Free\nBody\n<i>Ann</i></blockquote>"
+        );
+        assert_eq!(
+            fill(template, &values("", ""), true),
+            "<b>T</b>\n<blockquote>Body</blockquote>"
+        );
+        // Every combination stays HTML that Telegram reads.
+        for (author, offer) in [("", ""), ("a", ""), ("", "o"), ("a", "o")] {
+            let text = fill(template, &values(author, offer), true);
+            assert_eq!(html_problem(&text), None, "{text}");
+        }
+        // Two left-out lines in a row, one inside the other.
+        assert_eq!(
+            fill(
+                "<u>{author}\n<s>{offer}\n{text}</s></u>",
+                &values("", ""),
+                true
+            ),
+            "<u><s>Body</s></u>"
+        );
+        // Discord text is no HTML: "<@1>" stays out with its line.
+        assert_eq!(
+            fill("{text}\n<@1> {author}", &values("", ""), false),
+            "Body"
+        );
+    }
+
+    #[test]
+    fn telegram_html_problems_are_reported() {
+        for good in [
+            "<b>{title}</b>\n{text}\n<a href=\"{link}\">Read</a>",
+            "<blockquote expandable>{text}</blockquote>",
+            "<pre><code class=\"language-rust\">{text}</code></pre> & more > less",
+            "<tg-spoiler>{text}</tg-spoiler><tg-emoji emoji-id=\"1\">👍</tg-emoji>",
+            "no tags",
+        ] {
+            assert_eq!(html_problem(good), None, "{good}");
+        }
+        for (bad, why) in [
+            ("<b>{title}", "<b> is not closed"),
+            ("<b><i>{title}</b></i>", "</b> closes a tag"),
+            ("{title}</b>", "</b> closes a tag"),
+            ("<h1>{title}</h1>", "no <h1> tag"),
+            ("{title}<br>{text}", "no <br> tag"),
+            ("<3 {title}", "must be written"),
+            ("{title} <", "must be written"),
+        ] {
+            let problem = html_problem(bad).unwrap_or_default();
+            assert!(problem.contains(why), "{bad}: {problem}");
+        }
+        let channel = json!({ "Template": { "Telegram": "<b>{title}" } });
+        assert!(problem(&channel).unwrap().contains("not closed"));
+        let discord = json!({ "Template": { "Discord": "<b>{title}" } });
+        assert_eq!(problem(&discord), None);
     }
 
     #[test]

@@ -468,6 +468,7 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
                         ("categories", crate::text::escape_markdown(&categories)),
                         ("offer", offer_line(entry, false).unwrap_or_default()),
                     ],
+                    false,
                 )
             })
             .filter(|text| !text.is_empty());
@@ -1201,53 +1202,58 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
     Some(parts.join(" · "))
 }
 
+/// The text of the channel's `Template.Telegram`, when there is one and it
+/// gives a text that fits one message.
+fn telegram_template(entry: &Value) -> Option<String> {
+    let template = crate::template::of(entry, "Telegram")?;
+    let categories = get(entry, "categories")
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(js::trimmed_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .unwrap_or_default();
+    let site = http_url(get(entry, "link"))
+        .and_then(|l| url::Url::parse(&l).ok())
+        .and_then(|u| {
+            u.host_str()
+                .map(|h| h.trim_start_matches("www.").to_string())
+        })
+        .unwrap_or_default();
+    let text = crate::template::fill(
+        template,
+        &[
+            (
+                "title",
+                escape_limited(js::or(&[get(entry, "title"), &json!("New entry")]), 480),
+            ),
+            (
+                "text",
+                escape_limited_lines(&json!(with_summary(entry)), TELEGRAM_SNIPPET_MAX),
+            ),
+            (
+                "link",
+                http_url(get(entry, "link"))
+                    .map(|l| escape_html(&l))
+                    .unwrap_or_default(),
+            ),
+            ("author", escape_limited(get(entry, "author"), 300)),
+            ("site", escape_html(&site)),
+            ("date", telegram_time(get(entry, "isoDate"))),
+            ("categories", escape_html(&categories)),
+            ("offer", offer_line(entry, true).unwrap_or_default()),
+        ],
+        true,
+    );
+    (!text.is_empty() && len16(&text) <= TELEGRAM_TEXT_MAX).then_some(text)
+}
+
 pub fn telegram_text(entry: &Value) -> Result<String, String> {
-    const MAX: usize = 4096;
-    // The channel's `Template`, when it gives a text that fits.
-    if let Some(template) = crate::template::of(entry, "Telegram") {
-        let categories = get(entry, "categories")
-            .as_array()
-            .map(|list| {
-                list.iter()
-                    .filter_map(js::trimmed_str)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            })
-            .unwrap_or_default();
-        let site = http_url(get(entry, "link"))
-            .and_then(|l| url::Url::parse(&l).ok())
-            .and_then(|u| {
-                u.host_str()
-                    .map(|h| h.trim_start_matches("www.").to_string())
-            })
-            .unwrap_or_default();
-        let text = crate::template::fill(
-            template,
-            &[
-                (
-                    "title",
-                    escape_limited(js::or(&[get(entry, "title"), &json!("New entry")]), 480),
-                ),
-                (
-                    "text",
-                    escape_limited_lines(&json!(with_summary(entry)), TELEGRAM_SNIPPET_MAX),
-                ),
-                (
-                    "link",
-                    http_url(get(entry, "link"))
-                        .map(|l| escape_html(&l))
-                        .unwrap_or_default(),
-                ),
-                ("author", escape_limited(get(entry, "author"), 300)),
-                ("site", escape_html(&site)),
-                ("date", telegram_time(get(entry, "isoDate"))),
-                ("categories", escape_html(&categories)),
-                ("offer", offer_line(entry, true).unwrap_or_default()),
-            ],
-        );
-        if !text.is_empty() && len16(&text) <= MAX {
-            return Ok(text);
-        }
+    const MAX: usize = TELEGRAM_TEXT_MAX;
+    if let Some(text) = telegram_template(entry) {
+        return Ok(text);
     }
     let title = escape_limited(js::or(&[get(entry, "title"), &json!("New entry")]), 480);
     let snippet = escape_limited_lines(&json!(with_summary(entry)), TELEGRAM_SNIPPET_MAX);
@@ -1309,13 +1315,39 @@ pub fn telegram_text(entry: &Value) -> Result<String, String> {
     }
 }
 
+/// Telegram could not read the message's HTML ("can't parse entities: …").
+fn telegram_html_rejected(status: u16, description: &str) -> bool {
+    status == 400
+        && description
+            .to_ascii_lowercase()
+            .contains("can't parse entities")
+}
+
 /// Telegram rejects these photo URLs with a 400 that a text message avoids.
 fn telegram_photo_rejected(status: u16, description: &str) -> bool {
     status == 400
         && !telegram_target_gone(status, description)
-        && !description
-            .to_ascii_lowercase()
-            .contains("can't parse entities")
+        && !telegram_html_rejected(status, description)
+}
+
+/// Whether this template was not reported as refused yet (one line per
+/// template and run, not one per post).
+fn first_refusal(template: &str) -> bool {
+    static REPORTED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+        std::sync::LazyLock::new(Default::default);
+    REPORTED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(template.to_string())
+}
+
+/// Address of the Bot API (a local server in tests).
+fn telegram_api() -> String {
+    #[cfg(test)]
+    if let Ok(api) = telegram_tests::API.try_with(Clone::clone) {
+        return api;
+    }
+    "https://api.telegram.org".into()
 }
 
 async fn telegram_call(
@@ -1324,7 +1356,7 @@ async fn telegram_call(
     payload: &Value,
     cancel: &CancellationToken,
 ) -> Result<(), (SendError, u16, String)> {
-    let url = format!("https://api.telegram.org/bot{}/{method}", config.bot_token);
+    let url = format!("{}/bot{}/{method}", telegram_api(), config.bot_token);
     match http::post_json(&url, payload, Some(config.timeout_ms), cancel).await {
         Ok(response) => {
             let body: Value = serde_json::from_str(&response.body).unwrap_or(Value::Null);
@@ -1525,7 +1557,32 @@ pub async fn send_telegram(
     if !config.enabled {
         return Err(SendError::Failed("Telegram target is disabled.".into()));
     }
-    let text = telegram_text(entry).map_err(SendError::Failed)?;
+    let mut result = telegram_post(config, entry, cancel).await;
+    // A template with HTML that Telegram cannot read would fail for every
+    // entry and on every try: the usual layout goes out instead.
+    if let Err((_, status, description)) = &result
+        && telegram_html_rejected(*status, description)
+        && let Some(template) = crate::template::of(entry, "Telegram")
+    {
+        if first_refusal(template) {
+            crate::warn!(
+                "Telegram",
+                "Template.Telegram gives HTML that Telegram refuses ({}); using the usual layout",
+                crate::diag::sanitize_text(description)
+            );
+        }
+        result = telegram_post(config, &crate::template::without(entry), cancel).await;
+    }
+    result.map_err(|(error, _, _)| error)
+}
+
+/// Post one entry; an error comes with Telegram's status and description.
+async fn telegram_post(
+    config: &Telegram,
+    entry: &Value,
+    cancel: &CancellationToken,
+) -> Result<(), (SendError, u16, String)> {
+    let text = telegram_text(entry).map_err(|e| (SendError::Failed(e), 0, String::new()))?;
     let mut base = json!({ "chat_id": config.chat_id, "parse_mode": "HTML" });
     if let Some(thread) = config.message_thread_id {
         base["message_thread_id"] = json!(thread);
@@ -1555,7 +1612,7 @@ pub async fn send_telegram(
             }
             match telegram_call(config, "sendMessage", &payload, cancel).await {
                 Ok(()) => {}
-                Err((error, _, _)) if index == 0 => return Err(error),
+                Err(error) if index == 0 => return Err(error),
                 Err((_, _, description)) => {
                     crate::warn!(
                         "Telegram",
@@ -1584,7 +1641,7 @@ pub async fn send_telegram(
                         crate::diag::sanitize_text(&description)
                     );
                 }
-                Err((error, _, _)) => return Err(error),
+                Err(error) => return Err(error),
             }
         }
     }
@@ -1605,7 +1662,7 @@ pub async fn send_telegram(
                     crate::diag::sanitize_text(&description)
                 );
             }
-            Err((error, _, _)) => return Err(error),
+            Err(error) => return Err(error),
         }
     }
     let mut payload = base;
@@ -1613,9 +1670,7 @@ pub async fn send_telegram(
     if config.disable_preview {
         payload["link_preview_options"] = json!({ "is_disabled": true });
     }
-    telegram_call(config, "sendMessage", &payload, cancel)
-        .await
-        .map_err(|(error, _, _)| error)
+    telegram_call(config, "sendMessage", &payload, cancel).await
 }
 
 // ------------------------------------------------------------------ Digest --
@@ -2640,5 +2695,120 @@ mod webhook_url_tests {
         let buttons = rows[0]["components"].as_array().unwrap();
         assert_eq!(buttons.len(), 2);
         assert_eq!(buttons[1]["url"], "https://steamdb.info/patchnotes/2/");
+    }
+}
+
+/// Telegram sends against a local Bot API.
+#[cfg(test)]
+mod telegram_tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    tokio::task_local! {
+        pub(super) static API: String;
+    }
+
+    type Calls = Arc<Mutex<Vec<(String, Value)>>>;
+
+    /// A Bot API that gives `answers` in order, then `ok`, and keeps what it
+    /// was asked: the method and the payload.
+    async fn bot_api(answers: Vec<(u16, Value)>) -> (String, Calls) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let calls = Calls::default();
+        let seen = calls.clone();
+        tokio::spawn(async move {
+            let mut answers = answers.into_iter();
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                let (head, length) = loop {
+                    let mut chunk = [0u8; 8192];
+                    let n = socket.read(&mut chunk).await.unwrap();
+                    assert!(n > 0, "request ended early");
+                    request.extend_from_slice(&chunk[..n]);
+                    let Some(end) = request.windows(4).position(|w| w == b"\r\n\r\n") else {
+                        continue;
+                    };
+                    let head = String::from_utf8_lossy(&request[..end]).to_ascii_lowercase();
+                    let length: usize = head
+                        .lines()
+                        .find_map(|l| l.strip_prefix("content-length:"))
+                        .map_or(0, |v| v.trim().parse().unwrap());
+                    if request.len() >= end + 4 + length {
+                        break (end, length);
+                    }
+                };
+                let method = String::from_utf8_lossy(&request[..head])
+                    .split_whitespace()
+                    .nth(1)
+                    .and_then(|path| path.rsplit('/').next())
+                    .unwrap_or("")
+                    .to_string();
+                let payload =
+                    serde_json::from_slice(&request[head + 4..head + 4 + length]).unwrap();
+                seen.lock().unwrap().push((method, payload));
+                let (status, body) = answers
+                    .next()
+                    .unwrap_or((200, json!({ "ok": true, "result": {} })));
+                let body = body.to_string();
+                let reply = format!(
+                    "HTTP/1.1 {status} Answer\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(reply.as_bytes()).await;
+            }
+        });
+        (format!("http://{addr}"), calls)
+    }
+
+    fn telegram(options: Value) -> Telegram {
+        let mut raw = json!({ "Enabled": true, "BotToken": "1:abc", "ChatID": "-1001" });
+        for (key, value) in options.as_object().unwrap() {
+            raw[key] = value.clone();
+        }
+        crate::config::collect_channels(&json!({ "channels": [{ "RSS": ["https://a.example/f"],
+            "Telegram": raw }] }))[0]
+            .telegram
+            .clone()
+            .expect("a Telegram target")
+    }
+
+    async fn send(config: &Telegram, entry: &Value, api: &str) -> Result<(), SendError> {
+        let cancel = CancellationToken::new();
+        API.scope(api.to_string(), send_telegram(config, entry, &cancel))
+            .await
+    }
+
+    fn refused(what: &str) -> (u16, Value) {
+        (
+            400,
+            json!({ "ok": false, "error_code": 400, "description": format!("Bad Request: {what}") }),
+        )
+    }
+
+    #[tokio::test]
+    async fn html_telegram_refuses_goes_out_in_the_usual_layout() {
+        let entry = json!({ "title": "T", "link": "https://example.com/1", "contentSnippet": "Body",
+            "xfeederTemplate": { "Telegram": "<b>{title} is out" } });
+        let parse = "can't parse entities: Can't find end tag corresponding to start tag \"b\"";
+        let (api, calls) = bot_api(vec![refused(parse), (200, json!({ "ok": true }))]).await;
+        send(&telegram(json!({})), &entry, &api).await.unwrap();
+        let calls = calls.lock().unwrap().clone();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].1["text"], "<b>T is out");
+        let usual = telegram_text(&crate::template::without(&entry)).unwrap();
+        assert_eq!(calls[1].1["text"], json!(usual));
+        assert!(usual.starts_with("<b>T</b>"), "{usual}");
+        // Another refusal is a failure as before, and the usual layout has
+        // no other layout to go back to.
+        let (api, calls) = bot_api(vec![refused("message is too long")]).await;
+        assert!(send(&telegram(json!({})), &entry, &api).await.is_err());
+        assert_eq!(calls.lock().unwrap().len(), 1);
+        let plain = crate::template::without(&entry);
+        let (api, calls) = bot_api(vec![refused(parse)]).await;
+        assert!(send(&telegram(json!({})), &plain, &api).await.is_err());
+        assert_eq!(calls.lock().unwrap().len(), 1);
     }
 }

@@ -51,7 +51,6 @@ rejected, so the review does not have to be repeated.
 |---|---|---|
 | Telegraph pages for long posts on Telegram | RSS-to-Telegram-Bot, flowerss-bot | Long posts (`Telegram.LongPosts`) and albums (`Telegram.MediaGroups`) are done. Needs a Telegraph account and its token. Medium. |
 | TLS-impersonating HTTP client | curl-impersonate-rs, warpsock, cuimp | Only if `Solver`/Scrapling are not enough; adds native dependencies. |
-| Reddit as a source (OAuth, `.json`) | discord-feed-bot | Reddit RSS is rate-limited for anonymous clients. Medium. |
 | Mastodon/Misskey timelines | cf-fedi-timeline-rss-worker | Public Mastodon accounts already have `/@user.rss`; only home timelines need the API. Low priority. |
 
 ### Second review (26 more projects)
@@ -72,6 +71,7 @@ cloudflare-rss-feed-proxy, rss-proxy-aggregator: hosting-side), bimp
 
 | Project | Reason |
 |---|---|
+| Reddit as a source (discord-feed-bot) | Not possible any more: Reddit ended its RSS feeds on 13 November 2026 and closes public API access by March 2027 (registered apps only, [TechCrunch, 30.9.2026](https://techcrunch.com/2026/09/30/reddit-is-killing-rss-feeds-ending-public-api-access-because-of-ai-bots/)). |
 | RSS-Bridge, RSSHub (self-hosting), RSSWorker | Feed *generators*; run them next to XFeeder and add their URLs as feeds. |
 | FreshRSS | Full reader. WebSub needs a public callback endpoint, which a worker behind NAT does not have. |
 | jpmonette/feed | Go library for *generating* feeds. |

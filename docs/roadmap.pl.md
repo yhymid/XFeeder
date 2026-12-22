@@ -51,7 +51,6 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 |---|---|---|
 | Strony Telegraph dla długich postów na Telegramie | RSS-to-Telegram-Bot, flowerss-bot | Długie posty (`Telegram.LongPosts`) i albumy (`Telegram.MediaGroups`) są zrobione. Wymaga konta Telegraph i jego tokenu. Średni. |
 | Klient HTTP podszywający się pod TLS przeglądarki | curl-impersonate-rs, warpsock, cuimp | Tylko jeśli `Solver`/Scrapling nie wystarczą; dodaje natywne zależności. |
-| Reddit jako źródło (OAuth, `.json`) | discord-feed-bot | RSS Reddita ma limity dla anonimowych klientów. Średni. |
 | Osie czasu Mastodona/Misskey | cf-fedi-timeline-rss-worker | Publiczne konta Mastodona mają już `/@user.rss`; API potrzebne tylko dla osi domowych. Niski priorytet. |
 
 ### Druga runda (26 kolejnych projektów)
@@ -72,6 +71,7 @@ simoniz0r/discord-rss-bot (skrypt powłoki).
 
 | Projekt | Powód |
 |---|---|
+| Reddit jako źródło (discord-feed-bot) | Już niemożliwe: Reddit wyłączył feedy RSS 13 listopada 2026 i do marca 2027 zamyka publiczne API (zostają zarejestrowane aplikacje, [TechCrunch, 30.9.2026](https://techcrunch.com/2026/09/30/reddit-is-killing-rss-feeds-ending-public-api-access-because-of-ai-bots/)). |
 | RSS-Bridge, RSSHub (własny hosting), RSSWorker | *Generatory* feedów; uruchom je obok XFeedera i dodaj ich adresy jako feedy. |
 | FreshRSS | Pełny czytnik. WebSub wymaga publicznego adresu zwrotnego, którego worker za NAT nie ma. |
 | jpmonette/feed | Biblioteka Go do *tworzenia* feedów. |

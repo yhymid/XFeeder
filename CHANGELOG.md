@@ -726,6 +726,18 @@ section below as its description.
 
 ### Fixed
 
+- **Posts Discord refused were tried again at every check and never arrived.** Tried on the real
+  API on 22.12.2026, it answers 400 or 413 to the whole post when
+  - the address of a picture or button has a space, a host without a dot or with `_`, a name
+    that starts or ends with `-` (`name-.tumblr.com`): spaces are now encoded, a picture with such
+    an address is left out, a button becomes a link in the text;
+  - a button's address is longer than 512 characters (Google News, tracking links; a picture's
+    may have 2048): the link is in the text instead;
+  - the message is larger than 10 KB, addresses included. 4000 characters are, when each takes
+    three bytes as in Chinese, Japanese and Korean: the pictures lose their descriptions, then
+    the text is cut at a line. The quiet hours digest is split sooner.
+
+  What Discord refuses for any other reason is sent once more as its text only.
 - A feed that is broken once no longer posts its entries again. When a feed was not well-formed
   XML (cut off, a PHP warning, a bare `&` in one title), patterns picked every entry's fields out
   of the text and gave some another link than the XML parsers do: SteamDB's kept `&amp;` and its

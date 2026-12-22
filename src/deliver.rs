@@ -16,8 +16,14 @@ const COMPONENTS_V2: u64 = 1 << 15;
 const MAX_TEXT: usize = 3600;
 /// All text of one Components V2 message together (Discord: 4000).
 const TOTAL_TEXT: usize = 4000;
+/// The whole message with its addresses (Discord: 10,240 bytes, else HTTP
+/// 413, or 500 for an edit). 4000 characters are too many when each takes
+/// three bytes, as in Chinese, Japanese and Korean.
+const TOTAL_BYTES: usize = 10_000;
 const MAX_BUTTON: usize = 80;
+const MAX_BUTTON_URL: usize = 512;
 const MAX_MEDIA: usize = 10;
+const MAX_MEDIA_URL: usize = 2048;
 const MAX_429_RETRIES: u32 = 3;
 
 #[derive(Debug)]
@@ -25,6 +31,8 @@ pub enum SendError {
     Cancelled,
     /// Not posted: trying again cannot post twice.
     Failed(String),
+    /// Not posted: Discord does not take this message as it is.
+    Refused(String),
     /// Sent, but no answer came back: the post may be there or not.
     Unconfirmed(String),
     /// The destination itself is gone or forbidden (deleted thread/webhook,
@@ -158,6 +166,127 @@ fn http_url(value: &Value) -> Option<String> {
     matches!(parsed.scheme(), "http" | "https").then(|| text.to_string())
 }
 
+/// Whether Discord takes the host of an address: names of letters, digits and
+/// inner hyphens with a real ending, `localhost`, IP addresses. (Tried on the
+/// API on 22.12.2026; a Tumblr blog may be called `name-.tumblr.com`.)
+fn known_host(url: &url::Url) -> bool {
+    let name = match url.host() {
+        Some(url::Host::Domain(name)) => name.strip_suffix('.').unwrap_or(name),
+        Some(_) => return true,
+        None => return false,
+    };
+    let label = |label: &str| {
+        (1..=63).contains(&label.len())
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    };
+    let ending = |end: &str| {
+        end.starts_with("xn--") || (end.len() > 1 && end.bytes().all(|b| b.is_ascii_alphabetic()))
+    };
+    name == "localhost"
+        || (name.split('.').all(label) && name.rsplit_once('.').is_some_and(|(_, e)| ending(e)))
+}
+
+/// The address of a picture or button, as Discord takes it. One it does not
+/// take gets the whole post refused (HTTP 400), at every check again.
+fn discord_url(value: &Value, max: usize) -> Option<String> {
+    let text = http_url(value)?;
+    let url = url::Url::parse(&text).ok()?;
+    // Spaces and line breaks are written as a browser sends them.
+    let text = if text.contains(char::is_whitespace) {
+        url.to_string()
+    } else {
+        text
+    };
+    (known_host(&url) && url.port() != Some(0) && text.chars().count() <= max).then_some(text)
+}
+
+/// What a message takes of `TOTAL_BYTES`: its texts and addresses, and what
+/// Discord adds to each (measured on 22.12.2026).
+fn message_bytes(components: &[Value]) -> usize {
+    let len = |value: &Value| value.as_str().map_or(0, str::len);
+    let picture = |p: &Value| len(&p["media"]["url"]) + len(&p["description"]) + 142;
+    let list = |value: &'_ Value| value.as_array().map_or(0, |list| message_bytes(list));
+    let one = |c: &Value| {
+        let own = match c["type"].as_u64() {
+            Some(10) => len(&c["content"]) + 12,
+            Some(12) => c["items"]
+                .as_array()
+                .map_or(0, |i| i.iter().map(picture).sum()),
+            Some(11) => picture(c),
+            Some(2) => len(&c["label"]) + len(&c["url"]) + 26,
+            _ => 20,
+        };
+        let accessory = c
+            .get("accessory")
+            .map_or(0, |a| message_bytes(std::slice::from_ref(a)));
+        own + list(&c["components"]) + accessory
+    };
+    components.iter().map(one).sum()
+}
+
+/// `text` cut to `max` bytes, at the end of a line like every post text.
+fn cut_bytes(text: &str, max: usize) -> String {
+    let (mut bytes, mut units) = (0, 0);
+    for c in text.chars() {
+        bytes += c.len_utf8();
+        if bytes > max.saturating_sub(4) {
+            return crate::text::cut_text(text, units);
+        }
+        units += c.len_utf16();
+    }
+    text.to_string()
+}
+
+/// The components of a message made to fit into `TOTAL_BYTES`: the pictures
+/// lose their descriptions (each is the title again), then pictures go until
+/// they take half of it at most, then the longest text is cut.
+fn fit(components: &mut [Value]) {
+    let excess = |c: &[Value]| (message_bytes(c) + 100).saturating_sub(TOTAL_BYTES);
+    if excess(components) == 0 {
+        return;
+    }
+    for gallery in components.iter_mut().filter(|c| c["type"] == json!(12)) {
+        let Some(items) = gallery["items"].as_array_mut() else {
+            continue;
+        };
+        for item in items.iter_mut().filter_map(Value::as_object_mut) {
+            item.remove("description");
+        }
+        while items.len() > 1
+            && items
+                .iter()
+                .map(|i| message_bytes(&[json!({ "type": 11, "media": i["media"] })]))
+                .sum::<usize>()
+                > TOTAL_BYTES / 2
+        {
+            items.pop();
+        }
+    }
+    let over = excess(components);
+    if over == 0 {
+        return;
+    }
+    let texts = components.iter_mut().flat_map(|c| {
+        if c["type"] == json!(9) {
+            c["components"]
+                .as_array_mut()
+                .map_or(&mut [][..], |t| &mut t[..])
+        } else {
+            std::slice::from_mut(c)
+        }
+    });
+    if let Some(Value::String(text)) = texts
+        .filter_map(|c| c.get_mut("content"))
+        .max_by_key(|t| t.as_str().map_or(0, str::len))
+    {
+        *text = cut_bytes(text, text.len().saturating_sub(over));
+    }
+}
+
 /// Components of a message and the text length used so far.
 struct Container(Vec<Value>, usize);
 
@@ -180,7 +309,7 @@ impl Container {
         let items: Vec<Value> = items
             .into_iter()
             .filter_map(|(url, description)| {
-                let url = http_url(&url)?;
+                let url = discord_url(&url, MAX_MEDIA_URL)?;
                 let description = safe_text(&description, 200);
                 Some(if description.is_empty() {
                     json!({ "media": { "url": url } })
@@ -209,7 +338,7 @@ impl Container {
             }
         }
         let texts = texts_out;
-        match http_url(thumbnail) {
+        match discord_url(thumbnail, MAX_MEDIA_URL) {
             Some(url) if !texts.is_empty() => self.0.push(json!({
                 "type": 9,
                 "components": texts,
@@ -223,7 +352,7 @@ impl Container {
         let row: Vec<Value> = buttons
             .iter()
             .filter_map(|(label, url)| {
-                let url = http_url(url)?;
+                let url = discord_url(url, MAX_BUTTON_URL)?;
                 let label = safe_text(&json!(label), MAX_BUTTON);
                 (!label.is_empty())
                     .then(|| json!({ "type": 2, "style": 5, "label": label, "url": url }))
@@ -234,13 +363,28 @@ impl Container {
         }
     }
 
+    /// A link button; an address too long for one (Google News, tracking
+    /// links) becomes a link in the text.
     fn button(&mut self, label: &str, url: &Value) {
-        let Some(url) = http_url(url) else { return };
         let label = safe_text(&json!(label), MAX_BUTTON);
+        let Some(url) = discord_url(url, MAX_BUTTON_URL) else {
+            if let Some(link) = text_link(&label, url)
+                && len16(&link) <= self.room()
+            {
+                self.text(link);
+            }
+            return;
+        };
         if !label.is_empty() {
             self.0.push(json!({ "type": 1, "components": [{ "type": 2, "style": 5, "label": label, "url": url }] }));
         }
     }
+}
+
+/// A link for the text, for an address no button can have.
+fn text_link(label: &str, url: &Value) -> Option<String> {
+    let url = http_url(url).filter(|u| len16(u) <= 2000)?;
+    Some(format!("[{label}]({})", crate::text::markdown_url(&url)))
 }
 
 fn youtube_thumbnail(link: &str) -> Option<String> {
@@ -437,7 +581,12 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
         let heading = format!("📰 **{}**", post_title(title));
         // The body gets what the heading and the lines under it leave of the
         // 4000 a message may hold, cut at a line like PostText does.
-        let budget = TOTAL_TEXT.saturating_sub(len16(&heading) + 400);
+        let linked = discord_url(link, MAX_BUTTON_URL)
+            .is_none()
+            .then(|| text_link("Open", link))
+            .flatten()
+            .map_or(0, |l| len16(&l));
+        let budget = TOTAL_TEXT.saturating_sub(len16(&heading) + 400 + linked);
         let body = crate::text::cut_text(&post_body(entry), budget);
         let image = get(entry, "enclosure");
         // The channel's `Template`: its text instead of the heading, body,
@@ -566,6 +715,7 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
         }
         label = js::to_string(js::or(&[title, link, &json!("(no title)")]));
     }
+    fit(&mut c.0);
     (
         json!({ "flags": COMPONENTS_V2, "components": [{ "type": 17, "components": c.0 }] }),
         label,
@@ -787,8 +937,12 @@ async fn webhook_call(
                         )));
                     }
                 }
+                let refused = error
+                    .response()
+                    .is_some_and(|r| !edit && matches!(r.status, 400 | 413));
                 return Err(match error.into() {
                     SendError::Unconfirmed(why) if edit => SendError::Failed(why),
+                    SendError::Failed(why) if refused => SendError::Refused(why),
                     error => error,
                 });
             }
@@ -816,6 +970,40 @@ fn with_mention(mut payload: Value, mention: Option<&crate::ping::Mention>, noti
     payload
 }
 
+/// What is left of a post Discord refused: its texts, shorter, and its
+/// buttons as links. No picture, no button: an address it does not take is
+/// the usual reason.
+fn text_only(payload: &Value) -> Option<Value> {
+    fn walk(c: &Value, texts: &mut Vec<String>, links: &mut Vec<String>) {
+        match c["type"].as_u64() {
+            Some(10) => texts.extend(c["content"].as_str().map(str::to_string)),
+            Some(2) => {
+                links.extend(text_link(&js::to_string_or_empty(&c["label"]), &c["url"]));
+            }
+            _ => {}
+        }
+        for inner in c["components"].as_array().into_iter().flatten() {
+            walk(inner, texts, links);
+        }
+    }
+    let (mut texts, mut links) = (Vec::new(), Vec::new());
+    for component in payload["components"].as_array()? {
+        walk(component, &mut texts, &mut links);
+    }
+    let mut c = Container(Vec::new(), 0);
+    let links = links.join(" · ");
+    for text in texts {
+        let room = 2000usize.saturating_sub(c.1 + len16(&links));
+        if room > 16 {
+            c.text(crate::text::cut_text(&text, room));
+        }
+    }
+    c.text(links);
+    (!c.0.is_empty()).then(
+        || json!({ "flags": COMPONENTS_V2, "components": [{ "type": 17, "components": c.0 }] }),
+    )
+}
+
 pub async fn send_webhook(
     webhook: &str,
     thread: Option<&str>,
@@ -835,9 +1023,21 @@ pub async fn send_webhook(
             "Components payload is empty after sanitization.".into(),
         ));
     }
-    let payload = with_mention(payload, mention, true);
     let started = std::time::Instant::now();
-    let response = webhook_call(&url, &payload, false, &label, cancel).await?;
+    let sent = with_mention(payload.clone(), mention, true);
+    let mut answer = webhook_call(&url, &sent, false, &label, cancel).await;
+    if matches!(answer, Err(SendError::Refused(_)))
+        && let Some(plain) = text_only(&payload)
+    {
+        crate::warn!(
+            "Discord delivery",
+            "Discord refused the post, sending its text only: {}",
+            crate::diag::sanitize_text(&label)
+        );
+        let plain = with_mention(plain, mention, true);
+        answer = webhook_call(&url, &plain, false, &label, cancel).await;
+    }
+    let response = answer?;
     let body = serde_json::from_str::<Value>(&response.body).unwrap_or(Value::Null);
     let id = js::to_string_or_empty(get(&body, "id"));
     let channel_id = js::to_string_or_empty(get(&body, "channel_id"));
@@ -1854,11 +2054,12 @@ fn digest_line_telegram(entry: &Value) -> String {
 }
 
 /// The messages of a digest: a heading, then as many lines as fit in `max`
-/// UTF-16 units; the rest in more messages. Each message comes with the
-/// positions of the entries it lists.
+/// (UTF-16 units, or what `size` says); the rest in more messages. Each
+/// message comes with the positions of the entries it lists.
 fn digest_messages(
     lines: &[String],
     max: usize,
+    size: impl Fn(&str) -> usize,
     heading: impl Fn(usize, usize) -> String,
 ) -> Vec<(String, Vec<usize>)> {
     // The longest heading this digest can have, so a split never overflows.
@@ -1866,7 +2067,7 @@ fn digest_messages(
     let mut groups: Vec<Vec<usize>> = Vec::new();
     let mut used = room;
     for (index, line) in lines.iter().enumerate() {
-        let length = len16(line).min(room) + 1;
+        let length = size(line).min(room) + 1;
         if used + length > room {
             groups.push(Vec::new());
             used = 0;
@@ -1892,7 +2093,8 @@ fn digest_messages(
 pub fn digest_discord(entries: &[&Value]) -> Vec<(String, Vec<usize>)> {
     let lines: Vec<String> = entries.iter().map(|e| digest_line_discord(e)).collect();
     let count = entries.len();
-    digest_messages(&lines, TOTAL_TEXT - 200, |part, parts| {
+    let size = |line: &str| len16(line).max(line.len() * (TOTAL_TEXT - 200) / (TOTAL_BYTES - 200));
+    digest_messages(&lines, TOTAL_TEXT - 200, size, |part, parts| {
         let heading = format!("🌙 **Quiet hours: {count} new posts**");
         if parts > 1 {
             format!("{heading} ({part}/{parts})")
@@ -1906,7 +2108,7 @@ pub fn digest_discord(entries: &[&Value]) -> Vec<(String, Vec<usize>)> {
 pub fn digest_telegram(entries: &[&Value]) -> Vec<(String, Vec<usize>)> {
     let lines: Vec<String> = entries.iter().map(|e| digest_line_telegram(e)).collect();
     let count = entries.len();
-    digest_messages(&lines, TELEGRAM_TEXT_MAX, |part, parts| {
+    digest_messages(&lines, TELEGRAM_TEXT_MAX, len16, |part, parts| {
         let heading = format!("🌙 <b>Quiet hours: {count} new posts</b>");
         if parts > 1 {
             format!("{heading} ({part}/{parts})")
@@ -2223,7 +2425,7 @@ mod tests {
 
     #[test]
     fn feed_payload_shape() {
-        let entry = json!({ "title": "Hello", "link": "https://a/1", "contentSnippet": "x".repeat(900), "enclosure": "javascript:x", "author": "me", "isoDate": "2024-01-02T03:04:05.000Z" });
+        let entry = json!({ "title": "Hello", "link": "https://a.example/1", "contentSnippet": "x".repeat(900), "enclosure": "javascript:x", "author": "me", "isoDate": "2024-01-02T03:04:05.000Z" });
         let (payload, _) = webhook_payload(&entry);
         let components = payload["components"][0]["components"].as_array().unwrap();
         assert_eq!(payload["flags"], json!(32768));
@@ -2235,7 +2437,7 @@ mod tests {
         );
         assert_eq!(
             components.last().unwrap()["components"][0]["url"],
-            json!("https://a/1")
+            json!("https://a.example/1")
         );
     }
 
@@ -2716,7 +2918,7 @@ mod tests {
             tg.contains(r#"🎁 <b>Free now</b> · until <tg-time unix="1796313600" format="Dt">2026-12-03 16:00 UTC</tg-time> · <s>PLN 63.00</s>"#),
             "{tg}"
         );
-        let upcoming = json!({ "title": "X", "link": "https://a/x",
+        let upcoming = json!({ "title": "X", "link": "https://a.example/x",
             "offer": { "status": "Upcoming", "starts": "2026-12-03T16:00:00.000Z", "until": "2026-12-10T16:00:00.000Z" } });
         let text = webhook_payload(&upcoming).0.to_string();
         assert!(
@@ -2740,7 +2942,7 @@ mod tests {
             !text.contains(r#""label":"Claim""#) && text.contains(r#""label":"Open""#),
             "{text}"
         );
-        let plain = json!({ "title": "X", "link": "https://a/x" });
+        let plain = json!({ "title": "X", "link": "https://a.example/x" });
         let text = webhook_payload(&plain).0.to_string();
         assert!(
             !text.contains("🎁") && text.contains(r#""label":"Open""#),
@@ -2877,6 +3079,203 @@ mod pacing_tests {
             call(closed, false).await,
             Err(SendError::Failed(_))
         ));
+    }
+
+    /// A local webhook that gives these answers (status, body) in turn and
+    /// keeps the payloads it was sent.
+    async fn answering(
+        replies: Vec<(u16, &'static str)>,
+    ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<Value>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let kept = seen.clone();
+        tokio::spawn(async move {
+            for (status, body) in replies {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                let payload = loop {
+                    let mut part = [0u8; 16_384];
+                    let n = socket.read(&mut part).await.unwrap();
+                    request.extend_from_slice(&part[..n]);
+                    if let Some(at) = request.windows(4).position(|w| w == b"\r\n\r\n")
+                        && let Ok(payload) = serde_json::from_slice::<Value>(&request[at + 4..])
+                    {
+                        break payload;
+                    }
+                };
+                kept.lock().unwrap().push(payload);
+                let _ = socket
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nx-ratelimit-remaining: 4\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await;
+            }
+        });
+        (
+            format!("http://{addr}/api/webhooks/{}/token", addr.port()),
+            seen,
+        )
+    }
+
+    #[tokio::test]
+    async fn a_refused_post_goes_out_as_its_text() {
+        let cancel = CancellationToken::new();
+        let entry = json!({
+            "title": "Release 1.2", "link": "https://a.example/1", "contentText": "First line.\nSecond line.",
+            "enclosure": "https://a.example/p.png", "isoDate": "2026-12-22T10:00:00.000Z",
+        });
+        let (url, seen) = answering(vec![
+            (400, r#"{"components":["0"]}"#),
+            (200, r#"{"id":"7","channel_id":"8"}"#),
+        ])
+        .await;
+        let sent = send_webhook(&url, None, &entry, None, &cancel)
+            .await
+            .unwrap();
+        assert_eq!(sent.unwrap().id, "7");
+        let seen = std::mem::take(&mut *seen.lock().unwrap());
+        assert_eq!(seen.len(), 2);
+        assert_eq!(seen[0]["components"][0]["components"][2]["type"], 12);
+        let plain = seen[1]["components"][0]["components"].as_array().unwrap();
+        assert!(plain.iter().all(|c| c["type"] == 10), "{plain:?}");
+        assert_eq!(plain[0]["content"], "📰 **Release 1.2**");
+        assert_eq!(plain[1]["content"], "First line.\nSecond line.");
+        assert_eq!(
+            plain.last().unwrap()["content"],
+            "[Open](https://a.example/1)"
+        );
+        assert_eq!(seen[1]["flags"], seen[0]["flags"]);
+        assert_eq!(seen[1]["allowed_mentions"], json!({ "parse": [] }));
+        // Refused again: not posted, and not asked a third time.
+        let (url, seen) = answering(vec![(413, "{}"), (400, "{}"), (200, "{}")]).await;
+        let result = send_webhook(&url, None, &entry, None, &cancel).await;
+        assert!(matches!(result, Err(SendError::Refused(_))), "{result:?}");
+        assert_eq!(seen.lock().unwrap().len(), 2);
+        // A dead thread is not a refused message.
+        let (url, seen) = answering(vec![(400, r#"{"code":50083}"#), (200, "{}")]).await;
+        let result = send_webhook(&url, None, &entry, None, &cancel).await;
+        assert!(
+            matches!(result, Err(SendError::Unreachable(_))),
+            "{result:?}"
+        );
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn addresses_discord_refuses_are_not_sent() {
+        let takes = |url: &str, max| discord_url(&json!(url), max);
+        // As the API answered on 22.12.2026.
+        for good in [
+            "https://localhost/a.png",
+            "http://93.184.216.34/a.png",
+            "https://[2606:2800:220:1::1]/a.png",
+            "https://example.com:8443/a.png",
+            "https://example.com./a.png",
+            "https://żółw.pl/zażółć [1]|a.png".replace(' ', "").as_str(),
+            "https://example.xn--p1ai/a",
+            "https://a--b.example.com/a?b=\"c\"#d",
+            "https://a.bc/",
+            "HTTPS://EXAMPLE.COM/a.png",
+        ] {
+            assert_eq!(takes(good, 512).as_deref(), Some(good));
+        }
+        for bad in [
+            "http://intranet/a.png",
+            "https://my_host.example.com/a.png",
+            "https://name-.tumblr.com/a.png",
+            "https://-name.example.com/a.png",
+            "https://a..b.com/a.png",
+            "https://a.b/c.png",
+            "https://example.com:0/a.png",
+            "ftp://example.com/a.png",
+            "/a.png",
+        ] {
+            assert_eq!(takes(bad, 512), None, "{bad}");
+        }
+        assert_eq!(
+            takes(" https://example.com/a b.png\n", 512).as_deref(),
+            Some("https://example.com/a%20b.png")
+        );
+        let long = |n: usize| format!("https://example.com/{}", "y".repeat(n - 20));
+        assert!(takes(&long(512), MAX_BUTTON_URL).is_some());
+        assert!(takes(&long(513), MAX_BUTTON_URL).is_none());
+        assert!(takes(&long(2048), MAX_MEDIA_URL).is_some());
+        assert!(takes(&long(2049), MAX_MEDIA_URL).is_none());
+    }
+
+    #[test]
+    fn a_link_too_long_for_a_button_is_in_the_text() {
+        let link = format!("https://news.example/rss/{}", "C".repeat(900));
+        let entry = json!({ "title": "News", "link": link, "contentText": "Text. ".repeat(900), "enclosure": "https://my_cdn.example.com/a.png" });
+        let (payload, _) = webhook_payload(&entry);
+        let c = payload["components"][0]["components"].as_array().unwrap();
+        assert!(
+            c.iter().all(|c| c["type"] == 10),
+            "no button, no picture: {c:?}"
+        );
+        assert_eq!(
+            c.last().unwrap()["content"],
+            json!(format!("[Open]({link})"))
+        );
+        // Beyond what the text has room for, there is no link.
+        let entry = json!({ "title": "News", "link": format!("{link}{}", "C".repeat(3000)) });
+        let (payload, _) = webhook_payload(&entry);
+        assert!(!payload.to_string().contains("Open"));
+    }
+
+    #[test]
+    fn a_message_fits_into_discords_ten_kilobytes() {
+        let bytes = |payload: &Value| message_bytes(payload["components"].as_array().unwrap());
+        // The largest texts the API took (22.12.2026) are 10,240 bytes here,
+        // give or take what the margin covers.
+        let text = |n: usize| json!({ "components": [{ "type": 17, "components": [{ "type": 10, "content": "更".repeat(n) }] }] });
+        assert!((10_140..10_240).contains(&bytes(&text(3380))));
+        let entry = |text: &str, pictures: usize, address: usize| {
+            let picture = |i: usize| format!("https://cdn.example/{i}/{}", "p".repeat(address));
+            json!({
+                "title": "新しい記事 ".repeat(8), "link": "https://a.example/1", "contentText": text,
+                "enclosure": picture(0), "images": (1..pictures).map(picture).collect::<Vec<_>>(),
+            })
+        };
+        let japanese = "これは日本語の長い文章です。\n".repeat(400);
+        for (pictures, address) in [(1, 60), (10, 200), (10, 900), (10, 1900)] {
+            let (mut payload, _) = webhook_payload(&entry(&japanese, pictures, address));
+            let c = payload["components"][0]["components"]
+                .as_array_mut()
+                .unwrap();
+            c[1]["content"] = json!("更".repeat(3500));
+            fit(c);
+            assert!(
+                message_bytes(c) + 100 <= TOTAL_BYTES,
+                "{pictures} {address}"
+            );
+            assert!(c[1]["content"].as_str().unwrap().ends_with('…'));
+            assert_eq!(c[2]["type"], 12);
+            assert_eq!(c.last().unwrap()["type"], 1, "the button stays");
+        }
+        // Pictures alone can be too much: some go, the text stays.
+        let (payload, _) = webhook_payload(&entry("Short.", 10, 1900));
+        let c = payload["components"][0]["components"].as_array().unwrap();
+        assert_eq!(c[1]["content"], "Short.");
+        assert_eq!(c[2]["items"].as_array().unwrap().len(), 2);
+        // An ordinary post is not touched.
+        let (payload, _) = webhook_payload(&entry(&"Plain text. ".repeat(100), 4, 100));
+        let c = payload["components"][0]["components"].as_array().unwrap();
+        let before = c.clone();
+        let mut after = c.clone();
+        fit(&mut after);
+        assert_eq!(before, after);
+        assert_eq!(cut_bytes("żółw żółw", 100), "żółw żółw");
+        assert_eq!(
+            cut_bytes(&"更 ".repeat(100), 40),
+            "更 更 更 更 更 更 更 更…"
+        );
     }
 
     #[tokio::test]

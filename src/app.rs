@@ -804,7 +804,7 @@ impl App {
                     Sent::Failed
                 })
             }
-            Err(SendError::Failed(message)) => {
+            Err(SendError::Failed(message) | SendError::Refused(message)) => {
                 crate::error!(
                     "Channel",
                     "{label} send failed ({} -> {}): {}: {}",

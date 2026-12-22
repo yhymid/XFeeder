@@ -32,6 +32,10 @@ fn parse_offset(text: &str) -> Option<FixedOffset> {
     if matches!(text, "Z" | "UTC" | "utc") {
         return FixedOffset::east_opt(0);
     }
+    // Cut by position below: "+1é2" would be cut inside the letter.
+    if !text.is_ascii() {
+        return None;
+    }
     let (sign, rest) = match text.as_bytes().first()? {
         b'+' => (1, &text[1..]),
         b'-' => (-1, &text[1..]),
@@ -199,5 +203,7 @@ mod tests {
             FixedOffset::east_opt(5 * 3600 + 45 * 60)
         );
         assert_eq!(parse_offset("+15:00"), None);
+        assert_eq!(parse_offset("+1é2"), None);
+        assert_eq!(parse_offset("−01:00"), None);
     }
 }

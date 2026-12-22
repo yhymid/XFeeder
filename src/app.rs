@@ -1696,37 +1696,64 @@ struct Schedule {
     last_run_at: u64,
     /// "Check now" from the dashboard: runs even in quiet hours.
     forced: bool,
+    /// The end of the quiet window the channel was last seen in (0 = none).
+    quiet_until: u64,
+}
+
+/// A channel that has just entered its quiet hours (see [`hold_quiet`]).
+#[derive(Debug, PartialEq)]
+struct Quiet {
+    key: String,
+    label: String,
+    /// When the next check may run, when the window put one off (`None`: the
+    /// next check is after the window anyway).
+    until: Option<String>,
+    /// `Digest`: the first check after the window sends one.
+    digest: bool,
 }
 
 /// Channels in their quiet hours wait for the window's end (`QuietHours`);
 /// a channel already running or checked on request is left alone. Returns
-/// the channels that were just held (key, name, end of the window).
+/// each channel once per window.
 fn hold_quiet(
     channels: &[Channel],
     schedules: &mut HashMap<String, Schedule>,
     active: &[String],
     now: chrono::DateTime<chrono::Utc>,
-) -> Vec<(String, String, String)> {
-    let mut held = Vec::new();
+) -> Vec<Quiet> {
+    let mut entered = Vec::new();
     for channel in channels {
-        let Some(quiet) = channel.quiet else {
-            continue;
-        };
         if active.contains(&channel.cache_key) {
             continue;
         }
-        let Some(end) = quiet.ends(now) else {
+        let window = channel.quiet.and_then(|q| Some((q, q.ends(now)?)));
+        let Some((quiet, end)) = window else {
+            if let Some(schedule) = schedules.get_mut(&channel.cache_key) {
+                schedule.quiet_until = 0;
+            }
             continue;
         };
         let schedule = schedules.entry(channel.cache_key.clone()).or_default();
-        let end_ms = u64::try_from(end.timestamp_millis()).unwrap_or(0);
-        if schedule.forced || schedule.next_run_at >= end_ms {
+        if schedule.forced {
             continue;
         }
-        schedule.next_run_at = end_ms;
-        held.push((channel.cache_key.clone(), channel.label(), quiet.end_text()));
+        let end_ms = u64::try_from(end.timestamp_millis()).unwrap_or(0);
+        // `apply_interval` moves a held check back to its interval on every
+        // pass, so it is put off again each time, but reported once.
+        let held = schedule.next_run_at < end_ms;
+        if held {
+            schedule.next_run_at = end_ms;
+        }
+        if std::mem::replace(&mut schedule.quiet_until, end_ms) != end_ms {
+            entered.push(Quiet {
+                key: channel.cache_key.clone(),
+                label: channel.label(),
+                until: held.then(|| quiet.end_text()),
+                digest: quiet.digest(),
+            });
+        }
     }
-    held
+    entered
 }
 
 /// How long the queue may sleep when no channel is due: until the earliest
@@ -1780,6 +1807,8 @@ fn next_index(channels: &[Channel], expected: Option<&str>, fallback: usize) -> 
 
 fn reschedule(schedule: &mut Schedule, minutes: u64, failed: bool) {
     let interval = minutes * 60_000;
+    // "Check now" pressed during the run is served by it.
+    schedule.forced = false;
     if failed {
         schedule.failures = (schedule.failures + 1).min(32);
         let backoff = (interval << (schedule.failures - 1).min(3)).min(interval.max(3_600_000));
@@ -1871,19 +1900,17 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
                 apply_interval(schedule, channel.time_checker);
             }
         }
-        for (key, label, until) in hold_quiet(channels, &mut schedules, &active, chrono::Utc::now())
-        {
-            // `QuietHours.Digest`: the run after the window sends a digest.
-            if channels
-                .iter()
-                .any(|c| c.cache_key == key && c.quiet.is_some_and(|q| q.digest()))
-            {
-                app.digest_due.lock().expect("lock").insert(key);
+        for quiet in hold_quiet(channels, &mut schedules, &active, chrono::Utc::now()) {
+            if quiet.digest {
+                app.digest_due.lock().expect("lock").insert(quiet.key);
             }
-            crate::info!(
-                "Scheduler",
-                "Quiet hours: {label} is checked again at {until}"
-            );
+            if let Some(until) = quiet.until {
+                crate::info!(
+                    "Scheduler",
+                    "Quiet hours: {} is checked again at {until}",
+                    quiet.label
+                );
+            }
         }
         let due = channels
             .iter()
@@ -1933,8 +1960,12 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
             channels.len()
         );
         let due_at = schedules.get(&key).map_or(0, |s| s.next_run_at);
-        if let Some(schedule) = schedules.get_mut(&key) {
-            schedule.forced = false;
+        if let Some(schedule) = schedules.get_mut(&key)
+            && std::mem::take(&mut schedule.forced)
+        {
+            // Checked on request in quiet hours: after it the channel waits
+            // for the window's end again, with its digest.
+            schedule.quiet_until = 0;
         }
         expert(
             "queue.channel.selected",
@@ -3104,15 +3135,28 @@ mod tests {
             .with_timezone(&chrono::Utc);
         let end = 1_797_660_000_000; // 2026-12-19T06:00:00Z = 07:00 at +01:00
         let mut schedules: HashMap<String, Schedule> = HashMap::new();
+        let entered = |until: Option<&str>| {
+            vec![Quiet {
+                key: quiet.cache_key.clone(),
+                label: quiet.label(),
+                until: until.map(str::to_string),
+                digest: false,
+            }]
+        };
         let held = hold_quiet(&channels, &mut schedules, &[], night);
-        assert_eq!(
-            held,
-            vec![(quiet.cache_key.clone(), quiet.label(), "07:00".to_string())]
-        );
+        assert_eq!(held, entered(Some("07:00")));
         assert_eq!(schedules[&quiet.cache_key].next_run_at, end);
         assert!(!schedules.contains_key(&loud.cache_key));
-        // Held once; a later pass changes nothing.
-        assert!(hold_quiet(&channels, &mut schedules, &[], night).is_empty());
+        // Reported once: `apply_interval` moves the check back on every
+        // pass, and each pass puts it off again.
+        for _ in 0..3 {
+            let schedule = schedules.get_mut(&quiet.cache_key).unwrap();
+            schedule.last_run_at = end - 8 * 3_600_000;
+            apply_interval(schedule, 30);
+            assert!(schedule.next_run_at < end);
+            assert!(hold_quiet(&channels, &mut schedules, &[], night).is_empty());
+            assert_eq!(schedules[&quiet.cache_key].next_run_at, end);
+        }
         // "Check now" runs it anyway; so does a run already going.
         let schedule = schedules.get_mut(&quiet.cache_key).unwrap();
         schedule.next_run_at = 0;
@@ -3133,6 +3177,23 @@ mod tests {
         let day = night + chrono::Duration::hours(8);
         assert!(hold_quiet(&channels, &mut schedules, &[], day).is_empty());
         assert_eq!(schedules[&quiet.cache_key].next_run_at, 0);
+        // The next night counts anew. A channel whose next check is after
+        // the window anyway (`TimeChecker` 12 h) is not put off, but the
+        // window is still reported: its digest is due.
+        schedules.get_mut(&quiet.cache_key).unwrap().next_run_at = end + 26 * 3_600_000;
+        let next_night = night + chrono::Duration::days(1);
+        let window = hold_quiet(&channels, &mut schedules, &[], next_night);
+        assert_eq!(window, entered(None));
+        assert_eq!(
+            schedules[&quiet.cache_key].next_run_at,
+            end + 26 * 3_600_000
+        );
+        assert!(hold_quiet(&channels, &mut schedules, &[], next_night).is_empty());
+        // "Check now" pressed while the channel runs is served by that run.
+        let schedule = schedules.get_mut(&quiet.cache_key).unwrap();
+        schedule.forced = true;
+        reschedule(schedule, 30, false);
+        assert!(!schedule.forced);
     }
 
     #[test]

@@ -664,6 +664,13 @@ section below as its description.
   the update and passes now. 3.1 is affected too. Also `url` 2.5.9 (RUSTSEC-2026-0592,
   `Url::origin()` on nested `blob:` addresses; XFeeder asks for the origin of `http(s)`
   addresses only).
+- Quiet hours: "Quiet hours: … is checked again at 07:00" was logged on every pass of the queue
+  (every 30 s, about 960 lines a night for each channel), because the shorter-interval rule moved
+  the held check back each time and it was held again. Logged once per window now. A channel whose
+  interval jumps over the window (`TimeChecker` 720) never got its `Digest`; the first check after
+  the window sends it now. "Check now" pressed while the channel was running let its next
+  automatic check ignore quiet hours once. A `UtcOffset` with letters outside ASCII (`+1é2`)
+  ended the program while reading the config; it is reported as not valid.
 - A channel with both `Template.Telegram` and `Telegram.LongPosts` showed its long posts in the
   long layout and only the short ones in its template. The template goes first now; the long
   layout stays for a template that gives no text.

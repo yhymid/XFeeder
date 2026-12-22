@@ -16,8 +16,10 @@ use serde_json::{Map, Value};
 
 const LIMIT: usize = 2_000;
 
-/// Entry fields kept for rebuilding a message.
-const FIELDS: [&str; 17] = [
+/// Entry fields kept for rebuilding a message: every one the layouts read,
+/// but those of Discord messages (their pictures' addresses expire, so such
+/// posts are not rebuilt).
+const FIELDS: [&str; 18] = [
     "title",
     "link",
     "sourceLink",
@@ -27,6 +29,7 @@ const FIELDS: [&str; 17] = [
     "contentSummary",
     "isoDate",
     "enclosure",
+    "images",
     "imageFallback",
     "imageFallbackCheck",
     "author",
@@ -100,10 +103,13 @@ pub fn slim(entry: &Value) -> Value {
     let mut out = Map::new();
     for field in FIELDS {
         if let Some(value) = entry.get(field).filter(|v| !v.is_null()) {
-            // The longer post text is kept only as long as a post shows by
-            // default, so sent.json stays small (it is rewritten on every send).
+            // The longer post text is kept only as long as a post shows, so
+            // sent.json stays small (it is rewritten on every send).
             let value = match (field, value.as_str()) {
-                ("contentText", Some(text)) => Value::String(crate::text::cut_text(text, 1500)),
+                ("contentText", Some(text)) => {
+                    let shown = crate::deliver::post_text_shown().max(1500);
+                    Value::String(crate::text::cut_text(text, shown))
+                }
                 _ => value.clone(),
             };
             out.insert(field.into(), value);
@@ -170,6 +176,35 @@ pub(crate) mod tests {
 
     /// Tests share the process-wide store; they run under this lock.
     pub static LOCK: Mutex<()> = Mutex::new(());
+
+    /// A field a layout reads but `FIELDS` lacks is lost from a post when it
+    /// is edited (the other pictures of a Bluesky post were, until 3.1).
+    #[test]
+    fn every_field_the_layouts_read_is_kept() {
+        let source = include_str!("deliver.rs");
+        let layouts = &source[..source.find("#[cfg(test)]\nmod tests").unwrap()];
+        let read = regex::Regex::new(r#"get\(\s*entry,\s*"(\w+)"\s*\)"#).unwrap();
+        // Only in Discord messages (`rerender::rebuild` leaves them alone).
+        let discord = [
+            "attachments",
+            "content",
+            "embedThumbnail",
+            "referenced",
+            "timestamp",
+        ];
+        let mut seen = 0;
+        for field in read.captures_iter(layouts).map(|c| c[1].to_string()) {
+            assert!(
+                FIELDS.contains(&field.as_str()) || discord.contains(&field.as_str()),
+                "{field} is read by a layout, but not kept in sent.json"
+            );
+            seen += 1;
+        }
+        assert!(seen > 40, "{seen}");
+        let gallery =
+            json!({ "title": "T", "enclosure": "https://a/1.jpg", "images": ["https://a/2.jpg"] });
+        assert_eq!(slim(&gallery), gallery);
+    }
 
     #[test]
     fn records_are_bounded_slim_and_persisted() {

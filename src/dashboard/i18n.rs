@@ -928,6 +928,10 @@ const EXACT: &[(&str, &str)] = &[
         "Ta wiadomość została usunięta na Discordzie.",
     ),
     (
+        "Posts of Discord messages stay as they were sent.",
+        "Posty z wiadomości Discorda zostają takie, jak je wysłano.",
+    ),
+    (
         "Discord did not accept the edit; see the log.",
         "Discord nie przyjął edycji; szczegóły w logu.",
     ),

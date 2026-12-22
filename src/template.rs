@@ -43,6 +43,15 @@ pub fn attach(channel_raw: &Value, entry: &Value) -> Option<Value> {
     Some(entry)
 }
 
+/// `entry` with the template that `from`, an entry of the same channel,
+/// carries.
+pub fn carried(from: &Value, mut entry: Value) -> Value {
+    if let Some(template) = from.get(FIELD) {
+        entry[FIELD] = template.clone();
+    }
+    entry
+}
+
 /// The template an entry carries for one destination (`Discord`,
 /// `Telegram`).
 pub fn of<'a>(entry: &'a Value, destination: &str) -> Option<&'a str> {
@@ -320,6 +329,21 @@ mod tests {
         assert!(problem(&channel).unwrap().contains("not closed"));
         let discord = json!({ "Template": { "Discord": "<b>{title}" } });
         assert_eq!(problem(&discord), None);
+    }
+
+    #[test]
+    fn a_merged_steam_post_keeps_the_channels_template() {
+        let channel = json!({ "Template": { "Discord": "{title} is out" } });
+        let news = json!({ "title": "Update 2", "link": "https://store.steampowered.com/news/app/1/view/2" });
+        let build = json!({ "title": "Game update for 22 December", "link": "https://steamdb.info/patchnotes/2/" });
+        let arrived = attach(&channel, &build).unwrap();
+        let merged = carried(&arrived, crate::steam_merge::combine(&news, &arrived));
+        let text = crate::deliver::preview_payload(&merged).to_string();
+        assert!(text.contains("Update 2 is out"), "{text}");
+        assert!(text.contains("Game update for 22 December"), "{text}");
+        // A channel without one stays as it is.
+        let plain = crate::steam_merge::combine(&news, &build);
+        assert_eq!(carried(&build, plain.clone()), plain);
     }
 
     #[test]

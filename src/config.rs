@@ -675,6 +675,17 @@ impl Config {
     pub fn debug_expert(&self) -> bool {
         js::get(self.settings(), "DebugExpert") == &Value::Bool(true)
     }
+    /// `Proxy.Url`, while `Proxy.Enabled` is `true`.
+    pub fn proxy(&self) -> Option<String> {
+        let proxy = js::get(&self.root, "Proxy");
+        (js::get(proxy, "Enabled") == &Value::Bool(true))
+            .then(|| {
+                js::to_string_or_empty(js::get(proxy, "Url"))
+                    .trim()
+                    .to_string()
+            })
+            .filter(|url| !url.is_empty())
+    }
     pub fn max_concurrent_channels(&self) -> usize {
         js::get(self.settings(), "MaxConcurrentChannels")
             .as_u64()

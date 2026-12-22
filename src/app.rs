@@ -263,14 +263,7 @@ impl App {
     }
 
     fn apply(&self, config: &Config, quiet: bool) {
-        let proxy = (crate::js::path(&config.root, &["Proxy", "Enabled"]) == &Value::Bool(true))
-            .then(|| {
-                crate::js::to_string_or_empty(crate::js::path(&config.root, &["Proxy", "Url"]))
-                    .trim()
-                    .to_string()
-            })
-            .filter(|p| !p.is_empty());
-        net().configure(&config.network, proxy);
+        net().configure(&config.network, config.proxy());
         crate::diag::set_expert(self.debug_expert || config.debug_expert());
         crate::diag::set_verbose(config.logs() || self.debug_expert);
         crate::deliver::set_post_text(&config.root);
@@ -570,6 +563,8 @@ impl App {
         else {
             return Ok(None);
         };
+        // Both parts were slimmed for `sent.json`, which keeps no template.
+        let merged = crate::template::carried(entry, merged);
         let title = crate::js::to_string_or_empty(crate::js::get(entry, "title"));
         if self.dry_run {
             println!(

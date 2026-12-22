@@ -65,6 +65,11 @@ pub fn set_post_text(root: &Value) {
     POST_TEXT.store(post_text_length(root), std::sync::atomic::Ordering::Relaxed);
 }
 
+/// The longest `contentText` a post shows now (0 = the short layout).
+pub fn post_text_shown() -> usize {
+    POST_TEXT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn post_text_length(root: &Value) -> usize {
     let raw = get(get(root, "Settings"), "PostText");
     match raw {
@@ -96,7 +101,7 @@ fn with_summary(entry: &Value) -> String {
 }
 
 fn post_body(entry: &Value) -> String {
-    let length = POST_TEXT.load(std::sync::atomic::Ordering::Relaxed);
+    let length = post_text_shown();
     match get(entry, "contentText").as_str() {
         Some(text) if length > 0 && !text.trim().is_empty() => {
             crate::text::cut_text(text.trim(), length)

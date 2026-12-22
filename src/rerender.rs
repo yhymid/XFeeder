@@ -12,9 +12,10 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use crate::config;
+use crate::config::{self, Channel};
 use crate::deliver::{self, SendError};
 use crate::js;
+use crate::sent::Record;
 
 const HELP: &str = "\
 xfeeder rerender [--channel NAME] [--hours N] [--limit N] [--apply] [--config PATH]
@@ -73,6 +74,43 @@ fn parse_args(args: Vec<String>) -> Result<Args, String> {
     Ok(out)
 }
 
+/// Whether the record is a post of this channel (also under the key an
+/// older version gave it).
+pub fn owns(channel: &Channel, record: &Record) -> bool {
+    channel.cache_key == record.channel
+        || channel.legacy_cache_key.as_deref() == Some(record.channel.as_str())
+}
+
+/// Posts of Discord messages stay as they were sent: the addresses of their
+/// pictures expire, and they may have gone through another webhook.
+pub fn can_rebuild(record: &Record) -> bool {
+    record.source != "discord"
+}
+
+/// Edit one sent post into the current layout: the channel's template and
+/// mention line, `Settings.PostText` as set for this process.
+pub async fn rebuild(
+    channel: &Channel,
+    record: &Record,
+    cancel: &CancellationToken,
+) -> Result<(), SendError> {
+    let templated = crate::template::attach(&channel.raw, &record.entry);
+    let entry: &Value = templated.as_ref().unwrap_or(&record.entry);
+    deliver::edit_webhook(
+        &channel.webhook,
+        channel.thread.as_deref(),
+        &record.message_id,
+        entry,
+        channel
+            .ping
+            .as_ref()
+            .and_then(|p| p.mention(entry, &record.source))
+            .as_ref(),
+        cancel,
+    )
+    .await
+}
+
 pub async fn run(args: Vec<String>) -> ExitCode {
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!("{HELP}");
@@ -92,7 +130,8 @@ pub async fn run(args: Vec<String>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    crate::http::net().configure(&config.network, None);
+    crate::http::net().configure(&config.network, config.proxy());
+    deliver::set_post_text(&config.root);
     let base = config::absolute(&args.config)
         .parent()
         .map_or_else(|| PathBuf::from("."), std::path::Path::to_path_buf);
@@ -104,9 +143,9 @@ pub async fn run(args: Vec<String>) -> ExitCode {
         .map(|h| chrono::Utc::now().timestamp_millis() - (h * 3_600_000.0) as i64);
     let mut records: Vec<_> = crate::sent::all()
         .into_iter()
-        .filter(|r| since.is_none_or(|s| r.sent_at >= s))
+        .filter(|r| since.is_none_or(|s| r.sent_at >= s) && can_rebuild(r))
         .filter_map(|r| {
-            let channel = config.channels.iter().find(|c| c.cache_key == r.channel)?;
+            let channel = config.channels.iter().find(|c| owns(c, &r))?;
             let wanted = args
                 .channel
                 .as_deref()
@@ -135,22 +174,7 @@ pub async fn run(args: Vec<String>) -> ExitCode {
             );
             continue;
         }
-        let entry: Value = crate::template::attach(&channel.raw, &record.entry)
-            .unwrap_or_else(|| record.entry.clone());
-        match deliver::edit_webhook(
-            &channel.webhook,
-            channel.thread.as_deref(),
-            &record.message_id,
-            &entry,
-            channel
-                .ping
-                .as_ref()
-                .and_then(|p| p.mention(&entry, &record.source))
-                .as_ref(),
-            &cancel,
-        )
-        .await
-        {
+        match rebuild(channel, record, &cancel).await {
             Ok(()) => {
                 edited += 1;
                 println!(

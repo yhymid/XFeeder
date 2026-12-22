@@ -1378,11 +1378,19 @@ async fn post_rerender(server: &Server, req: &Req<'_>) -> Response {
     else {
         return redirect("/posts", "Post not found.", true);
     };
-    let channel = config::load(&server.paths.config).ok().and_then(|c| {
-        c.channels.into_iter().find(|ch| {
-            ch.cache_key == post.channel
-                || ch.legacy_cache_key.as_deref() == Some(post.channel.as_str())
-        })
+    if !crate::rerender::can_rebuild(&post) {
+        return redirect(
+            "/posts",
+            "Posts of Discord messages stay as they were sent.",
+            true,
+        );
+    }
+    let channel = config::load(&server.paths.config).ok().and_then(|config| {
+        // The proxy and the post text length are the worker's.
+        crate::http::net().configure(&config.network, config.proxy());
+        crate::deliver::set_post_text(&config.root);
+        let mut channels = config.channels.into_iter();
+        channels.find(|channel| crate::rerender::owns(channel, &post))
     });
     let Some(channel) = channel.filter(|c| !c.webhook.is_empty()) else {
         return redirect(
@@ -1392,20 +1400,7 @@ async fn post_rerender(server: &Server, req: &Req<'_>) -> Response {
         );
     };
     let cancel = tokio_util::sync::CancellationToken::new();
-    match crate::deliver::edit_webhook(
-        &channel.webhook,
-        channel.thread.as_deref(),
-        &post.message_id,
-        &post.entry,
-        channel
-            .ping
-            .as_ref()
-            .and_then(|p| p.mention(&post.entry, &post.source))
-            .as_ref(),
-        &cancel,
-    )
-    .await
-    {
+    match crate::rerender::rebuild(&channel, &post, &cancel).await {
         Ok(()) => redirect("/posts", "Post rebuilt.", false),
         Err(crate::deliver::SendError::Gone) => {
             redirect("/posts", "This message was deleted on Discord.", true)

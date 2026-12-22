@@ -664,6 +664,13 @@ section below as its description.
   the update and passes now. 3.1 is affected too. Also `url` 2.5.9 (RUSTSEC-2026-0592,
   `Url::origin()` on nested `blob:` addresses; XFeeder asks for the origin of `http(s)`
   addresses only).
+- Editing a sent post could lose parts of it. `xfeeder rerender` and SteamMerge dropped the other
+  pictures of a Bluesky post (the gallery's addresses were not kept in `sent.json`), a SteamMerge
+  edit put a channel with a `Template` back to the usual layout, and **Rebuild** in the dashboard
+  did too. `rerender` and **Rebuild** also ignored `Settings.PostText` and the `Proxy`, and cut
+  a `PostText.Length` over 1500 to 1500. All of them use one function now, and posts of
+  Discord messages are left alone (they would lose their pictures and reply line). A test checks
+  that every field the layouts read is kept.
 - Quiet hours digest: when no feed could be read as the window ended (no network), the digest was
   used up and the night's entries went out one by one at the next check; it now waits for that
   check. A link with a bracket (`…/Foo_(bar)`) ended the digest's Discord link early, and one of

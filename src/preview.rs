@@ -432,17 +432,10 @@ pub async fn run(args: Vec<String>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let proxy = (js::path(&config.root, &["Proxy", "Enabled"]) == &Value::Bool(true))
-        .then(|| {
-            js::to_string_or_empty(js::path(&config.root, &["Proxy", "Url"]))
-                .trim()
-                .to_string()
-        })
-        .filter(|p| !p.is_empty());
     // Quiet first: the network setup logs the proxy, and with --json the
     // standard output must hold only the JSON.
     crate::diag::set_verbose(false);
-    crate::http::net().configure(&config.network, proxy);
+    crate::http::net().configure(&config.network, config.proxy());
     // An empty, never-saved history: each fetch is a full first download.
     let scratch = std::env::temp_dir().join(format!("xfeeder-preview-{}", std::process::id()));
     let state = match StateStore::open(&scratch.join("cache.json"), false) {

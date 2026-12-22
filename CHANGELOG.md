@@ -333,6 +333,9 @@ section below as its description.
   cache.feeds.json  10.4 MB    9.8 ms -> 0.9 ms
   ```
 
+- Five crates fewer (342 -> 337): axum without its JSON and query extractors, reqwest without
+  `stream` and `charset`, which nothing used. serde_json is built without `raw_value`, the
+  feature behind RUSTSEC-2026-0650.
 - TLS sessions of 256 servers are kept between checks, not of 32. With feeds on more servers than
   that rustls dropped each session before its server was asked again, so every check verified
   every certificate anew. 293 feeds on 56 servers: 110 of 112 connections were full handshakes,

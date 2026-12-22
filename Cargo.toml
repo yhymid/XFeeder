@@ -23,27 +23,26 @@ strip = true
 panic = "abort"
 
 [dependencies]
-axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "query", "json"] }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 bytes = "1.12.1"
 chrono = "0.4.45"
 encoding_rs = "0.8.35"
-futures-util = "0.3.34"
 hex = "0.4.3"
 libc = "0.2.191"
 quick-xml = { version = "0.41.0", features = ["escape-html"] }
 rand = "0.10.4"
 regex = "1.13.1"
-reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "gzip", "brotli", "deflate", "json", "stream", "http2", "charset"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "gzip", "brotli", "deflate", "json", "http2"] }
 # TLS sessions for all the servers of a large config (`http::tls`). Both are
 # what reqwest uses itself; rustls must stay the version reqwest has.
 rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rustls-platform-verifier = "0.7.1"
 scraper = "0.29.0"
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = { version = "1.0.157", features = ["preserve_order", "raw_value"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
 sha1 = "0.11.0"
 sha2 = "0.11.0"
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "signal", "process", "fs", "time", "sync", "io-util", "net"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "signal", "process", "time", "sync", "io-util", "net"] }
 tokio-util = "0.7.20"
 url = "2.5.9"
 # Live mode for steampics:// (Settings.SteamPics.Live), only with

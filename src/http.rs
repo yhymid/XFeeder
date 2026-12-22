@@ -7,7 +7,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use futures_util::StreamExt;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde_json::{Map, Value};
 use tokio::sync::Semaphore;
@@ -807,7 +806,7 @@ async fn once_inner(
 }
 
 async fn read_body(
-    response: reqwest::Response,
+    mut response: reqwest::Response,
     config: &NetworkConfig,
     cancel: &CancellationToken,
 ) -> Result<Response, HttpError> {
@@ -846,14 +845,13 @@ async fn read_body(
         .min(limit.unwrap_or(u64::MAX))
         .min(32 << 20) as usize;
     let mut body: Vec<u8> = Vec::with_capacity(expected);
-    let mut stream = response.bytes_stream();
     let idle = Duration::from_millis(match config.idle_timeout_ms {
         0 => 86_400_000,
         ms => ms,
     });
     loop {
         let chunk = tokio::select! {
-            chunk = tokio::time::timeout(idle, stream.next()) => chunk.map_err(|_| {
+            chunk = tokio::time::timeout(idle, response.chunk()) => chunk.map_err(|_| {
                 HttpError::Timeout(format!(
                     "timeout exceeded: nothing received for {}ms",
                     config.idle_timeout_ms
@@ -862,8 +860,9 @@ async fn read_body(
             () = cancel.cancelled() => return Err(HttpError::Cancelled),
             () = net.shutdown.cancelled() => return Err(HttpError::Cancelled),
         };
-        let Some(chunk) = chunk else { break };
-        let chunk = chunk.map_err(|e| classify(&e))?;
+        let Some(chunk) = chunk.map_err(|e| classify(&e))? else {
+            break;
+        };
         net.record(chunk.len() as u64, 0);
         net.shape_download(chunk.len(), cancel).await?;
         body.extend_from_slice(&chunk);

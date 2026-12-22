@@ -140,6 +140,20 @@ pub fn combine(announcement: &Value, build: &Value) -> Value {
     out
 }
 
+/// The posts an entry can be merged into are looked for among these: the
+/// channel's Steam and SteamDB posts of the last hours. Empty for an entry
+/// that is not from Steam.
+pub fn earlier_posts(channel_key: &str, source: &str, now_ms: i64, merge: &Merge) -> Vec<Record> {
+    if kind(source).is_none() {
+        return Vec::new();
+    }
+    crate::sent::select(|r| {
+        r.channel == channel_key
+            && now_ms - r.sent_at <= merge.window_ms
+            && kind(&r.source).is_some()
+    })
+}
+
 /// The earlier post this entry should be merged into, and the merged entry.
 pub fn find(
     records: &[Record],

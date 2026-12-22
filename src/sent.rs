@@ -6,7 +6,9 @@
 //! merging adds an announcement to the build post sent before it.
 //! Webhook URLs are not stored; they come from the current config.
 //!
-//! Bounded to the newest `LIMIT` messages.
+//! Bounded to the newest `LIMIT` messages. Written every few seconds at most
+//! (`save_if_due`): after a crash the last posts cannot be edited any more,
+//! nothing else is lost.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -58,20 +60,52 @@ pub struct Record {
     pub entry: Value,
 }
 
+/// A record as it is kept in memory: the entry as its JSON text (a tree of
+/// values takes twice the memory, and few records are ever looked at again).
+/// Read from the file one by one, so the trees are never all there at once.
+#[derive(Deserialize)]
+#[serde(from = "Record")]
+struct Kept {
+    /// The record with `entry: null`.
+    head: Record,
+    entry: Box<str>,
+}
+
+impl From<Record> for Kept {
+    fn from(mut head: Record) -> Self {
+        let entry = std::mem::take(&mut head.entry).to_string().into();
+        Self { head, entry }
+    }
+}
+
+impl Kept {
+    fn whole(&self) -> Record {
+        Record {
+            entry: serde_json::from_str(&self.entry).unwrap_or(Value::Null),
+            ..self.head.clone()
+        }
+    }
+}
+
 struct Store {
     path: PathBuf,
     persist: bool,
-    records: Vec<Record>,
+    records: Vec<Kept>,
+    /// Changed since the file was written.
+    dirty: bool,
+    written: std::time::Instant,
 }
 
 static STORE: Mutex<Option<Store>> = Mutex::new(None);
+
+const SAVE_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
 
 pub fn path_for(cache_path: &Path) -> PathBuf {
     cache_path.with_file_name("sent.json")
 }
 
 pub fn init(path: PathBuf, persist: bool) {
-    let records = std::fs::read_to_string(&path)
+    let records: Vec<Kept> = std::fs::read_to_string(&path)
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default();
@@ -79,23 +113,65 @@ pub fn init(path: PathBuf, persist: bool) {
         path,
         persist,
         records,
+        dirty: false,
+        written: std::time::Instant::now(),
     });
 }
 
-fn write(store: &Store) {
-    if !store.persist {
-        return;
-    }
-    let Ok(text) = serde_json::to_string(&store.records) else {
-        return;
+/// Writes `sent.json` when it changed and the last write is `SAVE_EVERY` ago.
+/// It is rewritten whole (up to 5 MB): with a write per post that cost more
+/// than the post. Blocking, for `spawn_blocking`.
+pub fn save_if_due() {
+    save(SAVE_EVERY);
+}
+
+/// Writes `sent.json` if it changed, at the end of a run.
+pub fn flush() {
+    save(std::time::Duration::ZERO);
+}
+
+fn save(every: std::time::Duration) {
+    /// One writer at a time, so an older text never replaces a newer one.
+    static WRITER: Mutex<()> = Mutex::new(());
+    let _writer = WRITER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (path, text) = {
+        let mut guard = STORE.lock().expect("sent lock");
+        let Some(store) = guard.as_mut() else { return };
+        if !store.persist || !store.dirty || store.written.elapsed() < every {
+            return;
+        }
+        store.dirty = false;
+        store.written = std::time::Instant::now();
+        (store.path.clone(), to_json(&store.records))
     };
-    if let Err(error) = crate::state::write_atomic(&store.path, text.as_bytes(), 0o600) {
-        crate::warn!(
-            "Sent messages",
-            "Cannot save {}: {error}",
-            store.path.display()
-        );
+    if let Err(error) = crate::state::write_atomic(&path, &text, 0o600) {
+        crate::warn!("Sent messages", "Cannot save {}: {error}", path.display());
+        if let Some(store) = STORE.lock().expect("sent lock").as_mut() {
+            store.dirty = true;
+        }
     }
+}
+
+/// The records as `serde_json` writes them, the entries' texts copied as they
+/// are: every head ends with `"entry":null}`.
+fn to_json(records: &[Kept]) -> Vec<u8> {
+    let size: usize = records.iter().map(|r| r.entry.len() + 400).sum();
+    let mut out = Vec::with_capacity(size + 2);
+    out.push(b'[');
+    for record in records {
+        if out.len() > 1 {
+            out.push(b',');
+        }
+        // Cannot fail: a `Vec` takes every byte.
+        let _ = serde_json::to_writer(&mut out, &record.head);
+        out.truncate(out.len() - "null}".len());
+        out.extend_from_slice(record.entry.as_bytes());
+        out.push(b'}');
+    }
+    out.push(b']');
+    out
 }
 
 /// The entry fields needed to rebuild the message.
@@ -127,8 +203,8 @@ pub fn record(
 ) {
     let mut guard = STORE.lock().expect("sent lock");
     let Some(store) = guard.as_mut() else { return };
-    store.records.retain(|r| r.message_id != message.id);
-    store.records.push(Record {
+    store.records.retain(|r| r.head.message_id != message.id);
+    store.records.push(Kept::from(Record {
         channel: channel.to_string(),
         source: source.to_string(),
         identity: identity.to_string(),
@@ -136,22 +212,23 @@ pub fn record(
         discord_channel: message.channel_id.clone(),
         sent_at: chrono::Utc::now().timestamp_millis(),
         entry: slim(entry),
-    });
+    }));
     if store.records.len() > LIMIT {
         let excess = store.records.len() - LIMIT;
         store.records.drain(..excess);
     }
-    write(store);
+    store.dirty = true;
 }
 
-/// All records, oldest first.
-pub fn all() -> Vec<Record> {
-    STORE
-        .lock()
-        .expect("sent lock")
-        .as_ref()
-        .map(|s| s.records.clone())
-        .unwrap_or_default()
+/// The records `wanted` accepts, oldest first. It sees them without their
+/// entries (`null`).
+pub fn select(wanted: impl Fn(&Record) -> bool) -> Vec<Record> {
+    let guard = STORE.lock().expect("sent lock");
+    let records = guard.iter().flat_map(|store| &store.records);
+    records
+        .filter(|r| wanted(&r.head))
+        .map(Kept::whole)
+        .collect()
 }
 
 /// Store the entry a message now shows (after an edit).
@@ -161,10 +238,10 @@ pub fn update_entry(message_id: &str, entry: &Value) {
     if let Some(record) = store
         .records
         .iter_mut()
-        .find(|r| r.message_id == message_id)
+        .find(|r| r.head.message_id == message_id)
     {
-        record.entry = slim(entry);
-        write(store);
+        record.entry = slim(entry).to_string().into();
+        store.dirty = true;
     }
 }
 
@@ -221,6 +298,7 @@ pub(crate) mod tests {
             id: "1".into(),
             channel_id: "9".into(),
         };
+        let all = || select(|_| true);
         record("ch", "https://a/feed", "https://a/1", &message, &entry);
         record("ch", "https://a/feed", "https://a/1", &message, &entry);
         let records = all();
@@ -229,10 +307,28 @@ pub(crate) mod tests {
             records[0].entry,
             json!({ "title": "T", "link": "https://a/1", "contentSnippet": "x" })
         );
+        // Not written after every post, but at the end, as serde_json would.
+        save_if_due();
+        assert!(!path.exists());
+        flush();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            serde_json::to_string(&records).unwrap()
+        );
         init(path.clone(), true);
-        assert_eq!(all().len(), 1, "reloaded from disk");
-        update_entry("1", &json!({ "title": "New" }));
-        assert_eq!(all()[0].entry["title"], "New");
+        assert_eq!(all(), records, "reloaded from disk");
+        update_entry("1", &json!({ "title": "New \"q\"", "secret": 1 }));
+        assert_eq!(all()[0].entry, json!({ "title": "New \"q\"" }));
+        assert!(select(|r| r.channel == "other" || !r.entry.is_null()).is_empty());
+        assert_eq!(to_json(&[]), b"[]");
+        let long_ago = std::time::Instant::now().checked_sub(SAVE_EVERY).unwrap();
+        STORE.lock().unwrap().as_mut().unwrap().written = long_ago;
+        save_if_due();
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .contains(r#"New \"q\""#)
+        );
         for i in 0..(LIMIT + 5) {
             let m = SentMessage {
                 id: i.to_string(),

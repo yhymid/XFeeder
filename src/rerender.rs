@@ -142,9 +142,9 @@ pub async fn run(args: Vec<String>) -> ExitCode {
     let since = args
         .hours
         .map(|h| chrono::Utc::now().timestamp_millis() - (h * 3_600_000.0) as i64);
-    let mut records: Vec<_> = crate::sent::all()
+    let recent = |r: &Record| since.is_none_or(|s| r.sent_at >= s) && can_rebuild(r);
+    let mut records: Vec<_> = crate::sent::select(recent)
         .into_iter()
-        .filter(|r| since.is_none_or(|s| r.sent_at >= s) && can_rebuild(r))
         .filter_map(|r| {
             let channel = config.channels.iter().find(|c| owns(c, &r))?;
             let wanted = args

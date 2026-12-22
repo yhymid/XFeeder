@@ -444,8 +444,11 @@ async fn run_worker(options: Options) -> ExitCode {
                 ) != &json!(false);
                 drop(config);
                 let publisher = publisher.clone();
-                let _ = tokio::task::spawn_blocking(move || publisher.publish(ready, false, skip))
-                    .await;
+                let _ = tokio::task::spawn_blocking(move || {
+                    sent::save_if_due();
+                    publisher.publish(ready, false, skip)
+                })
+                .await;
             }
         })
     };

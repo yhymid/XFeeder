@@ -614,8 +614,9 @@ impl App {
             return Ok(None);
         };
         let now = chrono::Utc::now().timestamp_millis();
+        let posts = crate::steam_merge::earlier_posts(channel_key, source, now, &merge);
         let Some((record, merged)) =
-            crate::steam_merge::find(&crate::sent::all(), channel_key, source, entry, now, &merge)
+            crate::steam_merge::find(&posts, channel_key, source, entry, now, &merge)
         else {
             return Ok(None);
         };
@@ -1851,6 +1852,7 @@ impl App {
         if let Err(error) = self.state.flush().await {
             crate::error!("Shutdown", "Final state flush failed: {error}");
         }
+        let _ = tokio::task::spawn_blocking(crate::sent::flush).await;
     }
 }
 
@@ -2692,10 +2694,8 @@ fn oldest_first(pending: &mut [&(String, Value)]) {
 /// The guid of the entry last sent with identity `link` (the bare link) from
 /// this channel and feed, from the send records.
 fn sent_guid(channel: &str, source: &str, link: &str) -> Option<String> {
-    crate::sent::all()
-        .into_iter()
-        .rev()
-        .find(|r| r.channel == channel && r.source == source && r.identity == link)
+    crate::sent::select(|r| r.channel == channel && r.source == source && r.identity == link)
+        .pop()
         .and_then(|r| {
             let guid = crate::js::to_string_or_empty(crate::js::get(&r.entry, "guid"));
             let guid = guid.trim();

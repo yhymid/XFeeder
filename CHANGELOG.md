@@ -343,6 +343,12 @@ section below as its description.
 - Five crates fewer (342 -> 337): axum without its JSON and query extractors, reqwest without
   `stream` and `charset`, which nothing used. serde_json is built without `raw_value`, the
   feature behind RUSTSEC-2026-0650.
+- The record of sent posts (`sent.json`, for later edits) is written every 5 s at most and at the
+  end, not after every post: up to 2,000 posts, serialised and synced to disk each time. In
+  memory each post is one text instead of a tree of values. A feed whose entries share a link, and
+  SteamMerge, copied all of them for every look; now only the posts looked for. With
+  2,000 posts remembered (4.3 MB) that was 5.3 ms of CPU and 6.7 ms of waiting per post, and the
+  idle worker takes 13.5 MB instead of 17.4 MB.
 - TLS sessions of 256 servers are kept between checks, not of 32. With feeds on more servers than
   that rustls dropped each session before its server was asked again, so every check verified
   every certificate anew. 293 feeds on 56 servers: 110 of 112 connections were full handshakes,

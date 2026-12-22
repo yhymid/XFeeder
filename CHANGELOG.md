@@ -664,6 +664,13 @@ section below as its description.
   the update and passes now. 3.1 is affected too. Also `url` 2.5.9 (RUSTSEC-2026-0592,
   `Url::origin()` on nested `blob:` addresses; XFeeder asks for the origin of `http(s)`
   addresses only).
+- `FullText` read article pages without the nesting check every other page gets, and their
+  addresses come from feed content: 40,000 nested `<div>` (195 KB) took 5.0 s of a worker thread
+  and twice as many five times that, 60,000 short paragraphs (469 KB) 2.0 s. Such nesting is
+  refused at once now (also by the Overwatch, AMD and Help Center readers), 120,000 paragraphs
+  take 0.1 s, and a server that ignores `Range` no longer gets up to 16 MB parsed, only the
+  first 1 MB. Lists in the article keep their numbers and nesting, and an item whose text is in
+  a paragraph (`<li><p>…`) stays on the line of its bullet.
 - Editing a sent post could lose parts of it. `xfeeder rerender` and SteamMerge dropped the other
   pictures of a Bluesky post (the gallery's addresses were not kept in `sent.json`), a SteamMerge
   edit put a channel with a `Template` back to the usual layout, and **Rebuild** in the dashboard

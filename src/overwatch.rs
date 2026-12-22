@@ -67,6 +67,9 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
     static H3: LazyLock<Selector> = LazyLock::new(|| Selector::parse("h3").unwrap());
     static TOP: LazyLock<Selector> =
         LazyLock::new(|| Selector::parse("a[href^='#patch-']").unwrap());
+    if crate::parsers::html_too_deep(&body.text) {
+        return Vec::new();
+    }
     let doc = Html::parse_document(&body.text);
     let page = url.split(['?', '#']).next().unwrap_or(url);
     let mut out = Vec::new();

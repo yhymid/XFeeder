@@ -85,6 +85,9 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
     let Some(id) = article(url) else {
         return Vec::new();
     };
+    if crate::parsers::html_too_deep(&body.text) {
+        return Vec::new();
+    }
     let doc = Html::parse_document(&body.text);
     let mut notes: Vec<Note> = Vec::new();
     let mut day = None;

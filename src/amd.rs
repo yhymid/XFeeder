@@ -158,6 +158,11 @@ impl Tokens {
 }
 
 fn tokens(html: &str) -> Vec<Token> {
+    // `walk` goes into the tree by recursion: a page nested without end
+    // would take the parser minutes, and the stack after it.
+    if crate::parsers::html_too_deep(html) {
+        return Vec::new();
+    }
     let doc = Html::parse_document(html);
     let mut tokens = Tokens {
         out: Vec::new(),

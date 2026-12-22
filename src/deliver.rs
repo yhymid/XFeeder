@@ -970,6 +970,213 @@ fn with_mention(mut payload: Value, mention: Option<&crate::ping::Mention>, noti
     payload
 }
 
+// ------------------------------------------------------- Pictures in posts --
+
+/// `Settings.DropBrokenImages` (on unless `false`): a picture Discord could
+/// not load is taken out of the post again. Discord fetches the pictures of
+/// a message itself, within a second or two, and is refused by some sites
+/// (4 of 624 pictures of 293 feeds on 22.12.2026, all posts of blender.org).
+static DROP_BROKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_drop_broken(root: &Value) {
+    let on = get(get(root, "Settings"), "DropBrokenImages") != &Value::Bool(false);
+    DROP_BROKEN.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Looks at posts whose pictures were still loading, see `watch_pictures`.
+static WATCHES: std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Waits for those looks: at the end of a run that does not go on.
+pub async fn settle_pictures() {
+    let watches = std::mem::take(
+        &mut *WATCHES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
+    for watch in watches {
+        let _ = watch.await;
+    }
+}
+
+/// Every picture of a message, in order: what a gallery shows, and the small
+/// one beside a text.
+fn pictures(components: &[Value]) -> Vec<&Value> {
+    let mut out = Vec::new();
+    for c in components {
+        match c["type"].as_u64() {
+            Some(12) => out.extend(
+                c["items"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|i| &i["media"]),
+            ),
+            Some(11) => out.push(&c["media"]),
+            _ => {}
+        }
+        for inner in [&c["components"], &c["accessory"]] {
+            out.extend(match inner {
+                Value::Array(list) => pictures(list),
+                Value::Object(_) => pictures(std::slice::from_ref(inner)),
+                _ => Vec::new(),
+            });
+        }
+    }
+    out
+}
+
+/// Which pictures of a message Discord could not load, by position; `None`
+/// while it is still loading one, or when it says nothing about them.
+fn broken_pictures(message: &Value) -> Option<Vec<usize>> {
+    let mut broken = Vec::new();
+    for (at, media) in pictures(message["components"].as_array()?)
+        .iter()
+        .enumerate()
+    {
+        match media["loading_state"].as_u64() {
+            // Loaded, but no picture: a type and size of nothing (amd.com).
+            Some(2) if media["width"] == json!(0) => broken.push(at),
+            Some(2) => {}
+            Some(3) => broken.push(at),
+            _ => return None,
+        }
+    }
+    Some(broken)
+}
+
+/// The components without the pictures `gone` says are gone (asked for each,
+/// in the order of `pictures`).
+fn without_pictures(components: &[Value], gone: &mut dyn FnMut() -> bool) -> Vec<Value> {
+    let mut out = Vec::new();
+    for component in components {
+        let mut c = component.clone();
+        match c["type"].as_u64() {
+            Some(12) => {
+                if let Some(items) = c["items"].as_array_mut() {
+                    items.retain(|_| !gone());
+                    if items.is_empty() {
+                        continue;
+                    }
+                }
+            }
+            // A text with a small picture beside it: the text stays.
+            Some(9) if c["accessory"]["type"] == json!(11) => {
+                if gone() {
+                    out.extend(c["components"].as_array().cloned().unwrap_or_default());
+                    continue;
+                }
+            }
+            _ => {
+                if let Some(inner) = component["components"].as_array() {
+                    c["components"] = json!(without_pictures(inner, gone));
+                }
+            }
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Asks Discord for a message just posted or edited until its pictures are
+/// loaded, and takes out those it could not load. `url` is the message's own
+/// address, `components` what was sent, `answer` the message as Discord
+/// returned it: with pictures it knows already there is nothing to ask.
+fn watch_pictures(
+    url: url::Url,
+    components: &Value,
+    answer: &Value,
+    label: &str,
+    cancel: &CancellationToken,
+) {
+    let Some(sent) = components.as_array() else {
+        return;
+    };
+    let told = pictures(answer["components"].as_array().map_or(&[], Vec::as_slice));
+    if !DROP_BROKEN.load(std::sync::atomic::Ordering::Relaxed)
+        || told.is_empty()
+        || told.len() != pictures(sent).len()
+        || !told.iter().all(|media| media["loading_state"].is_u64())
+    {
+        return;
+    }
+    let mut broken = broken_pictures(answer);
+    if broken.as_ref().is_some_and(Vec::is_empty) {
+        return;
+    }
+    let (sent, label, cancel) = (sent.clone(), label.to_string(), cancel.clone());
+    let watch = tokio::spawn(async move {
+        for wait in [2, 4, 10] {
+            if broken.is_some() {
+                break;
+            }
+            tokio::select! {
+                () = tokio::time::sleep(Duration::from_secs(wait)) => {}
+                () = cancel.cancelled() => return,
+            }
+            let message = http::get(http::Get {
+                url: url.as_str(),
+                headers: Vec::new(),
+                cancel: &cancel,
+                timeout_ms: Some(10_000),
+            })
+            .await;
+            // Deleted meanwhile, or no network: the post stays as it is.
+            let Ok(message) = message else { return };
+            broken = broken_pictures(&serde_json::from_str(&message.body).unwrap_or(Value::Null));
+        }
+        let Some(broken) = broken.filter(|list| !list.is_empty()) else {
+            return;
+        };
+        let mut at = 0;
+        let left = without_pictures(&sent, &mut || {
+            at += 1;
+            broken.contains(&(at - 1))
+        });
+        let payload = json!({ "components": left, "allowed_mentions": crate::ping::silent() });
+        if webhook_call(&url, &payload, true, &label, &cancel)
+            .await
+            .is_ok()
+        {
+            let lost = pictures(&sent);
+            let hosts = broken.iter().filter_map(|&i| {
+                let url = url::Url::parse(lost.get(i)?["url"].as_str()?).ok()?;
+                url.host_str().map(str::to_string)
+            });
+            report_broken(&label, hosts.collect());
+        }
+    });
+    let mut watches = WATCHES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    watches.retain(|watch| !watch.is_finished());
+    watches.push(watch);
+}
+
+/// Says that pictures were taken out of a post: a warning for a host's first
+/// one, as something can be done about it.
+fn report_broken(label: &str, hosts: Vec<String>) {
+    static HOSTS: std::sync::Mutex<std::collections::BTreeSet<String>> =
+        std::sync::Mutex::new(std::collections::BTreeSet::new());
+    let mut known = HOSTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for host in hosts {
+        let label = crate::diag::sanitize_text(label);
+        if known.insert(host.clone()) {
+            crate::warn!(
+                "Discord delivery",
+                "Discord could not load a picture from {host}; taken out of the post: {label} (Settings.ImageProxy can help if it happens with all of them)"
+            );
+        } else {
+            crate::info!(
+                "Discord delivery",
+                "Discord could not load a picture from {host}; taken out of the post: {label}"
+            );
+        }
+    }
+}
+
 /// What is left of a post Discord refused: its texts, shorter, and its
 /// buttons as links. No picture, no button: an address it does not take is
 /// the usual reason.
@@ -1024,7 +1231,7 @@ pub async fn send_webhook(
         ));
     }
     let started = std::time::Instant::now();
-    let sent = with_mention(payload.clone(), mention, true);
+    let mut sent = with_mention(payload.clone(), mention, true);
     let mut answer = webhook_call(&url, &sent, false, &label, cancel).await;
     if matches!(answer, Err(SendError::Refused(_)))
         && let Some(plain) = text_only(&payload)
@@ -1034,8 +1241,8 @@ pub async fn send_webhook(
             "Discord refused the post, sending its text only: {}",
             crate::diag::sanitize_text(&label)
         );
-        let plain = with_mention(plain, mention, true);
-        answer = webhook_call(&url, &plain, false, &label, cancel).await;
+        sent = with_mention(plain, mention, true);
+        answer = webhook_call(&url, &sent, false, &label, cancel).await;
     }
     let response = answer?;
     let body = serde_json::from_str::<Value>(&response.body).unwrap_or(Value::Null);
@@ -1049,6 +1256,9 @@ pub async fn send_webhook(
         started.elapsed().as_millis(),
         !id.is_empty(),
     );
+    if let Ok(message) = webhook_url(webhook, thread, Some(&id)) {
+        watch_pictures(message, &sent["components"], &body, &label, cancel);
+    }
     Ok((!id.is_empty()).then_some(SentMessage { id, channel_id }))
 }
 
@@ -1081,6 +1291,8 @@ pub async fn edit_webhook(
         response.status,
         started.elapsed().as_millis(),
     );
+    let answer = serde_json::from_str(&response.body).unwrap_or(Value::Null);
+    watch_pictures(url, &payload["components"], &answer, &label, cancel);
     Ok(())
 }
 
@@ -3164,6 +3376,117 @@ mod pacing_tests {
             matches!(result, Err(SendError::Unreachable(_))),
             "{result:?}"
         );
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    /// A message as Discord returned it on 22.12.2026, by loading state and
+    /// width of each picture.
+    fn stored(pictures: &[(u64, u64)]) -> Value {
+        let media = |i: usize, (state, width): (u64, u64)| json!({ "media": { "url": format!("https://a.example/{i}.png"), "loading_state": state, "width": width } });
+        json!({ "id": "7", "components": [{ "type": 17, "components": [
+            { "type": 10, "content": "x" },
+            { "type": 12, "items": pictures.iter().enumerate().map(|(i, p)| media(i, *p)).collect::<Vec<_>>() },
+        ] }] })
+    }
+
+    #[test]
+    fn pictures_discord_could_not_load_are_found_and_taken_out() {
+        assert_eq!(broken_pictures(&stored(&[(2, 640), (2, 1)])), Some(vec![]));
+        // Not loaded, and "loaded" with a size of nothing.
+        assert_eq!(
+            broken_pictures(&stored(&[(3, 0), (2, 640), (2, 0)])),
+            Some(vec![0, 2])
+        );
+        assert_eq!(broken_pictures(&stored(&[(3, 0), (1, 0)])), None);
+        assert_eq!(broken_pictures(&json!({ "id": "7" })), None);
+        let sent = json!([
+            { "type": 10, "content": "<@&1>" },
+            { "type": 17, "components": [
+                { "type": 9, "components": [{ "type": 10, "content": "A" }, { "type": 10, "content": "B" }],
+                  "accessory": { "type": 11, "media": { "url": "https://a.example/0" } } },
+                { "type": 12, "items": [{ "media": { "url": "https://a.example/1" } }, { "media": { "url": "https://a.example/2" } }] },
+                { "type": 1, "components": [{ "type": 2, "url": "https://a.example" }] },
+            ] },
+        ]);
+        let sent = sent.as_array().unwrap();
+        assert_eq!(
+            pictures(sent)
+                .iter()
+                .map(|m| m["url"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            [
+                "https://a.example/0",
+                "https://a.example/1",
+                "https://a.example/2"
+            ]
+        );
+        let without = |broken: &[usize]| {
+            let mut at = 0;
+            json!(without_pictures(sent, &mut || {
+                at += 1;
+                broken.contains(&(at - 1))
+            }))
+        };
+        assert_eq!(without(&[]), json!(sent));
+        let left = without(&[0, 2]);
+        let inner = &left[1]["components"];
+        assert_eq!(inner[0], json!({ "type": 10, "content": "A" }));
+        assert_eq!(inner[1], json!({ "type": 10, "content": "B" }));
+        assert_eq!(inner[2]["items"].as_array().unwrap().len(), 1);
+        assert_eq!(inner[2]["items"][0]["media"]["url"], "https://a.example/1");
+        let left = without(&[1, 2]);
+        assert_eq!(
+            left[1]["components"].as_array().unwrap().len(),
+            2,
+            "no empty gallery"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_broken_picture_leaves_the_post() {
+        let cancel = CancellationToken::new();
+        let entry = json!({ "title": "T", "link": "https://a.example/1", "contentText": "Text.", "enclosure": "https://a.example/0.png" });
+        let answer = |state: u64, width: u64| {
+            let text = stored(&[(state, width)]).to_string();
+            &*Box::leak(text.into_boxed_str())
+        };
+        // Known at once: one edit, no look.
+        let (url, seen) = answering(vec![(200, answer(3, 0)), (200, "{}")]).await;
+        send_webhook(&url, None, &entry, None, &cancel)
+            .await
+            .unwrap();
+        settle_pictures().await;
+        let seen = std::mem::take(&mut *seen.lock().unwrap());
+        assert_eq!(seen.len(), 2);
+        assert_eq!(seen[0]["components"][0]["components"][2]["type"], 12);
+        let after = seen[1]["components"][0]["components"].as_array().unwrap();
+        assert!(after.iter().all(|c| c["type"] != 12), "{after:?}");
+        assert_eq!(
+            after.len(),
+            seen[0]["components"][0]["components"]
+                .as_array()
+                .unwrap()
+                .len()
+                - 1
+        );
+        assert_eq!(seen[1]["allowed_mentions"], json!({ "parse": [] }));
+        // Shown, or nothing known about it: left alone.
+        for body in [answer(2, 640), r#"{"id":"7"}"#] {
+            let (url, seen) = answering(vec![(200, body), (200, "{}")]).await;
+            send_webhook(&url, None, &entry, None, &cancel)
+                .await
+                .unwrap();
+            settle_pictures().await;
+            assert_eq!(seen.lock().unwrap().len(), 1);
+        }
+        // Switched off.
+        set_drop_broken(&json!({ "Settings": { "DropBrokenImages": false } }));
+        let (url, seen) = answering(vec![(200, answer(3, 0)), (200, "{}")]).await;
+        send_webhook(&url, None, &entry, None, &cancel)
+            .await
+            .unwrap();
+        settle_pictures().await;
+        set_drop_broken(&Value::Null);
         assert_eq!(seen.lock().unwrap().len(), 1);
     }
 

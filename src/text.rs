@@ -1529,6 +1529,20 @@ pub fn resolve_url(base: &str, href: &str) -> Option<String> {
     matches!(joined.scheme(), "http" | "https").then(|| joined.to_string())
 }
 
+/// Whether an address may be a picture that gets shown: not one of a format
+/// Discord refuses, going by its ending. (It loads JPEG, PNG, WebP, GIF, AVIF
+/// and video, and none of these: tried on 22.12.2026.)
+pub fn is_shown_format(url: &str) -> bool {
+    const NOT_SHOWN: [&str; 10] = [
+        ".svg", ".svgz", ".ico", ".tif", ".tiff", ".bmp", ".heic", ".heif", ".jp2", ".psd",
+    ];
+    let path = url.split(['?', '#']).next().unwrap_or("");
+    let end = path.rfind('.').map_or("", |at| &path[at..]);
+    !NOT_SHOWN
+        .iter()
+        .any(|format| end.eq_ignore_ascii_case(format))
+}
+
 /// Profile pictures (GitHub, Gravatar): shown small, next to the text.
 pub fn is_avatar(value: &Value) -> bool {
     let Some(url) = value.as_str().and_then(|u| Url::parse(u).ok()) else {
@@ -1614,7 +1628,7 @@ pub fn first_image_in_html(html: &str) -> Option<String> {
                 || lower.contains("emoji")
                 || lower.contains("class=\"icon")
                 || url.starts_with("data:")
-                || url.to_ascii_lowercase().ends_with(".svg");
+                || !is_shown_format(&url);
             (!junk).then_some(url)
         })
 }

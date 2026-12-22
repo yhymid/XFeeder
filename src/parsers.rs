@@ -408,6 +408,9 @@ fn category_list(value: &Value) -> Value {
 /// Whether a media element points at an image: by `type`/`medium`, or by
 /// the file extension when neither is given. Podcast enclosures are audio.
 fn is_image_media(node: &Value, url: &str) -> bool {
+    if !crate::text::is_shown_format(url) {
+        return false;
+    }
     let kind = js::to_string_or_empty(path(node, &["ATTR", "type"])).to_lowercase();
     let medium = js::to_string_or_empty(path(node, &["ATTR", "medium"])).to_lowercase();
     if !kind.is_empty() || !medium.is_empty() {
@@ -488,6 +491,11 @@ pub fn finish(url: &str, mut items: Vec<Value>) -> Vec<Value> {
         {
             map.insert("sourceLink".into(), json!(link));
             map.insert("link".into(), json!(absolute));
+        }
+        // A TIFF or an SVG would be a broken picture in the post.
+        let shown = |image: &Value| image.as_str().is_none_or(crate::text::is_shown_format);
+        if !map.get("enclosure").is_none_or(shown) {
+            map.insert("enclosure".into(), Value::Null);
         }
         if let Some(image) = map
             .get("enclosure")
@@ -3176,6 +3184,43 @@ mod tests {
         let items = parse_rss("https://a/feed", &Body::new(odd.into()));
         assert_eq!(items.len(), 2);
         assert_eq!(items[1]["link"], "https://a/1");
+    }
+
+    #[test]
+    fn formats_nobody_shows_are_no_pictures() {
+        let xml = r#"<?xml version="1.0"?><rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel>
+<item><title>A</title><link>https://p.example/a</link>
+    <enclosure url="https://p.example/a.TIFF?x=1" type="image/tiff"/><media:thumbnail url="https://p.example/a.jpg"/></item>
+<item><title>B</title><link>https://p.example/b</link>
+    <description>&lt;img src="https://p.example/logo.svg#x"&gt;&lt;img src="https://p.example/b.webp"&gt; text</description></item>
+<item><title>C</title><link>https://p.example/c</link><enclosure url="https://p.example/c.svg" type="image/svg+xml"/></item>
+</channel></rss>"#;
+        let items = parse_xml("https://p.example/feed", &Body::new(xml.into()));
+        assert_eq!(items[0]["enclosure"], "https://p.example/a.jpg");
+        assert_eq!(items[1]["enclosure"], "https://p.example/b.webp");
+        assert_eq!(items[2]["enclosure"], Value::Null);
+        // Also from a parser of its own, and a Steam post gets its header.
+        let steam = "https://store.steampowered.com/feeds/news/app/730/";
+        for (url, image) in [
+            ("https://a.example/", Value::Null),
+            (
+                steam,
+                json!(
+                    "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/730/header.jpg"
+                ),
+            ),
+        ] {
+            let entry = json!({ "title": "T", "link": "https://a.example/1", "enclosure": "https://a.example/1.ico" });
+            assert_eq!(finish(url, vec![entry])[0]["enclosure"], image);
+        }
+        for shown in [
+            "https://a.example/svg",
+            "https://a.example/x.svg/w=300",
+            "https://a.example/x.png?f=y.svg",
+            "https://a.example/x.avif",
+        ] {
+            assert!(crate::text::is_shown_format(shown), "{shown}");
+        }
     }
 
     #[test]

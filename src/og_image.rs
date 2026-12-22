@@ -78,7 +78,8 @@ pub fn from_html(html: &str, page: &str) -> Option<String> {
     found.into_iter().flatten().find_map(|content| {
         let decoded = crate::text::decode_entities(&content);
         let url = base.join(&decoded).ok()?;
-        matches!(url.scheme(), "http" | "https").then(|| url.to_string())
+        (matches!(url.scheme(), "http" | "https") && crate::text::is_shown_format(url.path()))
+            .then(|| url.to_string())
     })
 }
 
@@ -192,6 +193,14 @@ mod tests {
             )
             .as_deref(),
             Some("https://a/1.jpg")
+        );
+        assert_eq!(
+            from_html(
+                r#"<meta property="og:image" content="/logo.svg"><meta name="twitter:image" content="/1.png">"#,
+                "https://a.example/"
+            )
+            .as_deref(),
+            Some("https://a.example/1.png")
         );
         // No tag, an empty one, or a non-http image: nothing.
         assert_eq!(

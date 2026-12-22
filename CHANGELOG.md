@@ -7,6 +7,13 @@ section below as its description.
 
 ### Added
 
+- No broken pictures in posts (`Settings.DropBrokenImages`, on by default, `false` = as before).
+  Discord loads the pictures of a post itself and some sites refuse it. XFeeder now asks a few
+  seconds later which pictures it has and takes the missing ones out of the post (one request, an
+  edit only when there is something to take out). Of 624 pictures from 293 feeds Discord could
+  not load 4 on 22.12.2026: all of blender.org's and a TIFF; amd.com's and, for a while, those of
+  gry-wideo.pl came on top in live posts. SVG, ICO, TIFF, BMP, HEIC, JPEG 2000 and PSD files, which
+  Discord never shows, are no longer taken for an entry's picture; the next one is.
 - CI checks the dependencies for known vulnerabilities and yanked versions (cargo-deny, RustSec
   database; `deny.toml`) when they change and every Monday. The standard build passes. The
   optional `live-pics` build does not and is left out: its steam-vent 0.5 needs protobuf 3.5.1

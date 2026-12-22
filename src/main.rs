@@ -392,6 +392,9 @@ async fn run_worker(options: Options) -> ExitCode {
                 }
             }
         };
+        if !app.stopping() {
+            deliver::settle_pictures().await;
+        }
         scrapling::close().await;
         app.flush().await;
         if let Some(task) = &diagnostics_task {

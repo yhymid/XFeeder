@@ -134,6 +134,7 @@ its old entries, or only the newest `FirstRunSend`. Examples and limits:
 | [Scrapling](scrapling/README.md) | Installing the browser for sites that block bots |
 | [Architecture](docs/architecture.md) | How the code is organised, how duplicates are prevented, how Cloudflare sites are fetched |
 | [Roadmap](docs/roadmap.md) | What was taken from similar projects and what may come next |
+| [Rust notes](docs/rust-notes/README.md) | What others learned about services written in Rust, and what was measured here: memory, CPU, async, delivery, HTTP, dates, dependencies, testing |
 | [Changelog](CHANGELOG.md) | What changed, with measurements |
 
 ## License

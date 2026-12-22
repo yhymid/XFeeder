@@ -1,0 +1,24 @@
+# Notatki o Ruście
+
+[English](README.md) · **Polski**
+
+To, do czego ludzie piszący usługi w Ruście doszli na własnych błędach, przeczytane w grudniu 2026
+na [forum użytkowników Rusta](https://users.rust-lang.org),
+[forum internals](https://internals.rust-lang.org), w blogach i opisach wydań, oraz co z tego
+wynika dla XFeedera. Każda notatka podaje źródło i rozdziela dwie rzeczy: co mówi źródło, a co
+zostało zmierzone tutaj. Liczby bez źródła są z XFeedera (patrz też
+[changelog](../../CHANGELOG.md)).
+
+| Notatka | O czym jest | Przeczytaj, zanim |
+| --- | --- | --- |
+| [Pamięć i alokatory](memory.pl.md) | Dlaczego proces jest większy niż jego sterta, co robi alokator musl, „wycieki”, które nimi nie są, zwarte postaci danych czytanych rzadko | zmienisz sposób trzymania wpisów albo historii lub spróbujesz innego alokatora |
+| [Czas procesora](cpu.pl.md) | Szukanie pracy, której nie trzeba robić, profile, którym można ufać, haszowanie, wyrażenia regularne, parsowanie HTML | zaczniesz cokolwiek optymalizować |
+| [Async w Ruście z tokio](async.pl.md) | Anulowanie, `select!`, futurelock, `Notify`, długie obliczenia, zatrzymywanie workera | napiszesz `select!`, limit czasu albo blokadę trzymaną przez `.await` |
+| [Dostarczanie wiadomości](delivery.pl.md) | Dwa razy albo wcale: co zrobić, gdy nikt nie odpowiada; pliki atomowe, błędy dysku, limity | ruszysz wysyłkę, historię albo zamykanie |
+| [HTTP i TLS](http-and-tls.pl.md) | Limity czasu, sesje, walidatory, limity, kultura | zmienisz klienta HTTP albo zaktualizujesz hyper, reqwest lub rustls |
+| [Daty i tekst](dates-and-text.pl.md) | chrono, jiff i time; daty takie, jakie naprawdę piszą feedy; cięcie napisów; kodowania | dodasz format daty albo będziesz ciąć tekst |
+| [Dane wrogie i zepsute](hostile-input.pl.md) | Głębokość, rozmiar, panika, praca kwadratowa, feedy z błędami składni | napiszesz parser |
+| [Zależności](dependencies.pl.md) | Sprawa `arrayref`, tydzień czekania, ostrzeżenia bezpieczeństwa, ocena paczki, poprawkowe wydania kompilatora | uruchomisz `cargo update` albo dodasz paczkę |
+| [Testy i pomiary](testing.pl.md) | Dwie wersje obok siebie na prawdziwych danych, uszkodzone kopie prawdziwych feedów, odtwarzany internet, błędy dysku na żądanie | napiszesz, że nic się nie zmieniło |
+| [Co dał nowy Rust](rust-releases.pl.md) | Od 1.89 do 1.100: co warto mieć i co blokuje najniższa wersja XFeedera (1.88) | podniesiesz najniższą wersję |
+| [Feedy w 2026](feeds-2026.pl.md) | Co zmienia się w feedzie bez nowości, co stało się z Redditem, YouTube i innymi, co robi dobry feed | dodasz źródło |

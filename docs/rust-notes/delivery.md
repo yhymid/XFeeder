@@ -1,0 +1,57 @@
+# Delivering messages
+
+**English** · [Polski](delivery.pl.md) · [All notes](README.md)
+
+A post must not come twice and should not get lost. Nobody can promise both; this is what is left.
+
+## Twice or never
+
+- After a request went out and no answer came back, **nobody can know** whether it arrived.
+  Sending again risks a second post, not sending loses one. Pick one on purpose, for each step.
+- What does *not* leave that doubt: the connection was never made, or an error status came back.
+  hyper tells the two apart; a timeout alone does not.
+- An idempotency key would settle it, where the other side has one. Discord has `nonce` with
+  `enforce_nonce` for bots. **Webhooks ignore it**: two posts with the same nonce became two
+  messages (tried on 22 December 2026). Telegram has nothing like it.
+- A review of a webhook service in the forum lists the usual gaps: one bad delivery that takes the
+  whole service down (`expect` on the way), no limit for payloads and queue, waking up by polling
+  ([HookForge](https://users.rust-lang.org/t/143990)).
+
+## Files
+
+- Atomic replacement: a new file in the same directory (created with `create_new` and its final
+  mode), write, `fsync`, `rename`, `fsync` of the directory. Leaving out one step loses the file
+  in some crash.
+- The largest group among 44 security problems found in the Rust coreutils in 2026: a path checked
+  in one call and used in the next. Close to it: permissions set after the file was there
+  ([Bugs Rust won't catch](https://corrode.dev/blog/bugs-rust-wont-catch/)).
+- Errors on disk can be tested: a library with its own `write` or `fsync`, loaded with
+  `LD_PRELOAD`, fails when the test wants it to ([topic](https://users.rust-lang.org/t/140017)).
+
+## What Discord really takes (measured on 22 December 2026)
+
+| Rule | Limit | What happens beyond |
+| --- | --- | --- |
+| Text of a message, all fields together | 4000 characters (code points) | 400 |
+| The whole message, addresses included | about 10,240 bytes of UTF-8 | 413; an edit gets a 500 |
+| Address of a button | 512 characters | 400 for the whole post |
+| Address of a picture | 2048 characters | 400 for the whole post |
+| Host | letters, digits and inner hyphens, an ending of two letters or more, `localhost`, an IP | 400 for the whole post |
+| A space in an address | not taken, `%20` is | 400 for the whole post |
+
+- 4000 characters of Chinese, Japanese or Korean are 12,000 bytes: too large.
+- The 400 for a message in Components V2 says only `{"components":["0"]}`, not which address it
+  was. So a refused post is sent once more as its text.
+- Discord fetches pictures itself, one to two seconds after the post. `loading_state` of the
+  stored message says how it went: 2 loaded, 3 not; 2 with a width of 0 is not loaded either. It
+  shows JPEG, PNG, WebP, GIF, AVIF, MP4 and WebM, not SVG, ICO, TIFF, BMP, HEIC, JPEG 2000 or PSD.
+- A thread that does not exist: 400 with code 10003. A message that does not exist: 404 with 10008.
+- `x-ratelimit-remaining` and `x-ratelimit-reset-after` come with every answer: twelve posts in a
+  row paced by them met no 429.
+
+## In XFeeder
+
+- A post without an answer counts as sent (`Settings.RetryUnconfirmed` turns that round).
+- History is written after each confirmed post, before the next one, so a crash can repeat one
+  post at most.
+- One worker per `cache.json`, held by a lock file.

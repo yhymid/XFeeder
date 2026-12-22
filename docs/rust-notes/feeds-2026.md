@@ -1,0 +1,54 @@
+# Feeds in 2026
+
+**English** · [Polski](feeds-2026.pl.md) · [All notes](README.md)
+
+What the sources themselves do, as far as it decides how XFeeder reads them. Measured on 22 and
+23 December 2026 unless a link says otherwise.
+
+## Other bytes, same news
+
+- 293 feeds asked twice within 200 seconds: 238 answered with other bytes, **one** had news. What
+  changed without news:
+
+| Where | What |
+| --- | --- |
+| Steam (every feed, every request) | the time it was generated; the host of the pictures, in turns |
+| WordPress | `lastBuildDate`, comment counts (`slash:comments`) |
+| YouTube | view and rating counts |
+| Atom in general | the feed's own `<updated>` |
+| Pages | tokens, build numbers, advertisements |
+
+- `ETag` and `Last-Modified` are missing or useless in the same places. So an answer has to be
+  recognised by what its entries are made of ([`essence.rs`](../../src/essence.rs)), not by its
+  bytes.
+
+## Sources that changed
+
+- **Reddit** ended its RSS feeds on 13 November 2026 and closes open API access by March 2027
+  ([TechCrunch](https://techcrunch.com/2026/09/30/reddit-is-killing-rss-feeds-ending-public-api-access-because-of-ai-bots/)).
+  There is no way left that respects its rules.
+- **YouTube's** channel feeds answer 404 or 500 for hours at night, for channels that exist
+  ([Open RSS](https://openrss.org/blog/youtube-your-feeds-are-broken)). A 404 is therefore no
+  reason to give a feed up at once.
+- **Fandom** removed the feeds of its wikis.
+- **GitHub's** Atom feeds go on working; its API without a token allows 60 requests an hour.
+- Large publishers build their news pages as JavaScript apps without a feed. Nearly all of them
+  have the list as JSON in the page (`__NEXT_DATA__`) or behind an address the page itself asks.
+
+## Pictures
+
+- Discord loads a post's pictures itself. 620 of 624 pictures of these feeds loaded. The others:
+  a site that shows every program a challenge page (blender.org) and a TIFF. amd.com and, for a
+  while, gry-wideo.pl joined them in real posts.
+- `og:image` of a page is the most reliable picture where the feed has none.
+
+## What a good feed does
+
+After [Kevin Cox's list](https://kevincox.ca/2022/05/06/rss-feed-best-practices/) and what broke
+here:
+
+- Atom or RSS 2.0 with the right content type, found through `<link rel="alternate">` in the page.
+- An id for each entry that never changes, also when the address or the title does.
+- Absolute addresses, dates with a zone, the whole text.
+- An answer that stays the same byte for byte while there is nothing new, and a 304.
+- Old entries stay in the list for a while: a reader that was away for a day must find them.

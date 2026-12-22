@@ -18,6 +18,10 @@ section below as its description.
   not load 4 on 22.12.2026: all of blender.org's and a TIFF; amd.com's and, for a while, those of
   gry-wideo.pl came on top in live posts. SVG, ICO, TIFF, BMP, HEIC, JPEG 2000 and PSD files, which
   Discord never shows, are no longer taken for an entry's picture; the next one is.
+- `docs/rust-notes`: twelve notes (English and Polish) on what others learned about services written
+  in Rust, from the Rust forums, blogs and release notes, and what was measured here: memory, CPU,
+  async, delivery, HTTP and TLS, dates, hostile input, dependencies, testing, new Rust versions
+  and what feeds do in 2026.
 - CI checks the dependencies for known vulnerabilities and yanked versions (cargo-deny, RustSec
   database; `deny.toml`) when they change and every Monday. The standard build passes. The
   optional `live-pics` build does not and is left out: its steam-vent 0.5 needs protobuf 3.5.1

@@ -317,6 +317,11 @@ section below as its description.
 
 ### Changed
 
+- The feed store (`cache.feeds.json`) is no longer written every minute when nothing new came. Steam
+  dates its news feeds anew at every request, and the new `Last-Modified` alone had the whole file
+  written again: 10.4 MB a minute with 293 feeds. New entries and feed health are saved within a
+  minute, as before; dates and keys alone after 15 minutes or at the end. Losing them in a crash
+  costs a download or a parse.
 - A check that brings nothing new costs a fraction of the CPU (`Settings.SkipUnchangedBody`, on as
   before; `false` = always parse and compare). An unchanged answer was only recognised byte for
   byte, and that is rare: of 293 live feeds asked twice within 200 s (22.12.2026) 238 had other

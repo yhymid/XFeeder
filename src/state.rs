@@ -651,6 +651,8 @@ pub struct StateStore {
     pub persist: bool,
     /// Feed snapshots and health changed since the feed store was written.
     feeds_dirty: std::sync::atomic::AtomicBool,
+    /// Only validators or body keys did (`FEEDS_TOUCHED_SAVE_EVERY`).
+    feeds_touched: std::sync::atomic::AtomicBool,
     feeds_saved: Mutex<std::time::Instant>,
     /// Per feed, the key of the 200 body its snapshot was parsed from
     /// (`feed::body_key`), also kept in the snapshot for the same build
@@ -668,6 +670,12 @@ pub type BodyKey = u64;
 /// costs only an extra full download, never delivery history (`cache.json`
 /// is still written after every send).
 const FEEDS_SAVE_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The same when no entry and no feed's health changed, only what an answer
+/// is recognised by: Steam dates its feeds anew at every request, so the
+/// whole store was written every minute for nothing. A crash before the
+/// write costs a download or a parse.
+const FEEDS_TOUCHED_SAVE_EVERY: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
 fn snapshots_mut(map: &mut Obj) -> &mut Obj {
     let meta = map
@@ -711,6 +719,7 @@ impl StateStore {
             },
             persist,
             feeds_dirty: std::sync::atomic::AtomicBool::new(false),
+            feeds_touched: std::sync::atomic::AtomicBool::new(false),
             feeds_saved: Mutex::new(std::time::Instant::now()),
             body_keys: Mutex::new(std::collections::HashMap::new()),
         };
@@ -830,13 +839,20 @@ impl StateStore {
     /// `flush` writes it unconditionally at the end.
     pub async fn save_feeds_if_due(&self) -> Result<(), UnsafeState> {
         use std::sync::atomic::Ordering;
-        if !self.persist || !self.feeds_dirty.load(Ordering::SeqCst) {
+        let dirty = self.feeds_dirty.load(Ordering::SeqCst);
+        if !self.persist || !(dirty || self.feeds_touched.load(Ordering::SeqCst)) {
             return Ok(());
         }
-        if self.feeds_saved.lock().expect("lock").elapsed() < FEEDS_SAVE_EVERY {
+        let every = if dirty {
+            FEEDS_SAVE_EVERY
+        } else {
+            FEEDS_TOUCHED_SAVE_EVERY
+        };
+        if self.feeds_saved.lock().expect("lock").elapsed() < every {
             return Ok(());
         }
         self.feeds_dirty.store(false, Ordering::SeqCst);
+        self.feeds_touched.store(false, Ordering::SeqCst);
         *self.feeds_saved.lock().expect("lock") = std::time::Instant::now();
         let result = self.feeds.save().await;
         if result.is_err() {
@@ -930,8 +946,8 @@ impl StateStore {
             }
             changed
         })?;
-        if changed && self.persist {
-            self.feeds_dirty
+        if changed {
+            self.feeds_touched
                 .store(true, std::sync::atomic::Ordering::SeqCst);
         }
         Ok(())
@@ -971,20 +987,28 @@ impl StateStore {
             next.insert("bodyKeyBuild".into(), json!(build));
         }
         let text = serde_json::to_string(items).unwrap_or_else(|_| "[]".into());
-        let unchanged = crate::js::to_string_or_empty(&old["etag"]) == etag
-            && crate::js::to_string_or_empty(&old["lastModified"]) == last_modified
-            && old.get("bodyKey") == next.get("bodyKey")
-            && old.get("bodyKeyBuild") == next.get("bodyKeyBuild")
-            && match old.get("items") {
-                Some(Value::String(old_text)) => *old_text == text,
-                Some(Value::Array(list)) => list.as_slice() == items,
-                _ => items.is_empty(),
-            };
+        let same_items = match old.get("items") {
+            Some(Value::String(old_text)) => *old_text == text,
+            Some(Value::Array(list)) => list.as_slice() == items,
+            _ => items.is_empty(),
+        };
+        let recognised = |state: &Map<String, Value>| {
+            ["etag", "lastModified", "bodyKey", "bodyKeyBuild"].map(|name| state.get(name).cloned())
+        };
         next.insert("items".into(), Value::String(text));
-        if unchanged {
-            return Ok(());
+        if !same_items {
+            return self.set_feed_state(url, Value::Object(next)).await;
         }
-        self.set_feed_state(url, Value::Object(next)).await
+        // The same entries under another key or date: kept, but not worth
+        // writing the store for.
+        if old.as_object().map(recognised) != Some(recognised(&next)) {
+            self.feeds.with(|map| {
+                snapshots_mut(map).insert(url.to_string(), Value::Object(next));
+            })?;
+            self.feeds_touched
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        Ok(())
     }
 
     pub async fn flush(&self) -> Result<(), UnsafeState> {
@@ -992,8 +1016,9 @@ impl StateStore {
             return Ok(());
         }
         self.delivery.save().await?;
-        self.feeds_dirty
-            .store(false, std::sync::atomic::Ordering::SeqCst);
+        for changed in [&self.feeds_dirty, &self.feeds_touched] {
+            changed.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
         self.feeds.save().await
     }
 }
@@ -1330,6 +1355,40 @@ mod tests {
         store.flush().await.unwrap();
         assert!(on_disk("https://c"));
         assert_eq!(store.feed_state("https://c")["etag"], json!("3"));
+        // New validators or a new key for the same entries wait longer; new
+        // entries do not.
+        let etag = || {
+            let saved: Value = serde_json::from_slice(&std::fs::read(&feeds).unwrap()).unwrap();
+            saved[META_KEY]["feedSnapshots"]["https://d"]["etag"].clone()
+        };
+        let one = [json!({ "title": "one" })];
+        let two = [json!({ "title": "two" })];
+        let due = |after: std::time::Duration| *store.feeds_saved.lock().unwrap() -= after;
+        for (tag, items, key, written) in [
+            ("1", &one, 1, true),
+            ("2", &one, 1, false),
+            ("2", &one, 2, false),
+            ("3", &two, 2, true),
+        ] {
+            store
+                .set_feed_snapshot("https://d", tag, "", items, Some(key))
+                .await
+                .unwrap();
+            due(FEEDS_SAVE_EVERY);
+            store.save_feeds_if_due().await.unwrap();
+            assert_eq!(etag() == json!(tag), written, "{tag} {key}");
+            assert_eq!(store.saved_body("https://d"), Some(key));
+        }
+        store.set_validators("https://d", "4", "").unwrap();
+        due(FEEDS_SAVE_EVERY);
+        store.save_feeds_if_due().await.unwrap();
+        assert_eq!(etag(), json!("3"));
+        due(FEEDS_TOUCHED_SAVE_EVERY);
+        store.save_feeds_if_due().await.unwrap();
+        assert_eq!(etag(), json!("4"));
+        store.set_validators("https://d", "5", "").unwrap();
+        store.flush().await.unwrap();
+        assert_eq!(etag(), json!("5"));
     }
 
     #[test]

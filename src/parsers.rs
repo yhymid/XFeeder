@@ -2039,6 +2039,22 @@ pub fn is_blocked_page(body: &str, status: u16, headers: &serde_json::Map<String
 mod tests {
     use super::*;
 
+    /// RUSTSEC-2026-0650: before serde_json 1.0.157 a body with nested
+    /// `"$serde_json::private::RawValue"` texts was parsed layer by layer past
+    /// the depth limit, until the stack ran out and the worker was gone.
+    #[test]
+    fn nested_raw_values_do_not_exhaust_the_stack() {
+        let mut nested = "1".to_string();
+        for _ in 0..400 {
+            let text = format!("{}{nested}{}", "[".repeat(120), "]".repeat(120))
+                .replace('\\', "\\u005c")
+                .replace('"', "\\u0022");
+            nested = format!(r#"{{"$serde_json::private::RawValue":"{text}"}}"#);
+        }
+        let body = Body::new(nested);
+        assert!(parse_json("https://a.example/feed.json", &body).is_empty());
+    }
+
     #[test]
     fn mention_lists_are_shortened_as_by_the_old_pattern() {
         let old = Regex::new(r"\[(@(?:[\w.-]|\\_)+)\]\([^)\s]+\)").unwrap();

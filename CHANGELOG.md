@@ -655,6 +655,15 @@ section below as its description.
 
 ### Fixed
 
+- **A feed could stop the worker.** serde_json before 1.0.157 read a JSON text nested as
+  `{"$serde_json::private::RawValue": "…"}` layer by layer past its depth limit
+  ([RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html), published
+  6.12.2026), and every JSON feed, page and API answer goes through it: a 453 KB body with 200
+  layers ended the static release binary (segmentation fault), and would again after each
+  restart. Checked with the payload from the advisory as a feed body: the test aborted before
+  the update and passes now. 3.1 is affected too. Also `url` 2.5.9 (RUSTSEC-2026-0592,
+  `Url::origin()` on nested `blob:` addresses; XFeeder asks for the origin of `http(s)`
+  addresses only).
 - `xfeeder preview --json` with `Proxy.Enabled` printed the log line "Proxy enabled: …" on
   standard output before the JSON, so the output could not be read as JSON. The preview now
   turns its logs off before the network setup.

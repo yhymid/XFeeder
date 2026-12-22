@@ -1,0 +1,20 @@
+# What `cargo deny check advisories sources` looks at
+# (.github/workflows/advisories.yml): the dependencies of the standard build.
+#
+# Not the optional `live-pics` feature: its steam-vent 0.5 needs rsa (timing
+# of private keys, RUSTSEC-2023-0071; only public ones are used here) and
+# protobuf 3.5.1 (a crafted message can crash the program,
+# RUSTSEC-2024-0437), and no later 0.5 release changes that.
+
+[advisories]
+yanked = "deny"
+ignore = [
+    # Every version of chrono since September 2026 ("unmaintained"), although
+    # 0.4.46 came out on 10 December. No defect is known; look again at the
+    # next dependency update.
+    { id = "RUSTSEC-2026-0543", reason = "chrono: no defect known, 0.4.46 is from December 2026" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

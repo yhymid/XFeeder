@@ -7,6 +7,10 @@ section below as its description.
 
 ### Added
 
+- CI checks the dependencies for known vulnerabilities and yanked versions (cargo-deny, RustSec
+  database; `deny.toml`) when they change and every Monday. The standard build passes. The
+  optional `live-pics` build does not and is left out: its steam-vent 0.5 needs protobuf 3.5.1
+  (RUSTSEC-2024-0437, a crafted message can crash the program) and rsa (RUSTSEC-2023-0071).
 - More ways to write a date are read (`src/dates.rs`), in feeds, JSON and `Settings.HtmlLists`: a
   one-digit hour (`6 Dec 2026 9:05:00 GMT`), no zone, `2:30 pm`, `Sept`, the year last
   (`Wed Dec 16 14:30:00 +0000 2026`), `GMT+1` and 20 more zone names, `16.12.2026 14:30`,

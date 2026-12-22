@@ -317,6 +317,12 @@ section below as its description.
 
 ### Changed
 
+- TLS sessions of 256 servers are kept between checks, not of 32. With feeds on more servers than
+  that rustls dropped each session before its server was asked again, so every check verified
+  every certificate anew. 293 feeds on 56 servers: 110 of 112 connections were full handshakes,
+  now none of 114; 6 % less CPU for a check without news, 0.1 to 0.7 MB more memory. Of the real
+  servers 43 of 54 resume a session. `rustls` and `rustls-platform-verifier` are named in
+  `Cargo.toml` for it; both were compiled in already.
 - The feed store (`cache.feeds.json`) is no longer written every minute when nothing new came. Steam
   dates its news feeds anew at every request, and the new `Last-Modified` alone had the whole file
   written again: 10.4 MB a minute with 293 feeds. New entries and feed health are saved within a

@@ -288,6 +288,33 @@ pub fn net() -> &'static Net {
     })
 }
 
+/// Servers whose TLS session is kept for the next check. rustls keeps 32 and
+/// drops the oldest first: with feeds on more servers than that no session
+/// was there any more when its server was asked again, and every check
+/// verified every certificate anew.
+const TLS_SERVERS: usize = 256;
+
+/// The TLS setup reqwest makes for itself (the system's root certificates,
+/// HTTP/2 and 1.1) with room for more sessions, shared by both clients.
+fn tls() -> Option<rustls::ClientConfig> {
+    static TLS: OnceLock<Option<rustls::ClientConfig>> = OnceLock::new();
+    TLS.get_or_init(|| {
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let verifier = rustls_platform_verifier::Verifier::new(provider.clone()).ok()?;
+        let mut tls = rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .ok()?
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(verifier))
+            .with_no_client_auth();
+        tls.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+        // rustls counts eight sessions a server.
+        tls.resumption = rustls::client::Resumption::in_memory_sessions(TLS_SERVERS * 8);
+        Some(tls)
+    })
+    .clone()
+}
+
 fn gate(limit: Option<u64>) -> Option<Arc<Semaphore>> {
     limit.map(|n| Arc::new(Semaphore::new(n as usize)))
 }
@@ -324,6 +351,16 @@ impl Net {
     }
 
     fn client(&self) -> Result<reqwest::Client, HttpError> {
+        match self.client_with(tls()) {
+            // Not a setup this reqwest takes: its own, with fewer sessions.
+            Err(HttpError::Network {
+                code: "ERR_CLIENT", ..
+            }) => self.client_with(None),
+            result => result,
+        }
+    }
+
+    fn client_with(&self, tls: Option<rustls::ClientConfig>) -> Result<reqwest::Client, HttpError> {
         let config = self.config();
         let public = config.public_only() || forced_public();
         let proxy = if public {
@@ -361,6 +398,9 @@ impl Net {
         // The silence allowed in a download (`idleTimeoutMs`) is kept in
         // `read_body`: as a client setting it would also end the wait for
         // the answer to a post.
+        if let Some(tls) = tls {
+            builder = builder.tls_backend_preconfigured(tls);
+        }
         if config.setup_timeout_ms > 0 {
             builder = builder.connect_timeout(Duration::from_millis(config.setup_timeout_ms));
         }
@@ -1134,6 +1174,16 @@ async fn post_inner(
 
 #[cfg(test)]
 mod tests {
+    /// reqwest takes our TLS setup only from the rustls version it was built
+    /// with; after an update that splits them this fails, and the worker
+    /// goes on with reqwest's own setup.
+    #[test]
+    fn reqwest_takes_our_tls_setup() {
+        let tls = super::tls().expect("a TLS setup");
+        assert_eq!(tls.alpn_protocols, [b"h2".to_vec(), b"http/1.1".to_vec()]);
+        assert!(super::net().client_with(Some(tls)).is_ok());
+    }
+
     #[test]
     fn request_profiles_by_longest_prefix() {
         let root = serde_json::json!({ "Settings": { "RequestHeaders": {

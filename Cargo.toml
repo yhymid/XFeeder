@@ -34,6 +34,10 @@ quick-xml = { version = "0.41.0", features = ["escape-html"] }
 rand = "0.10.4"
 regex = "1.13.1"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "gzip", "brotli", "deflate", "json", "stream", "http2", "charset"] }
+# TLS sessions for all the servers of a large config (`http::tls`). Both are
+# what reqwest uses itself; rustls must stay the version reqwest has.
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-platform-verifier = "0.7.1"
 scraper = "0.29.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order", "raw_value"] }

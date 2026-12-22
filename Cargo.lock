@@ -3244,6 +3244,8 @@ dependencies = [
  "rand 0.10.4",
  "regex",
  "reqwest",
+ "rustls",
+ "rustls-platform-verifier",
  "scraper",
  "serde",
  "serde_json",

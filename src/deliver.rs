@@ -12,6 +12,8 @@ use crate::js::{self, get, len16, prefix16, truthy};
 use crate::text::discord_time;
 
 const COMPONENTS_V2: u64 = 1 << 15;
+/// The post arrives without a push or desktop notification.
+const SUPPRESS_NOTIFICATIONS: u64 = 1 << 12;
 /// One text block (Discord allows 4000; `PostText.Length` is at most 3500).
 const MAX_TEXT: usize = 3600;
 /// All text of one Components V2 message together (Discord: 4000).
@@ -1177,6 +1179,15 @@ fn report_broken(label: &str, hosts: Vec<String>) {
     }
 }
 
+/// A payload with the flag for no notification, when `silent`.
+fn quietly(mut payload: Value, silent: bool) -> Value {
+    if silent {
+        let flags = payload["flags"].as_u64().unwrap_or(0);
+        payload["flags"] = json!(flags | SUPPRESS_NOTIFICATIONS);
+    }
+    payload
+}
+
 /// What is left of a post Discord refused: its texts, shorter, and its
 /// buttons as links. No picture, no button: an address it does not take is
 /// the usual reason.
@@ -1216,6 +1227,7 @@ pub async fn send_webhook(
     thread: Option<&str>,
     entry: &Value,
     mention: Option<&crate::ping::Mention>,
+    silent: bool,
     cancel: &CancellationToken,
 ) -> Result<Option<SentMessage>, SendError> {
     let url = webhook_url(webhook, thread, None)?;
@@ -1231,7 +1243,7 @@ pub async fn send_webhook(
         ));
     }
     let started = std::time::Instant::now();
-    let mut sent = with_mention(payload.clone(), mention, true);
+    let mut sent = quietly(with_mention(payload.clone(), mention, true), silent);
     let mut answer = webhook_call(&url, &sent, false, &label, cancel).await;
     if matches!(answer, Err(SendError::Refused(_)))
         && let Some(plain) = text_only(&payload)
@@ -1241,7 +1253,7 @@ pub async fn send_webhook(
             "Discord refused the post, sending its text only: {}",
             crate::diag::sanitize_text(&label)
         );
-        sent = with_mention(plain, mention, true);
+        sent = quietly(with_mention(plain, mention, true), silent);
         answer = webhook_call(&url, &sent, false, &label, cancel).await;
     }
     let response = answer?;
@@ -2106,6 +2118,9 @@ async fn telegram_post(
     if let Some(thread) = config.message_thread_id {
         base["message_thread_id"] = json!(thread);
     }
+    if config.silent {
+        base["disable_notification"] = json!(true);
+    }
     // `LongPosts`: the whole text, in as many messages as it takes (a
     // `Template.Telegram` that gives a text is the channel's own layout and
     // goes first). The entry counts as sent with the first message; a later
@@ -2336,12 +2351,13 @@ pub async fn send_webhook_digest(
     thread: Option<&str>,
     text: &str,
     mention: Option<&crate::ping::Mention>,
+    silent: bool,
     cancel: &CancellationToken,
 ) -> Result<(), SendError> {
     let url = webhook_url(webhook, thread, None)?;
     let payload = json!({ "flags": COMPONENTS_V2,
         "components": [{ "type": 17, "components": [{ "type": 10, "content": text }] }] });
-    let payload = with_mention(payload, mention, true);
+    let payload = quietly(with_mention(payload, mention, true), silent);
     webhook_call(&url, &payload, false, "digest", cancel).await?;
     Ok(())
 }
@@ -2360,6 +2376,9 @@ pub async fn send_telegram_digest(
         "link_preview_options": { "is_disabled": true } });
     if let Some(thread) = config.message_thread_id {
         payload["message_thread_id"] = json!(thread);
+    }
+    if config.silent {
+        payload["disable_notification"] = json!(true);
     }
     telegram_call(config, "sendMessage", &payload, cancel)
         .await
@@ -3347,7 +3366,7 @@ mod pacing_tests {
             (200, r#"{"id":"7","channel_id":"8"}"#),
         ])
         .await;
-        let sent = send_webhook(&url, None, &entry, None, &cancel)
+        let sent = send_webhook(&url, None, &entry, None, false, &cancel)
             .await
             .unwrap();
         assert_eq!(sent.unwrap().id, "7");
@@ -3366,12 +3385,12 @@ mod pacing_tests {
         assert_eq!(seen[1]["allowed_mentions"], json!({ "parse": [] }));
         // Refused again: not posted, and not asked a third time.
         let (url, seen) = answering(vec![(413, "{}"), (400, "{}"), (200, "{}")]).await;
-        let result = send_webhook(&url, None, &entry, None, &cancel).await;
+        let result = send_webhook(&url, None, &entry, None, false, &cancel).await;
         assert!(matches!(result, Err(SendError::Refused(_))), "{result:?}");
         assert_eq!(seen.lock().unwrap().len(), 2);
         // A dead thread is not a refused message.
         let (url, seen) = answering(vec![(400, r#"{"code":50083}"#), (200, "{}")]).await;
-        let result = send_webhook(&url, None, &entry, None, &cancel).await;
+        let result = send_webhook(&url, None, &entry, None, false, &cancel).await;
         assert!(
             matches!(result, Err(SendError::Unreachable(_))),
             "{result:?}"
@@ -3452,7 +3471,7 @@ mod pacing_tests {
         };
         // Known at once: one edit, no look.
         let (url, seen) = answering(vec![(200, answer(3, 0)), (200, "{}")]).await;
-        send_webhook(&url, None, &entry, None, &cancel)
+        send_webhook(&url, None, &entry, None, false, &cancel)
             .await
             .unwrap();
         settle_pictures().await;
@@ -3473,7 +3492,7 @@ mod pacing_tests {
         // Shown, or nothing known about it: left alone.
         for body in [answer(2, 640), r#"{"id":"7"}"#] {
             let (url, seen) = answering(vec![(200, body), (200, "{}")]).await;
-            send_webhook(&url, None, &entry, None, &cancel)
+            send_webhook(&url, None, &entry, None, false, &cancel)
                 .await
                 .unwrap();
             settle_pictures().await;
@@ -3482,7 +3501,7 @@ mod pacing_tests {
         // Switched off.
         set_drop_broken(&json!({ "Settings": { "DropBrokenImages": false } }));
         let (url, seen) = answering(vec![(200, answer(3, 0)), (200, "{}")]).await;
-        send_webhook(&url, None, &entry, None, &cancel)
+        send_webhook(&url, None, &entry, None, false, &cancel)
             .await
             .unwrap();
         settle_pictures().await;
@@ -3764,6 +3783,54 @@ mod telegram_tests {
         let cancel = CancellationToken::new();
         API.scope(api.to_string(), send_telegram(config, entry, &cancel))
             .await
+    }
+
+    #[tokio::test]
+    async fn a_silent_post_makes_no_sound() {
+        let entry = json!({ "title": "T", "link": "https://a.example/1", "contentText": "Text.",
+            "enclosure": "https://a.example/1.png", "images": ["https://a.example/2.png"] });
+        for (options, method) in [
+            (json!({ "SendPhoto": false }), "sendMessage"),
+            (json!({ "SendPhoto": true }), "sendPhoto"),
+            (
+                json!({ "SendPhoto": true, "MediaGroups": true }),
+                "sendMediaGroup",
+            ),
+            (
+                json!({ "SendPhoto": false, "LongPosts": true }),
+                "sendMessage",
+            ),
+        ] {
+            let mut config = telegram(options);
+            for silent in [false, true] {
+                config.silent = silent;
+                let (api, calls) = bot_api(Vec::new()).await;
+                send(&config, &entry, &api).await.unwrap();
+                let calls = calls.lock().unwrap();
+                assert_eq!(calls[0].0, method);
+                assert_eq!(
+                    calls[0].1.get("disable_notification").is_some(),
+                    silent,
+                    "{method}"
+                );
+            }
+        }
+        let mut config = telegram(json!({}));
+        config.silent = true;
+        let (api, calls) = bot_api(Vec::new()).await;
+        let cancel = CancellationToken::new();
+        API.scope(api, send_telegram_digest(&config, "x", &cancel))
+            .await
+            .unwrap();
+        assert_eq!(calls.lock().unwrap()[0].1["disable_notification"], true);
+        // Discord: one more flag, for the classic embed of a Steam change too.
+        let post = quietly(preview_payload(&entry), true);
+        assert_eq!(post["flags"], json!(COMPONENTS_V2 | SUPPRESS_NOTIFICATIONS));
+        assert_eq!(quietly(json!({ "embeds": [] }), true)["flags"], 4096);
+        assert_eq!(
+            quietly(json!({ "embeds": [] }), false),
+            json!({ "embeds": [] })
+        );
     }
 
     fn refused(what: &str) -> (u16, Value) {

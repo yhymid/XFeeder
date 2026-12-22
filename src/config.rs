@@ -813,6 +813,8 @@ pub struct Telegram {
     pub long_posts: bool,
     /// `MediaGroups`: several pictures of an entry as one album.
     pub media_groups: bool,
+    /// The post makes no sound (`quiet::silent`; set for each post).
+    pub silent: bool,
     pub timeout_ms: u64,
 }
 
@@ -1030,6 +1032,7 @@ fn merge_telegram(root: &Value, local: &Value) -> Option<Telegram> {
         send_photo: get("SendPhoto") != &Value::Bool(false),
         long_posts: get("LongPosts") == &Value::Bool(true),
         media_groups: get("MediaGroups") == &Value::Bool(true),
+        silent: false,
         timeout_ms: if !timeout_value.is_null() && timeout.is_finite() && timeout > 0.0 {
             (timeout.floor() as u64).max(1)
         } else {

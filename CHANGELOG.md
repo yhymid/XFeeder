@@ -7,6 +7,10 @@ section below as its description.
 
 ### Added
 
+- Silent posts, off by default: channel `Silent: true` posts without a notification (no push, no
+  sound) on Discord and Telegram, `QuietHours.Silent: true` does so only in the quiet hours, and
+  the channel is then checked as usual instead of waiting for their end. Also in
+  `ChannelDefaults`; the history key does not change.
 - No broken pictures in posts (`Settings.DropBrokenImages`, on by default, `false` = as before).
   Discord loads the pictures of a post itself and some sites refuse it. XFeeder now asks a few
   seconds later which pictures it has and takes the missing ones out of the post (one request, an

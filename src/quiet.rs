@@ -4,11 +4,14 @@
 //! meanwhile, as any check does (`RequestSend` per feed and check still
 //! limits it). "Check now" in the dashboard checks anyway. With `Digest`
 //! that first check sends one message listing the new entries instead
-//! (Discord and Telegram; see `App::send_digest`).
+//! (Discord and Telegram; see `App::send_digest`). With `Silent` nothing
+//! waits: the channel goes on as usual, and its posts in the window arrive
+//! without a notification ([`silent`]).
 //!
 //! ```json
 //! "QuietHours": { "From": "23:00", "To": "07:00" }
 //! "QuietHours": { "From": "23:00", "To": "07:00", "UtcOffset": "+01:00", "Digest": true }
+//! "QuietHours": { "From": "23:00", "To": "07:00", "Silent": true }
 //! ```
 //!
 //! The times are the machine's local time (the `TZ` variable, or
@@ -25,6 +28,15 @@ pub struct QuietHours {
     to: NaiveTime,
     offset: Option<FixedOffset>,
     digest: bool,
+    silent: bool,
+}
+
+/// Whether a post of the channel makes no sound now: always with `Silent`,
+/// in the window with `QuietHours.Silent` (Discord's `SUPPRESS_NOTIFICATIONS`
+/// flag, Telegram's `disable_notification`).
+pub fn silent(raw: &Value, now: DateTime<Utc>) -> bool {
+    get(raw, "Silent") == &Value::Bool(true)
+        || QuietHours::from_channel(raw).is_some_and(|q| q.silent && q.ends(now).is_some())
 }
 
 /// `+01:00`, `-05:30`, `+0100`, `Z` or `UTC`.
@@ -70,12 +82,14 @@ impl QuietHours {
             None => None,
             Some(text) => Some(parse_offset(text)?),
         };
-        let digest = get(quiet, "Digest") == &Value::Bool(true);
+        let on = |key: &str| get(quiet, key) == &Value::Bool(true);
+        let silent = on("Silent");
         Some(Self {
             from,
             to,
             offset,
-            digest,
+            digest: on("Digest") && !silent,
+            silent,
         })
     }
 
@@ -85,9 +99,20 @@ impl QuietHours {
         self.digest
     }
 
+    /// Whether the channel is not checked in the window (not with `Silent`).
+    pub fn holds(&self) -> bool {
+        !self.silent
+    }
+
     /// A config problem to report: set but not usable.
     pub fn problem(raw: &Value) -> Option<String> {
         let quiet = get(raw, "QuietHours");
+        let on = |key: &str| get(quiet, key) == &Value::Bool(true);
+        if on("Silent") && on("Digest") {
+            return Some(
+                "QuietHours.Silent posts during the window, so there is no digest after it; QuietHours.Digest ignored.".into(),
+            );
+        }
         if quiet.is_null() || quiet == &Value::Bool(false) || Self::from_channel(raw).is_some() {
             return None;
         }
@@ -183,6 +208,35 @@ mod tests {
             west.ends(at("2026-12-19T06:00:00Z")),
             Some(at("2026-12-19T11:30:00Z"))
         );
+    }
+
+    #[test]
+    fn silent_posts_in_the_window_or_always() {
+        let night = json!({ "From": "23:00", "To": "07:00", "UtcOffset": "Z", "Silent": true });
+        let raw = json!({ "QuietHours": night });
+        assert!(silent(&raw, at("2026-12-18T23:30:00Z")));
+        assert!(!silent(&raw, at("2026-12-18T22:30:00Z")));
+        assert!(!quiet(night.clone()).unwrap().holds());
+        let held = json!({ "From": "23:00", "To": "07:00", "UtcOffset": "Z" });
+        assert!(quiet(held.clone()).unwrap().holds());
+        assert!(!silent(
+            &json!({ "QuietHours": held }),
+            at("2026-12-18T23:30:00Z")
+        ));
+        assert!(silent(
+            &json!({ "Silent": true }),
+            at("2026-12-18T12:00:00Z")
+        ));
+        assert!(!silent(
+            &json!({ "Silent": "yes" }),
+            at("2026-12-18T12:00:00Z")
+        ));
+        // Nothing is held back, so there is nothing for a digest.
+        let mut both = night;
+        both["Digest"] = json!(true);
+        assert!(!quiet(both.clone()).unwrap().digest());
+        assert!(QuietHours::problem(&json!({ "QuietHours": both })).is_some());
+        assert!(QuietHours::problem(&raw).is_none());
     }
 
     #[test]

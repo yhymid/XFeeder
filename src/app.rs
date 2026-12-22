@@ -61,6 +61,8 @@ struct Targets {
     json_webhook: Option<String>,
     /// Channel `Ping` (Discord posts only).
     ping: Option<crate::ping::Ping>,
+    /// The channel's settings, for `quiet::silent`.
+    raw: Value,
     /// Destinations found unreachable during this channel run.
     unreachable: Mutex<Vec<Target>>,
 }
@@ -81,6 +83,7 @@ impl Targets {
         thread: Option<String>,
         telegram: Option<config::Telegram>,
         ping: Option<crate::ping::Ping>,
+        raw: &Value,
     ) -> Self {
         Self {
             webhook,
@@ -90,6 +93,7 @@ impl Targets {
             mattermost: None,
             json_webhook: None,
             ping,
+            raw: raw.clone(),
             unreachable: Mutex::new(Vec::new()),
         }
     }
@@ -100,6 +104,18 @@ impl Targets {
         self.mattermost = channel.mattermost.clone();
         self.json_webhook = channel.json_webhook.clone();
         self
+    }
+
+    /// Whether a post sent now makes no sound (`Silent`, `QuietHours.Silent`).
+    fn silent(&self) -> bool {
+        crate::quiet::silent(&self.raw, chrono::Utc::now())
+    }
+
+    /// Telegram's settings for a post sent now.
+    fn telegram_now(&self) -> Option<config::Telegram> {
+        let mut telegram = self.telegram.clone()?;
+        telegram.silent = self.silent();
+        Some(telegram)
     }
 
     fn is_unreachable(&self, target: Target) -> bool {
@@ -740,6 +756,7 @@ impl App {
                         .as_ref()
                         .and_then(|p| p.mention(entry, source))
                         .as_ref(),
+                    targets.silent(),
                     &self.cancel,
                 )
                 .await
@@ -750,7 +767,7 @@ impl App {
                     crate::sent::record(channel_key, source, identity, &message, entry);
                 }
             }),
-            Target::Telegram => match &targets.telegram {
+            Target::Telegram => match &targets.telegram_now() {
                 Some(tg) => deliver::send_telegram(tg, entry, &self.cancel).await,
                 None => Ok(()),
             },
@@ -1426,11 +1443,12 @@ impl App {
                         targets.thread.as_deref(),
                         text,
                         mention.as_ref(),
+                        targets.silent(),
                         &self.cancel,
                     )
                     .await
                 } else {
-                    match &targets.telegram {
+                    match &targets.telegram_now() {
                         Some(telegram) => {
                             deliver::send_telegram_digest(telegram, text, &self.cancel).await
                         }
@@ -1559,6 +1577,7 @@ impl App {
                 channel.discord_thread(),
                 channel.telegram.clone(),
                 channel.ping.clone(),
+                &channel.raw,
             );
             if targets.list().is_empty() {
                 crate::warn!(
@@ -1605,6 +1624,7 @@ impl App {
             channel.thread.clone(),
             channel.telegram.clone(),
             channel.ping.clone(),
+            &channel.raw,
         )
         .with_hooks(channel);
         let mut next_due: Option<u64> = None;
@@ -1896,7 +1916,10 @@ fn hold_quiet(
         if active.contains(&channel.cache_key) {
             continue;
         }
-        let window = channel.quiet.and_then(|q| Some((q, q.ends(now)?)));
+        let window = channel
+            .quiet
+            .filter(crate::quiet::QuietHours::holds)
+            .and_then(|q| Some((q, q.ends(now)?)));
         let Some((quiet, end)) = window else {
             if let Some(schedule) = schedules.get_mut(&channel.cache_key) {
                 schedule.quiet_until = 0;
@@ -3590,6 +3613,29 @@ mod tests {
     }
 
     #[test]
+    fn a_silent_window_holds_nothing_back() {
+        let root = json!({ "channels": [{ "RSS": ["https://a/f"], "Webhook": "https://discord.com/api/webhooks/1/x",
+              "QuietHours": { "From": "23:00", "To": "07:00", "UtcOffset": "+01:00", "Silent": true } }] });
+        let channels = config::collect_channels(&root);
+        let night = chrono::DateTime::parse_from_rfc3339("2026-12-18T23:30:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        let mut schedules: HashMap<String, Schedule> = HashMap::new();
+        assert!(hold_quiet(&channels, &mut schedules, &[], night).is_empty());
+        assert!(schedules.is_empty());
+        // A new setting of a channel leaves its history where it is.
+        let mut plain = root.clone();
+        plain["channels"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("QuietHours");
+        plain["channels"][0]["Silent"] = json!(true);
+        let plain = &config::collect_channels(&plain)[0];
+        assert_eq!(plain.cache_key, channels[0].cache_key);
+        assert!(crate::quiet::silent(&plain.raw, night));
+    }
+
+    #[test]
     fn quiet_channels_wait_for_the_end_of_the_window() {
         let root = json!({ "channels": [
             { "RSS": ["https://a/f"], "Webhook": "https://discord.com/api/webhooks/1/x",
@@ -3671,7 +3717,8 @@ mod tests {
             "Mattermost": "https://mm.example.com/hooks/x",
             "JsonWebhook": "https://n8n.example.com/webhook/x" }] });
         let channel = &config::collect_channels(&root)[0];
-        let targets = Targets::new(String::new(), None, None, None).with_hooks(channel);
+        let targets =
+            Targets::new(String::new(), None, None, None, &channel.raw).with_hooks(channel);
         assert_eq!(
             targets.list(),
             vec![Target::Slack, Target::Mattermost, Target::Json]

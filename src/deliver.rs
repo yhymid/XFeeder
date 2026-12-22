@@ -1399,51 +1399,87 @@ fn telegram_api() -> String {
     "https://api.telegram.org".into()
 }
 
+/// The pause between the messages of one long post.
+const TELEGRAM_GAP: Duration = Duration::from_millis(if cfg!(test) { 10 } else { 1_100 });
+
+/// The longest wait of a Telegram 429 taken inside one send. A group takes
+/// about 20 messages a minute, so its answer is seldom longer; a flood limit
+/// of minutes is left to the next check.
+const TELEGRAM_WAIT_MAX: u64 = 60;
+
+/// One Bot API call. A 429 is waited out as Telegram asks (at most
+/// [`TELEGRAM_WAIT_MAX`] seconds each, [`MAX_429_RETRIES`] times): nothing was
+/// posted, so trying again cannot post twice.
 async fn telegram_call(
     config: &Telegram,
     method: &str,
     payload: &Value,
     cancel: &CancellationToken,
 ) -> Result<(), (SendError, u16, String)> {
-    let url = format!("{}/bot{}/{method}", telegram_api(), config.bot_token);
-    match http::post_json(&url, payload, Some(config.timeout_ms), cancel).await {
-        Ok(response) => {
-            let body: Value = serde_json::from_str(&response.body).unwrap_or(Value::Null);
-            if get(&body, "ok") == &Value::Bool(false) {
-                let description = js::to_string(js::or(&[
-                    get(&body, "description"),
-                    &json!("request was rejected"),
-                ]));
-                return Err((
-                    SendError::Failed(format!("Telegram API error: {description}")),
-                    response.status,
-                    description,
-                ));
-            }
-            Ok(())
+    let mut attempt = 0;
+    loop {
+        let (error, wait) = match telegram_request(config, method, payload, cancel).await {
+            Ok(()) => return Ok(()),
+            Err(refused) => refused,
+        };
+        let Some(wait) = wait.filter(|w| attempt < MAX_429_RETRIES && *w <= TELEGRAM_WAIT_MAX)
+        else {
+            return Err(error);
+        };
+        attempt += 1;
+        crate::warn!(
+            "Telegram",
+            "Rate limited (429), attempt {attempt}/{MAX_429_RETRIES}, waiting {wait} s"
+        );
+        tokio::select! {
+            () = tokio::time::sleep(Duration::from_secs(wait)) => {}
+            () = cancel.cancelled() => return Err((SendError::Cancelled, 0, String::new())),
         }
-        Err(HttpError::Cancelled) => Err((SendError::Cancelled, 0, String::new())),
-        Err(HttpError::Status(response)) => {
-            let body: Value = serde_json::from_str(&response.body).unwrap_or(Value::Null);
-            let description = get(&body, "description").as_str().unwrap_or("").to_string();
-            let message = if description.is_empty() {
-                format!("Telegram API request failed with HTTP {}.", response.status)
-            } else {
-                format!("Telegram API error: {description}")
-            };
-            let error = if telegram_target_gone(response.status, &description) {
-                SendError::Unreachable(message)
-            } else {
-                SendError::Failed(message)
-            };
-            Err((error, response.status, description))
-        }
-        Err(error) => Err((
-            SendError::Failed(format!("Telegram API request failed ({}).", error.code())),
-            0,
-            String::new(),
-        )),
     }
+}
+
+/// One request; an error comes with Telegram's status and description, and
+/// a 429 also with the seconds to wait.
+async fn telegram_request(
+    config: &Telegram,
+    method: &str,
+    payload: &Value,
+    cancel: &CancellationToken,
+) -> Result<(), ((SendError, u16, String), Option<u64>)> {
+    let url = format!("{}/bot{}/{method}", telegram_api(), config.bot_token);
+    let response = match http::post_json(&url, payload, Some(config.timeout_ms), cancel).await {
+        Ok(response) | Err(HttpError::Status(response)) => response,
+        Err(HttpError::Cancelled) => return Err(((SendError::Cancelled, 0, String::new()), None)),
+        Err(error) => {
+            let message = format!("Telegram API request failed ({}).", error.code());
+            return Err(((SendError::Failed(message), 0, String::new()), None));
+        }
+    };
+    let body: Value = serde_json::from_str(&response.body).unwrap_or(Value::Null);
+    let success = (200..300).contains(&response.status);
+    if success && get(&body, "ok") != &Value::Bool(false) {
+        return Ok(());
+    }
+    let description = get(&body, "description").as_str().unwrap_or("").to_string();
+    let message = if !description.is_empty() {
+        format!("Telegram API error: {description}")
+    } else if success {
+        "Telegram API error: request was rejected".into()
+    } else {
+        format!("Telegram API request failed with HTTP {}.", response.status)
+    };
+    let error = if telegram_target_gone(response.status, &description) {
+        SendError::Unreachable(message)
+    } else {
+        SendError::Failed(message)
+    };
+    let wait = (response.status == 429).then(|| {
+        get(get(&body, "parameters"), "retry_after")
+            .as_u64()
+            .or_else(|| http::retry_after_ms(&response.headers).map(|ms| ms.div_ceil(1000)))
+            .unwrap_or(1)
+    });
+    Err(((error, response.status, description), wait))
 }
 
 /// Use the larger image chosen by `parsers::finish` only if it exists
@@ -1647,7 +1683,7 @@ async fn telegram_post(
             if index > 0 {
                 // About one message a second per chat.
                 tokio::select! {
-                    () = tokio::time::sleep(std::time::Duration::from_millis(1_100)) => {}
+                    () = tokio::time::sleep(TELEGRAM_GAP) => {}
                     () = cancel.cancelled() => return Ok(()),
                 }
             }
@@ -2904,6 +2940,43 @@ mod telegram_tests {
         let plain = crate::template::without(&entry);
         let (api, calls) = bot_api(vec![refused(parse)]).await;
         assert!(send(&telegram(json!({})), &plain, &api).await.is_err());
+        assert_eq!(calls.lock().unwrap().len(), 1);
+    }
+    #[tokio::test]
+    async fn a_rate_limit_is_waited_out_also_in_the_middle_of_a_long_post() {
+        let slow = |seconds: u64| {
+            (
+                429,
+                json!({ "ok": false, "error_code": 429, "parameters": { "retry_after": seconds },
+                    "description": format!("Too Many Requests: retry after {seconds}") }),
+            )
+        };
+        let ok = || (200, json!({ "ok": true, "result": {} }));
+        let text = (0..3)
+            .map(|i| format!("{i}{}", "word ".repeat(600)))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let entry = json!({ "title": "T", "link": "https://example.com/1",
+            "contentSnippet": "short", "contentText": text });
+        let long = telegram(json!({ "LongPosts": true }));
+        let (api, calls) = bot_api(vec![slow(0), ok(), slow(1), ok(), ok()]).await;
+        let started = std::time::Instant::now();
+        send(&long, &entry, &api).await.unwrap();
+        assert!(started.elapsed() >= Duration::from_secs(1));
+        let texts: Vec<String> = calls
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, p)| p["text"].as_str().unwrap()[..12].to_string())
+            .collect();
+        // The first and the second message once more after their 429.
+        assert_eq!(texts.len(), 5, "{texts:?}");
+        assert_eq!(texts[0], texts[1]);
+        assert_eq!(texts[2], texts[3]);
+        assert!(texts[3].starts_with("1word") && texts[4].starts_with("2word"));
+        // A flood limit of minutes is not waited out inside the send.
+        let (api, calls) = bot_api(vec![slow(600)]).await;
+        assert!(send(&long, &entry, &api).await.is_err());
         assert_eq!(calls.lock().unwrap().len(), 1);
     }
 }

@@ -664,6 +664,11 @@ section below as its description.
   the update and passes now. 3.1 is affected too. Also `url` 2.5.9 (RUSTSEC-2026-0592,
   `Url::origin()` on nested `blob:` addresses; XFeeder asks for the origin of `http(s)`
   addresses only).
+- A Telegram rate limit (429; about 20 messages a minute to one group) is waited out as Telegram
+  asks, up to 60 s and 3 times for each message, like Discord's. Before, the entry failed and
+  waited for the next check while the rest of the run was sent into the same limit, and in a long
+  post or a digest the messages after the first were lost. A longer wait is still left to the
+  next check. Checked against a local Bot API.
 - Long Telegram posts (`Telegram.LongPosts`) showed spoilers openly: `||…||` and `~~…~~` from the
   post text went out as those characters. They are `<tg-spoiler>` and `<s>` now, and bold around
   a link or inside one is bold (a heading that is a link showed `[text](address)`). A line longer

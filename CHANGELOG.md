@@ -664,6 +664,11 @@ section below as its description.
   the update and passes now. 3.1 is affected too. Also `url` 2.5.9 (RUSTSEC-2026-0592,
   `Url::origin()` on nested `blob:` addresses; XFeeder asks for the origin of `http(s)`
   addresses only).
+- hyper 1.13.1 (from 1.12.0), hyper-util 0.1.22 and h2 0.4.21: a request handed to a pooled
+  connection at the moment the server closed it could wait without an end
+  ([hyper#4202](https://github.com/hyperium/hyper/issues/4202), the HTTP/2 case in #4242). In
+  XFeeder the read timeout (`NetworkSpeed.idleTimeoutMs`) ended it, so it cost time and a retry,
+  not the worker.
 - `xfeeder preview --json` with `Proxy.Enabled` printed the log line "Proxy enabled: …" on
   standard output before the JSON, so the output could not be read as JSON. The preview now
   turns its logs off before the network setup.

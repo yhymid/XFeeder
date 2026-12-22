@@ -900,12 +900,20 @@ fn escape_limited_lines(value: &Value, max: usize) -> String {
 }
 
 fn escape_limited_text(input: &str, max: usize) -> String {
-    let input = input.to_string();
-    let mut output = String::with_capacity(input.len());
+    let (mut output, rest) = escape_start(input, max);
+    if !rest.is_empty() && len16(&output) < max {
+        output.push('…');
+    }
+    output
+}
+
+/// The start of `input` as HTML of at most `max` UTF-16 units, cut between
+/// characters (never inside `&amp;`), and the rest of `input`.
+fn escape_start(input: &str, max: usize) -> (String, &str) {
+    let mut output = String::with_capacity(input.len().min(max + max / 4));
     // UTF-16 length of `output`, kept as it grows (was recounted per char).
     let mut units = 0;
-    let mut truncated = false;
-    for ch in input.chars() {
+    for (at, ch) in input.char_indices() {
         let escaped = match ch {
             '&' => "&amp;",
             '<' => "&lt;",
@@ -919,8 +927,7 @@ fn escape_limited_text(input: &str, max: usize) -> String {
             escaped.len()
         };
         if units + add > max {
-            truncated = true;
-            break;
+            return (output, &input[at..]);
         }
         if escaped.is_empty() {
             output.push(ch);
@@ -929,10 +936,7 @@ fn escape_limited_text(input: &str, max: usize) -> String {
         }
         units += add;
     }
-    if truncated && units < max {
-        output.push('…');
-    }
-    output
+    (output, "")
 }
 
 const TELEGRAM_CAPTION_MAX: usize = 1024;
@@ -942,42 +946,83 @@ const TELEGRAM_TEXT_MAX: usize = 4096;
 /// The most of the entry text a usual Telegram message shows.
 const TELEGRAM_SNIPPET_MAX: usize = 2600;
 
-/// Discord post text (`contentText`, see `text::html_to_rich`) as Telegram
-/// HTML blocks: links, bold and inline code kept, fenced code as `<pre>`,
-/// quote lines as `<blockquote>`, Discord's backslash escapes removed.
-fn rich_to_telegram(markdown: &str) -> Vec<String> {
-    static TOKEN: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    static ESCAPE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let token = TOKEN.get_or_init(|| {
-        regex::Regex::new(r"\[([^\]\n]+)\]\((https?://[^\s)]+)\)|\*\*([^*\n]+)\*\*|`([^`\n]+)`")
-            .expect("static regex")
+/// One line of the post text (Discord markdown, see `text::html_to_rich`)
+/// as Telegram HTML: links, `**bold**`, `~~strike~~`, `||spoiler||` and
+/// `` `code` ``, also one inside another; an escaped character is itself.
+fn rich_inline(line: &str) -> String {
+    const SPANS: [(&str, &str); 3] = [("**", "b"), ("~~", "s"), ("||", "tg-spoiler")];
+    static LINK: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let link = LINK.get_or_init(|| {
+        regex::Regex::new(r"^\[([^\]\n]+)\]\((https?://[^\s)]+)\)").expect("static regex")
     });
-    let escape = ESCAPE.get_or_init(|| {
-        regex::Regex::new(r"\\([\\`*_{}\[\]()#+\-.!|>~<:])").expect("static regex")
-    });
-    let plain = |text: &str| escape_html(&escape.replace_all(text, "$1"));
-    let inline = |line: &str| {
-        let mut out = String::with_capacity(line.len() + 16);
-        let mut last = 0;
-        for caps in token.captures_iter(line) {
-            let whole = caps.get(0).expect("match");
-            out.push_str(&plain(&line[last..whole.start()]));
-            if let (Some(text), Some(url)) = (caps.get(1), caps.get(2)) {
-                out.push_str(&format!(
-                    "<a href=\"{}\">{}</a>",
-                    escape_html(url.as_str()),
-                    plain(text.as_str())
-                ));
-            } else if let Some(bold) = caps.get(3) {
-                out.push_str(&format!("<b>{}</b>", plain(bold.as_str())));
-            } else if let Some(code) = caps.get(4) {
-                out.push_str(&format!("<code>{}</code>", escape_html(code.as_str())));
-            }
-            last = whole.end();
-        }
-        out.push_str(&plain(&line[last..]));
-        out
+    let escaped = |text: &str| {
+        let mut chars = text.chars();
+        (chars.next() == Some('\\'))
+            .then(|| chars.next())
+            .flatten()
+            .filter(|c| "\\`*_{}[]()#+-.!|>~<:".contains(*c))
     };
+    // Where the span a marker opens ends: the same marker again, not escaped
+    // and not right after the first one.
+    let close = |text: &str, marker: &str| {
+        let mut at = 0;
+        while at < text.len() {
+            let rest = &text[at..];
+            if let Some(c) = escaped(rest) {
+                at += 1 + c.len_utf8();
+            } else if at > 0 && rest.starts_with(marker) {
+                return Some(at);
+            } else {
+                at += rest.chars().next().map_or(1, char::len_utf8);
+            }
+        }
+        None
+    };
+    let mut out = String::with_capacity(line.len() + 16);
+    let mut rest = line;
+    while let Some(first) = rest.chars().next() {
+        if let Some(c) = escaped(rest) {
+            out.push_str(&escape_html(c.encode_utf8(&mut [0; 4])));
+            rest = &rest[1 + c.len_utf8()..];
+            continue;
+        }
+        if first == '['
+            && let Some(found) = link.captures(rest)
+        {
+            out.push_str(&format!(
+                "<a href=\"{}\">{}</a>",
+                escape_html(&found[2]),
+                rich_inline(&found[1])
+            ));
+            rest = &rest[found[0].len()..];
+            continue;
+        }
+        if first == '`'
+            && let Some(end) = rest[1..].find('`').filter(|end| *end > 0)
+        {
+            out.push_str(&format!("<code>{}</code>", escape_html(&rest[1..=end])));
+            rest = &rest[end + 2..];
+            continue;
+        }
+        if let Some((marker, tag)) = SPANS.iter().find(|(m, _)| rest.starts_with(m))
+            && let Some(end) = close(&rest[marker.len()..], marker)
+        {
+            let inside = &rest[marker.len()..marker.len() + end];
+            out.push_str(&format!("<{tag}>{}</{tag}>", rich_inline(inside)));
+            rest = &rest[2 * marker.len() + end..];
+            continue;
+        }
+        out.push_str(&escape_html(first.encode_utf8(&mut [0; 4])));
+        rest = &rest[first.len_utf8()..];
+    }
+    out
+}
+
+/// Discord post text (`contentText`, see `text::html_to_rich`) as Telegram
+/// HTML blocks: links, bold, strike, spoilers and inline code kept, fenced
+/// code as `<pre>`, quote lines as `<blockquote>`, Discord's backslash
+/// escapes removed.
+fn rich_to_telegram(markdown: &str) -> Vec<String> {
     let mut blocks: Vec<String> = Vec::new();
     let mut paragraph: Vec<String> = Vec::new();
     let flush = |paragraph: &mut Vec<String>, blocks: &mut Vec<String>| {
@@ -1002,9 +1047,9 @@ fn rich_to_telegram(markdown: &str) -> Vec<String> {
         }
         if let Some(first) = quoted(line) {
             flush(&mut paragraph, &mut blocks);
-            let mut quote = vec![inline(first)];
+            let mut quote = vec![rich_inline(first)];
             while let Some(next) = lines.peek().and_then(|l| quoted(l)) {
-                quote.push(inline(next));
+                quote.push(rich_inline(next));
                 lines.next();
             }
             blocks.push(format!("<blockquote>{}</blockquote>", quote.join("\n")));
@@ -1014,7 +1059,7 @@ fn rich_to_telegram(markdown: &str) -> Vec<String> {
             flush(&mut paragraph, &mut blocks);
             continue;
         }
-        paragraph.push(inline(line));
+        paragraph.push(rich_inline(line));
     }
     flush(&mut paragraph, &mut blocks);
     blocks
@@ -1037,22 +1082,26 @@ fn telegram_chunks(head: &str, blocks: &[String], tail: &str, max: usize) -> Vec
             pieces.push(block.clone());
             continue;
         }
-        let text = escape_html(&crate::text::html_to_text(&block.replace('\n', "<br>")));
+        let text = crate::text::html_to_text(&block.replace('\n', "<br>"));
         let mut current = String::new();
         for line in text.lines() {
-            let mut line = line.to_string();
-            while len16(&line) > max {
-                let cut = js::prefix16(&line, max).len();
-                pieces.push(line[..cut].to_string());
-                line = line[cut..].to_string();
-            }
-            if !current.is_empty() && len16(&current) + 1 + len16(&line) > max {
+            let mut rest = line;
+            loop {
+                let (part, left) = escape_start(rest, max);
+                if !current.is_empty() && len16(&current) + 1 + len16(&part) > max {
+                    pieces.push(std::mem::take(&mut current));
+                }
+                if !current.is_empty() {
+                    current.push('\n');
+                }
+                current.push_str(&part);
+                if left.is_empty() || part.is_empty() {
+                    break;
+                }
+                // A line too long for one message goes on in the next one.
                 pieces.push(std::mem::take(&mut current));
+                rest = left;
             }
-            if !current.is_empty() {
-                current.push('\n');
-            }
-            current.push_str(&line);
         }
         if !current.is_empty() {
             pieces.push(current);
@@ -2378,6 +2427,52 @@ mod tests {
             json!({ "title": "T", "contentSnippet": body.replace("**", ""), "contentText": body });
         assert!(telegram_long(&same).is_none());
         assert!(telegram_long(&json!({ "title": "T", "contentText": "Body **bold**" })).is_none());
+    }
+
+    #[test]
+    fn a_line_too_long_for_a_message_is_cut_between_characters_and_in_order() {
+        // 80 units: "&amp;" counts 5, so a cut at a fixed place fell inside it.
+        let line = "x&".repeat(60);
+        let block = format!("first\n{}\nlast", escape_html(&line));
+        let chunks = telegram_chunks("H", &[block], "", 80);
+        assert!(chunks.iter().all(|c| len16(c) <= 80), "{chunks:?}");
+        let shown: String = chunks.iter().map(|c| shown_text(c)).collect();
+        assert_eq!(shown.replace('\n', ""), format!("Hfirst{line}last"));
+        for chunk in &chunks {
+            let cut = chunk.replace("&amp;", "");
+            assert!(!cut.contains('&') && !cut.contains(';'), "{chunk}");
+        }
+    }
+
+    #[test]
+    fn post_text_markdown_becomes_telegram_html() {
+        for (markdown, html) in [
+            (
+                "**[Patch 1.2](https://a.example/p)**",
+                "<b><a href=\"https://a.example/p\">Patch 1.2</a></b>",
+            ),
+            (
+                "[**Patch** 1.2](https://a.example/p)",
+                "<a href=\"https://a.example/p\"><b>Patch</b> 1.2</a>",
+            ),
+            ("~~10 €~~ **5 €**", "<s>10 €</s> <b>5 €</b>"),
+            (
+                "The killer is ||Bob & **Ann**||.",
+                "The killer is <tg-spoiler>Bob &amp; <b>Ann</b></tg-spoiler>.",
+            ),
+            (
+                r"**2 \* 3 = 6** \*x\* C\*\*\*p",
+                "<b>2 * 3 = 6</b> *x* C***p",
+            ),
+            ("`a ** b` and `c`", "<code>a ** b</code> and <code>c</code>"),
+            // Nothing to close, nothing inside: the characters themselves.
+            ("a ** b || c ~~ `d", "a ** b || c ~~ `d"),
+            ("**** [x](ftp://a) [y]", "**** [x](ftp://a) [y]"),
+            (r"C:\dir \< 1", r"C:\dir &lt; 1"),
+            ("żółć **ość** 😀", "żółć <b>ość</b> 😀"),
+        ] {
+            assert_eq!(rich_inline(markdown), html, "{markdown}");
+        }
     }
 
     #[test]

@@ -664,6 +664,11 @@ section below as its description.
   the update and passes now. 3.1 is affected too. Also `url` 2.5.9 (RUSTSEC-2026-0592,
   `Url::origin()` on nested `blob:` addresses; XFeeder asks for the origin of `http(s)`
   addresses only).
+- Long Telegram posts (`Telegram.LongPosts`) showed spoilers openly: `||…||` and `~~…~~` from the
+  post text went out as those characters. They are `<tg-spoiler>` and `<s>` now, and bold around
+  a link or inside one is bold (a heading that is a link showed `[text](address)`). A line longer
+  than one message could come before the lines above it, and was sometimes cut inside `&amp;`,
+  which Telegram refuses; it is cut between characters and stays in its place.
 - `Template.Telegram` with HTML that Telegram cannot read (a tag that is not closed, `<br>`, a bare
   `<`) stopped every entry of the channel's Telegram: "can't parse entities" came back on every
   try, so nothing was ever delivered. The entry now goes out in the usual layout, with one

@@ -2136,12 +2136,120 @@ fn parse_html_page(url: &str, body: &Body) -> Vec<Value> {
 
 // ---------------------------------------------------------- blocked page --
 
+/// How the title, heading or whole text of a challenge or error page begins.
+const INTERSTITIAL: &str = r"(?:(?:one|just) a?\s*moment(?:,? please)?|checking (?:your browser|if (?:the )?site connection is secure)|(?:please )?verify (?:that )?you are (?:a )?human|are you human|attention required|access denied|request blocked|(?:403\s*[-:|]?\s*)?forbidden|(?:404\s*[-:|]?\s*)?(?:page )?not found|(?:503\s*[-:|]?\s*)?service unavailable|(?:500\s*[-:|]?\s*)?internal server error|(?:502\s*[-:|]?\s*)?bad gateway|security (?:check|verification)|error 1020|making sure you(?:'|’)re not a bot|request unsuccessful\.?(?:\s*incapsula incident id:?\s*[\w-]+)?)";
+
 fn interstitial() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    re(
-        &RE,
-        r"(?i)^(?:(?:one|just) a?\s*moment(?:,? please)?|checking (?:your browser|if (?:the )?site connection is secure)|(?:please )?verify (?:that )?you are (?:a )?human|are you human|attention required|access denied|request blocked|(?:403\s*[-:|]?\s*)?forbidden|(?:404\s*[-:|]?\s*)?(?:page )?not found|(?:503\s*[-:|]?\s*)?service unavailable|(?:500\s*[-:|]?\s*)?internal server error|(?:502\s*[-:|]?\s*)?bad gateway|security (?:check|verification)|error 1020|making sure you(?:'|’)re not a bot|request unsuccessful\.?(?:\s*incapsula incident id:?\s*[\w-]+)?)(?:[.!…\s]*)(?:[|—-]\s*(?:cloudflare|security check))?$",
-    )
+    RE.get_or_init(|| {
+        Regex::new(&format!(
+            r"(?i)^{INTERSTITIAL}(?:[.!…\s]*)(?:[|—-]\s*(?:cloudflare|security check))?$"
+        ))
+        .expect("static regex")
+    })
+}
+
+/// The end of the tag that starts at `at`: past the first `>` outside quotes.
+fn tag_end(bytes: &[u8], at: usize) -> usize {
+    let mut quote = None;
+    for (i, &b) in bytes.iter().enumerate().skip(at) {
+        match (quote, b) {
+            (None, b'>') => return i + 1,
+            (None, b'"' | b'\'') => quote = Some(b),
+            (Some(q), _) if q == b => quote = None,
+            _ => {}
+        }
+    }
+    bytes.len()
+}
+
+/// The first `max` characters of the text after `at`, without tags and
+/// comments.
+fn text_after(html: &str, mut at: usize, max: usize) -> String {
+    let mut text = String::new();
+    while at < html.len() && text.len() < max {
+        let next = html[at..].find('<').map_or(html.len(), |i| at + i);
+        text.push_str(&html[at..next]);
+        if next == html.len() {
+            break;
+        }
+        at = match html[next..].strip_prefix("<!--") {
+            Some(comment) => comment
+                .find("-->")
+                .map_or(html.len(), |end| next + 4 + end + 3),
+            None => tag_end(html.as_bytes(), next),
+        };
+    }
+    text
+}
+
+/// Whether a page is an ordinary one at first sight, so that it need not be
+/// parsed: its body has more text than a challenge's, no title or heading
+/// begins like one, and no tag names what challenges are made of. Never for
+/// a page `page_is_blocked` finds; `false` only means a closer look.
+/// (Parsing the first 256 KB of a page took 3 to 8 ms at every check.)
+fn plainly_a_page(source: &str) -> bool {
+    static MARKS: OnceLock<Regex> = OnceLock::new();
+    static TAGS: OnceLock<Regex> = OnceLock::new();
+    static LABELS: OnceLock<Regex> = OnceLock::new();
+    static START: OnceLock<Regex> = OnceLock::new();
+    const NAMES: &str =
+        "cdn-cgi|_Incapsula_Resource|challenge-form|challenge-running|anubis_challenge";
+    // The last `<body`: a script in the head may name it too.
+    let Some(body) = source.rfind("<body").or_else(|| source.rfind("<BODY")) else {
+        return false;
+    };
+    // Characters that are certainly text of the body, up to the 240 that no
+    // challenge page has (whitespace and entities are not counted).
+    let bytes = source.as_bytes();
+    let (mut at, mut count) = (tag_end(bytes, body), 0);
+    while at < bytes.len() && count <= 240 {
+        match bytes[at] {
+            b'<' if source[at..].starts_with("<!--") => {
+                at = source[at..].find("-->").map_or(bytes.len(), |i| at + i + 3);
+            }
+            b'<' if bytes
+                .get(at + 1..at + 9)
+                .is_some_and(|t| t.eq_ignore_ascii_case(b"template")) =>
+            {
+                return false;
+            }
+            b'<' => at = tag_end(bytes, at),
+            b'&' => {
+                at += 1 + bytes[at + 1..]
+                    .iter()
+                    .position(|b| !(b.is_ascii_alphanumeric() || *b == b'#'))
+                    .unwrap_or(0);
+                at += usize::from(bytes.get(at) == Some(&b';'));
+            }
+            b => {
+                count +=
+                    usize::from(b.is_ascii_graphic() || matches!(b, 0xD0..=0xD9 | 0xE4..=0xED));
+                at += 1;
+            }
+        }
+    }
+    if count <= 240 {
+        return false;
+    }
+    let marks = MARKS.get_or_init(|| Regex::new(NAMES).expect("static regex"));
+    let tags = || {
+        TAGS.get_or_init(|| {
+            Regex::new(&format!("<[a-zA-Z][^<>]*(?:{NAMES})")).expect("static regex")
+        })
+    };
+    if marks.is_match(source) && tags().is_match(source) {
+        return false;
+    }
+    let start =
+        START.get_or_init(|| Regex::new(&format!(r"(?i)^{INTERSTITIAL}")).expect("static regex"));
+    !re(&LABELS, r"(?i)<(?:title|h1)(?-u:\b)")
+        .find_iter(source)
+        .any(|tag| {
+            let text = text_after(source, tag_end(bytes, tag.start()), 400);
+            let text = js::collapse_ws(&crate::text::decode_entities(&text));
+            start.is_match(js::trim(&text))
+        })
 }
 
 /// Whether a document (without a byte order mark or leading space) has an
@@ -2182,9 +2290,15 @@ pub fn is_blocked_page(body: &str, status: u16, headers: &serde_json::Map<String
     {
         return interstitial().is_match(source);
     }
-    // A challenge page is small; only its start is parsed, and never a
-    // page nested deep enough to stall the parser.
+    // A challenge page is small; only its start is looked at.
     let source = html_head(source);
+    !plainly_a_page(source) && page_is_blocked(source)
+}
+
+/// `is_blocked_page` for a web page: its title, heading and short text, and
+/// the elements challenges are made of.
+pub(crate) fn page_is_blocked(source: &str) -> bool {
+    // Never a page nested deep enough to stall the parser.
     if html_too_deep(source) {
         return false;
     }
@@ -2938,6 +3052,76 @@ mod tests {
         assert_eq!(items[1]["link"], "https://example.org/b");
         let regex = parse_rss("https://example.org/rdf", &Body::new(xml.into()));
         assert_eq!(regex.len(), 2);
+    }
+
+    #[test]
+    fn a_page_is_ordinary_at_first_sight_only_without_any_doubt() {
+        let text = "Patch notes for the new season. ".repeat(20);
+        let page = |head: &str, body: &str| {
+            format!(
+                "<!doctype html><html><head>{head}</head><body class=\"a>b\">{body}</body></html>"
+            )
+        };
+        let ordinary = [
+            page(
+                "<title>News</title>",
+                &format!("<h1>News</h1><p>{text}</p>"),
+            ),
+            // Cloudflare's script on ordinary pages (Path of Exile).
+            page(
+                "<title>Forum</title>",
+                &format!(
+                    "<p>{text}</p><script>a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js'</script>"
+                ),
+            ),
+            page(
+                "<title>Is the site down? 503 errors explained</title>",
+                &text,
+            ),
+        ];
+        for html in &ordinary {
+            assert!(plainly_a_page(html), "{html}");
+            assert!(!page_is_blocked(html));
+        }
+        let long = format!("<p>{text}</p>");
+        let doubtful = [
+            // Challenges among a lot of text.
+            page("<title>Just a moment...</title>", &long),
+            page(
+                "",
+                &format!("<H1 title='a>b'><b>Access</b> denied</H1>{long}"),
+            ),
+            page("", &format!("{long}<h1><!-- x -->403&nbsp;Forbidden</h1>")),
+            page(
+                "",
+                &format!("{long}<form id=\"challenge-form\" action=\"/x\"></form>"),
+            ),
+            page(
+                "",
+                &format!("{long}<iframe src='/_Incapsula_Resource?x=1'></iframe>"),
+            ),
+            page("", &format!("{long}<div id=cf-challenge-running></div>")),
+        ];
+        for html in &doubtful {
+            assert!(!plainly_a_page(html), "{html}");
+            assert!(page_is_blocked(html), "{html}");
+        }
+        // Little text, or none that can be counted: a closer look.
+        for html in [
+            page(
+                "<title>App</title>",
+                "<div id=root></div><!-- lots of text -->",
+            ),
+            page(
+                "<title>App</title>",
+                &format!("<template>{text}</template>"),
+            ),
+            page("<title>App</title>", &"&nbsp;".repeat(300)),
+            format!("<html><title>App</title><p>{text}</p></html>"),
+        ] {
+            assert!(!plainly_a_page(&html), "{html}");
+            assert!(!page_is_blocked(&html));
+        }
     }
 
     #[test]

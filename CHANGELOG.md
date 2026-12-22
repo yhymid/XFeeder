@@ -322,6 +322,10 @@ section below as its description.
   written again: 10.4 MB a minute with 293 feeds. New entries and feed health are saved within a
   minute, as before; dates and keys alone after 15 minutes or at the end. Losing them in a crash
   costs a download or a parse.
+- A web page is told from a challenge page at first sight: enough text, no title or heading that
+  begins like a challenge's and none of their elements. Only a doubtful one is parsed for it, as
+  before. 47 saved pages: 0.1 to 0.9 ms each instead of 1 to 8 ms; on 22,598 damaged variants of
+  50 pages the two disagree 6 times, each time about a script tag written inside an attribute.
 - A check that brings nothing new costs a fraction of the CPU (`Settings.SkipUnchangedBody`, on as
   before; `false` = always parse and compare). An unchanged answer was only recognised byte for
   byte, and that is rare: of 293 live feeds asked twice within 200 s (22.12.2026) 238 had other

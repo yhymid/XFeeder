@@ -1,0 +1,6 @@
+# `cargo update` leaves out versions published less than a week ago: a
+# hijacked crate is usually found within days. Cargo 1.100 or later; older
+# ones ignore it. One version anyway:
+# CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update <crate> --precise <version>
+[registry]
+global-min-publish-age = "7 days"

@@ -692,6 +692,15 @@ section below as its description.
 
 ### Fixed
 
+- A feed that is broken once no longer posts its entries again. When a feed was not well-formed
+  XML (cut off, a PHP warning, a bare `&` in one title), patterns picked every entry's fields out
+  of the text and gave some another link than the XML parsers do: SteamDB's kept `&amp;` and its
+  tracking parameters, FFXIV's was its picture's, so all of them looked new. Now each entry is read
+  on its own by the usual parsers, a broken one after putting its whole elements together again
+  (`parsers::parse_rss`). Six kinds of damage to 43 saved feeds, 3,195 entries: all keep their
+  identity, text, picture and categories. One random wound in each of 1,720 copies: 92 of 64,743
+  entries with another identity (the wound was in their link), 192 of 44,613 before. A feed that
+  is always broken keeps its history: an entry known by its old link is not sent again.
 - **A feed could stop the worker.** serde_json before 1.0.157 read a JSON text nested as
   `{"$serde_json::private::RawValue": "…"}` layer by layer past its depth limit
   ([RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html), published

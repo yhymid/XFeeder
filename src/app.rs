@@ -1119,6 +1119,9 @@ impl App {
         )
         .await?;
         let FetchIds { aliases, keep } = ids;
+        if adopt_former_identities(cache, source, &kinds, &identified, &keep) {
+            self.persist(&bucket_key, cache).await?;
+        }
         if sync_guid_aliases(cache, source, &kinds, &identified, &aliases, &keep, &label) {
             self.persist(&bucket_key, cache).await?;
         }
@@ -2514,6 +2517,45 @@ fn guid_aliases(entries: &[Value], discord: bool) -> std::collections::HashMap<S
         .collect()
 }
 
+/// A feed that is never well-formed gave its entries other links until 3.1
+/// (`parsers::parse_rss`): one known under that identity (`formerIdentity`)
+/// is recorded under its own instead of being sent again. Returns whether
+/// the history changed.
+fn adopt_former_identities(
+    cache: &mut Map<String, Value>,
+    source: &str,
+    kinds: &[Target],
+    identified: &[(String, Value)],
+    keep: &std::collections::HashSet<String>,
+) -> bool {
+    let former: Vec<(&str, &str)> = identified
+        .iter()
+        .filter_map(|(id, entry)| {
+            let former = crate::js::get(entry, "formerIdentity").as_str()?;
+            (!id.is_empty()).then_some((id.as_str(), former))
+        })
+        .collect();
+    let mut changed = false;
+    for target in kinds.iter().filter(|_| !former.is_empty()) {
+        let name = format!("{source}::{}", target.kind());
+        let Some(list) = cache.get(&name).and_then(Value::as_array) else {
+            continue;
+        };
+        let has = |key: &str| list.iter().any(|v| v.as_str() == Some(key));
+        let add: Vec<Value> = former
+            .iter()
+            .filter(|(id, former)| !has(id) && has(former))
+            .map(|(id, _)| json!(id))
+            .collect();
+        if !add.is_empty() {
+            let list = crate::state::push_cache_keeping(list, &add, CACHE_LIMIT, keep);
+            cache.insert(name, Value::Array(list));
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// Keeps an entry's identity and its guid alias together in every bucket:
 /// an entry seen under one is recorded under the other. Returns whether the
 /// history changed.
@@ -3028,6 +3070,67 @@ mod tests {
             drop(app);
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    #[test]
+    fn a_feed_that_was_always_broken_keeps_its_history() {
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let dir = std::env::temp_dir().join(format!("xfeeder-test-former-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let item = |id: &str| {
+            format!(
+                "<item><title>Post {id}</title><link>https://site.example/?p={id}&amp;b=1</link><pubDate>Thu, 17 Dec 2026 10:00:00 GMT</pubDate></item>"
+            )
+        };
+        // Never closed: read entry by entry.
+        let feed = |items: &str| format!("<rss version=\"2.0\"><channel>{items}</channel>");
+        let feeds = Arc::new(Mutex::new(vec![feed(&(item("2") + &item("1")))]));
+        let posts = Arc::new(Mutex::new(Vec::new()));
+        let site = runtime.block_on(digest_site(feeds.clone(), posts.clone()));
+        let (config, cache) = (dir.join("config.json"), dir.join("cache.json"));
+        let raw = json!({ "channels": [{
+            "Webhook": format!("{site}/api/webhooks/9/former"),
+            "RSS": [format!("{site}/feed/0")],
+        }] });
+        std::fs::write(&config, raw.to_string()).unwrap();
+        let app = App::new(&config, &cache, false, false).unwrap();
+        let channel = app.config().channels[0].clone();
+        let bucket = app.bucket_key(&channel);
+        let source = format!("{site}/feed/0::webhook");
+        // What 3.1 recorded for post 1; post 2 is new.
+        let former = crate::text::normalize_link("https://site.example/?p=1&amp;b=1");
+        runtime
+            .block_on(app.persist(
+                &bucket,
+                json!({ source.clone(): [former] }).as_object().unwrap(),
+            ))
+            .unwrap();
+        for _ in 0..2 {
+            runtime.block_on(app.run_channel(&channel)).unwrap();
+            let sent = posts.lock().unwrap().clone();
+            assert_eq!(sent.len(), 1, "{sent:?}");
+            assert!(sent[0].to_string().contains("Post 2"));
+        }
+        let kept = app
+            .source_history(&bucket, &format!("{site}/feed/0"))
+            .unwrap()[&source]
+            .to_string();
+        for id in ["?p=1&b=1", "?p=2&b=1"] {
+            assert!(
+                kept.contains(&format!("https://site.example/{id}\"")),
+                "{kept}"
+            );
+        }
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

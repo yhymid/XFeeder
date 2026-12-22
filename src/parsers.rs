@@ -1557,96 +1557,269 @@ fn sitemap_title(link: &str) -> Option<String> {
     Some(first.to_uppercase().chain(chars).collect())
 }
 
+/// The entries of a feed the XML parsers cannot read (cut off, a PHP warning
+/// around it, a bare `&` in one title), one by one. Each is read by those
+/// same parsers, a broken one after its mending (`mended`), so it gets the
+/// link and guid, and with them the identity, it has when the feed is
+/// well-formed.
+///
+/// Until 3.1 patterns picked their fields out of the text: a feed broken for
+/// one check gave entries another link (SteamDB: `&amp;` left in it, FFXIV:
+/// the picture's), and they were posted again. A feed that is always broken
+/// has its history under those links; `formerIdentity` keeps it.
 pub fn parse_rss(url: &str, body: &Body) -> Vec<Value> {
-    let now = std::cell::OnceCell::new();
     if body.json.is_some() || body.text.is_empty() {
         return Vec::new();
     }
     static ITEM: OnceLock<Regex> = OnceLock::new();
     static ENTRY: OnceLock<Regex> = OnceLock::new();
-    let mut kind = "RSS";
-    let mut blocks: Vec<String> = re(&ITEM, r"(?is)<item(?-u:\b)[^>]*>(.*?)</item>")
-        .captures_iter(&body.text)
-        .map(|c| c[1].to_string())
-        .collect();
-    if blocks.is_empty() {
-        kind = "Atom";
-        blocks = re(&ENTRY, r"(?is)<entry(?-u:\b)[^>]*>(.*?)</entry>")
+    let found = |regex: &'static Regex| -> Vec<(usize, &str, &str)> {
+        regex
             .captures_iter(&body.text)
-            .map(|c| c[1].to_string())
-            .collect();
+            .map(|c| {
+                let (whole, inner) = (c.get(0).expect("a match"), c.get(1).expect("a group"));
+                (whole.start(), whole.as_str(), inner.as_str())
+            })
+            .collect()
+    };
+    let mut blocks = found(re(&ITEM, r"(?is)<item(?-u:\b)[^>]*>(.*?)</item>"));
+    let atom = blocks.is_empty();
+    if atom {
+        blocks = found(re(&ENTRY, r"(?is)<entry(?-u:\b)[^>]*>(.*?)</entry>"));
     }
-    if blocks.is_empty() {
+    let Some(&(first, _, _)) = blocks.first() else {
         return Vec::new();
-    }
-    let items: Vec<Value> = blocks
+    };
+    let now = std::cell::OnceCell::new();
+    let plain: Vec<Value> = blocks
         .iter()
-        .map(|block| {
-            let title = tag_content(block, "title");
-            let link = Some(tag_content(block, "link"))
-                .filter(|l| !l.is_empty())
-                .or_else(|| tag_attr(block, "link", "href"))
-                .unwrap_or_else(|| url.to_string());
-            let description = [
-                tag_content(block, "content:encoded"),
-                tag_content(block, "description"),
-                tag_content(block, "summary"),
-            ]
-            .into_iter()
-            .find(|d| !d.is_empty())
-            .unwrap_or_default();
-            static IMG: OnceLock<Regex> = OnceLock::new();
-            let image = tag_attr(block, "enclosure", "url")
-                .filter(|u| {
-                    // Podcast enclosures are audio: use an enclosure only when
-                    // it is (or looks like) an image.
-                    let node = json!({ "ATTR": { "type": tag_attr(block, "enclosure", "type") } });
-                    is_image_media(&node, u)
-                })
-                .or_else(|| tag_attr(block, "media:content", "url"))
-                .or_else(|| tag_attr(block, "media:thumbnail", "url"))
-                .or_else(|| {
-                    re(&IMG, r#"(?i)<img[^>]+src="([^">]+)""#)
-                        .captures(&description)
-                        .map(|c| c[1].to_string())
-                });
-            let author = [
-                tag_content(block, "author"),
-                tag_content(block, "dc:creator"),
-                tag_content(block, "creator"),
-            ]
-            .into_iter()
-            .find(|a| !a.is_empty())
-            .unwrap_or_default();
-            let pub_date = [
-                tag_content(block, "pubDate"),
-                tag_content(block, "published"),
-                tag_content(block, "updated"),
-            ]
-            .into_iter()
-            .find(|d| !d.is_empty());
-            let guid = Some(tag_content(block, "guid"))
-                .filter(|g| !g.is_empty())
-                .unwrap_or_else(|| link.clone());
-            entry(
-                strip_html(if title.is_empty() { "No title" } else { &title }),
-                json!(link),
-                snippet(&description, 500),
-                date_or_now(&pub_date.map_or(Value::Null, Value::String), &now),
-                image.map_or(Value::Null, Value::String),
-                json!(author),
-                json!(guid),
-                json!([]),
-            )
-        })
+        .map(|(_, _, inner)| plain_entry(url, inner, &now))
         .collect();
+    let mut items: Vec<Value> = whole_entries(url, &body.text[..first], atom, &blocks)
+        .into_iter()
+        .zip(&plain)
+        .map(|(whole, plain)| whole.unwrap_or_else(|| plain.clone()))
+        .collect();
+    let identities = |items: Vec<Value>| -> Vec<String> {
+        finish(url, items)
+            .iter()
+            .map(|entry| crate::text::entry_identity(entry, false))
+            .collect()
+    };
+    let own = identities(items.clone());
+    for ((item, former), own) in items.iter_mut().zip(identities(plain)).zip(own) {
+        if former != own && !former.is_empty() {
+            item["formerIdentity"] = json!(former);
+        }
+    }
     crate::info!(
         "RSS Parser",
-        "Success ({}) [{kind}] → {}",
+        "Success ({}) [{}] → {}",
         items.len(),
+        if atom { "Atom" } else { "RSS" },
         crate::diag::sanitize_url(url)
     );
     items
+}
+
+/// `blocks` (`<item>`s or `<entry>`s) read by the XML parsers; `None` for one
+/// that stays unreadable.
+fn whole_entries(
+    url: &str,
+    head: &str,
+    atom: bool,
+    blocks: &[(usize, &str, &str)],
+) -> Vec<Option<Value>> {
+    static ROOT: OnceLock<Regex> = OnceLock::new();
+    static AUTHOR: OnceLock<Regex> = OnceLock::new();
+    // The root names the namespaces; an Atom feed's author is its entries'.
+    let (mut open, mut close) = re(&ROOT, r"<(rss|feed|rdf:RDF)(?-u:\b)[^>]*>")
+        .captures(head)
+        .map(|c| (c[0].to_string(), format!("</{}>", &c[1])))
+        .filter(|(open, close)| well_formed(&format!("{open}{close}")))
+        .unwrap_or_else(|| {
+            let name = if atom { "feed" } else { "rss" };
+            (format!("<{name}>"), format!("</{name}>"))
+        });
+    if close == "</rss>" {
+        open.push_str("<channel>");
+        close.insert_str(0, "</channel>");
+    }
+    if atom
+        && let Some(author) = re(&AUTHOR, r"(?s)<author(?-u:\b)[^>]*>.*?</author>").find(head)
+        && well_formed(author.as_str())
+    {
+        open.push_str(author.as_str());
+    }
+    let mut xml = open;
+    let good: Vec<bool> = blocks
+        .iter()
+        .map(|(_, block, _)| {
+            let block = match well_formed(block) {
+                true => std::borrow::Cow::Borrowed(*block),
+                false => std::borrow::Cow::Owned(mended(block)),
+            };
+            let good = matches!(block, std::borrow::Cow::Borrowed(_)) || well_formed(&block);
+            if good {
+                xml.push_str(&block);
+            }
+            good
+        })
+        .collect();
+    xml.push_str(&close);
+    let parser: Parser = match atom {
+        true if url.contains("youtu") => parse_youtube,
+        true => parse_atom,
+        false => parse_xml,
+    };
+    let mut read = parser(url, &Body::new(xml)).into_iter();
+    if read.len() != good.iter().filter(|good| **good).count() {
+        return vec![None; blocks.len()];
+    }
+    good.into_iter()
+        .map(|good| if good { read.next() } else { None })
+        .collect()
+}
+
+fn well_formed(xml: &str) -> bool {
+    xmltree::parse(xml).is_ok()
+}
+
+/// A broken `<item>` or `<entry>` put together again from its elements: the
+/// whole ones as they are, the content of the others as text (a bare `&`,
+/// HTML that was not escaped). A tag that is never closed is left out.
+fn mended(block: &str) -> String {
+    let (Some(open), Some(close)) = (block.find('>'), block.rfind("</")) else {
+        return String::new();
+    };
+    let inner = block.get(open + 1..close).unwrap_or("");
+    let mut out = block[..=open].to_string();
+    let mut at = 0;
+    while let Some(start) = inner[at..].find('<').map(|i| at + i) {
+        let rest = &inner[start..];
+        let skipped = |open: &str, close: &str| {
+            let inside = rest.strip_prefix(open)?;
+            Some(open.len() + inside.find(close).map_or(inside.len(), |i| i + close.len()))
+        };
+        if let Some(len) = skipped("<!--", "-->").or_else(|| skipped("<![CDATA[", "]]>")) {
+            at = start + len;
+            continue;
+        }
+        let name = rest[1..]
+            .split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_' | '.')))
+            .next()
+            .unwrap_or("");
+        let Some(tag) = rest.find('>').map(|end| &rest[..=end]) else {
+            break;
+        };
+        if !name.starts_with(|c: char| c.is_ascii_alphabetic()) {
+            at = start + 1;
+            continue;
+        }
+        at = start + tag.len();
+        if tag.ends_with("/>") {
+            out.push_str(if well_formed(tag) { tag } else { "" });
+            continue;
+        }
+        let end = format!("</{name}>");
+        let Some(content) = rest[tag.len()..].find(&end) else {
+            continue;
+        };
+        let element = &rest[..tag.len() + content + end.len()];
+        at = start + element.len();
+        if well_formed(element) {
+            out.push_str(element);
+            continue;
+        }
+        let text = xml_text(&element[tag.len()..tag.len() + content])
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        let element = format!("{tag}{text}{end}");
+        out.push_str(&match well_formed(&element) {
+            true => element,
+            false => format!("<{name}>{text}{end}"),
+        });
+    }
+    out.push_str(&block[close..]);
+    out
+}
+
+/// The text of an element: entities outside CDATA decoded, CDATA as it
+/// stands.
+fn xml_text(content: &str) -> String {
+    let mut out = String::new();
+    let mut rest = content;
+    while let Some((before, cdata)) = rest.split_once("<![CDATA[") {
+        out.push_str(&crate::text::decode_entities(before));
+        let (inside, after) = cdata.split_once("]]>").unwrap_or((cdata, ""));
+        out.push_str(inside);
+        rest = after;
+    }
+    out.push_str(&crate::text::decode_entities(rest));
+    out
+}
+
+/// One entry picked out of its text by patterns, as every entry of a broken
+/// feed was until 3.1: the history of a feed that is always broken knows its
+/// entries by these links.
+fn plain_entry(url: &str, block: &str, now: &std::cell::OnceCell<String>) -> Value {
+    let title = tag_content(block, "title");
+    let link = Some(tag_content(block, "link"))
+        .filter(|l| !l.is_empty())
+        .or_else(|| tag_attr(block, "link", "href"))
+        .unwrap_or_else(|| url.to_string());
+    let description = [
+        tag_content(block, "content:encoded"),
+        tag_content(block, "description"),
+        tag_content(block, "summary"),
+    ]
+    .into_iter()
+    .find(|d| !d.is_empty())
+    .unwrap_or_default();
+    static IMG: OnceLock<Regex> = OnceLock::new();
+    let image = tag_attr(block, "enclosure", "url")
+        .filter(|u| {
+            // Podcast enclosures are audio: use an enclosure only when
+            // it is (or looks like) an image.
+            let node = json!({ "ATTR": { "type": tag_attr(block, "enclosure", "type") } });
+            is_image_media(&node, u)
+        })
+        .or_else(|| tag_attr(block, "media:content", "url"))
+        .or_else(|| tag_attr(block, "media:thumbnail", "url"))
+        .or_else(|| {
+            re(&IMG, r#"(?i)<img[^>]+src="([^">]+)""#)
+                .captures(&description)
+                .map(|c| c[1].to_string())
+        });
+    let author = [
+        tag_content(block, "author"),
+        tag_content(block, "dc:creator"),
+        tag_content(block, "creator"),
+    ]
+    .into_iter()
+    .find(|a| !a.is_empty())
+    .unwrap_or_default();
+    let pub_date = [
+        tag_content(block, "pubDate"),
+        tag_content(block, "published"),
+        tag_content(block, "updated"),
+    ]
+    .into_iter()
+    .find(|d| !d.is_empty());
+    let guid = Some(tag_content(block, "guid"))
+        .filter(|g| !g.is_empty())
+        .unwrap_or_else(|| link.clone());
+    entry(
+        strip_html(if title.is_empty() { "No title" } else { &title }),
+        json!(link),
+        snippet(&description, 500),
+        date_or_now(&pub_date.map_or(Value::Null, Value::String), now),
+        image.map_or(Value::Null, Value::String),
+        json!(author),
+        json!(guid),
+        json!([]),
+    )
 }
 
 /// Last-resort `<item>` extraction used by the pipeline after all parsers.
@@ -2765,6 +2938,60 @@ mod tests {
         assert_eq!(items[1]["link"], "https://example.org/b");
         let regex = parse_rss("https://example.org/rdf", &Body::new(xml.into()));
         assert_eq!(regex.len(), 2);
+    }
+
+    #[test]
+    fn a_broken_feed_gives_the_entries_of_the_whole_one() {
+        // SteamDB's links hold `&amp;`; FFXIV links its picture first.
+        let rss = r#"<?xml version="1.0"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>T</title>
+<item><title>Update &amp; fix</title><link>https://s.example/1/?a=1&amp;utm_source=x</link><guid isPermaLink="false">build#1</guid>
+<description>&lt;p&gt;One &amp;amp; two&lt;/p&gt;</description><category>News</category><dc:creator>Ann</dc:creator>
+<enclosure url="https://s.example/1.png?w=1&amp;h=2" type="image/png"/><pubDate>Fri, 20 Nov 2026 10:00:00 GMT</pubDate></item>
+<item><title><![CDATA[Second & last]]></title><link>https://s.example/2/?a=2&amp;b=1</link><description><![CDATA[<b>Bold</b>]]></description>
+<pubDate>Sat, 21 Nov 2026 10:00:00 GMT</pubDate></item>
+</channel></rss>"#;
+        let atom = r#"<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><author><name>Site</name></author>
+<entry><title>One</title><link rel="enclosure" type="image/png" href="https://f.example/a.png"/><link rel="alternate" href="https://f.example/1"/>
+<id>https://f.example/1</id><published>2026-11-20T10:00:00Z</published><content type="html">&lt;p&gt;Text&lt;/p&gt;</content></entry>
+<entry><title>Two</title><link rel="enclosure" type="image/png" href="https://f.example/a.png"/><link rel="alternate" href="https://f.example/2"/>
+<id>https://f.example/2</id><published>2026-11-21T10:00:00Z</published><content type="html">More</content></entry></feed>"#;
+        for (url, text, read) in [
+            ("https://s.example/rss", rss, parse_xml as Parser),
+            ("https://f.example/atom", atom, parse_atom),
+        ] {
+            let whole = read(url, &Body::new(text.into()));
+            assert_eq!(whole.len(), 2);
+            let end = if text == rss { "</item>" } else { "</entry>" };
+            let cut = text.rfind(end).unwrap() + end.len();
+            for broken in [
+                text[..cut].to_string(),
+                text.replacen("<title>", "<title><br>", 1),
+                // Inside every entry: a tag nobody closes.
+                text.replace(end, &format!("<br>{end}")),
+            ] {
+                assert!(read(url, &Body::new(broken.clone())).is_empty());
+                let mut items = parse_rss(url, &Body::new(broken));
+                for item in &mut items {
+                    // Until 3.1 the links were others; history is kept.
+                    let former = item.as_object_mut().unwrap().remove("formerIdentity");
+                    assert!(former.is_some(), "{item}");
+                }
+                assert_eq!(items, whole);
+            }
+        }
+        // One title with a bare `&`: that entry is mended, the other whole.
+        let title = rss.replace("Update &amp; fix", "Update & fix <now>");
+        let items = parse_rss("https://s.example/rss", &Body::new(title));
+        assert_eq!(items[0]["title"], "Update & fix");
+        assert_eq!(items[0]["link"], "https://s.example/1/?a=1&utm_source=x");
+        assert_eq!(items[0]["categories"], json!(["News"]));
+        assert_eq!(items[1]["contentText"], "**Bold**");
+        // Nothing to compare with: read as well as it can be.
+        let odd = "<rss><channel><item><title>A<title>B</item><item><link>https://a/1</link></item></channel>";
+        let items = parse_rss("https://a/feed", &Body::new(odd.into()));
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[1]["link"], "https://a/1");
     }
 
     #[test]

@@ -41,6 +41,36 @@ const HANDLED: [&str; 10] = [
     "FirstRunSend",
 ];
 
+/// Channel switches the form shows: key, field, label.
+const SWITCHES: [(&str, &str, &str); 3] = [
+    ("Silent", "silent", "Silent posts"),
+    ("OgImage", "og_image", "Picture from the article page"),
+    ("FullText", "full_text", "Text from the article page"),
+];
+
+/// Switches of the whole installation the settings page shows: key, field,
+/// default, label.
+const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 3] = [
+    (
+        "DropBrokenImages",
+        "drop_broken",
+        true,
+        "Take pictures Discord could not load out of the post",
+    ),
+    (
+        "QuickRecovery",
+        "quick_recovery",
+        true,
+        "Look sooner whether a feed that was down for hours is back",
+    ),
+    (
+        "RetryUnconfirmed",
+        "retry_unconfirmed",
+        false,
+        "Post again when no answer came (it can then be there twice)",
+    ),
+];
+
 /// Request data the pages need.
 pub(super) struct Req<'a> {
     pub method: &'a Method,
@@ -297,6 +327,22 @@ fn checkbox(label: &str, name: &str, checked: bool) -> String {
         esc(name),
         if checked { " checked" } else { "" },
         esc(label)
+    )
+}
+
+fn select(label: &str, name: &str, options: &[(&str, &str)], chosen: &str, hint: &str) -> String {
+    let options: String = options
+        .iter()
+        .map(|(value, text)| {
+            let selected = if *value == chosen { " selected" } else { "" };
+            format!("<option value=\"{value}\"{selected}>{}</option>", esc(text))
+        })
+        .collect();
+    format!(
+        "<label>{}<select name=\"{}\">{options}</select><small>{}</small></label>",
+        esc(label),
+        esc(name),
+        esc(hint)
     )
 }
 
@@ -1389,6 +1435,7 @@ async fn post_rerender(server: &Server, req: &Req<'_>) -> Response {
         // The proxy and the post text length are the worker's.
         crate::http::net().configure(&config.network, config.proxy());
         crate::deliver::set_post_text(&config.root);
+        crate::deliver::set_drop_broken(&config.root);
         let mut channels = config.channels.into_iter();
         channels.find(|channel| crate::rerender::owns(channel, &post))
     });
@@ -3051,8 +3098,69 @@ struct ChannelForm {
     fields: String,
     case_sensitive: bool,
     max_age: String,
+    /// [`SWITCHES`]: "" (as in `ChannelDefaults`), "1" (on) or "0" (off).
+    switches: [String; 3],
+    quiet: QuietForm,
     extra: String,
     accept: bool,
+}
+
+/// `QuietHours` in the form. `mode`: "" (posts wait), "digest" or "silent".
+#[derive(Default, Debug)]
+struct QuietForm {
+    from: String,
+    to: String,
+    offset: String,
+    mode: String,
+}
+
+impl QuietForm {
+    /// `None` for a value the fields cannot show: it stays in the JSON box.
+    fn from_value(quiet: &Value) -> Option<Self> {
+        let quiet = quiet.as_object()?;
+        let known = ["From", "To", "UtcOffset", "Digest", "Silent"];
+        if quiet.keys().any(|k| !known.contains(&k.as_str())) {
+            return None;
+        }
+        let text = |key: &str| quiet.get(key).map_or(Some(""), Value::as_str);
+        let on = |key: &str| quiet.get(key).map_or(Some(false), Value::as_bool);
+        // A time field shows only HH:MM, and would lose "7:00".
+        let time = |key: &str| {
+            text(key)
+                .filter(|t| t.len() == 5 && chrono::NaiveTime::parse_from_str(t, "%H:%M").is_ok())
+        };
+        Some(Self {
+            from: time("From")?.into(),
+            to: time("To")?.into(),
+            offset: text("UtcOffset")?.into(),
+            mode: match (on("Digest")?, on("Silent")?) {
+                (false, false) => "",
+                (true, false) => "digest",
+                (false, true) => "silent",
+                (true, true) => return None,
+            }
+            .into(),
+        })
+    }
+
+    fn build(&self) -> Result<Option<Value>, String> {
+        if self.from.is_empty() && self.to.is_empty() {
+            return Ok(None);
+        }
+        let mut quiet = json!({ "From": self.from, "To": self.to });
+        if !self.offset.is_empty() {
+            quiet["UtcOffset"] = json!(self.offset);
+        }
+        match self.mode.as_str() {
+            "digest" => quiet["Digest"] = json!(true),
+            "silent" => quiet["Silent"] = json!(true),
+            _ => {}
+        }
+        if crate::quiet::QuietHours::from_channel(&json!({ "QuietHours": quiet })).is_none() {
+            return Err("Quiet hours need two different times (HH:MM) and, if set, a UTC offset like +01:00.".into());
+        }
+        Ok(Some(quiet))
+    }
 }
 
 fn lines(value: &Value) -> String {
@@ -3101,6 +3209,17 @@ impl ChannelForm {
             extra.insert("Filters".into(), filters.clone());
         }
         let filters = if filter_extra { Value::Null } else { filters };
+        let switches = SWITCHES.map(|(key, _, _)| match extra.get(key) {
+            Some(&Value::Bool(on)) => {
+                extra.shift_remove(key);
+                if on { "1" } else { "0" }.to_string()
+            }
+            _ => String::new(),
+        });
+        let quiet = extra.get("QuietHours").and_then(QuietForm::from_value);
+        if quiet.is_some() {
+            extra.shift_remove("QuietHours");
+        }
         Self {
             orig_group: group.into(),
             orig_key: key.into(),
@@ -3118,6 +3237,8 @@ impl ChannelForm {
             fields: lines(js::get(&filters, "Fields")).replace('\n', ", "),
             case_sensitive: js::get(&filters, "CaseSensitive") == &Value::Bool(true),
             max_age: js::to_string_or_empty(js::get(&filters, "MaxAgeHours")),
+            switches,
+            quiet: quiet.unwrap_or_default(),
             extra: if extra.is_empty() {
                 String::new()
             } else {
@@ -3146,6 +3267,13 @@ impl ChannelForm {
             fields: f("fields"),
             case_sensitive: req.checked("case_sensitive"),
             max_age: f("max_age"),
+            switches: SWITCHES.map(|(_, field, _)| f(field)),
+            quiet: QuietForm {
+                from: f("quiet_from"),
+                to: f("quiet_to"),
+                offset: f("quiet_offset"),
+                mode: f("quiet_mode"),
+            },
             extra: req.f("extra").into(),
             accept: req.checked("accept"),
         }
@@ -3241,6 +3369,14 @@ impl ChannelForm {
                 return Err("Filters are set both in the form and in “Other settings”.".into());
             }
             handled.insert("Filters".into(), Value::Object(filters));
+        }
+        for ((key, _, _), chosen) in SWITCHES.iter().zip(&self.switches) {
+            if matches!(chosen.as_str(), "1" | "0") {
+                handled.insert((*key).into(), json!(chosen == "1"));
+            }
+        }
+        if let Some(quiet) = self.quiet.build()? {
+            handled.insert("QuietHours".into(), quiet);
         }
         for key in handled.keys() {
             if extra.contains_key(key) {
@@ -3406,6 +3542,49 @@ fn channel_form_html(form: &ChannelForm, rev: &str, groups: &[String], notice: &
             "number"
         ),
         checkbox("Case-sensitive", "case_sensitive", form.case_sensitive),
+    );
+    let hints = [
+        "No push and no sound on Discord and Telegram.",
+        "For entries without a picture: the one the article names for link previews.",
+        "For entries with little text of their own.",
+    ];
+    let switches: String = SWITCHES
+        .iter()
+        .zip(&form.switches)
+        .zip(hints)
+        .map(|(((_, field, label), chosen), hint)| {
+            let options = [
+                ("", "As in the channel defaults"),
+                ("1", "On"),
+                ("0", "Off"),
+            ];
+            select(label, field, &options, chosen, hint)
+        })
+        .collect();
+    let _ = write!(
+        out,
+        "<fieldset><legend>Posts</legend><div class=\"grid3\">{switches}</div></fieldset>\
+         <fieldset><legend>Quiet hours</legend><div class=\"grid2\">{}{}{}{}</div></fieldset>",
+        text_input("From", "quiet_from", &form.quiet.from, "", "time"),
+        text_input("To", "quiet_to", &form.quiet.to, "", "time"),
+        select(
+            "In these hours",
+            "quiet_mode",
+            &[
+                ("", "Posts wait for the end"),
+                ("digest", "Posts wait, then come as one list"),
+                ("silent", "Posts come without a sound"),
+            ],
+            &form.quiet.mode,
+            "Both times empty = no quiet hours."
+        ),
+        text_input(
+            "UTC offset",
+            "quiet_offset",
+            &form.quiet.offset,
+            "Like +01:00. Empty = the server's local time.",
+            "text"
+        ),
     );
     let _ = write!(
         out,
@@ -4363,6 +4542,7 @@ fn features_form(config: &Value, rev: &str) -> String {
         "<form method=\"post\" action=\"/settings/features\" class=\"stack\">{}\
          <fieldset><legend>Adaptive polling</legend><p class=\"muted\">Feeds that post often are checked more often (never less often than the channel's “Check every”). Off = every feed is checked at its channel's interval.</p>{}<div class=\"grid3\">{}{}{}</div></fieldset>\
          <fieldset><legend>Steam + SteamDB in one post</legend><p class=\"muted\">A SteamDB patch note and the Steam news about the same update become one post (edited when the second arrives).</p>{}<div class=\"grid3\">{}</div></fieldset>\
+         <fieldset><legend>Posts and feeds</legend>{}</fieldset>\
          <fieldset><legend>Cloudflare</legend>{}<small>Reuses a solved Cloudflare clearance for plain requests until it expires, so the browser is started less often. Temporary mechanism.</small></fieldset>\
          <fieldset><legend>Telegram (defaults for all channels)</legend>{}<div class=\"grid3\">{}{}{}</div><div class=\"grid3\">{}{}{}{}{}</div></fieldset>\
          <div class=\"row\">{}<button>Save</button></div></form>",
@@ -4397,6 +4577,15 @@ fn features_form(config: &Value, rev: &str) -> String {
             "How far apart the two may arrive. 1–72, default 12.",
             "text"
         ),
+        GLOBAL_SWITCHES
+            .iter()
+            .map(|(key, field, default, label)| {
+                let on = js::get(settings, key).as_bool().unwrap_or(*default);
+                checkbox(label, field, on)
+            })
+            // Says that the form had these: a page from before an update does not.
+            .chain([hidden("switches", "1")])
+            .collect::<String>(),
         checkbox(
             "Reuse the Cloudflare clearance (ReuseClearance)",
             "reuse_clearance",
@@ -4585,6 +4774,18 @@ fn settings_features(server: &Server, req: &Req) -> Response {
         None => merge.shift_remove("WindowHours"),
     };
     section["SteamMerge"] = Value::Object(merge);
+    let shown = if req.f("switches") == "1" {
+        &GLOBAL_SWITCHES[..]
+    } else {
+        &[]
+    };
+    for &(key, field, default, _) in shown {
+        let on = req.checked(field);
+        // A value that is the default is not written into a config without it.
+        if on != default || !section[key].is_null() {
+            section[key] = json!(on);
+        }
+    }
     let reuse = req.checked("reuse_clearance");
     if reuse || config["Scrapling"].is_object() {
         if !config["Scrapling"].is_object() {
@@ -5067,6 +5268,61 @@ mod tests {
                 "Filters"
             ]
         );
+    }
+
+    #[test]
+    fn the_form_shows_switches_and_quiet_hours() {
+        let raw = json!({
+            "RSS": ["https://a.example/feed"], "Webhook": "${HOOK}", "OgImage": true, "Silent": false,
+            "FullText": "maybe",
+            "QuietHours": { "From": "23:00", "To": "07:00", "UtcOffset": "+01:00", "Silent": true },
+        });
+        let mut form = ChannelForm::from_value("channels", "0", &raw);
+        assert_eq!(form.switches, ["0", "1", ""]);
+        assert_eq!(
+            (form.quiet.from.as_str(), form.quiet.mode.as_str()),
+            ("23:00", "silent")
+        );
+        assert!(form.extra.contains("maybe") && !form.extra.contains("QuietHours"));
+        let html = channel_form_html(&form, "r", &[], "");
+        assert!(
+            html.contains("<option value=\"0\" selected>Off</option>"),
+            "{html}"
+        );
+        assert!(
+            html.contains("type=\"time\" name=\"quiet_from\" value=\"23:00\""),
+            "{html}"
+        );
+        assert_eq!(form.build(Some(&raw)).unwrap(), raw);
+        // Back to the defaults: the keys go away.
+        form.switches = Default::default();
+        form.quiet = QuietForm::default();
+        form.extra = String::new();
+        let built = form.build(Some(&raw)).unwrap();
+        assert_eq!(
+            built,
+            json!({ "RSS": ["https://a.example/feed"], "Webhook": "${HOOK}" })
+        );
+        form.quiet.from = "23:00".into();
+        assert!(form.build(None).unwrap_err().contains("Quiet hours"));
+        form.quiet.to = "07:00".into();
+        form.quiet.mode = "digest".into();
+        assert_eq!(
+            form.build(None).unwrap()["QuietHours"],
+            json!({ "From": "23:00", "To": "07:00", "Digest": true })
+        );
+        // What the fields cannot show stays in the JSON box, and is kept.
+        for odd in [
+            json!(false),
+            json!({ "From": "7:00", "To": "08:00" }),
+            json!({ "From": "23:00", "To": "07:00", "Digest": true, "Silent": true }),
+            json!({ "From": "23:00", "To": "07:00", "Days": [1] }),
+        ] {
+            let raw = json!({ "RSS": ["https://a.example/feed"], "QuietHours": odd });
+            let form = ChannelForm::from_value("channels", "0", &raw);
+            assert!(form.extra.contains("QuietHours"));
+            assert_eq!(form.build(Some(&raw)).unwrap(), raw);
+        }
     }
 
     #[test]

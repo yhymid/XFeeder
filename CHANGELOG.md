@@ -7,6 +7,10 @@ section below as its description.
 
 ### Added
 
+- Dashboard: the channel form has fields for what needed JSON before, `Silent`, `OgImage` and
+  `FullText` (on, off or as in `ChannelDefaults`) and the quiet hours with what happens in them;
+  a value the fields cannot show stays in "Other settings" as it is. Settings has switches for
+  `DropBrokenImages`, `QuickRecovery` and `RetryUnconfirmed`. In English and Polish.
 - Silent posts, off by default: channel `Silent: true` posts without a notification (no push, no
   sound) on Discord and Telegram, `QuietHours.Silent: true` does so only in the quiet hours, and
   the channel is then checked as usual instead of waiting for their end. Also in

@@ -159,6 +159,66 @@ const EXACT: &[(&str, &str)] = &[
     ("Every", "Co"),
     ("Interval", "Interwał"),
     ("Max entries per run", "Maks. wpisów na obieg"),
+    ("Silent posts", "Ciche posty"),
+    (
+        "Picture from the article page",
+        "Obrazek ze strony artykułu",
+    ),
+    ("Text from the article page", "Tekst ze strony artykułu"),
+    (
+        "As in the channel defaults",
+        "Jak w ustawieniach domyślnych kanałów",
+    ),
+    ("On", "Włączone"),
+    ("Off", "Wyłączone"),
+    (
+        "No push and no sound on Discord and Telegram.",
+        "Bez pusha i dźwięku na Discordzie i Telegramie.",
+    ),
+    (
+        "For entries without a picture: the one the article names for link previews.",
+        "Dla wpisów bez obrazka: ten, który artykuł podaje do podglądu linków.",
+    ),
+    (
+        "For entries with little text of their own.",
+        "Dla wpisów, które same mają mało tekstu.",
+    ),
+    ("Quiet hours", "Godziny ciszy"),
+    ("From", "Od"),
+    ("To", "Do"),
+    ("In these hours", "W tych godzinach"),
+    ("Posts wait for the end", "Posty czekają do końca"),
+    (
+        "Posts wait, then come as one list",
+        "Posty czekają, potem idą jedną listą",
+    ),
+    ("Posts come without a sound", "Posty przychodzą bez dźwięku"),
+    (
+        "Both times empty = no quiet hours.",
+        "Obie godziny puste = bez godzin ciszy.",
+    ),
+    ("UTC offset", "Przesunięcie UTC"),
+    (
+        "Like +01:00. Empty = the server's local time.",
+        "Na przykład +01:00. Puste = czas lokalny serwera.",
+    ),
+    (
+        "Quiet hours need two different times (HH:MM) and, if set, a UTC offset like +01:00.",
+        "Godziny ciszy potrzebują dwóch różnych godzin (GG:MM) i, jeśli jest podane, przesunięcia UTC jak +01:00.",
+    ),
+    ("Posts and feeds", "Posty i feedy"),
+    (
+        "Take pictures Discord could not load out of the post",
+        "Wyjmuj z posta obrazki, których Discord nie wczytał",
+    ),
+    (
+        "Look sooner whether a feed that was down for hours is back",
+        "Sprawdzaj szybciej, czy feed po kilku godzinach awarii wrócił",
+    ),
+    (
+        "Post again when no answer came (it can then be there twice)",
+        "Wysyłaj ponownie, gdy nie przyszła odpowiedź (post może wtedy być dwa razy)",
+    ),
     ("Max/run", "Maks./obieg"),
     ("First-run send", "Wysyłka przy pierwszym sprawdzeniu"),
     ("Include (any of)", "Uwzględnij (dowolne z)"),

@@ -87,7 +87,8 @@ and Discord channel, checked by a read-only request; a deleted webhook is shown 
 warning), the real check interval and the feeds.
 
 - **Edit**: all channel settings in one form (`Label`, destination, feeds, interval,
-  `Filters`, `FirstRunSend`, …). Saving a channel of a list group pins its current history
+  `Filters`, `FirstRunSend`, silent posts, picture and text from the article page, quiet
+  hours); the rest as JSON under **Other settings**. Saving a channel of a list group pins its current history
   key (`CacheKey`), so editing it does not post old entries again.
 - **Duplicate** and **Delete** (with a confirmation page).
 - **OPML** (under the list): **Export OPML** downloads every channel's feeds as one OPML
@@ -146,7 +147,8 @@ the unit has another name.
 
 - **General**: `Logs`, `DebugExpert`, `MaxConcurrentChannels`, `FirstRunSend`.
 - **Diagnostics recorder**, **Adaptive polling**, **Steam + SteamDB in one post**
-  (`SteamMerge`), **Cloudflare** (`Scrapling.ReuseClearance`) and **Telegram** (defaults
+  (`SteamMerge`), **Posts and feeds** (`DropBrokenImages`, `QuickRecovery`,
+  `RetryUnconfirmed`), **Cloudflare** (`Scrapling.ReuseClearance`) and **Telegram** (defaults
   for all channels). Each one writes the setting described in the
   [configuration guide](configuration.md), so switching it off restores the earlier
   behaviour.

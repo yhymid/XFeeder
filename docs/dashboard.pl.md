@@ -89,7 +89,8 @@ sprawdzane zapytaniem tylko do odczytu; usunięty webhook jest pokazany jako ost
 rzeczywistym odstępem sprawdzania i feedami.
 
 - **Edytuj**: wszystkie ustawienia kanału w jednym formularzu (`Label`, cel, feedy,
-  odstęp, `Filters`, `FirstRunSend`, …). Zapis kanału z grupy-listy przypina jego obecny
+  odstęp, `Filters`, `FirstRunSend`, ciche posty, obrazek i tekst ze strony artykułu,
+  godziny ciszy); reszta jako JSON w **Innych ustawieniach**. Zapis kanału z grupy-listy przypina jego obecny
   klucz historii (`CacheKey`), więc edycja nie wyśle ponownie starych wpisów.
 - **Duplikuj** i **Usuń** (ze stroną potwierdzenia).
 - **OPML** (pod listą): **Eksportuj OPML** pobiera feedy wszystkich kanałów jako jeden plik
@@ -151,7 +152,8 @@ przed wyświetleniem. Użytkownik dashboardu potrzebuje dostępu do odczytu dzie
 
 - **Ogólne**: `Logs`, `DebugExpert`, `MaxConcurrentChannels`, `FirstRunSend`.
 - **Rejestrator diagnostyki**, **Adaptacyjne sprawdzanie**, **Steam + SteamDB w jednym
-  poście** (`SteamMerge`), **Cloudflare** (`Scrapling.ReuseClearance`) i **Telegram**
+  poście** (`SteamMerge`), **Posty i feedy** (`DropBrokenImages`, `QuickRecovery`,
+  `RetryUnconfirmed`), **Cloudflare** (`Scrapling.ReuseClearance`) i **Telegram**
   (domyślne dla wszystkich kanałów). Każda sekcja zapisuje ustawienie opisane w
   [przewodniku konfiguracji](configuration.pl.md), więc wyłączenie przywraca wcześniejsze
   działanie.

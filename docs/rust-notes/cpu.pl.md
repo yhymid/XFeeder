@@ -35,10 +35,12 @@ Na co schodzi czas workera feedów i jak nie oszukać samego siebie przy mierzen
 - Parsowanie pierwszych 256 KB strony jako HTML zajmuje od 1 do 8 ms. Poszukanie najpierw w samym
   tekście tych kilku rzeczy, które mają znaczenie: od 0,1 do 0,9 ms.
 - **Pisanie może kosztować więcej niż czytanie.** Magazyn feedów był serializowany przez `RawValue`,
-  który parsuje podany tekst: 10 MB parsowane od nowa przy każdym zapisie, jedna trzecia instrukcji
-  działającego workera. Skopiowanie tekstu bierze dziesiątą część. Tak samo identyfikatory, w
-  których nic nie trzeba zamieniać: najpierw sprawdź cały napis (pętla bez wcześniejszego wyjścia
-  jest wektoryzowana), potem go skopiuj.
+  który parsuje podany tekst: 10 MB parsowane od nowa przy każdym zapisie, jedna dziesiąta
+  instrukcji działającego workera. Skopiowanie tekstu bierze dziesiątą część tego. Tak samo
+  identyfikatory, w których nic nie trzeba zamieniać: najpierw sprawdź cały napis (pętla bez
+  wcześniejszego wyjścia jest wektoryzowana), potem go skopiuj.
+- **Koszt łączny funkcji rekurencyjnej liczy się po kilka razy.** callgrind pokazywał ten zapis jako
+  jedną trzecią całości; suma po zmianie powiedziała: jedna dziesiąta. Ufaj sumie.
 - Haszowanie 150 KB: SHA-1 0,9 GB/s programowo i 2,0 GB/s ze wsparciem procesora, SipHash 5 GB/s,
   FxHash 20 GB/s. Do rozpoznania odpowiedzi wystarcza SipHash z biblioteki standardowej.
 - Wyrażenia regularne: ograniczone powtórzenie klasy Unicode (`\w{0,300}`) kompiluje się do setek
@@ -47,6 +49,8 @@ Na co schodzi czas workera feedów i jak nie oszukać samego siebie przy mierzen
 
 ## Sprawdzone i niewzięte
 
+- FxHash zamiast SipHash do rozpoznawania odpowiedzi: 5 % sprawdzenia bez nowości. 293 feedy pytane co
+  pół godziny kosztują dziś około 12 sekund CPU na dobę, więc oszczędność to pół sekundy.
 - `zlib-rs` zamiast `miniz_oxide` do gzipa: rozpakowywanie to 13 % sprawdzenia bez nowości, więc
   byłoby do wygrania od 5 do 7 %, za cenę dekodera z dużą ilością kodu `unsafe`, który czyta dane z
   zewnątrz.

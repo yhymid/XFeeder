@@ -34,9 +34,12 @@ Where a feed worker's time goes, and how not to fool yourself while measuring it
 - Parsing the first 256 KB of a web page as HTML takes 1 to 8 ms. Looking for the few things that
   matter in the text first takes 0.1 to 0.9 ms.
 - **Writing can cost more than reading.** The feed store was serialised through `RawValue`, which
-  parses the text it is given: 10 MB parsed again for every write, a third of the instructions of
-  the running worker. Copying the text takes a tenth. The same for ids that need no escaping:
-  check the whole string first (a loop without an early exit is vectorised), then copy it.
+  parses the text it is given: 10 MB parsed again for every write, a tenth of the instructions of
+  the running worker. Copying the text takes a tenth of that. The same for ids that need no
+  escaping: check the whole string first (a loop without an early exit is vectorised), then copy
+  it.
+- **Inclusive costs of a recursive function add up more than once.** callgrind showed that write as
+  a third of everything; the total after the change said a tenth. Trust the total.
 - Hashing 150 KB: SHA-1 0.9 GB/s in software and 2.0 GB/s with CPU support, SipHash 5 GB/s, FxHash
   20 GB/s. For recognising an answer the standard library's SipHash is fast enough.
 - Regular expressions: a bounded repetition of a Unicode class (`\w{0,300}`) compiles to hundreds
@@ -45,5 +48,7 @@ Where a feed worker's time goes, and how not to fool yourself while measuring it
 
 ## Tried and not taken
 
+- FxHash instead of SipHash for recognising answers: 5 % of a check without news. 293 feeds asked
+  every half an hour cost about 12 seconds of CPU a day now, so this would save half a second.
 - `zlib-rs` instead of `miniz_oxide` for gzip: decompression is 13 % of a check without news, so
   5 to 7 % could be won, with a decoder that has much `unsafe` code and reads untrusted input.

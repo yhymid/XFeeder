@@ -2365,6 +2365,34 @@ mod tests {
         assert!(crate::steam_merge::from_config(&saved).is_none());
         assert_eq!(saved["Scrapling"]["ReuseClearance"], json!(false));
 
+        // Switches: a form without them (an older page) changes none.
+        assert!(saved["Settings"].get("DropBrokenImages").is_none());
+        let switches = async |extra: &str| {
+            let rev = revision(&std::fs::read_to_string(dir.join("config.json")).unwrap());
+            let form = format!("rev={rev}&merge_hours=2.5&switches=1{extra}");
+            let (status, _, body) =
+                call(&server, Method::POST, "/settings/features", &form, &auth).await;
+            assert_eq!(status, StatusCode::SEE_OTHER, "{body}");
+            let text = std::fs::read_to_string(dir.join("config.json")).unwrap();
+            let saved: Value = serde_json::from_str(&text).unwrap();
+            ["DropBrokenImages", "QuickRecovery", "RetryUnconfirmed"]
+                .map(|key| saved["Settings"][key].clone())
+        };
+        let none = Value::Null;
+        assert_eq!(
+            switches("&drop_broken=1&quick_recovery=1").await,
+            [none.clone(), none.clone(), none.clone()],
+            "defaults are not written"
+        );
+        assert_eq!(
+            switches("&quick_recovery=1&retry_unconfirmed=1").await,
+            [json!(false), none.clone(), json!(true)]
+        );
+        assert_eq!(
+            switches("&drop_broken=1&quick_recovery=1").await,
+            [json!(true), none, json!(false)]
+        );
+
         // Telegram's long posts and albums: written once switched on.
         let save_telegram = async |extra: &str| {
             let rev = revision(&std::fs::read_to_string(dir.join("config.json")).unwrap());

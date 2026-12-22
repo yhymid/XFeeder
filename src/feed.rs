@@ -55,8 +55,7 @@ struct Download {
 
 /// Key of a downloaded body. The same key means the same parse result: the
 /// same feed, the same bytes and the same config (filters and parser options
-/// live there). Keys live in memory only, so a new program version starts
-/// with none.
+/// live there), read by the same build (`StateStore::load_body_keys`).
 fn body_key(config: &Config, url: &str, body: &str) -> [u8; 20] {
     use sha1::{Digest, Sha1};
     let mut hash = Sha1::new();
@@ -1161,7 +1160,12 @@ impl Pipeline<'_> {
             None => fetch_url,
         };
         let started = Instant::now();
-        let validator = self.state.validator(url);
+        // What is saved for a named YouTube page belongs to the feed it led
+        // to. When the page itself is fetched (after a restart), it is asked
+        // without them: a "not modified" would mean nothing.
+        let validator = (!crate::youtube::is_named_page(&fetch_url))
+            .then(|| self.state.validator(url))
+            .flatten();
         expert(
             "feed.begin",
             json!({ "url": url, "hasEtag": validator.as_ref().is_some_and(|v| !v.0.is_empty()), "hasLastModified": validator.as_ref().is_some_and(|v| !v.1.is_empty()) }),

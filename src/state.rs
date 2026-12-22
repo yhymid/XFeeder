@@ -653,8 +653,8 @@ pub struct StateStore {
     feeds_dirty: std::sync::atomic::AtomicBool,
     feeds_saved: Mutex<std::time::Instant>,
     /// Per feed, the key of the 200 body its snapshot was parsed from
-    /// (`feed::body_key`). Memory only: after a restart every feed is parsed
-    /// once before an unchanged body can replay its snapshot.
+    /// (`feed::body_key`), also kept in the snapshot for the same build
+    /// (`load_body_keys`).
     body_keys: Mutex<std::collections::HashMap<String, [u8; 20]>>,
 }
 
@@ -850,7 +850,6 @@ impl StateStore {
         snapshot_items(&self.feed_state(url))
     }
 
-    /// Whether the feed's snapshot was parsed from the body with this key.
     /// Body keys saved with the snapshots by this build (`body_key_build`)
     /// are trusted again after a restart; another build may parse the same
     /// body differently, so its keys are not.
@@ -877,6 +876,7 @@ impl StateStore {
             .extend(keys);
     }
 
+    /// Whether the feed's snapshot was parsed from the body with this key.
     pub fn same_body(&self, url: &str, key: &[u8; 20]) -> bool {
         self.body_keys
             .lock()

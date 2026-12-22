@@ -92,6 +92,11 @@ fn named_page(url: &str) -> Option<Tab> {
     }
 }
 
+/// Whether `url` is a channel page whose feed only the page itself shows.
+pub fn is_named_page(url: &str) -> bool {
+    named_page(url).is_some()
+}
+
 static REMEMBERED: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
 
 /// The feed of a YouTube page address that names its channel or playlist,
@@ -138,7 +143,7 @@ pub fn feed_in_page(url: &str, html: &str) -> Option<String> {
 /// Remember the feed a named channel page led to, so the next check reads
 /// the feed directly. Other addresses are not kept.
 pub fn remember(url: &str, feed: &str) {
-    if named_page(url).is_none() {
+    if !is_named_page(url) {
         return;
     }
     let mut remembered = REMEMBERED.lock().unwrap_or_else(|e| e.into_inner());

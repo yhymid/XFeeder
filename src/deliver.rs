@@ -1672,10 +1672,13 @@ async fn telegram_post(
     if let Some(thread) = config.message_thread_id {
         base["message_thread_id"] = json!(thread);
     }
-    // `LongPosts`: the whole text, in as many messages as it takes. The
-    // entry counts as sent with the first message; a later one that fails
-    // is reported, not retried (retrying would post the first one again).
+    // `LongPosts`: the whole text, in as many messages as it takes (a
+    // `Template.Telegram` that gives a text is the channel's own layout and
+    // goes first). The entry counts as sent with the first message; a later
+    // one that fails is reported, not retried (retrying would post the first
+    // one again).
     if config.long_posts
+        && telegram_template(entry).is_none()
         && let Some(chunks) = telegram_long(entry)
     {
         let total = chunks.len();
@@ -2978,5 +2981,23 @@ mod telegram_tests {
         let (api, calls) = bot_api(vec![slow(600)]).await;
         assert!(send(&long, &entry, &api).await.is_err());
         assert_eq!(calls.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_template_goes_before_long_posts() {
+        let mut entry = json!({ "title": "T", "link": "https://example.com/1",
+            "contentSnippet": "short", "contentText": "word ".repeat(1000) });
+        let long = telegram(json!({ "LongPosts": true }));
+        let (api, calls) = bot_api(Vec::new()).await;
+        entry[crate::template::FIELD] = json!({ "Telegram": "<b>{title}</b> {link}" });
+        send(&long, &entry, &api).await.unwrap();
+        assert_eq!(
+            calls.lock().unwrap()[0].1["text"],
+            "<b>T</b> https://example.com/1"
+        );
+        // A template that gives nothing leaves the long layout.
+        entry[crate::template::FIELD] = json!({ "Telegram": "{author}" });
+        send(&long, &entry, &api).await.unwrap();
+        assert!(calls.lock().unwrap().len() >= 3);
     }
 }

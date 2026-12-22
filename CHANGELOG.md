@@ -664,6 +664,9 @@ section below as its description.
   the update and passes now. 3.1 is affected too. Also `url` 2.5.9 (RUSTSEC-2026-0592,
   `Url::origin()` on nested `blob:` addresses; XFeeder asks for the origin of `http(s)`
   addresses only).
+- A channel with both `Template.Telegram` and `Telegram.LongPosts` showed its long posts in the
+  long layout and only the short ones in its template. The template goes first now; the long
+  layout stays for a template that gives no text.
 - A Telegram rate limit (429; about 20 messages a minute to one group) is waited out as Telegram
   asks, up to 60 s and 3 times for each message, like Discord's. Before, the entry failed and
   waited for the next check while the rest of the run was sent into the same limit, and in a long

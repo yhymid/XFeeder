@@ -33,13 +33,12 @@ pub struct JsonStore {
     /// Serializes writers; each takes its snapshot while holding it, so an
     /// older snapshot never overwrites a newer one.
     write_lock: tokio::sync::Mutex<u64>,
-    /// Indented JSON (people read `cache.json`); the feed store is compact.
-    pretty: bool,
-    /// The feed store keeps each snapshot's `items` as its JSON text in
-    /// memory (`compact_items`) and writes that text back as the array.
+    /// The feed store: compact JSON, each snapshot's `items` kept as its text
+    /// (`compact_items`, `feeds_json`). `cache.json` is indented, people read
+    /// it.
     raw_items: bool,
     /// The delivery store keeps its history buckets packed (`pack`) and
-    /// writes them back as the arrays they stand for (`PackedBuckets`).
+    /// writes them back as the arrays they stand for (`history_json`).
     packed: std::sync::atomic::AtomicBool,
 }
 
@@ -103,7 +102,6 @@ impl JsonStore {
             data: Mutex::new(data),
             blocked: Mutex::new(None),
             write_lock: tokio::sync::Mutex::new(0),
-            pretty: true,
             raw_items: false,
             packed: std::sync::atomic::AtomicBool::new(packed),
         })
@@ -222,20 +220,11 @@ impl JsonStore {
     fn snapshot(&self) -> Vec<u8> {
         let data = self.data.lock().expect("lock");
         if self.raw_items {
-            return serde_json::to_vec(&RawItems(&data)).unwrap_or_default();
-        }
-        if self.packs() {
-            return if self.pretty {
-                serde_json::to_vec_pretty(&PackedBuckets(&data))
-            } else {
-                serde_json::to_vec(&PackedBuckets(&data))
-            }
-            .unwrap_or_default();
-        }
-        if self.pretty {
-            serde_json::to_vec_pretty(&*data).unwrap_or_default()
+            feeds_json(&data)
+        } else if self.packs() {
+            history_json(&data)
         } else {
-            serde_json::to_vec(&*data).unwrap_or_default()
+            serde_json::to_vec_pretty(&*data).unwrap_or_default()
         }
     }
 
@@ -281,12 +270,11 @@ impl JsonStore {
 /// `Value`s took 2.4 times the text (15.9 MB for the 6.5 MB feed store of
 /// the 102-feed test corpus, 18.12), and every `feed_state` call cloned it
 /// whole. Written back as the same array, so the file is byte for byte what
-/// it was.
+/// it was. For values read from a file: anything but an array is no entries.
 fn compact_items(snapshot: &mut Value) {
-    if let Some(items) = snapshot.get_mut("items")
-        && items.is_array()
-    {
-        *items = Value::String(serde_json::to_string(items).unwrap_or_else(|_| "[]".into()));
+    if let Some(items) = snapshot.get_mut("items") {
+        let text = items.is_array().then(|| serde_json::to_string(items));
+        *items = Value::String(text.and_then(Result::ok).unwrap_or_else(|| "[]".into()));
     }
 }
 
@@ -305,7 +293,7 @@ fn snapshot_items(snapshot: &Value) -> Vec<Value> {
 /// id as its length (`push_len`) and its text. A tree of `Value`s took 2.3
 /// times the ids (25.5 MB for the 11.2 MB of a 102-feed history with 2,000
 /// ids per feed, massif 18.12). They are written back as the same arrays
-/// (`PackedBuckets`).
+/// (`history_json`).
 const PACK: char = '\0';
 
 /// A length in base 32, low digits first, as ASCII: `@`..`_` for a digit with
@@ -395,50 +383,116 @@ pub fn unpacked(value: &Value) -> Value {
     }
 }
 
-/// The delivery store as it was before packing: each channel's packed
-/// buckets are written as the arrays of strings they stand for.
-struct PackedBuckets<'a>(&'a Obj);
+/// Appends `value` as compact JSON.
+fn json_into(out: &mut Vec<u8>, value: &impl serde::Serialize) {
+    // Cannot fail: a `Vec` takes every byte and all keys are strings.
+    let _ = serde_json::to_writer(out, value);
+}
 
-impl serde::Serialize for PackedBuckets<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::{SerializeMap, SerializeSeq};
-        struct Channel<'a>(&'a Obj);
-        struct Ids<'a>(&'a Value);
-        impl serde::Serialize for Ids<'_> {
-            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-                // Never empty (an empty list is not packed); serde_json uses
-                // the length only to write `[]` for none.
-                let mut list = serializer.serialize_seq(None)?;
-                for id in packed_ids(self.0).into_iter().flatten() {
-                    list.serialize_element(id)?;
-                }
-                list.end()
+/// `cache.json`, byte for byte what `serde_json::to_vec_pretty` writes, with
+/// each channel's packed buckets as the arrays of strings they stand for. It
+/// is written after every send and is nearly all ids, so an id with nothing
+/// to escape is copied whole.
+fn history_json(root: &Obj) -> Vec<u8> {
+    const LINE: [&[u8]; 4] = [b"\n", b"\n  ", b"\n    ", b"\n      "];
+    fn list(out: &mut Vec<u8>, ids: PackedIds<'_>) {
+        let start = out.len();
+        for id in ids {
+            out.push(if out.len() == start { b'[' } else { b',' });
+            out.extend_from_slice(LINE[3]);
+            // What serde_json escapes. No early exit, so it is vectorised.
+            let escape = |b: u8| (b < b' ') | (b == b'"') | (b == b'\\');
+            if id.bytes().fold(false, |found, b| found | escape(b)) {
+                json_into(out, &id);
+            } else {
+                out.push(b'"');
+                out.extend_from_slice(id.as_bytes());
+                out.push(b'"');
             }
         }
-        impl serde::Serialize for Channel<'_> {
-            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-                let mut map = serializer.serialize_map(Some(self.0.len()))?;
-                for (key, value) in self.0 {
-                    if packed_ids(value).is_some() {
-                        map.serialize_entry(key, &Ids(value))?;
-                    } else {
-                        map.serialize_entry(key, value)?;
-                    }
-                }
-                map.end()
-            }
+        if out.len() == start {
+            out.push(b'[');
+        } else {
+            out.extend_from_slice(LINE[2]);
         }
-        let mut root = serializer.serialize_map(Some(self.0.len()))?;
-        for (key, value) in self.0 {
-            match value {
-                Value::Object(channel) if key != META_KEY => {
-                    root.serialize_entry(key, &Channel(channel))?;
-                }
-                _ => root.serialize_entry(key, value)?,
-            }
-        }
-        root.end()
+        out.push(b']');
     }
+    fn object(out: &mut Vec<u8>, map: &Obj, depth: usize) {
+        out.push(b'{');
+        for (at, (key, value)) in map.iter().enumerate() {
+            if at > 0 {
+                out.push(b',');
+            }
+            out.extend_from_slice(LINE[depth + 1]);
+            json_into(out, key);
+            out.extend_from_slice(b": ");
+            if let (0, Value::Object(channel)) = (depth, value)
+                && key != META_KEY
+            {
+                object(out, channel, 1);
+            } else if let (1, Some(ids)) = (depth, packed_ids(value)) {
+                list(out, ids);
+            } else {
+                // A line break inside a string is escaped: every one here is
+                // layout, and moves in with the value.
+                let text = serde_json::to_vec_pretty(value).unwrap_or_default();
+                for (at, line) in text.split(|&b| b == b'\n').enumerate() {
+                    if at > 0 {
+                        out.extend_from_slice(LINE[depth + 1]);
+                    }
+                    out.extend_from_slice(line);
+                }
+            }
+        }
+        if !map.is_empty() {
+            out.extend_from_slice(LINE[depth]);
+        }
+        out.push(b'}');
+    }
+    let mut out = Vec::with_capacity(room(root) / 4 * 5);
+    object(&mut out, root, 0);
+    out
+}
+
+/// About how long the JSON of a store gets: its long texts, and something
+/// for the rest. A buffer of that size need not grow by copying itself.
+fn room(map: &Obj) -> usize {
+    let size = |value: &Value| match value {
+        Value::Object(inner) => room(inner),
+        Value::String(text) => text.len(),
+        _ => 0,
+    };
+    map.iter()
+        .map(|(key, value)| key.len() + size(value) + 64)
+        .sum()
+}
+
+/// `cache.feeds.json`, byte for byte what `serde_json::to_vec` writes, with
+/// each snapshot's `items` text copied as the JSON it is. (As a `RawValue`
+/// all of it was parsed again for every write.)
+fn feeds_json(root: &Obj) -> Vec<u8> {
+    // root → __xfeeder → feedSnapshots → <url> → items
+    fn object(out: &mut Vec<u8>, map: &Obj, depth: u8) {
+        out.push(b'{');
+        for (at, (key, value)) in map.iter().enumerate() {
+            if at > 0 {
+                out.push(b',');
+            }
+            json_into(out, key);
+            out.push(b':');
+            match (depth, key.as_str(), value) {
+                (0, META_KEY, Value::Object(inner))
+                | (1, "feedSnapshots", Value::Object(inner))
+                | (2, _, Value::Object(inner)) => object(out, inner, depth + 1),
+                (3, "items", Value::String(text)) => out.extend_from_slice(text.as_bytes()),
+                _ => json_into(out, value),
+            }
+        }
+        out.push(b'}');
+    }
+    let mut out = Vec::with_capacity(room(root));
+    object(&mut out, root, 0);
+    out
 }
 
 /// `cache.json` read with each history bucket packed as it is parsed (what
@@ -585,51 +639,6 @@ impl<'de> serde::de::DeserializeSeed<'de> for PackedRoot {
     }
 }
 
-/// The feed store as `serde_json::to_vec` wrote it, with each snapshot's
-/// `items` text written as the JSON it is.
-struct RawItems<'a>(&'a Obj);
-
-impl serde::Serialize for RawItems<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::{Error, SerializeMap};
-        fn map<S: serde::Serializer>(
-            serializer: S,
-            object: &Obj,
-            depth: u8,
-        ) -> Result<S::Ok, S::Error> {
-            struct Level<'a>(&'a Obj, u8);
-            impl serde::Serialize for Level<'_> {
-                fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-                    map(s, self.0, self.1)
-                }
-            }
-            let mut out = serializer.serialize_map(Some(object.len()))?;
-            for (key, value) in object {
-                // root → __xfeeder → feedSnapshots → <url> → items
-                let next = match (depth, key.as_str()) {
-                    (0, META_KEY) => Some(1),
-                    (1, "feedSnapshots") => Some(2),
-                    (2, _) => Some(3),
-                    _ => None,
-                };
-                match (depth, key.as_str(), value) {
-                    (3, "items", Value::String(text)) => {
-                        let raw: &serde_json::value::RawValue =
-                            serde_json::from_str(text).map_err(S::Error::custom)?;
-                        out.serialize_entry(key, raw)?;
-                    }
-                    (_, _, Value::Object(inner)) if next.is_some() => {
-                        out.serialize_entry(key, &Level(inner, next.unwrap_or(0)))?;
-                    }
-                    _ => out.serialize_entry(key, value)?,
-                }
-            }
-            out.end()
-        }
-        map(serializer, self.0, 0)
-    }
-}
-
 /// The build a saved body key belongs to: version and commit (`None` for a
 /// build without a known commit, whose keys are neither saved nor read).
 fn body_key_build() -> Option<String> {
@@ -713,7 +722,6 @@ impl StateStore {
         let store = Self {
             delivery: JsonStore::open_with(cache_path, packed)?,
             feeds: JsonStore {
-                pretty: false,
                 raw_items: true,
                 ..JsonStore::open(&feeds_path)?
             },
@@ -1165,13 +1173,79 @@ mod tests {
         );
         assert_eq!(packed[META_KEY]["list"], json!(["x", "y"]));
         assert_eq!(
-            serde_json::to_vec_pretty(&PackedBuckets(&packed)).unwrap(),
+            history_json(&packed),
             serde_json::to_vec_pretty(&root).unwrap()
         );
+        assert_eq!(history_json(&Obj::new()), b"{}");
+    }
+
+    #[test]
+    fn every_character_is_written_as_serde_json_writes_it() {
+        // Each character alone, and at each place of a longer id: the check
+        // for something to escape looks at 16 bytes at once.
+        let mut ids: Vec<String> = (0..0x180)
+            .filter_map(char::from_u32)
+            .map(String::from)
+            .collect();
+        for at in 0..40 {
+            for odd in ["\"", "\\", "\n", "\u{1f}", "\u{7f}", "ż", " "] {
+                let mut id = "x".repeat(40);
+                id.insert_str(at, odd);
+                ids.push(id);
+            }
+        }
+        let root = |ids: Value| -> Obj {
+            serde_json::from_value(json!({ "channels:a\"b": { "https://a/\\::webhook": ids } }))
+                .unwrap()
+        };
         assert_eq!(
-            serde_json::to_vec(&PackedBuckets(&packed)).unwrap(),
-            serde_json::to_vec(&root).unwrap()
+            String::from_utf8(history_json(&root(pack(json!(ids))))).unwrap(),
+            serde_json::to_string_pretty(&root(json!(ids))).unwrap()
         );
+    }
+
+    #[test]
+    fn the_feed_store_is_written_as_serde_json_writes_it() {
+        let snapshot = |items: Value| json!({ "etag": "\"a\\b\"", "items": items, "health": { "items": "x", "failures": 3 } });
+        let list =
+            json!([{ "title": "\"zażółć\" \\ \n\u{1}", "categories": ["a", "b"], "n": 1.5 }, null]);
+        let store = |first: Value, second: Value| -> Obj {
+            serde_json::from_value(json!({
+                "other": { "feedSnapshots": { "u": { "items": "text" } } },
+                META_KEY: {
+                    "version": 3,
+                    "feedSnapshots": {
+                        "https://a/\"feed\"": first,
+                        "https://b/feed": second,
+                        "https://c/feed": { "etag": "" },
+                        "https://d/feed": "odd",
+                        "https://e/feed": {},
+                    },
+                },
+            }))
+            .unwrap()
+        };
+        let mut compact = store(snapshot(list.clone()), snapshot(json!([])));
+        for snapshot in snapshots_mut(&mut compact).values_mut() {
+            compact_items(snapshot);
+        }
+        assert!(snapshots_mut(&mut compact)["https://a/\"feed\""]["items"].is_string());
+        assert_eq!(
+            String::from_utf8(feeds_json(&compact)).unwrap(),
+            serde_json::to_string(&store(snapshot(list), snapshot(json!([])))).unwrap()
+        );
+        // Entries that are no list would make the file unreadable: none.
+        for odd in [json!("text"), json!(""), json!(null), json!({ "a": 1 })] {
+            let mut root = store(snapshot(odd), json!({}));
+            for snapshot in snapshots_mut(&mut root).values_mut() {
+                compact_items(snapshot);
+            }
+            let read: Value = serde_json::from_slice(&feeds_json(&root)).unwrap();
+            assert_eq!(
+                read[META_KEY]["feedSnapshots"]["https://a/\"feed\""]["items"],
+                json!([])
+            );
+        }
     }
 
     #[test]

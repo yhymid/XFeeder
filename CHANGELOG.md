@@ -7,6 +7,14 @@ section below as its description.
 
 ### Added
 
+- **What changed in each build of CS2, Dota 2 and Deadlock, in words**: comments on commits as a
+  source (`https://api.github.com/repos/OWNER/REPO/comments`). SteamDB's trackers of the files of
+  Valve's games post one for every new build, written by an AI from the whole difference: values of
+  heroes and items, new features, strings, maps. Its first sentence is the title. GitHub lists
+  comments the oldest first, so XFeeder asks how many there are, then for the last page. Also a
+  repository's events (`…/events`) without pushes and stars. **Not tried on GitHub's API itself**:
+  it cannot be reached where this was written; made after its documentation and after the
+  prompts in `SteamTracking/GameTracking`, which say what a comment looks like.
 - **Issues and releases of GitHub's API look as on GitHub** (`src/markdown.rs`): headings, nested
   lists, check boxes, tables, quotes, code, links and pictures, `#123` and `:tada:`. They came as they
   were written, with `\[text\](address)`. The picture of a post is one from the text, the author's

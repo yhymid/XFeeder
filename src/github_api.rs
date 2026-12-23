@@ -15,6 +15,8 @@
 //! | `https://api.github.com/repos/OWNER/REPO/releases` | releases |
 //! | `https://api.github.com/repos/OWNER/REPO/branches` | new branches |
 //! | `https://api.github.com/repos/OWNER/REPO/tags` | new tags |
+//! | `https://api.github.com/repos/OWNER/REPO/events?per_page=100` | what happened there: comments on commits, new issues, releases, branches, tags, wiki pages |
+//! | `https://api.github.com/repos/OWNER/REPO/comments` | comments on commits, the newest |
 //!
 //! `Auth.GitHubToken` (e.g. `"${GITHUB_TOKEN}"`) is sent only to
 //! api.github.com: 5000 requests/hour instead of 60, and private repos.
@@ -33,6 +35,43 @@ pub fn is_api(url: &str) -> bool {
     url::Url::parse(url)
         .ok()
         .is_some_and(|u| u.scheme() == "https" && u.host_str() == Some(HOST))
+}
+
+/// The comments on a repository's commits, which GitHub lists the oldest
+/// first and cannot sort: asked how many there are, one a page.
+pub fn count_comments(url: &str) -> Option<String> {
+    let page = url::Url::parse(url).ok().filter(|_| is_api(url))?;
+    let (repo, rest) = repo_path(&page)?;
+    (rest == ["comments"] && page.query().is_none())
+        .then(|| format!("https://{HOST}/repos/{repo}/comments?per_page=1"))
+}
+
+/// Where the newest of them are, by the answer's `Link` header: a last page
+/// with 10 comments at least (all, when there are fewer).
+pub fn newest_comments(url: &str, link: &Value) -> Option<String> {
+    let first = url.strip_suffix("/comments?per_page=1")?;
+    let last = link
+        .as_str()?
+        .split(',')
+        .find(|part| part.contains("rel=\"last\""))?;
+    let address = last.trim().trim_start_matches('<').split('>').next()?;
+    let count: usize = query(&url::Url::parse(address).ok()?, "page")?
+        .parse()
+        .ok()?;
+    let size = (20..=40)
+        .find(|size| count.saturating_sub(1) % size >= 9)
+        .unwrap_or(40);
+    let page = count.div_ceil(size);
+    Some(format!("{first}/comments?per_page={size}&page={page}"))
+}
+
+/// What happened in a repository: often nothing worth a post.
+pub fn is_events(url: &str) -> bool {
+    is_api(url)
+        && url::Url::parse(url)
+            .ok()
+            .and_then(|url| repo_path(&url))
+            .is_some_and(|(_, rest)| rest == ["events"])
 }
 
 /// Request headers for api.github.com (the token only when configured).
@@ -139,6 +178,89 @@ fn written(mut entry: Value, head: &str, body: &str, repo: &str) -> Value {
         entry["enclosure"] = json!(picture);
     }
     crate::parsers::with_text(entry, &html, &link)
+}
+
+/// A comment on a commit. SteamDB's trackers of Valve's games have one for
+/// each new build, written by an AI, with all that changed in the game: a
+/// sentence, which is the title, then lists.
+fn comment(item: &Value, repo: &str) -> Option<Value> {
+    static NOTICE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?s)\r?\n-{3,}\r?\n<sub>.*</sub>\s*$").unwrap()
+    });
+    let link = s(get(item, "html_url"));
+    if link.is_empty() {
+        return None;
+    }
+    let user = s(js::path(item, &["user", "login"]));
+    let sha: String = s(get(item, "commit_id")).chars().take(7).collect();
+    let body = s(get(item, "body"));
+    let said = NOTICE.replace(&body, "");
+    let (first, rest) = first_line(said.trim());
+    let bot = user.ends_with("[bot]");
+    let summary = bot && !rest.is_empty() && first.chars().count() <= 160;
+    let (title, text) = match summary && !first.starts_with(['#', '-', '*', '|', '<', '`']) {
+        true => (crate::md_changelog::plain(&first), rest.as_str()),
+        false => (format!("{user} on commit {sha}"), said.as_ref()),
+    };
+    let head = format!("💬 {repo} • {sha}");
+    let entry = json!({
+        "title": title.trim_end_matches('.'),
+        "link": link,
+        "guid": link,
+        "contentSnippet": plain(&format!("{head}\n\n{text}")),
+        "isoDate": s(get(item, "created_at")),
+        "author": user,
+        "enclosure": if bot { &Value::Null } else { js::path(item, &["user", "avatar_url"]) },
+        "categories": ["github", "comment"],
+    });
+    Some(written(entry, &head, text, repo))
+}
+
+/// What happened in a repository (`/events`): the kinds that say something
+/// new and have no list of their own, or are worth reading in one. Pushes,
+/// stars, forks, labels and the like are left out.
+fn event(item: &Value, repo: &str) -> Option<Value> {
+    let about = get(item, "payload");
+    let done = s(get(about, "action"));
+    match get(item, "type").as_str()? {
+        "CommitCommentEvent" => comment(get(about, "comment"), repo),
+        "ReleaseEvent" if done == "published" => release(get(about, "release"), repo),
+        "IssuesEvent" if done == "opened" => issue(get(about, "issue"), Some(repo)),
+        "PullRequestEvent" if done == "opened" => {
+            // (Since the end of 2025 without a title.)
+            issue(get(about, "pull_request"), Some(repo)).filter(|entry| entry["title"] != "")
+        }
+        "CreateEvent" => {
+            let tag = match get(about, "ref_type").as_str()? {
+                "tag" => true,
+                "branch" => false,
+                _ => return None,
+            };
+            let mut entry = reference(&json!({ "name": get(about, "ref") }), repo, tag)?;
+            entry["contentSnippet"] = entry["title"].clone();
+            entry["isoDate"] = get(item, "created_at").clone();
+            entry["author"] = js::path(item, &["actor", "login"]).clone();
+            Some(entry)
+        }
+        "GollumEvent" => {
+            let page = get(about, "pages").as_array()?.first()?;
+            let link = s(get(page, "html_url"));
+            let (name, done) = (s(get(page, "title")), s(get(page, "action")));
+            // Each edit of a page is one.
+            let key = format!("{link}#{}", s(get(page, "sha")));
+            Some(json!({
+                "title": format!("📖 Wiki: {name} ({done})"),
+                "link": link,
+                "guid": key,
+                "identityKey": key,
+                "contentSnippet": format!("📖 {name} in the wiki of {repo}: {done}"),
+                "isoDate": s(get(item, "created_at")),
+                "author": js::path(item, &["actor", "login"]),
+                "categories": ["github", "wiki"],
+            }))
+        }
+        _ => None,
+    }
 }
 
 fn issue(item: &Value, repo: Option<&str>) -> Option<Value> {
@@ -262,10 +384,19 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
             Some("releases") if rest.len() == 1 => release(item, repo),
             Some("branches") if rest.len() == 1 => reference(item, repo, false),
             Some("tags") if rest.len() == 1 => reference(item, repo, true),
+            Some("comments") if rest.len() == 1 => comment(item, repo),
+            Some("events") if rest.len() == 1 => event(item, repo),
             _ => None,
         }
     };
-    items.iter().filter_map(map).collect()
+    let mut entries: Vec<Value> = items.iter().filter_map(map).collect();
+    let oldest_first = route
+        .as_ref()
+        .is_some_and(|(_, rest)| rest == &["comments"]);
+    if oldest_first {
+        entries.reverse();
+    }
+    entries
 }
 
 #[cfg(test)]
@@ -345,6 +476,132 @@ mod tests {
             )
             .is_empty()
         );
+    }
+
+    /// As `SteamTracking/GameTracking` writes them
+    /// (`.github/actions/commit-summary`).
+    #[test]
+    fn a_build_in_words() {
+        let sha = "0123456789012345678901234567890123456789";
+        let summary = json!({
+            "html_url": format!("https://github.com/SteamTracking/GameTracking-Deadlock/commit/{sha}#commitcomment-17"),
+            "id": 17, "commit_id": sha, "created_at": "2026-12-21T22:10:00Z",
+            "user": { "login": "github-actions[bot]", "avatar_url": "https://avatars.githubusercontent.com/in/15368?v=4" },
+            "body": "Adds the hero **Apollo** and reworks `Mystic Shot`.\n\n### Heroes\n- Apollo: health 550 → 600\n  - bullet damage 5.5 → 6\n- Haze\n\n### Assets\n- Maps changed: `dl_midtown`\n\n\n---\n<sub>This summary was generated by AI and may contain mistakes.</sub>\n"
+        });
+        let repo = "SteamTracking/GameTracking-Deadlock";
+        let api = format!("https://api.github.com/repos/{repo}");
+        let before = json!({ "html_url": "https://github.com/a/b/commit/1#commitcomment-1", "commit_id": sha, "body": "x", "user": { "login": "ann" } });
+        let one = parse(&format!("{api}/comments"), &body(json!([before, summary])));
+        assert_eq!(one.len(), 2);
+        assert_eq!(
+            one[0]["title"],
+            "Adds the hero Apollo and reworks Mystic Shot"
+        );
+        assert_eq!(one[0]["enclosure"], Value::Null, "not the bot's face");
+        assert_eq!(
+            one[0]["contentText"],
+            "💬 SteamTracking/GameTracking-Deadlock • 0123456\n\n**Heroes**\n• Apollo: health 550 → 600\n\u{2003}◦ bullet damage 5.5 → 6\n• Haze\n\n**Assets**\n• Maps changed: dl\\_midtown"
+        );
+
+        // The same among the events; what is no news is left out.
+        let event = |kind: &str, payload: Value| {
+            json!({ "type": kind, "payload": payload, "actor": { "login": "ann" },
+                    "created_at": "2026-12-21T22:10:01Z", "repo": { "name": repo } })
+        };
+        let issue = json!({ "html_url": "https://github.com/a/b/issues/1", "number": 1, "title": "Broken", "body": "**It** is, see #2.", "user": { "login": "ann" } });
+        let release = json!({ "html_url": "https://github.com/a/b/releases/tag/v1", "tag_name": "v1", "name": "One", "body": "![shot](https://x.example/shot.png)\n* Fix by @ann in https://github.com/SteamTracking/GameTracking-Deadlock/pull/3", "author": { "login": "ann", "avatar_url": "https://avatars.githubusercontent.com/u/9?v=4" } });
+        let pages = json!([{ "title": "Home", "action": "edited", "sha": "abc", "html_url": "https://github.com/a/b/wiki/Home" }]);
+        let events = json!([
+            event("WatchEvent", json!({ "action": "started" })),
+            event("CommitCommentEvent", json!({ "comment": summary })),
+            event("PushEvent", json!({ "ref": "refs/heads/master" })),
+            event("IssuesEvent", json!({ "action": "opened", "issue": issue })),
+            event("IssuesEvent", json!({ "action": "closed", "issue": issue })),
+            event(
+                "ReleaseEvent",
+                json!({ "action": "published", "release": release })
+            ),
+            event("CreateEvent", json!({ "ref_type": "tag", "ref": "v1" })),
+            event(
+                "CreateEvent",
+                json!({ "ref_type": "repository", "ref": null })
+            ),
+            event(
+                "PullRequestEvent",
+                json!({ "action": "opened", "pull_request": { "html_url": "https://github.com/a/b/pull/4", "number": 4, "head": {} } })
+            ),
+            event("GollumEvent", json!({ "pages": pages })),
+        ]);
+        assert!(is_events(&format!("{api}/events?per_page=100")));
+        assert!(!is_events(&format!("{api}/issues/events")));
+        let entries = parse(&format!("{api}/events?per_page=100"), &body(events));
+        let titles: Vec<_> = entries
+            .iter()
+            .map(|e| e["title"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                "Adds the hero Apollo and reworks Mystic Shot",
+                "Broken",
+                "One",
+                "🏷️ New tag v1 in SteamTracking/GameTracking-Deadlock",
+                "📖 Wiki: Home (edited)",
+            ]
+        );
+        assert_eq!(entries[0], one[0]);
+        assert_eq!(
+            entries[1]["contentText"],
+            "🐞 Issue #1 in SteamTracking/GameTracking-Deadlock\nIt is, see [#2](https://github.com/SteamTracking/GameTracking-Deadlock/issues/2)."
+        );
+        assert_eq!(entries[2]["enclosure"], "https://x.example/shot.png");
+        assert_eq!(
+            entries[2]["contentText"],
+            "🚀 Release v1 of SteamTracking/GameTracking-Deadlock\n• Fix by @ann in [#3](https://github.com/SteamTracking/GameTracking-Deadlock/pull/3)"
+        );
+        assert_eq!(entries[3]["isoDate"], "2026-12-21T22:10:01Z");
+        let person = parse(
+            &format!("{api}/comments"),
+            &body(
+                json!([{ "html_url": "https://github.com/a/b/commit/1#commitcomment-2", "commit_id": sha, "body": "Why?\n\nIt worked.", "user": { "login": "ann" } }]),
+            ),
+        );
+        assert_eq!(person[0]["title"], "ann on commit 0123456");
+    }
+
+    #[test]
+    fn the_newest_comments_are_on_the_last_page() {
+        let feed = "https://api.github.com/repos/o/r/comments";
+        let count = count_comments(feed).unwrap();
+        assert_eq!(count, format!("{feed}?per_page=1"));
+        for other in [
+            "https://api.github.com/repos/o/r/comments?per_page=100",
+            "https://api.github.com/repos/o/r/issues/comments",
+            "https://api.github.com/repos/o/r/commits",
+            "https://example.com/repos/o/r/comments",
+        ] {
+            assert!(count_comments(other).is_none(), "{other}");
+        }
+        let link = |last: usize| {
+            json!(format!(
+                "<https://api.github.com/repositories/1/comments?per_page=1&page=2>; rel=\"next\", <https://api.github.com/repositories/1/comments?per_page=1&page={last}>; rel=\"last\""
+            ))
+        };
+        for (many, asked) in [
+            (2, "per_page=40&page=1"),
+            (12, "per_page=20&page=1"),
+            (100, "per_page=20&page=5"),
+            // (Pages of 20 would leave one on the last.)
+            (101, "per_page=21&page=5"),
+            (1234, "per_page=20&page=62"),
+        ] {
+            let page = newest_comments(&count, &link(many)).unwrap();
+            assert_eq!(page, format!("{feed}?{asked}"), "{many}");
+        }
+        // One comment or none has no other page.
+        assert!(newest_comments(&count, &Value::Null).is_none());
+        assert!(newest_comments(feed, &link(7)).is_none());
     }
 
     #[test]

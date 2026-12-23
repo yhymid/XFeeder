@@ -1618,6 +1618,7 @@ impl Pipeline<'_> {
             }
             None => crate::free_games::sale_page(url)
                 .or_else(|| crate::steam_lists::chart_page(url))
+                .or_else(|| crate::github_api::count_comments(url))
                 .unwrap_or_else(|| url.to_string()),
         };
         // The feed that this page led to at an earlier check.
@@ -1656,7 +1657,9 @@ impl Pipeline<'_> {
         // What is saved for a named YouTube page belongs to the feed it led
         // to. When the page itself is fetched (after a restart), it is asked
         // without them: a "not modified" would mean nothing.
-        let validator = (validators && !crate::youtube::is_named_page(&fetch_url))
+        // (Nor is the first of many comments what the saved entries are from.)
+        let counted = crate::github_api::count_comments(url).is_some();
+        let validator = (validators && !counted && !crate::youtube::is_named_page(&fetch_url))
             .then(|| self.state.validator(url))
             .flatten();
         expert(
@@ -1687,6 +1690,12 @@ impl Pipeline<'_> {
                     .await?
             }
         };
+        let link = dl.headers.get("link").unwrap_or(&Value::Null);
+        if dl.ok
+            && let Some(newest) = crate::github_api::newest_comments(&fetch_url, link)
+        {
+            dl = ctx.download(&newest, None, allow_scrapling).await?;
+        }
         // The page cannot be read today; the feed it led to may still be.
         if via.is_none()
             && !dl.ok
@@ -2021,7 +2030,9 @@ impl Pipeline<'_> {
         // GitHub answers `[]` for a repository without releases, tags, …:
         // an empty feed, not an unknown format.
         let empty_api = (crate::github_api::is_api(url)
-            && matches!(&body.json, Some(Value::Array(items)) if items.is_empty()))
+            && matches!(&body.json, Some(Value::Array(items))
+                if items.is_empty() || crate::github_api::is_events(url)
+                    && crate::github_api::parse(url, &body).is_empty()))
             // Steam events with only broadcasts/streams: nothing to send, and
             // the generic JSON parser must not turn the answer into entries.
             || steam_items.as_ref().is_some_and(Vec::is_empty);

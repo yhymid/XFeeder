@@ -880,6 +880,8 @@ write the API URL like any feed:
 | `https://api.github.com/repos/OWNER/REPO/releases` | releases (drafts skipped) |
 | `https://api.github.com/repos/OWNER/REPO/branches` | new branches |
 | `https://api.github.com/repos/OWNER/REPO/tags` | new tags |
+| `https://api.github.com/repos/OWNER/REPO/comments` | comments on commits, the newest (two requests a check). [SteamDB's trackers](https://github.com/SteamTracking) have one for each new build of CS2, Dota 2 and Deadlock, written by an AI: all that changed in the game's files, in plain words. The first sentence is the post's title. `https://api.github.com/repos/SteamTracking/GameTracking-CS2/comments`, `…/GameTracking-Dota2/…`, `…/GameTracking-Deadlock/…` |
+| `https://api.github.com/repos/OWNER/REPO/events?per_page=100` | what happened in a repository, in one feed: comments on commits, new issues, releases, tags, branches, wiki pages; no pushes, stars or forks. GitHub adds events with a delay of up to some hours |
 
 What people wrote in Markdown looks in the post as on GitHub: headings, lists, tables, pictures,
 `#123` as a link.

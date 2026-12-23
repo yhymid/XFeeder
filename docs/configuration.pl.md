@@ -880,6 +880,8 @@ wpisujesz jak zwykły feed:
 | `https://api.github.com/repos/WŁAŚCICIEL/REPO/releases` | wydania (bez szkiców) |
 | `https://api.github.com/repos/WŁAŚCICIEL/REPO/branches` | nowe gałęzie |
 | `https://api.github.com/repos/WŁAŚCICIEL/REPO/tags` | nowe tagi |
+| `https://api.github.com/repos/WŁAŚCICIEL/REPO/comments` | komentarze pod commitami, najnowsze (dwa zapytania na sprawdzenie). [Trackery SteamDB](https://github.com/SteamTracking) mają taki komentarz pod każdym nowym buildem CS2, Doty 2 i Deadlocka, napisany przez AI: wszystko, co zmieniło się w plikach gry, zwykłymi słowami (po angielsku). Pierwsze zdanie jest tytułem posta. `https://api.github.com/repos/SteamTracking/GameTracking-CS2/comments`, `…/GameTracking-Dota2/…`, `…/GameTracking-Deadlock/…` |
+| `https://api.github.com/repos/WŁAŚCICIEL/REPO/events?per_page=100` | co się działo w repozytorium, w jednym feedzie: komentarze pod commitami, nowe issue, wydania, tagi, gałęzie, strony wiki; bez pushy, gwiazdek i forków. GitHub dodaje zdarzenia z opóźnieniem do kilku godzin |
 
 To, co ktoś napisał w Markdownie, wygląda w poście jak na GitHubie: nagłówki, listy, tabele,
 obrazki, `#123` jako link.

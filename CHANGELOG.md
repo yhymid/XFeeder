@@ -778,6 +778,11 @@ section below as its description.
 - Authors are shown as names. RSS asks for `mail@site.example (Name)`, some feeds put the name on
   three lines: posts said `👤 jeff@site.example (Jeff Geerling)`. Filters read what the feed says,
   as before.
+- Feeds of Drupal sites. Their text began with the title, the author and the date in one word
+  ("…Cable Managementjimmy_thang December 15, 2026"): left out. A site with two addresses posted
+  everything again when it answered with the other one (naukawpolsce.pl and scienceinpoland.pl,
+  within minutes on 23.12.2026): links and guids name the site, so Drupal's number in the guid
+  (`116533 at https://…`) now counts too, unless a feed collects several sites.
 - A relative picture address starts from the post's page, not from the feed (feeds.kottke.org, a
   blog that moved); where the two differ both are tried before the post goes out. A line break
   inside a picture's address is no part of it. An author's face (`github.com/name.png`,

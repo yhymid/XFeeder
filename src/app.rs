@@ -2515,15 +2515,42 @@ struct FetchIds {
     keep: std::collections::HashSet<String>,
 }
 
+/// The number and the site of a Drupal guid: `116533 at https://site.example`.
+fn drupal_guid(guid: &str) -> Option<(&str, &str)> {
+    guid.split_once(" at ").filter(|(number, site)| {
+        !number.is_empty()
+            && number.bytes().all(|b| b.is_ascii_digit())
+            && (site.starts_with("https://") || site.starts_with("http://"))
+    })
+}
+
 /// `identity → guid:<guid>` for entries whose guid is not a URL and is unique
 /// in the fetch (onet: UUIDs). Such an entry counts as seen under either key,
 /// so a feed that changes its links but keeps its guids posts nothing twice
 /// (onet did on 2026-11-24: 21 posts went out again).
+///
+/// Drupal's guid names the site: a site with two addresses writes both the
+/// links and the guids with one or the other (naukawpolsce.pl and
+/// scienceinpoland.pl on 2026-12-23, minutes apart). There the number is the
+/// guid, unless the feed collects posts of several sites.
 fn guid_aliases(entries: &[Value], discord: bool) -> std::collections::HashMap<String, String> {
-    let guid = |e: &Value| {
+    let raw_guid = |e: &Value| {
         crate::js::to_string_or_empty(crate::js::get(e, "guid"))
             .trim()
             .to_string()
+    };
+    let mut sites: Vec<String> = entries
+        .iter()
+        .filter_map(|e| drupal_guid(&raw_guid(e)).map(|(_, site)| site.to_string()))
+        .collect();
+    sites.dedup();
+    let one_site = sites.len() == 1;
+    let guid = |e: &Value| {
+        let raw = raw_guid(e);
+        match drupal_guid(&raw) {
+            Some((number, _)) if one_site => format!("node {number}"),
+            _ => raw,
+        }
     };
     let mut count: std::collections::HashMap<String, usize> = Default::default();
     for e in entries {
@@ -3498,6 +3525,32 @@ mod tests {
             json!({ "title": "c", "link": "https://x/3", "guid": "https://x/3?p=1" }),
         ];
         assert!(guid_aliases(&shared, true).is_empty());
+
+        // Drupal names the site in the guid: naukawpolsce.pl answers with
+        // the links and guids of its other address from time to time.
+        let node = |site: &str| {
+            let items = ["116533", "116562"].map(|n| {
+                json!({ "title": n, "link": format!("{site}/news%2C{n}"), "guid": format!("{n} at {site}") })
+            });
+            guid_aliases(&items, true)
+        };
+        let (one, other) = (
+            node("https://naukawpolsce.pl"),
+            node("https://scienceinpoland.pl"),
+        );
+        let sorted = |a: &std::collections::HashMap<String, String>| {
+            let mut all: Vec<String> = a.values().cloned().collect();
+            all.sort();
+            all
+        };
+        assert_eq!(sorted(&one), ["guid:node 116533", "guid:node 116562"]);
+        assert_eq!(sorted(&one), sorted(&other));
+        assert!(one.keys().all(|id| !other.contains_key(id)));
+        // A feed of several sites: the numbers may repeat.
+        let planet = ["https://a.example", "https://b.example"].map(|site| {
+            json!({ "title": site, "link": format!("{site}/1"), "guid": format!("12 at {site}") })
+        });
+        assert!(guid_aliases(&planet, true).is_empty());
     }
 
     #[test]

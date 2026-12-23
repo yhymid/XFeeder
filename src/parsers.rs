@@ -1297,6 +1297,7 @@ pub fn parse_xml(url: &str, body: &Body) -> Vec<Value> {
             } else {
                 raw
             };
+            let raw = without_drupal_byline(raw);
             // `<image>URL</image>` in an item (Bungie, Godot): not standard,
             // but the cover picture.
             let plain_image = || {
@@ -1336,6 +1337,21 @@ pub fn parse_xml(url: &str, body: &Body) -> Vec<Value> {
         crate::diag::sanitize_url(url)
     );
     items
+}
+
+/// Drupal puts the title, the author and the date of a post into its text
+/// ("Title jimmy_thang December 15, 2026 …"): they have their own places.
+fn without_drupal_byline(raw: String) -> String {
+    static FIELD: OnceLock<Regex> = OnceLock::new();
+    if !raw.contains("field--name-") {
+        return raw;
+    }
+    re(
+        &FIELD,
+        r"(?is)<span\s[^>]*field--name-(?:title|uid|created)\s[^>]*>(?:[^<]|<(?:span|a|time)(?-u:\b)[^>]*>[^<]*</(?:span|a|time)\s*>)*</span\s*>",
+    )
+    .replace_all(&raw, "")
+    .into_owned()
 }
 
 // ------------------------------------------------------------------ JSON --
@@ -2656,6 +2672,16 @@ mod tests {
             "Opis zmian.\nArtykuł Nowa wersja programu pochodzi z serwisu Site."
         );
         assert_eq!(items[0]["enclosure"], "https://site.example/a.jpg");
+    }
+
+    #[test]
+    fn drupal_puts_no_byline_into_the_text() {
+        let feed = r#"<rss version="2.0"><channel><item><title>Phanteks EX6 Review</title><link>https://site.example/ex6</link><guid isPermaLink="false">12 at https://site.example</guid><description>&lt;span property="schema:name" class="field field--name-title field--type-string field--label-hidden"&gt;Phanteks EX6 Review&lt;/span&gt;&lt;span class="field field--name-uid field--type-entity-reference field--label-hidden"&gt;&lt;span lang about="https://site.example/user/7" typeof="schema:Person"&gt;jimmy&lt;/span&gt;&lt;/span&gt;
+&lt;span class="field field--name-created field--type-created field--label-hidden"&gt;&lt;time datetime="2026-12-15T16:17:00-05:00"&gt;December 15, 2026&lt;/time&gt;
+&lt;/span&gt;&lt;p&gt;We ran a lot of tests.&lt;/p&gt;</description></item></channel></rss>"#;
+        let items = parse_xml("https://site.example/rss.xml", &Body::new(feed.into()));
+        assert_eq!(items[0]["contentText"], "We ran a lot of tests.");
+        assert_eq!(items[0]["contentSnippet"], "We ran a lot of tests.");
     }
 
     #[test]

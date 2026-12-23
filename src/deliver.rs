@@ -106,7 +106,7 @@ fn post_text_length(root: &Value) -> usize {
 
 /// The plain text of an entry, led by the publisher's own summary (Steam)
 /// when there is one and the text does not already start with it.
-fn with_summary(entry: &Value) -> String {
+pub(crate) fn with_summary(entry: &Value) -> String {
     let mut text = js::to_string_or_empty(js::or(&[
         get(entry, "contentSnippet"),
         get(entry, "content"),

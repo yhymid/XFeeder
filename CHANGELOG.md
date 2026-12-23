@@ -219,7 +219,7 @@ section below as its description.
   "Points: 205", "# Comments: 125") are one, `▲ 205 · [💬 125](…)`, before the text. With
   `FullText` they no longer count as text of the post's own, so the article comes after them, and
   the way to the comments stays above it (as for Hacker News' and Lobsters' own feeds, whose text
-  is a link "Comments").
+  is a link "Comments"). Slack and Mattermost get their short text with the same rules as Telegram.
 
   Lists and tables that made a post two screens high: six or more items in a row of at most 40
   characters share a line ("Deadpool · Venom · Morbius"; sentences keep theirs), and a table of up

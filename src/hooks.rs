@@ -160,8 +160,12 @@ pub fn chat_payload(hook: &ChatHook, entry: &Value, source: &str) -> Value {
     if let Some(link) = http_url(get(entry, "link")) {
         attachment["title_link"] = json!(link);
     }
-    if let Some(snippet) = js::trimmed_str(get(entry, "contentSnippet")) {
-        attachment["text"] = json!(shown(snippet, 1_000));
+    let text = match crate::text::tidy() {
+        true => crate::deliver::with_summary(entry),
+        false => js::to_string_or_empty(get(entry, "contentSnippet")),
+    };
+    if !text.trim().is_empty() {
+        attachment["text"] = json!(shown(text.trim(), 1_000));
     }
     let author = crate::deliver::author_name(get(entry, "author"));
     let subject = js::trimmed_str(get(entry, "subject")).unwrap_or("");
@@ -398,6 +402,30 @@ mod tests {
         assert_eq!(payload["username"], "XFeeder");
         assert!(payload.get("icon_url").is_none());
         assert!(payload.get("text").is_none());
+    }
+
+    /// The short text as on Telegram: without a last line that only names the
+    /// post, and what hnrss.org says on one line.
+    #[test]
+    fn the_short_text_is_tidy() {
+        let text = |snippet: &str| {
+            let entry = json!({ "title": "Blood – Programming Language",
+                "link": "https://example.com/1", "contentSnippet": snippet });
+            let payload = chat_payload(&hook(Chat::Mattermost), &entry, "https://hnrss.org/newest");
+            payload["attachments"][0]["text"].clone()
+        };
+        let page = "https://news.ycombinator.com/item?id=51013015";
+        assert_eq!(
+            text(&format!(
+                "Article URL: https://example.com/1\nComments URL: {page}\nPoints: 254\n# Comments: 122"
+            )),
+            format!("▲ 254 · 💬 122 {page}")
+        );
+        assert_eq!(
+            text("A language.\nThe post Blood – Programming Language appeared first on A."),
+            "A language."
+        );
+        assert_eq!(text("  "), Value::Null);
     }
 
     #[test]

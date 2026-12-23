@@ -272,7 +272,15 @@ fn truncate(value: &Value, max: usize) -> String {
 fn http_url(value: &Value) -> Option<String> {
     let text = value.as_str()?;
     let parsed = url::Url::parse(text).ok()?;
-    matches!(parsed.scheme(), "http" | "https").then(|| text.to_string())
+    // `https:/example.com/a` is one for a browser, which writes it in full.
+    let whole = text
+        .split_once("://")
+        .is_some_and(|(_, rest)| !rest.starts_with(['/', '\\']))
+        && !text.contains(char::is_control);
+    matches!(parsed.scheme(), "http" | "https").then(|| match whole {
+        true => text.to_string(),
+        false => parsed.to_string(),
+    })
 }
 
 /// Whether Discord takes the host of an address: names of letters, digits and
@@ -1957,7 +1965,8 @@ fn on_sale(status: &str) -> bool {
 /// Telegram's `<tg-time>`, and the normal price struck through.
 fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
     let offer = get(entry, "offer");
-    let status = js::trimmed_str(get(offer, "status"))?;
+    let short = |key: &str| js::trimmed_str(get(offer, key)).map(|text| js::prefix16(text, 60));
+    let status = short("status")?;
     let time = |key: &str| {
         let raw = js::trimmed_str(get(offer, key))?;
         let at = crate::text::parse_date_str(raw)?.timestamp();
@@ -1973,7 +1982,7 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
         let icon = if on_sale(status) { "🏷️" } else { "🎁" };
         (icon, time("until").map(|t| format!("until {t}")))
     };
-    let price = js::trimmed_str(get(offer, "price")).map(|p| {
+    let price = short("price").map(|p| {
         if telegram {
             format!("<s>{}</s>", escape_html(p))
         } else {
@@ -2531,7 +2540,7 @@ async fn telegram_post(
 /// else its site.
 fn digest_who(entry: &Value) -> String {
     if let Some(subject) = js::trimmed_str(get(entry, "subject")) {
-        return subject.to_string();
+        return js::prefix16(subject, 60).to_string();
     }
     let author = author_name(get(entry, "author"));
     if !author.is_empty() {
@@ -2587,8 +2596,10 @@ fn digest_line_discord(entry: &Value) -> String {
 fn digest_line_telegram(entry: &Value) -> String {
     let title = escape_html(&digest_title(entry));
     let who = escape_html(&digest_who(entry));
-    let item = match digest_link(entry) {
-        Some(link) => format!("<a href=\"{}\">{title}</a>", escape_html(&link)),
+    // (Each `&` takes five characters here.)
+    let link = digest_link(entry).map(|link| escape_html(&link));
+    let item = match link.filter(|link| len16(link) <= 2000) {
+        Some(link) => format!("<a href=\"{link}\">{title}</a>"),
         None => title,
     };
     if who.is_empty() {
@@ -3271,6 +3282,9 @@ mod tests {
             json!({ "title": "T", "link": format!("https://a.example/{}", "x".repeat(5000)) });
         assert_eq!(digest_line_discord(&long), "• T · a.example");
         assert_eq!(digest_line_telegram(&long), "• T · a.example");
+        let many = format!("https://a.example/?{}", "&".repeat(900));
+        let many = json!({ "title": "T", "link": many });
+        assert_eq!(digest_line_telegram(&many), "• T · a.example");
         // `[{title}]({link})` in a template keeps its link too.
         let mut entry = wiki.clone();
         entry[crate::template::FIELD] = json!({ "Discord": "[{title}]({link})" });
@@ -4130,6 +4144,20 @@ mod pacing_tests {
             "HTTPS://EXAMPLE.COM/a.png",
         ] {
             assert_eq!(takes(good, 512).as_deref(), Some(good));
+        }
+        // Slipped in a feed; a browser opens them.
+        for slip in [
+            "https:/example.com/a.png",
+            "https:example.com/a.png",
+            "https:///example.com/a.png",
+            "https:\\\\example.com/a.png",
+            "\0https://example.com/a.png",
+        ] {
+            assert_eq!(
+                takes(slip, 512).as_deref(),
+                Some("https://example.com/a.png"),
+                "{slip}"
+            );
         }
         for bad in [
             "http://intranet/a.png",

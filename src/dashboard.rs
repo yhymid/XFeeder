@@ -1966,6 +1966,69 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_channel_is_paused_and_goes_on() {
+        let dir = std::env::temp_dir().join(format!("xfeeder-dash-pause-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        let server = test_server(&dir, "");
+        let origin = [("origin", "http://127.0.0.1:3000")];
+        let hook = "https://discord.com/api/webhooks/1/x";
+        for (defaults, resumed) in [(json!({}), None), (json!({ "Enabled": false }), Some(true))] {
+            let config = json!({
+                "ChannelDefaults": defaults,
+                "channels": [
+                    { "RSS": ["https://a.example/feed"], "Webhook": hook, "Enabled": true },
+                    { "RSS": ["https://b.example/feed"], "Webhook": hook, "Label": "B" },
+                ],
+            });
+            std::fs::write(&path, config.to_string()).unwrap();
+            let keys = || -> Vec<_> {
+                let channels = config::load(&path).unwrap().channels;
+                channels.into_iter().map(|c| c.cache_key).collect()
+            };
+            let before = keys();
+            let pause = async |pause: &str| {
+                let rev = revision(&read_text(&path));
+                let form = format!("rev={rev}&group=channels&key=1&pause={pause}");
+                call(&server, Method::POST, "/channels/pause", &form, &origin).await
+            };
+            let (status, headers, _) = pause("1").await;
+            assert_eq!(status, StatusCode::SEE_OTHER);
+            let back = headers[header::LOCATION].to_str().unwrap();
+            assert!(back.starts_with("/channel?group=channels&key=1") && back.contains("ok="));
+            let saved = |at: usize| read_json(&path)["channels"][at].clone();
+            assert_eq!(saved(1)["Enabled"], json!(false));
+            assert_eq!(saved(0), config["channels"][0]);
+            let (_, _, page) = call(&server, Method::GET, "/channels", "", &[]).await;
+            assert_eq!(page.matches(">Paused<").count(), 1);
+            let (_, _, page) = call(
+                &server,
+                Method::GET,
+                "/channel?group=channels&key=1",
+                "",
+                &[],
+            )
+            .await;
+            assert!(page.contains(">Resume</button>") && page.contains("This channel is paused"));
+            assert_eq!(pause("0").await.0, StatusCode::SEE_OTHER);
+            assert_eq!(
+                saved(1).get("Enabled").cloned(),
+                resumed.map(|on: bool| json!(on))
+            );
+            assert_eq!(keys(), before);
+        }
+        let form = "rev=old&group=channels&key=1&pause=1";
+        let (_, headers, _) = call(&server, Method::POST, "/channels/pause", form, &origin).await;
+        assert!(
+            headers[header::LOCATION]
+                .to_str()
+                .unwrap()
+                .contains("error=")
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
     async fn opml_export_and_import_keep_the_history_key() {
         let dir = std::env::temp_dir().join(format!("xfeeder-opml-ui-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

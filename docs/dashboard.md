@@ -103,6 +103,8 @@ warning), the real check interval and the feeds.
   - a posts-per-day chart, the feeds table and recent posts;
   - **Check now**: the worker checks all feeds of the channel on its next tick (at most
     30 s);
+  - **Pause** / **Resume** (`Enabled` in the config): a paused channel is not checked, but by
+    Check now. Resumed, it posts what its feeds still list and it has not posted yet.
   - **Delivery history**: the entries the channel remembers as already posted, with
     titles. **Forget** removes one of them, so it **will be posted again** on the next
     check if the feed still contains it.

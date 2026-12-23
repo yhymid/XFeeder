@@ -24,6 +24,10 @@ section below as its description.
     (several lists of seclists.org), and the dashboard lists the page among the feeds with
     problems. Pages with their own parser, `HtmlLists` or `HtmlFallback` are never searched.
   `xfeeder preview` and the feed's page in the dashboard show which feed is read.
+- **A channel can be paused**: `"Enabled": false`, or **Pause** on its page in the dashboard. Nothing is
+  fetched or posted; "Check now" still checks it once. The history stays, so when it goes on it posts
+  what its feeds still list and it has not posted yet. Until now a channel had to be taken out of the
+  config for that. (A channel that had `"Enabled": false` all along, which nothing read, now stops.)
 - **The config is checked for slips** that load without an error and then do nothing, in the log at
   the start and after a change, by `--check-config` and on the dashboard's overview (there also in
   Polish):

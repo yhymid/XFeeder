@@ -172,6 +172,7 @@ impl<'de> Visitor<'de> for Names<'_> {
 /// What a channel (and `ChannelDefaults`) can have, as the configuration
 /// docs list it (a test compares the two).
 const CHANNEL: &[&str] = &[
+    "Enabled",
     "RSS",
     "Feeds",
     "URLs",

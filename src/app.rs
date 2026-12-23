@@ -404,7 +404,12 @@ impl App {
             .collect();
             crate::info!(
                 "App",
-                "Channel configured: {} feeds={} targets={} interval={}m burst={} cacheKey={}",
+                "Channel {}: {} feeds={} targets={} interval={}m burst={} cacheKey={}",
+                if channel.enabled {
+                    "configured"
+                } else {
+                    "paused"
+                },
                 channel.label(),
                 channel.feeds.len(),
                 if targets.is_empty() {
@@ -2350,7 +2355,8 @@ impl App {
             return Ok((0, 0));
         }
         let limit = config.max_concurrent_channels().clamp(1, 8);
-        let mut waiting = config.channels.iter();
+        let total = config.channels.iter().filter(|c| c.enabled).count();
+        let mut waiting = config.channels.iter().filter(|c| c.enabled);
         let mut running = tokio::task::JoinSet::new();
         let mut checked = 0;
         let mut stop = None;
@@ -2379,7 +2385,7 @@ impl App {
         }
         match stop {
             Some(error) if !matches!(error, Stop::Cancelled) => Err(error),
-            _ => Ok((checked, config.channels.len())),
+            _ => Ok((checked, total)),
         }
     }
 
@@ -2432,7 +2438,7 @@ fn hold_quiet(
 ) -> Vec<Quiet> {
     let mut entered = Vec::new();
     for channel in channels {
-        if active.contains(&channel.cache_key) {
+        if active.contains(&channel.cache_key) || !channel.enabled {
             continue;
         }
         let window = channel
@@ -2629,7 +2635,7 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
                     .iter()
                     .filter_map(|f| crate::steam_pics::appid(f))
                     .any(|id| woken.contains(&id));
-                if hit {
+                if hit && channel.enabled {
                     rewake.insert(channel.cache_key.clone());
                 }
             }
@@ -2669,6 +2675,7 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
         }
         let due = channels
             .iter()
+            .filter(|c| c.enabled)
             .filter(|c| {
                 schedules
                     .get(&c.cache_key)
@@ -2690,12 +2697,15 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
         let picked = (0..channels.len())
             .map(|step| (cursor + step) % channels.len())
             .find(|&index| {
-                let key = &channels[index].cache_key;
-                !active.contains(key)
-                    && schedules.get(key).is_none_or(|s| s.next_run_at <= now_ms())
+                let channel = &channels[index];
+                let schedule = schedules.get(&channel.cache_key);
+                !active.contains(&channel.cache_key)
+                    && schedule.is_none_or(|s| s.next_run_at <= now_ms())
+                    && (channel.enabled || schedule.is_some_and(|s| s.forced))
             });
         let Some(index) = picked else {
-            let keys = channels.iter().map(|c| c.cache_key.as_str());
+            let keys = channels.iter().filter(|c| c.enabled);
+            let keys = keys.map(|c| c.cache_key.as_str());
             idle = until_next_due(keys, &schedules, &active, now_ms(), delay);
             expert(
                 "queue.wait",
@@ -4003,15 +4013,18 @@ mod tests {
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             let (config, cache) = (dir.join("config.json"), dir.join("cache.json"));
+            // One of them is paused.
             let channels: Vec<_> = (0..7)
-                .map(|n| json!({ "Webhook": format!("{site}/api/webhooks/{n}/x"), "RSS": [format!("{site}/{n}")] }))
+                .map(|n| json!({ "Webhook": format!("{site}/api/webhooks/{n}/x"), "RSS": [format!("{site}/{n}")], "Enabled": n != 2 }))
                 .collect();
             let raw =
                 json!({ "Settings": { "MaxConcurrentChannels": setting }, "channels": channels });
             std::fs::write(&config, raw.to_string()).unwrap();
             let app = Arc::new(App::new(&config, &cache, false, false).unwrap());
-            assert_eq!(runtime.block_on(app.run_once()).unwrap(), (7, 7));
+            assert_eq!(runtime.block_on(app.run_once()).unwrap(), (6, 6));
             assert_eq!(most.load(Ordering::SeqCst), expected);
+            let checked = app.state.feeds_where(|_, _| true);
+            assert!(checked.len() == 6 && !checked.contains(&format!("{site}/2")));
             let _ = std::fs::remove_dir_all(&dir);
         }
     }

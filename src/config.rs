@@ -873,6 +873,9 @@ pub struct Channel {
     pub json_webhook: Option<String>,
     /// `QuietHours`: not checked automatically in this window.
     pub quiet: Option<crate::quiet::QuietHours>,
+    /// `Enabled: false`: paused, not checked until that is taken back (but by
+    /// "Check now"). Its history stays its own.
+    pub enabled: bool,
     pub raw: Value,
     /// Identity used for delivery state (3.0 fingerprint unless overridden).
     pub cache_key: String,
@@ -1217,9 +1220,10 @@ pub fn collect_channels(root: &Value) -> Vec<Channel> {
                 json_webhook: crate::hooks::json_webhook(&raw),
                 quiet: crate::quiet::QuietHours::from_channel(&raw),
                 source_key,
-                raw,
+                enabled: js::get(&raw, "Enabled") != &Value::Bool(false),
                 cache_key: String::new(),
                 legacy_cache_key: None,
+                raw,
             };
             match explicit_id(&channel.raw) {
                 Some(id) => channel.cache_key = id,
@@ -1465,6 +1469,38 @@ pub fn validate(raw: &Value, env: &Env) -> (Vec<String>, Vec<String>, Vec<Issue>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A paused channel is still one of the channels, with the same history.
+    #[test]
+    fn a_channel_can_be_paused() {
+        let channel = |more: Value, defaults: Value| {
+            let mut raw = json!({ "Webhook": "https://discord.com/api/webhooks/1/a", "RSS": ["https://a.example/feed"] });
+            raw.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            let root = json!({ "channels": [raw], "ChannelDefaults": defaults });
+            let channel = collect_channels(&root).remove(0);
+            (channel.enabled, channel.cache_key)
+        };
+        let (on, key) = channel(json!({}), json!({}));
+        assert!(on);
+        for (more, defaults, enabled) in [
+            (json!({ "Enabled": false }), json!({}), false),
+            (json!({ "Enabled": true }), json!({}), true),
+            (json!({}), json!({ "Enabled": false }), false),
+            (
+                json!({ "Enabled": true }),
+                json!({ "Enabled": false }),
+                true,
+            ),
+        ] {
+            assert_eq!(
+                channel(more.clone(), defaults),
+                (enabled, key.clone()),
+                "{more}"
+            );
+        }
+    }
 
     #[test]
     fn position_is_the_place_in_the_group() {

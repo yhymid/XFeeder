@@ -105,6 +105,9 @@ rzeczywistym odstępem sprawdzania i feedami.
   - wykres postów dziennie, tabela feedów i ostatnie posty;
   - **Sprawdź teraz**: worker sprawdza wszystkie feedy kanału w następnym cyklu
     (najpóźniej po 30 s);
+  - **Wstrzymaj** / **Wznów** (`Enabled` w configu): wstrzymany kanał nie jest sprawdzany, chyba
+    że przez Sprawdź teraz. Po wznowieniu wysyła to, co jego feedy jeszcze wymieniają, a czego nie
+    wysłał.
   - **Historia wysyłek**: wpisy, które kanał pamięta jako już wysłane, z tytułami.
     **Zapomnij** usuwa jeden z nich, więc wpis **zostanie wysłany ponownie** przy
     następnym sprawdzeniu, jeśli nadal jest w feedzie.

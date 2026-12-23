@@ -137,6 +137,21 @@ const EXACT: &[(&str, &str)] = &[
     ("Edit channel", "Edytuj kanał"),
     ("Edit", "Edytuj"),
     ("Duplicate", "Duplikuj"),
+    ("Pause", "Wstrzymaj"),
+    ("Resume", "Wznów"),
+    ("Paused", "Wstrzymany"),
+    (
+        "Channel paused: nothing is fetched or posted until you resume it.",
+        "Kanał wstrzymany: nic nie jest pobierane ani wysyłane, dopóki go nie wznowisz.",
+    ),
+    (
+        "Channel resumed: it is checked within a minute.",
+        "Kanał wznowiony: zostanie sprawdzony w ciągu minuty.",
+    ),
+    (
+        "This channel is paused: nothing is fetched or posted. When it goes on, it posts what its feeds still list and it has not posted yet.",
+        "Ten kanał jest wstrzymany: nic nie jest pobierane ani wysyłane. Po wznowieniu wyśle to, co jego feedy jeszcze wymieniają, a czego nie wysłał.",
+    ),
     ("Delete", "Usuń"),
     ("Delete channel", "Usuń kanał"),
     ("Cancel", "Anuluj"),

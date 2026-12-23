@@ -575,6 +575,7 @@ pub(super) async fn handle(server: &Server, req: &Req<'_>) -> Response {
         (true, "/channels/delete") => channel_delete(server, req),
         (true, "/config/remove-section") => remove_section(server, req),
         (true, "/channels/duplicate") => channel_duplicate(server, req),
+        (true, "/channels/pause") => channel_pause(server, req),
         (false, "/channels/opml") => channels_opml(server),
         (true, "/channels/import-opml") => channels_import_opml(server, req),
         (false, "/activity") => activity(server, req),
@@ -2697,10 +2698,18 @@ async fn channel_page(server: &Server, req: &Req<'_>) -> Response {
     let mut body = format!(
         "<p class=\"row\"><a class=\"button\" href=\"/channels/edit?{q}\">Edit</a>\
          <a class=\"button secondary\" href=\"/channel/history?{q}\">Delivery history</a>\
-         <form method=\"post\" action=\"/channel/check\" class=\"inline\">{}{}<button class=\"secondary\">Check now</button></form></p>\
+         <form method=\"post\" action=\"/channel/check\" class=\"inline\">{0}<button class=\"secondary\">Check now</button></form>\
+         <form method=\"post\" action=\"/channels/pause\" class=\"inline\">{0}{1}{2}<button class=\"secondary\">{3}</button></form></p>{4}\
          <div class=\"cards\">",
-        hidden("group", group),
-        hidden("key", key),
+        hidden("group", group) + &hidden("key", key),
+        hidden("rev", &revision(&read_text(&server.paths.config))),
+        hidden("pause", if channel.enabled { "1" } else { "0" }),
+        if channel.enabled { "Pause" } else { "Resume" },
+        if channel.enabled {
+            ""
+        } else {
+            "<p class=\"notice warn\">This channel is paused: nothing is fetched or posted. When it goes on, it posts what its feeds still list and it has not posted yet.</p>"
+        },
     );
     for (label, value, sub) in [
         (
@@ -3023,7 +3032,9 @@ async fn channels(server: &Server, req: &Req<'_>) -> Response {
                             > 0
                     })
                     .count();
-                let status = if failing == 0 {
+                let status = if !channel.enabled {
+                    "<span class=\"muted\">Paused</span>".to_string()
+                } else if failing == 0 {
                     "<span class=\"good\">OK</span>".to_string()
                 } else {
                     format!("<span class=\"bad\">{failing} failing</span>")
@@ -3989,6 +4000,48 @@ fn channel_delete(server: &Server, req: &Req) -> Response {
     }
     match server.store(&config, &text, true) {
         Ok(()) => redirect("/channels", "Channel deleted.", false),
+        Err(p) => redirect("/channels", &p.errors.join("; "), true),
+    }
+}
+
+/// `Enabled` of one channel: `pause` = "1" stops its checks, "0" goes on.
+fn channel_pause(server: &Server, req: &Req) -> Response {
+    let text = read_text(&server.paths.config);
+    let Ok(mut config) = serde_json::from_str::<Value>(&text) else {
+        return redirect("/channels", "config.json is not valid JSON.", true);
+    };
+    if stale(req, &revision(&text)) {
+        return redirect("/channels", STALE, true);
+    }
+    let (group, key) = (req.f("group"), req.f("key"));
+    let Some(raw) = find_channel(&config, group, key) else {
+        return redirect("/channels", "Channel not found.", true);
+    };
+    let mut channel = channel_data(&raw);
+    let pause = req.f("pause") == "1";
+    // On is what a channel without the key is, unless its defaults say no.
+    let paused_by_default = ["ChannelDefaults", "DefaultChannel"]
+        .iter()
+        .any(|name| config[name]["Enabled"] == json!(false));
+    if pause || paused_by_default {
+        channel.insert("Enabled".into(), json!(!pause));
+    } else {
+        channel.shift_remove("Enabled");
+    }
+    let channel = Value::Object(channel);
+    if let Err(message) = place(&mut config, Some((group, key)), group, key, channel) {
+        return redirect("/channels", &message, true);
+    }
+    match server.store(&config, &text, true) {
+        Ok(()) => redirect(
+            &format!("/channel?group={}&key={}", enc(group), enc(key)),
+            if pause {
+                "Channel paused: nothing is fetched or posted until you resume it."
+            } else {
+                "Channel resumed: it is checked within a minute."
+            },
+            false,
+        ),
         Err(p) => redirect("/channels", &p.errors.join("; "), true),
     }
 }

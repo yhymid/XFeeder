@@ -391,6 +391,7 @@ other settings (e.g. `Webhook`) must come from [`ChannelDefaults`](#3-channeldef
 | Setting        | Type                   | Default   | What it does |
 |----------------|------------------------|-----------|--------------|
 | `Label` | text | – | The name shown in logs and the dashboard, e.g. `"Changelog"`. Not part of the history key: it can be changed at any time. |
+| `Enabled`      | `true` / `false`       | `true`    | `false` pauses the channel: nothing is fetched or posted, "Check now" in the dashboard still checks it once. Its history stays, so when it goes on it posts what its feeds still list and it has not posted yet (`RequestSend` at a time), as after a pause of XFeeder itself. The dashboard's channel page has a **Pause** button. |
 | `RSS` / `Feeds` / `URLs` / `Sources` | a list of URLs (or one URL) | – | The channel's feeds. The four names mean the same; if you use several, the lists are joined and duplicates removed. |
 | `Webhook`      | text                   | –         | The Discord webhook entries go to. |
 | `Thread`       | text or number         | –         | ID of the thread or forum post the webhook writes to (the thread must be in the webhook's channel). |

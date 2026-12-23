@@ -2819,7 +2819,7 @@ pub(crate) fn starts_as_feed(source: &str) -> bool {
         &FEED,
         // A prolog may carry comments and a stylesheet (Steam store RSS,
         // World of Tanks).
-        r"(?is)^(?:<\?xml[^>]*>\s*|<!--.*?-->\s*|<\?xml-stylesheet[^>]*>\s*|<!DOCTYPE[^>]*>\s*)*<(?:rss|feed|rdf:RDF)(?-u:\b)",
+        r"(?is)^(?:<\?xml[^>]*>\s*|<!--.*?-->\s*|<\?xml-stylesheet[^>]*>\s*|<!DOCTYPE[^>]*>\s*)*<(?:[\w.-]+:)?(?:rss|feed|RDF)(?-u:\b)",
     )
     .is_match(source)
 }
@@ -4208,6 +4208,35 @@ mod tests {
         ] {
             assert!(crate::text::is_shown_format(shown), "{shown}");
         }
+    }
+
+    #[test]
+    fn gitlab_activity_has_its_text() {
+        // As https://gitlab.gnome.org/GNOME/gtk.atom on 23.12.2026.
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">
+<title>gtk activity</title>
+<entry>
+  <id>tag:gitlab.example,2026-12-23:3270176</id>
+  <link href="https://gitlab.example/GNOME/gtk/-/merge_requests/10890"/>
+  <title>Jane opened merge request !10890: alertdialog: add usage examples at GNOME / gtk</title>
+  <updated>2026-12-23T19:18:32Z</updated>
+  <media:thumbnail width="40" height="40" url="https://secure.gravatar.com/avatar/f6e2?s=80&amp;d=identicon"/>
+  <author><username>jane</username><name>Jane</name><email/></author>
+  <summary type="xhtml">
+<div xmlns="http://www.w3.org/1999/xhtml">
+<p data-sourcepos="1:1-1:3" dir="auto">Hi!</p>&#x000A;<p data-sourcepos="3:1-3:133" dir="auto">This MR adds examples to <code>GtkAlertDialog</code> &amp; more.</p>
+</div>
+  </summary>
+</entry></feed>"#;
+        let url = "https://gitlab.example/GNOME/gtk.atom";
+        let items = finish(url, parse_atom(url, &Body::new(xml.into())));
+        assert_eq!(
+            items[0]["contentText"],
+            "Hi!\nThis MR adds examples to GtkAlertDialog & more."
+        );
+        assert_eq!(items[0]["author"], "Jane");
+        assert_eq!(items[0]["isoDate"], "2026-12-23T19:18:32.000Z");
     }
 
     #[test]

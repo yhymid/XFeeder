@@ -1072,6 +1072,13 @@ section below as its description.
 
 ### Fixed
 
+- **Feeds whose texts are written as elements, not escaped, have their texts** (Atom's
+  `type="xhtml"`): every activity feed of GitLab (gitlab.com, gitlab.gnome.org, KDE, Debian), planets
+  and some blogs posted a title and nothing else. The same for a description whose author forgot to
+  escape it. And Atom with a prefix on every name (`<ns0:feed>`, as Python's ElementTree writes it) had
+  no entries at all. Checked by writing 447 saved feeds in 17 other ways that mean the same, with
+  prefixes, comments, other quotes, line ends, numeric entities, CDATA in pieces, fields in another
+  order, 8,272 texts as elements: their entries, identities and texts are the same as before.
 - A code block (`<pre>`) in a heading, a link or a cell of a table was lost: a placeholder and a
   number stood in its place. A heading that is only code is a code block now, elsewhere it is code
   inside the line, 200 characters at most.

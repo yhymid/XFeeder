@@ -118,12 +118,15 @@ fn looks_like_feed(body: &str) -> bool {
         .get(..200.min(start.len()))
         .unwrap_or(start)
         .to_ascii_lowercase();
+    // (`<ns0:feed xmlns:ns0=…>`: a prefix of any name.)
+    let root = lower.strip_prefix('<').and_then(|tag| {
+        let name = tag.split(|c: char| c.is_whitespace() || c == '>').next()?;
+        Some(name.rsplit(':').next().unwrap_or(name))
+    });
     start.starts_with('{')
         || start.starts_with('[')
         || lower.starts_with("<?xml")
-        || lower.starts_with("<rss")
-        || lower.starts_with("<feed")
-        || lower.starts_with("<rdf")
+        || root.is_some_and(|name| matches!(name, "rss" | "feed" | "rdf"))
 }
 
 struct Ctx<'a> {

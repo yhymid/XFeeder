@@ -1086,6 +1086,8 @@ section below as its description.
 - Every post of Slashdot had Twitter's icon as its picture: the first one in the text belongs to a
   share button. Pictures in a link to a share button, "Get it on Flathub" and the like, a site's
   favicon and avatars are not taken from a text any more.
+- Entries of an RSS 1.0 feed (Slashdot, Hatena, GIGAZINE, FreshPorts) have categories: its
+  `<dc:subject>`, for `Filters` and `{categories}`.
 - Posts of blog.google with two authors were by "[object Object],[object Object]". Several authors
   have a space between them ("Patrick Day, Allie Funk"), and of the seventeen names over a paper in
   Nature the first three are shown, "+14" for the others (`TidyPosts`; the entry and `Filters` keep

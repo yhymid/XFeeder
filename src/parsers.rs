@@ -804,6 +804,20 @@ fn category_list(value: &Value) -> Value {
     json!(out)
 }
 
+/// `<dc:subject>` once per subject (Slashdot, Hatena) or a list in one
+/// (GIGAZINE: "Hardware, Science,").
+fn subject_list(value: &Value) -> Value {
+    let mut out: Vec<String> = Vec::new();
+    for item in as_list(value) {
+        for subject in node_text(item).split(',').map(str::trim) {
+            if !subject.is_empty() && !out.iter().any(|known| known == subject) {
+                out.push(subject.to_string());
+            }
+        }
+    }
+    json!(out)
+}
+
 /// Whether a media element points at an image: by `type`/`medium`, or by
 /// the file extension when neither is given. Podcast enclosures are audio.
 fn is_image_media(node: &Value, url: &str) -> bool {
@@ -1582,7 +1596,11 @@ pub fn parse_xml(url: &str, body: &Body) -> Vec<Value> {
                 .or_else(|| first_video_still(&raw))
                 .or(media)
                 .map_or(Value::Null, Value::String);
-            let categories = category_list(get(e, "category"));
+            // RSS 1.0 has the Dublin Core's subjects.
+            let categories = match get(e, "category") {
+                Value::Null => subject_list(get(e, "dc:subject")),
+                categories => category_list(categories),
+            };
             let guid = or(&[path(e, &["guid", "VALUE"]), get(e, "guid"), &link]).clone();
             with_text(
                 entry(
@@ -4236,6 +4254,19 @@ mod tests {
         ] {
             assert!(crate::text::is_shown_format(shown), "{shown}");
         }
+    }
+
+    #[test]
+    fn rss_1_0_subjects_are_categories() {
+        let xml = r#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel rdf:about="https://a.example/"><title>A</title></channel>
+  <item rdf:about="https://a.example/1"><title>One</title><link>https://a.example/1</link><dc:subject>news</dc:subject><dc:subject>apple</dc:subject><dc:date>2026-12-23T22:00:00+09:00</dc:date></item>
+  <item rdf:about="https://a.example/2"><title>Two</title><link>https://a.example/2</link><dc:subject>Hardware, Science,</dc:subject></item>
+</rdf:RDF>"#;
+        let items = parse_xml("https://a.example/rdf", &Body::new(xml.into()));
+        assert_eq!(items[0]["categories"], json!(["news", "apple"]));
+        assert_eq!(items[0]["isoDate"], "2026-12-23T13:00:00.000Z");
+        assert_eq!(items[1]["categories"], json!(["Hardware", "Science"]));
     }
 
     #[test]

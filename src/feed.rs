@@ -1201,10 +1201,13 @@ impl Pipeline<'_> {
                 ..Default::default()
             });
         }
+        // The last failure is yet to come: the pause was counted from a
+        // clock that has been set back since.
+        let clock_was_ahead = health.last_failure_at > at + 5_000;
         let probe = health.consecutive_failures >= FAILURE_THRESHOLD;
         {
             let mut probes = self.circuit.probes.lock().expect("lock");
-            if health.next_retry_at > at || probes.contains(url) {
+            if (health.next_retry_at > at && !clock_was_ahead) || probes.contains(url) {
                 expert(
                     "feed.circuit.suppressed",
                     json!({ "url": url, "status": "Paused", "retryAt": health.next_retry_at }),
@@ -1218,7 +1221,7 @@ impl Pipeline<'_> {
                 probes.insert(url.to_string());
             }
         }
-        let allow_scrapling = health.scrapling_cooldown_until <= at;
+        let allow_scrapling = health.scrapling_cooldown_until <= at || clock_was_ahead;
         let mut discovered = None;
         let result = self
             .fetch_core(url, allow_scrapling, settled, &mut discovered, true)
@@ -2705,6 +2708,19 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(health_of(&state.feed_state(&url)).disabled_at, 0);
+        // Paused; and paused by a clock that was an hour ahead.
+        let now = now_ms();
+        for (failed, items) in [(now - 1_000, 0), (now + 3_600_000, 1)] {
+            let health = Health {
+                consecutive_failures: 5,
+                last_failure_at: failed,
+                next_retry_at: failed + 1_800_000,
+                ..Default::default()
+            };
+            Circuit::store(&state, &url, health).await.unwrap();
+            let outcome = plain.fetch(&url, None).await.unwrap();
+            assert_eq!(outcome.items.len(), items);
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 

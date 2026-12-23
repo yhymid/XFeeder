@@ -2414,6 +2414,29 @@ fn hold_quiet(
     entered
 }
 
+/// Notices that the machine's clock was set back. Planned checks are kept in
+/// its time, which goes on while the machine sleeps; one that was an hour
+/// ahead until the time service answered (a hardware clock in local time)
+/// would put every check off by that hour.
+struct Clock {
+    wall: u64,
+    at: Instant,
+}
+
+impl Clock {
+    fn new(wall: u64, at: Instant) -> Self {
+        Self { wall, at }
+    }
+
+    /// By how much (ms) it was set back since the last call. Small steps are
+    /// the time service's daily work.
+    fn set_back(&mut self, wall: u64, at: Instant) -> Option<u64> {
+        let last = std::mem::replace(self, Self { wall, at });
+        let expected = last.wall + at.duration_since(last.at).as_millis() as u64;
+        Some(expected.saturating_sub(wall)).filter(|by| *by >= 5_000)
+    }
+}
+
 /// How long the queue may sleep when no channel is due: until the earliest
 /// planned run of a channel that is not running, at most `delay`. A fixed
 /// `delay` made a channel due 2 s into the sleep wait ~28 s more (15 s on
@@ -2500,6 +2523,7 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
     // How long to wait when nothing is due: until the next channel is due,
     // at most `delay`.
     let mut idle = delay;
+    let mut clock = Clock::new(now_ms(), Instant::now());
     loop {
         if !first {
             // Something may have finished while the previous channel ran.
@@ -2524,6 +2548,20 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
         }
         if app.stopping() {
             break;
+        }
+        if let Some(by) = clock.set_back(now_ms(), Instant::now()) {
+            crate::info!(
+                "Scheduler",
+                "The clock was set back by {} s: planned checks move along",
+                by / 1000
+            );
+            for schedule in schedules.values_mut() {
+                schedule.next_run_at = schedule.next_run_at.saturating_sub(by);
+                schedule.last_run_at = schedule.last_run_at.saturating_sub(by);
+            }
+            for due in app.feed_due.lock().expect("lock").values_mut() {
+                *due = due.saturating_sub(by);
+            }
         }
         app.refresh(false);
         let config = app.config();
@@ -4587,6 +4625,24 @@ mod tests {
             reschedule(&mut short, 1, true);
         }
         assert!(short.next_run_at - now_ms() <= 8 * 60_000 + 1000);
+    }
+
+    #[test]
+    fn a_clock_that_is_set_back_is_noticed() {
+        let start = Instant::now();
+        let after = |seconds| start + Duration::from_secs(seconds);
+        let wall = 1_800_000_000_000;
+        let mut clock = Clock::new(wall, start);
+        assert_eq!(clock.set_back(wall + 30_000, after(30)), None);
+        // A second off, as the time service does.
+        assert_eq!(clock.set_back(wall + 59_000, after(60)), None);
+        let hour = 3_600_000;
+        let back = wall + 89_000 - hour;
+        assert_eq!(clock.set_back(back, after(90)), Some(hour));
+        assert_eq!(clock.set_back(back + 30_000, after(120)), None);
+        // Set forward, or the machine slept (its own clock stood still).
+        assert_eq!(clock.set_back(back + hour, after(121)), None);
+        assert_eq!(clock.set_back(back + hour + 30_000, after(151)), None);
     }
 
     #[test]

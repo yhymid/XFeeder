@@ -1199,12 +1199,15 @@ impl App {
                     .and_then(|d| chrono::DateTime::parse_from_rfc3339(d).ok())
                 {
                     let ms = date.timestamp_millis();
-                    if ms > now + 10 * 60_000 {
+                    let ahead = ms > now + 10 * 60_000;
+                    // A free game announced for next week has its first day.
+                    if ahead && entry.get("offer").is_none() {
                         anomaly(
                             "entry.future_date",
                             json!({ "id": sanitize_url(identity), "aheadMs": ms - now }),
                         );
-                    } else {
+                    }
+                    if !ahead {
                         dates.push(ms.min(now));
                     }
                 }
@@ -2515,6 +2518,10 @@ impl App {
                 }
                 let source = outcome.source.as_deref().unwrap_or(url);
                 if outcome.source.is_some() {
+                    expert(
+                        "channel.feed.source",
+                        json!({ "channel": label, "url": url, "source": source }),
+                    );
                     self.follow_feed(channel, &bucket_key, url, source, &outcome.items)
                         .await?;
                 }

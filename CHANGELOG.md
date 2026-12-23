@@ -901,7 +901,8 @@ section below as its description.
   five of a kind are now one line, with the megabytes downloaded and the feeds that cost most of
   them. "Lowering `TimeChecker` reduces this" is said only where the interval is what an entry waits
   for. An answer from a cache no longer counts as a server with a wrong clock (170 "anomalies" in two
-  hours, now 51).
+  hours, now 51), nor a free game announced for next week as an entry from the future. A page and the
+  feed it leads to are one row.
 - The queue sleeps until the next channel is due instead of a fixed 30 s, so a check no
   longer starts up to 30 s (on average ~15 s) after its time. In a dry run with two slow
   feeds, starts after the first pass were 7.0 / 14.0 / 7.0 s late before and 0.004 / 7.0 /

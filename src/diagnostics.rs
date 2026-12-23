@@ -540,6 +540,8 @@ struct ChannelAgg {
 struct Aggregates {
     events: BTreeMap<String, u64>,
     feeds: BTreeMap<String, FeedAgg>,
+    /// Feeds that pages of the config lead to → those pages.
+    pages: BTreeMap<String, String>,
     channels: BTreeMap<String, ChannelAgg>,
     hosts_ttfb: BTreeMap<String, Samples>,
     hosts_body: BTreeMap<String, Samples>,
@@ -573,7 +575,9 @@ fn text(payload: &Value, key: &str) -> String {
 
 impl Aggregates {
     fn feed(&mut self, payload: &Value) -> &mut FeedAgg {
-        self.feeds.entry(text(payload, "url")).or_default()
+        let url = text(payload, "url");
+        let page = self.pages.get(&url).cloned();
+        self.feeds.entry(page.unwrap_or(url)).or_default()
     }
     fn channel(&mut self, payload: &Value) -> &mut ChannelAgg {
         self.channels.entry(text(payload, "channel")).or_default()
@@ -609,6 +613,9 @@ impl Aggregates {
                 if let Some(v) = p.get("hasValidators").and_then(Value::as_bool) {
                     f.validators = Some(v);
                 }
+            }
+            "channel.feed.source" => {
+                self.pages.insert(text(p, "source"), text(p, "url"));
             }
             "feed.parsed" => {
                 if let Some(ms) = num(p, "parseMs") {
@@ -1223,6 +1230,30 @@ mod tests {
         assert!(md.contains("× 1: Request failed 403"));
         assert!(md.contains("answers 304 Not Modified"));
         assert_eq!(agg.channels["news"].stale_sent, 1);
+    }
+
+    #[test]
+    fn a_page_and_its_feed_are_one_row() {
+        let mut agg = Aggregates::default();
+        let (page, feed) = ("https://a.example/", "https://a.example/feed");
+        for (event, payload) in [
+            (
+                "feed.download.complete",
+                json!({ "url": page, "ok": true, "elapsedMs": 9 }),
+            ),
+            (
+                "channel.feed.source",
+                json!({ "url": page, "source": feed }),
+            ),
+            (
+                "feed.freshness",
+                json!({ "url": feed, "newestAgeMs": 60_000, "medianGapMs": 1 }),
+            ),
+        ] {
+            agg.observe(&rec(event, payload));
+        }
+        assert_eq!(agg.feeds.keys().collect::<Vec<_>>(), [page]);
+        assert_eq!(agg.feeds[page].newest_age_ms, Some(60_000.0));
     }
 
     #[test]

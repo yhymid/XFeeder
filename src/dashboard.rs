@@ -21,6 +21,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::config::{self, Env};
+use crate::config_check;
 use crate::diag::sanitize_text;
 use crate::js;
 use crate::telemetry::{self, COUNTERS, DURATIONS, read_activity};
@@ -82,7 +83,7 @@ pub fn revision(text: &str) -> String {
 }
 
 fn read_text(path: &Path) -> String {
-    std::fs::read_to_string(path).unwrap_or_default()
+    config_check::read_text(path).unwrap_or_default()
 }
 
 fn read_json(path: &Path) -> Value {

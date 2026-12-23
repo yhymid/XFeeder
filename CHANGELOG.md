@@ -918,6 +918,12 @@ section below as its description.
   of an empty feed is now remembered with its time. Entries from more than 36 hours before it, or
   more than five without a date at once, still count as seen: then the feed had only failed to
   list them. An empty JSON list is an empty feed now, too, not "No data from feed".
+- **A `config.json` that cannot be read says what to do**: "trailing comma at line 7 column 3: delete
+  the comma before the } or ]", also for comments, single and typographic quotes, a missing comma,
+  quote or bracket, a single backslash. A running worker said so every two seconds for as long as
+  the file was broken, now once, and it says when it has loaded a changed one. A file that begins
+  with a byte order mark (Windows' Notepad) is read; `.env` also takes `export NAME=value`, which was
+  skipped without a word.
 - **A log that cannot be written no longer ends the worker** (also in 3.0 and 3.1). With the log on
   a full disk (`>> xfeeder.log`, systemd's `StandardOutput=append:`), or when the program that read
   it was gone (`xfeeder | tee`, a closed terminal), the next log line aborted XFeeder: Rust's

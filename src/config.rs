@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value, json};
 use sha1::{Digest, Sha1};
 
+use crate::config_check;
 use crate::js::{self, Obj, truthy};
 
 pub type Env = HashMap<String, String>;
@@ -33,11 +34,15 @@ pub fn valid_env_key(key: &str) -> bool {
 
 pub fn parse_dotenv(content: &str) -> Env {
     let mut values = Env::new();
-    for raw in content.lines() {
+    for raw in config_check::without_mark(content).lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
+        // As in a file for `source`.
+        let line = line
+            .strip_prefix("export ")
+            .map_or(line, |rest| rest.trim_start());
         let Some((key, value)) = line.split_once('=') else {
             continue;
         };
@@ -699,10 +704,12 @@ impl Config {
 }
 
 pub fn load(config_path: &Path) -> Result<Config, String> {
-    let text = std::fs::read_to_string(config_path)
+    let text = config_check::read_text(config_path)
         .map_err(|e| format!("Cannot read {}: {e}", config_path.display()))?;
-    let raw: Value = serde_json::from_str(&text)
-        .map_err(|e| format!("Invalid JSON in {}: {e}", config_path.display()))?;
+    let raw: Value = serde_json::from_str(&text).map_err(|e| {
+        let problem = config_check::json_problem(&text, &e);
+        format!("Invalid JSON in {}: {problem}", config_path.display())
+    })?;
     from_value(&raw, &env_for(config_path))
 }
 
@@ -1358,7 +1365,7 @@ pub fn unsupported_sections(root: &Value, channels: &[Channel]) -> Vec<String> {
 
 /// What `--check-config` says about a config that loads.
 pub fn check(path: &Path, config: &Config) -> Vec<String> {
-    let raw = std::fs::read_to_string(path)
+    let raw = config_check::read_text(path)
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or(Value::Null);

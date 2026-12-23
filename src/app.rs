@@ -359,7 +359,8 @@ impl App {
             left_settled: AtomicBool::new(false),
         });
         let current = app.config();
-        app.apply(&current, false);
+        app.apply(&current);
+        app.introduce(&current);
         app.keep_feeds(&current);
         Ok(app)
     }
@@ -368,13 +369,13 @@ impl App {
         self.config.read().expect("lock").clone()
     }
 
-    fn apply(&self, config: &Config, quiet: bool) {
+    fn apply(&self, config: &Config) {
         apply_settings(config);
         crate::diag::set_expert(self.debug_expert || config.debug_expert());
         crate::diag::set_verbose(config.logs() || self.debug_expert);
-        if quiet {
-            return;
-        }
+    }
+
+    fn introduce(&self, config: &Config) {
         crate::info!("App", "Channels to process: {}", config.channels.len());
         for warning in config::unsupported_sections(&config.root, &config.channels)
             .into_iter()
@@ -411,16 +412,18 @@ impl App {
         }
     }
 
-    /// Reload config from disk when its resolved content changed.
-    pub fn refresh(&self, quiet: bool) -> bool {
+    /// Reload config from disk when its resolved content changed. Of a file
+    /// that cannot be used the log says so once, and the last one stays.
+    pub fn refresh(&self) -> bool {
         // Read before loading: a change in between is read again next time.
-        let sources = (
-            std::fs::read(&self.config_path).ok(),
-            std::fs::read(config::env_path(&self.config_path)).ok(),
-        );
-        let unchanged = sources.0.is_some()
-            && self.loaded_from.lock().expect("lock").as_ref() == Some(&sources);
-        if unchanged {
+        let read = || {
+            (
+                std::fs::read(&self.config_path).ok(),
+                std::fs::read(config::env_path(&self.config_path)).ok(),
+            )
+        };
+        let sources = read();
+        if self.loaded_from.lock().expect("lock").as_ref() == Some(&sources) {
             return false;
         }
         match config::load(&self.config_path) {
@@ -429,7 +432,13 @@ impl App {
                 if next.digest == self.config().digest {
                     return false;
                 }
-                self.apply(&next, quiet);
+                self.apply(&next);
+                crate::info!(
+                    "App",
+                    "Configuration reloaded: {} channels, {} feeds",
+                    next.channels.len(),
+                    next.channels.iter().map(|c| c.feeds.len()).sum::<usize>()
+                );
                 self.settled.lock().expect("lock").clear();
                 expert(
                     "config.loaded",
@@ -442,7 +451,14 @@ impl App {
                 true
             }
             Err(error) => {
-                crate::error!("App", "Configuration reload failed: {error}");
+                // Not when it was being written just now.
+                if read() == sources {
+                    *self.loaded_from.lock().expect("lock") = Some(sources);
+                }
+                crate::error!(
+                    "App",
+                    "Configuration reload failed, the last one stays in use: {error}"
+                );
                 false
             }
         }
@@ -2315,7 +2331,7 @@ impl App {
 
     /// Every channel once, as many at a time as `MaxConcurrentChannels` says.
     pub async fn run_once(self: &Arc<Self>) -> Result<(usize, usize), Stop> {
-        self.refresh(false);
+        self.refresh();
         self.settle_left_posts().await?;
         let config = self.config();
         if config.channels.is_empty() {
@@ -2593,7 +2609,7 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
                 *due = due.saturating_sub(by);
             }
         }
-        app.refresh(false);
+        app.refresh();
         let config = app.config();
         let channels = &config.channels;
         apply_requests(&app, channels, &mut schedules, &active).await;
@@ -3447,20 +3463,20 @@ mod tests {
         write(&["https://a.example/feed"], false);
         std::fs::write(&env, "HOOK=https://discord.com/api/webhooks/1/a\n").unwrap();
         let app = App::new(&config, &cache, false, false).unwrap();
-        assert!(!app.refresh(true), "same files, same config");
-        assert!(!app.refresh(true));
+        assert!(!app.refresh(), "same files, same config");
+        assert!(!app.refresh());
         write(&["https://a.example/feed", "https://b.example/feed"], false);
-        assert!(app.refresh(true), "a feed added");
+        assert!(app.refresh(), "a feed added");
         assert_eq!(app.config().channels[0].feeds.len(), 2);
-        assert!(!app.refresh(true));
+        assert!(!app.refresh());
         // Only the layout changed: read again, nothing to apply.
         write(&["https://a.example/feed", "https://b.example/feed"], true);
-        assert!(!app.refresh(true));
+        assert!(!app.refresh());
         std::fs::write(&env, "HOOK=https://discord.com/api/webhooks/1/b\n").unwrap();
-        assert!(app.refresh(true), ".env changed the webhook");
-        assert!(!app.refresh(true));
+        assert!(app.refresh(), ".env changed the webhook");
+        assert!(!app.refresh());
         std::fs::remove_file(&env).unwrap();
-        assert!(app.refresh(true), ".env removed");
+        assert!(app.refresh(), ".env removed");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -4157,7 +4173,7 @@ mod tests {
             let mut changed = raw.clone();
             changed["channels"][0]["RequestSend"] = json!(3);
             std::fs::write(&config, changed.to_string()).unwrap();
-            assert!(app.refresh(true));
+            assert!(app.refresh());
             assert_eq!(app.settled.lock().unwrap().len(), 0);
             drop(app);
             let _ = std::fs::remove_dir_all(&dir);
@@ -4319,7 +4335,7 @@ mod tests {
         );
         write(&one);
         let app = App::new(&config, &dir.join("cache.json"), false, false).unwrap();
-        app.refresh(true);
+        app.refresh();
         let before = app.config().channels[0].clone();
         let other = app.config().channels[1].clone();
         let checking = app.begin(&before).await.unwrap().unwrap();
@@ -4334,7 +4350,7 @@ mod tests {
             .unwrap();
 
         write(&two);
-        assert!(app.refresh(true));
+        assert!(app.refresh());
         let after = app.config().channels[0].clone();
         assert_ne!(after.cache_key, before.cache_key);
         // The channel that did not change is checked meanwhile.
@@ -4356,7 +4372,7 @@ mod tests {
 
         // The edit undone: the history goes back.
         write(&one);
-        assert!(app.refresh(true));
+        assert!(app.refresh());
         assert!(app.begin(&before).await.unwrap().is_some());
         assert_eq!(app.bucket_key(&before), before.cache_key);
         assert_eq!(ids(&app, &before.cache_key), Some(json!(["2"])));

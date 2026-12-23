@@ -16,8 +16,8 @@ use axum::response::Response;
 use serde_json::{Map, Value, json};
 
 use super::{
-    Server, VERSION, network_runtime, public_metrics, read_activity, read_json, read_text,
-    replace_secret, reserved_secret, revision, runtime_channels, secret_status,
+    Server, VERSION, config_check, network_runtime, public_metrics, read_activity, read_json,
+    read_text, replace_secret, reserved_secret, revision, runtime_channels, secret_status,
     structured_activity, validation, worker_ready, write_private,
 };
 use crate::config;
@@ -3403,7 +3403,12 @@ impl ChannelForm {
             text => match serde_json::from_str::<Value>(text) {
                 Ok(Value::Object(map)) => map,
                 Ok(_) => return Err("“Other settings” must be a JSON object { … }.".into()),
-                Err(e) => return Err(format!("“Other settings” is not valid JSON: {e}")),
+                Err(e) => {
+                    return Err(format!(
+                        "“Other settings” is not valid JSON: {}",
+                        config_check::json_problem(text, &e)
+                    ));
+                }
             },
         };
         let original = original.map(channel_data).unwrap_or_default();
@@ -5315,7 +5320,7 @@ fn advanced_save(server: &Server, req: &Req) -> Response {
                 Some(&posted),
                 Some(format!(
                     "<p class=\"notice error\">Invalid JSON: {}</p>",
-                    esc(&e.to_string())
+                    esc(&config_check::json_problem(&posted, &e))
                 )),
             );
         }

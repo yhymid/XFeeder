@@ -337,8 +337,8 @@ Wartość, która w całości ma postać `"${NAZWA}"`, jest zastępowana zmienn�
 
 Zasady:
 - Nazwa zmiennej: litery, cyfry i `_`, nie może zaczynać się od cyfry.
-- W `.env` jedna zmienna na linię: `NAZWA=wartość`. Cudzysłowy wokół wartości są zdejmowane,
-  linie zaczynające się od `#` są pomijane.
+- W `.env` jedna zmienna na linię: `NAZWA=wartość` (albo `export NAZWA=wartość`). Cudzysłowy
+  wokół wartości są zdejmowane, linie zaczynające się od `#` są pomijane.
 - Webhooki i tokeny trzymaj w `.env`, nie w `config.json`. Pliku `.env` nie wrzucaj do gita.
 
 ## 2. Kanały
@@ -1056,6 +1056,7 @@ Przed uruchomieniem:
 | `missing feed sources or Discord source` | Kanał nie ma `RSS`/`Feeds`/… ani `Discord`. |
 | `Telegram is enabled but BotToken or ChatID is missing` | Uzupełnij oba pola albo ustaw `Telegram.Enabled: false`. |
 | `cache key collision` | Dwa kanały w grupie-liście są identyczne. Nadaj jednemu `ID` albo użyj grupy z nazwami. |
+| `Invalid JSON in …` | Nie da się odczytać `config.json`; komunikat mówi, gdzie i co zrobić. Działający worker zostaje przy ostatnim dobrym configu i mówi o tym raz. |
 | `Unsupported configuration section` | Nieznana sekcja (np. literówka w nazwie albo stary `Matrix`). Nic z niej nie zostanie wykonane. |
 | Nowy kanał nic nie wysłał | Tak ma być: pierwsze sprawdzenie tylko zapamiętuje wpisy. Ustaw `FirstRunSend`, jeśli chcesz od razu kilka ostatnich. |
 | Feed zwraca 403 | Strona blokuje boty: dodaj ją do `Scrapling.PerUrlConfig` z `"fallback": true`. |

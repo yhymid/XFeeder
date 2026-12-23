@@ -337,8 +337,8 @@ A value that is entirely `"${NAME}"` is replaced with the variable `NAME`:
 
 Rules:
 - Variable names: letters, digits and `_`, not starting with a digit.
-- In `.env`, one variable per line: `NAME=value`. Quotes around the value are removed,
-  lines starting with `#` are skipped.
+- In `.env`, one variable per line: `NAME=value` (or `export NAME=value`). Quotes around the
+  value are removed, lines starting with `#` are skipped.
 - Keep webhooks and tokens in `.env`, not in `config.json`. Do not commit `.env` to git.
 
 ## 2. Channels
@@ -1055,6 +1055,7 @@ Before starting:
 | `missing feed sources or Discord source` | The channel has no `RSS`/`Feeds`/… and no `Discord`. |
 | `Telegram is enabled but BotToken or ChatID is missing` | Fill in both fields or set `Telegram.Enabled: false`. |
 | `cache key collision` | Two channels in a list group are identical. Give one of them an `ID`, or use a named group. |
+| `Invalid JSON in …` | `config.json` cannot be read; the message says where and what to do. A running worker keeps the last config that could be read and says it once. |
 | `Unsupported configuration section` | An unknown section (e.g. a typo in the name or the old `Matrix`). Nothing in it is executed. |
 | A new channel sent nothing | That is intended: the first check only remembers entries. Set `FirstRunSend` if you want the last few right away. |
 | A feed returns 403 | The site blocks bots: add it to `Scrapling.PerUrlConfig` with `"fallback": true`. |

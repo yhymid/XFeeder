@@ -11,6 +11,7 @@ mod blizzard;
 mod bluesky;
 mod clearance;
 mod config;
+mod config_check;
 mod dashboard;
 mod dates;
 mod deliver;
@@ -445,7 +446,7 @@ async fn run_worker(options: Options) -> ExitCode {
                 if app.stopping() {
                     break;
                 }
-                app.refresh(true);
+                app.refresh();
                 let config = app.config();
                 let minutes = state::feeds_save_minutes(&config.root);
                 if let Err(error) = app.state.save_feeds_if_due(minutes).await {

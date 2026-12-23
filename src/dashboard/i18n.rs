@@ -1232,10 +1232,13 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             },
         ),
         rule(r"^“Other settings” is not valid JSON: (.*)$", |c| {
-            format!("„Inne ustawienia” to niepoprawny JSON: {}", &c[1])
+            format!(
+                "„Inne ustawienia” to niepoprawny JSON: {}",
+                json_problem(&c[1])
+            )
         }),
         rule(r"^Invalid JSON: (.*)$", |c| {
-            format!("Niepoprawny JSON: {}", &c[1])
+            format!("Niepoprawny JSON: {}", json_problem(&c[1]))
         }),
         rule(r"^(\d+) ok / (\d+) failed$", |c| {
             format!("{} ok / {} nieudanych", &c[1], &c[2])
@@ -1534,6 +1537,40 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
     ]
 });
 
+/// `config_check::json_problem` in Polish; what serde_json says beside it
+/// only where there is no advice.
+fn json_problem(text: &str) -> String {
+    static PLACE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^(.*) at line (\d+) column (\d+)(?:: (.*))?$").unwrap());
+    let Some(c) = PLACE.captures(text) else {
+        return text.to_string();
+    };
+    let advice = match c.get(4).map_or("", |hint| hint.as_str()) {
+        "the file is empty" => "plik jest pusty",
+        "a text does not end: a \" is missing" => "tekst się nie kończy: brakuje \"",
+        "the file ends too early: a } or ] is missing" => {
+            "plik kończy się za wcześnie: brakuje } albo ]"
+        }
+        "delete the comma before the } or ]" => "usuń przecinek przed } albo ]",
+        "something stands after the last }, or there is one } too many before it" => {
+            "coś stoi za ostatnim } albo jest o jeden } za dużo"
+        }
+        "write a backslash twice (\\\\)" => "ukośnik \\ napisz dwa razy (\\\\)",
+        "write plain quotes (\"), not typographic ones" => {
+            "napisz zwykłe cudzysłowy (\"), nie drukarskie"
+        }
+        "write double quotes (\")" => "napisz podwójne cudzysłowy (\")",
+        "JSON has no comments, delete it" => "w JSON-ie nie ma komentarzy, usuń go",
+        "a comma is missing before this, often at the end of the line above" => {
+            "brakuje przed tym przecinka, często na końcu linii wyżej"
+        }
+        "a colon is missing after the name" => "brakuje dwukropka po nazwie",
+        "write the name in double quotes (\")" => "napisz nazwę w podwójnych cudzysłowach (\")",
+        _ => &c[1],
+    };
+    format!("linia {}, kolumna {}: {advice}", &c[2], &c[3])
+}
+
 fn lookup(text: &str) -> Option<&'static str> {
     TABLE.get(text).copied()
 }
@@ -1626,6 +1663,66 @@ pub(super) fn to_polish(html: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The advice for broken JSON has its Polish text.
+    #[test]
+    fn broken_json_is_explained_in_polish() {
+        for (text, expected) in [
+            (
+                "{ \"a\": [1,] }",
+                "linia 1, kolumna 11: usuń przecinek przed } albo ]",
+            ),
+            (
+                "{ \"a\": \"C:\\Pic\" }",
+                "linia 1, kolumna 12: ukośnik \\ napisz dwa razy (\\\\)",
+            ),
+            (
+                "{ „a”: 1 }",
+                "linia 1, kolumna 3: napisz zwykłe cudzysłowy (\"), nie drukarskie",
+            ),
+            (
+                "{ 'a': 1 }",
+                "linia 1, kolumna 3: napisz podwójne cudzysłowy (\")",
+            ),
+            (
+                "{ // a\n}",
+                "linia 1, kolumna 3: w JSON-ie nie ma komentarzy, usuń go",
+            ),
+            (
+                "{ a: 1 }",
+                "linia 1, kolumna 3: napisz nazwę w podwójnych cudzysłowach (\")",
+            ),
+            (
+                "{ \"a\": 1 \"b\": 2 }",
+                "linia 1, kolumna 10: brakuje przed tym przecinka, często na końcu linii wyżej",
+            ),
+            (
+                "{ \"a\" 1 }",
+                "linia 1, kolumna 7: brakuje dwukropka po nazwie",
+            ),
+            (
+                "{ \"a\": 1",
+                "linia 1, kolumna 8: plik kończy się za wcześnie: brakuje } albo ]",
+            ),
+            (
+                "{ \"a\": \"b",
+                "linia 1, kolumna 9: tekst się nie kończy: brakuje \"",
+            ),
+            (
+                "{} }",
+                "linia 1, kolumna 4: coś stoi za ostatnim } albo jest o jeden } za dużo",
+            ),
+            ("", "linia 1, kolumna 0: plik jest pusty"),
+            ("{ \"a\": x }", "linia 1, kolumna 8: expected value"),
+        ] {
+            let error = serde_json::from_str::<serde_json::Value>(text).unwrap_err();
+            let problem = crate::config_check::json_problem(text, &error);
+            assert_eq!(
+                translate_text(&format!("Invalid JSON: {problem}")).unwrap(),
+                format!("Niepoprawny JSON: {expected}"),
+            );
+        }
+    }
 
     #[test]
     fn notices_are_translated() {

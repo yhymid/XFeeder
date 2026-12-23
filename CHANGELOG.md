@@ -1078,7 +1078,11 @@ section below as its description.
   escape it. And Atom with a prefix on every name (`<ns0:feed>`, as Python's ElementTree writes it) had
   no entries at all. Checked by writing 447 saved feeds in 17 other ways that mean the same, with
   prefixes, comments, other quotes, line ends, numeric entities, CDATA in pieces, fields in another
-  order, 8,272 texts as elements: their entries, identities and texts are the same as before.
+  order, 8,272 texts as elements: their entries and texts are the same as before, and so are the
+  identities, but for relative addresses with spaces around them.
+- Blogs on wordpress.com showed their author's avatar with every post, though the feed lists the
+  post's own picture after it. An avatar is taken only when there is no picture, in the feed's
+  fields or in the text.
 - A code block (`<pre>`) in a heading, a link or a cell of a table was lost: a placeholder and a
   number stood in its place. A heading that is only code is a code block now, elsewhere it is code
   inside the line, 200 characters at most.

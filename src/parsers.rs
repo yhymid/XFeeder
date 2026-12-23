@@ -825,7 +825,9 @@ fn is_image_media(node: &Value, url: &str) -> bool {
 }
 
 /// The item's image: enclosure, `media:content`, `media:thumbnail` (also in
-/// `media:group`), `itunes:image`, in that order. Only real images count.
+/// `media:group`), `itunes:image`, in that order. Only real images count,
+/// and an avatar only when there is nothing else: a blog on wordpress.com
+/// has its author's first.
 fn item_image(e: &Value) -> Option<String> {
     let group = get(e, "media:group");
     let candidates = [
@@ -836,13 +838,22 @@ fn item_image(e: &Value) -> Option<String> {
         (get(group, "media:thumbnail"), "url"),
         (get(e, "itunes:image"), "href"),
     ];
-    candidates.into_iter().find_map(|(value, attr)| {
-        as_list(value).into_iter().find_map(|node| {
+    let mut images = candidates.into_iter().flat_map(|(value, attr)| {
+        as_list(value).into_iter().filter_map(move |node| {
             let url = js::to_string_or_empty(path(node, &["ATTR", attr]));
             let url = url.trim();
             (!url.is_empty() && is_image_media(node, url)).then(|| url.to_string())
         })
-    })
+    });
+    let first = images.next()?;
+    if is_picture(&first) {
+        return Some(first);
+    }
+    images.find(is_picture).or(Some(first))
+}
+
+fn is_picture(url: &String) -> bool {
+    !crate::text::is_avatar(&json!(url))
 }
 
 // ---------------------------------------------------------------- Finish --
@@ -1549,10 +1560,14 @@ pub fn parse_xml(url: &str, body: &Body) -> Vec<Value> {
                     .filter(|u| u.starts_with("http"))
                     .map(str::to_string)
             };
-            let image = item_image(e)
+            let media = item_image(e);
+            let image = media
+                .clone()
+                .filter(is_picture)
                 .or_else(plain_image)
                 .or_else(|| first_image_in_html(&raw))
                 .or_else(|| first_video_still(&raw))
+                .or(media)
                 .map_or(Value::Null, Value::String);
             let categories = category_list(get(e, "category"));
             let guid = or(&[path(e, &["guid", "VALUE"]), get(e, "guid"), &link]).clone();
@@ -4208,6 +4223,26 @@ mod tests {
         ] {
             assert!(crate::text::is_shown_format(shown), "{shown}");
         }
+    }
+
+    #[test]
+    fn a_picture_comes_before_the_authors() {
+        let xml = r#"<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel><title>Blog</title>
+  <item><title>One</title><link>https://blog.example/1</link>
+    <media:content url="https://0.gravatar.com/avatar/3a42?s=96&amp;d=identicon" medium="image"/>
+    <media:content url="https://blog.example/1.png" medium="image"/></item>
+  <item><title>Two</title><link>https://blog.example/2</link>
+    <description>&lt;img src="https://blog.example/2.png"&gt; Text</description>
+    <media:content url="https://0.gravatar.com/avatar/3a42" medium="image"/></item>
+  <item><title>Three</title><link>https://blog.example/3</link>
+    <media:content url="https://0.gravatar.com/avatar/3a42" medium="image"/></item>
+</channel></rss>"#;
+        let url = "https://blog.example/feed/";
+        let items = finish(url, parse_xml(url, &Body::new(xml.into())));
+        assert_eq!(items[0]["enclosure"], "https://blog.example/1.png");
+        assert_eq!(items[1]["enclosure"], "https://blog.example/2.png");
+        let last = items[2]["enclosure"].as_str().unwrap();
+        assert!(last.contains("gravatar.com"), "{last}");
     }
 
     #[test]

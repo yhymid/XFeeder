@@ -167,18 +167,25 @@ pub fn leftover_bbcode(html: String) -> String {
 }
 
 /// Lists that a forum left in brackets in its HTML (`[LIST][*]One[*]Two`,
-/// often without an end: Slickdeals), as HTML lists.
+/// `[list=1]` with numbers, often without an end: Slickdeals), as HTML lists.
 pub fn bracket_lists(html: &str) -> std::borrow::Cow<'_, str> {
     static LIST: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)\[(/?)list\](?:\s|<br\s*/?>)*|(?:\s|<br\s*/?>)*\[\*\]").unwrap()
+        Regex::new(r"(?i)\[(/?)list(=[^\]\s]{1,8})?\](?:\s|<br\s*/?>)*|(?:\s|<br\s*/?>)*\[\*\]")
+            .unwrap()
     });
-    static START: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)\[list\](?:\s|<br\s*/?>)*\[\*\]").unwrap());
+    static START: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\[list(?:=[^\]\s]{1,8})?\](?:\s|<br\s*/?>)*\[\*\]").unwrap()
+    });
     if !html.contains("[*]") || !START.is_match(html) {
         return html.into();
     }
+    let mut numbered = Vec::new();
     LIST.replace_all(html, |c: &Captures| match c.get(1).map(|m| m.as_str()) {
-        Some("") => "<ul>",
+        Some("") => {
+            numbered.push(c.get(2).is_some());
+            if c.get(2).is_some() { "<ol>" } else { "<ul>" }
+        }
+        Some(_) if numbered.pop() == Some(true) => "</ol>",
         Some(_) => "</ul>",
         None => "<li>",
     })
@@ -385,6 +392,13 @@ mod tests {
                 "<b>Available:</b><br /> [LIST] [*]<a href=\"https://a.example/1\">One</a><br />[*]Two[/LIST]After"
             ),
             "**Available:**\n• [One](https://a.example/1)\n• Two\nAfter"
+        );
+        assert_eq!(
+            rich(
+                "Follow the steps below:[list=1][*]Add it to cart[*]Clip the coupon:[list][*]once[/list]\
+                 [*]Pay[/list]Done"
+            ),
+            "Follow the steps below:\n1\\. Add it to cart\n2\\. Clip the coupon:\n\u{2003}◦ once\n3\\. Pay\nDone"
         );
         for plain in ["[*] a star", "[list] of things", "the [LIST] and [*] marks"] {
             assert_eq!(bracket_lists(plain), plain);

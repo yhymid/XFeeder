@@ -11,7 +11,8 @@
 //! The entries a feed listed last are saved. One at an address that was not
 //! among them is the same as one that is gone from the feed when both have
 //! the same title and date, or addresses that differ only in what sites
-//! change (`plain`) and the same title or date. It is marked with
+//! change (`plain`) and the same title or date, or guid, title and date all
+//! the same. It is marked with
 //! `formerIdentity`, and every history that knows the old identity takes in
 //! the new one instead of the post going out (`app::adopt_former_identities`).
 //!
@@ -29,7 +30,7 @@ use url::Url;
 /// have seen none of the last ones.
 const FORMER_MAX: usize = 4;
 
-/// Lists shorter than this are not compared.
+/// In lists shorter than this only the guid tells an entry.
 const LIST_MIN: usize = 3;
 
 /// `Settings.MovedEntries` (on unless `false`).
@@ -199,13 +200,11 @@ pub fn mark(source: &str, before: &[Value], items: &mut [Value]) -> usize {
     let has: HashSet<String> = items.iter().map(link).collect();
     let new = |entry: &Value| !field(entry, "link").is_empty() && !had.contains(&link(entry));
     let gone = |entry: &Value| !field(entry, "link").is_empty() && !has.contains(&link(entry));
-    // In a list of one or two, nothing says that a title is the entry's own.
-    if before.len().min(items.len()) < LIST_MIN
-        || !items.iter().any(new)
-        || !before.iter().any(gone)
-    {
+    if !items.iter().any(new) || !before.iter().any(gone) {
         return 0;
     }
+    // In a list of one or two, nothing says that a title is the entry's own.
+    let short = before.len().min(items.len()) < LIST_MIN;
     let title = |entry: &Value| crate::js::collapse_ws(field(entry, "title"));
     let date = |entry: &Value| field(entry, "isoDate").to_string();
     let same = |a: String, b: String| !a.is_empty() && a == b;
@@ -214,13 +213,25 @@ pub fn mark(source: &str, before: &[Value], items: &mut [Value]) -> usize {
         (!title.is_empty() && !date.is_empty()).then_some((title, date))
     };
     let address = |entry: &Value| plain(field(entry, "link"));
+    let named = |entry: &Value| {
+        let guid = field(entry, "guid").to_string();
+        dated(entry)
+            .filter(|_| !guid.is_empty())
+            .map(|dated| (guid, dated))
+    };
+    let (named_then, named_now) = (by_key(before, named), by_key(items, named));
     let (dated_then, dated_now) = (by_key(before, dated), by_key(items, dated));
     let (plain_then, plain_now) = (by_key(before, address), by_key(items, address));
     let mut taken = HashSet::new();
     let mut pairs = Vec::new();
     for (index, item) in items.iter().enumerate().filter(|(_, item)| new(item)) {
+        let by_guid = || {
+            named(item)
+                .filter(|key| named_now.get(key) == Some(&Some(index)))
+                .and_then(|key| *named_then.get(&key)?)
+        };
         let by_address = address(item)
-            .filter(|key| plain_now.get(key) == Some(&Some(index)))
+            .filter(|key| !short && plain_now.get(key) == Some(&Some(index)))
             .and_then(|key| *plain_then.get(&key)?)
             .filter(|&old| {
                 let old = &before[old];
@@ -228,13 +239,14 @@ pub fn mark(source: &str, before: &[Value], items: &mut [Value]) -> usize {
             });
         let by_date = || {
             dated(item)
-                .filter(|key| dated_now.get(key) == Some(&Some(index)))
+                .filter(|key| !short && dated_now.get(key) == Some(&Some(index)))
                 .and_then(|key| *dated_then.get(&key)?)
                 .filter(|&old| same_text(item, &before[old]))
         };
         if let Some(old) = by_address
             .filter(|&old| gone(&before[old]))
             .or_else(|| by_date().filter(|&old| gone(&before[old])))
+            .or_else(|| by_guid().filter(|&old| gone(&before[old])))
             && taken.insert(old)
         {
             pairs.push((index, old));
@@ -354,6 +366,39 @@ mod tests {
         assert_eq!(mark(FEED, &before, &mut items), 1);
         assert_eq!(former(&items)[2], ["https://site.example/post-5"]);
         assert_eq!(former(&items).concat().len(), 1);
+    }
+
+    #[test]
+    fn a_guid_tells_an_entry_in_a_short_list() {
+        let post = |link: &str, guid: &str, title: &str, day: u32| {
+            let mut post = entry(link, title, day, "Text");
+            post["guid"] = json!(guid);
+            post
+        };
+        let (site, guid) = ("https://site.example", "https://site.example/?p=1");
+        let before = [post(FEED, guid, "One", 1)];
+        let mut items = [post(&format!("{site}/one"), guid, "One", 1)];
+        assert_eq!(mark(FEED, &before, &mut items), 1);
+        assert_eq!(former(&items), [[FEED]]);
+        // In a longer one as well, where slug and text changed, too.
+        let mut before = posts(site, 1..6);
+        before[2]["guid"] = json!("tag:3");
+        let mut items = before.clone();
+        items[2]["link"] = json!("https://site.example/another-slug");
+        items[2]["contentSnippet"] = json!("Written anew.");
+        assert_eq!(mark(FEED, &before, &mut items), 1);
+        assert_eq!(former(&items)[2], ["https://site.example/post-3"]);
+        // One guid for everything says nothing, and neither does a title.
+        let before = [post(FEED, guid, "One", 1)];
+        for other in [
+            post(&format!("{site}/2"), guid, "One", 2),
+            post(&format!("{site}/2"), guid, "Two", 1),
+            post(&format!("{site}/2"), "https://site.example/?p=2", "One", 1),
+        ] {
+            assert_eq!(mark(FEED, &before, &mut [other]), 0);
+        }
+        let two = |a: &str, b: &str| [a, b].map(|n| post(&format!("{site}/{n}"), guid, "One", 1));
+        assert_eq!(mark(FEED, &two("a", "b"), &mut two("c", "d")), 0);
     }
 
     #[test]

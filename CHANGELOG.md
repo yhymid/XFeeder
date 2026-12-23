@@ -840,6 +840,12 @@ section below as its description.
   - with `MaxConcurrentChannels` above 1, a channel edited while it was posting started under
     its new key at once, and both posted the rest (6 of 20 entries twice in the test). The new
     one waits for the old one's check to end.
+- **A damaged `cache.feeds.json` no longer stops the worker** (also in 3.0 and 3.1). The file
+  holds only what saves downloads and is documented as safe to delete, but one that could not be
+  read ended every start, and so did deleting it while the copy (`….corrupt-<sha256>`) was still
+  there. It is still copied, and the worker starts without it. A failed write of it (a disk with
+  room for `cache.json` but not for this file) is logged and tried again instead of ending the
+  worker, which systemd then started again every few seconds.
 - **A site's address in `RSS` could post entries twice** (also in 3.0 and 3.1). XFeeder follows
   such a page to the feed it names and keeps that feed's history; when the page itself then
   failed (a timeout, a 503), the saved entries were compared with the history of the page's own

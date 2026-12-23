@@ -42,6 +42,8 @@ usługi (`chmod 600`). Wszystko inne XFeeder tworzy tam sam:
 
 Gdy `cache.json` nie da się odczytać, worker kopiuje go do `cache.json.corrupt-<sha256>` i
 nie startuje, żeby nic nie poszło dwa razy. Przywróć dobrą kopię i uruchom go ponownie.
+Uszkodzony `cache.feeds.json` jest kopiowany tak samo, ale worker startuje bez niego: każdy
+feed jest raz pobierany w całości, nic nie jest wysyłane ponownie.
 
 ## systemd
 

@@ -42,6 +42,8 @@ service user (`chmod 600`). Everything else is created there by XFeeder:
 
 When `cache.json` cannot be parsed, the worker copies it to `cache.json.corrupt-<sha256>`
 and does not start, so nothing is posted twice. Restore a good copy and start it again.
+A damaged `cache.feeds.json` is copied the same way, but the worker starts without it: every
+feed is downloaded once in full, nothing is posted again.
 
 ## systemd
 

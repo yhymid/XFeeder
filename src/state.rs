@@ -36,8 +36,9 @@ pub struct JsonStore {
     write_lock: tokio::sync::Mutex<u64>,
     /// The feed store: compact JSON, each snapshot's `items` kept as its text
     /// (`compact_items`, `feeds_json`). `cache.json` is indented, people read
-    /// it.
-    raw_items: bool,
+    /// it. The worker can go on without what the feed store holds, so a
+    /// damaged file or a failed write does not stop it.
+    feeds: bool,
     /// The delivery store keeps its history buckets packed (`pack`) and
     /// writes them back as the arrays they stand for (`history_json`).
     packed: std::sync::atomic::AtomicBool,
@@ -55,6 +56,34 @@ fn sync_dir(dir: &Path) -> std::io::Result<()> {
             Ok(())
         }
         Err(e) => Err(e),
+    }
+}
+
+/// Copies a state file that cannot be parsed to `<path>.corrupt-<sha256>`.
+/// Named after its content, so restarts never multiply copies; the original
+/// is left alone.
+fn put_aside(path: &Path, content: &[u8]) -> Result<PathBuf, String> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let copy = PathBuf::from(format!(
+        "{}.corrupt-{}",
+        path.display(),
+        hex::encode(Sha256::digest(content))
+    ));
+    let written = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&copy)
+        .and_then(|mut file| file.write_all(content));
+    match written {
+        Ok(()) => Ok(copy),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            if std::fs::read(&copy).ok().as_deref() != Some(content) {
+                return Err("quarantine collision, original retained".into());
+            }
+            Ok(copy)
+        }
+        Err(e) => Err(format!("quarantine could not be preserved ({e})")),
     }
 }
 
@@ -90,25 +119,40 @@ pub fn write_atomic(path: &Path, content: &[u8], mode: u32) -> std::io::Result<(
 }
 
 impl JsonStore {
-    pub fn open(path: &Path) -> Result<Self, UnsafeState> {
-        Self::open_with(path, false)
+    #[cfg(test)]
+    fn open(path: &Path) -> Result<Self, UnsafeState> {
+        Self::open_history(path, false)
     }
 
-    /// `packed`: the history buckets are packed while the file is parsed
-    /// (`PackedRoot`), so the whole history never exists as `Value`s.
-    fn open_with(path: &Path, packed: bool) -> Result<Self, UnsafeState> {
-        let data = Self::load(path, packed)?;
-        Ok(Self {
+    /// `cache.json`. `packed`: the history buckets are packed while the file
+    /// is parsed (`PackedRoot`), so the whole history never exists as
+    /// `Value`s.
+    fn open_history(path: &Path, packed: bool) -> Result<Self, UnsafeState> {
+        Ok(Self::new(
+            path,
+            Self::load(path, packed, false)?,
+            packed,
+            false,
+        ))
+    }
+
+    /// `cache.feeds.json`.
+    fn open_feeds(path: &Path) -> Result<Self, UnsafeState> {
+        Ok(Self::new(path, Self::load(path, false, true)?, false, true))
+    }
+
+    fn new(path: &Path, data: Obj, packed: bool, feeds: bool) -> Self {
+        Self {
             path: path.to_path_buf(),
             data: Mutex::new(data),
             blocked: Mutex::new(None),
             write_lock: tokio::sync::Mutex::new(0),
-            raw_items: false,
+            feeds,
             packed: std::sync::atomic::AtomicBool::new(packed),
-        })
+        }
     }
 
-    fn load(path: &Path, packed: bool) -> Result<Obj, UnsafeState> {
+    fn load(path: &Path, packed: bool, feeds: bool) -> Result<Obj, UnsafeState> {
         let display = path.display();
         let original = match std::fs::read(path) {
             Ok(bytes) => bytes,
@@ -126,7 +170,7 @@ impl JsonStore {
                     .flatten()
                     .flatten()
                     .any(|entry| entry.file_name().to_string_lossy().starts_with(&prefix));
-                if quarantined {
+                if quarantined && !feeds {
                     return Err(UnsafeState(format!(
                         "Missing {display} with quarantined state present; restore a verified cache before restarting."
                     )));
@@ -155,44 +199,26 @@ impl JsonStore {
         match parsed {
             Some(map) => Ok(map),
             None => {
-                // Content-addressed quarantine: restarts never multiply copies,
-                // and the original file is never renamed or replaced.
-                let quarantine = PathBuf::from(format!(
-                    "{}.corrupt-{}",
-                    path.display(),
-                    hex::encode(Sha256::digest(&original))
-                ));
-                use std::os::unix::fs::OpenOptionsExt;
-                match std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .mode(0o600)
-                    .open(&quarantine)
-                {
-                    Ok(mut file) => {
-                        if let Err(e) = file.write_all(&original) {
-                            return Err(UnsafeState(format!(
-                                "Invalid {display}; quarantine could not be preserved ({e}). Startup blocked."
-                            )));
+                let kept = put_aside(path, &original);
+                if feeds {
+                    crate::warn!(
+                        "Cache",
+                        "Invalid {display}: every feed is downloaded once in full, nothing is posted again. {}",
+                        match kept {
+                            Ok(copy) =>
+                                format!("The damaged file was copied to {}.", copy.display()),
+                            Err(error) => format!("The damaged file is replaced ({error})."),
                         }
-                    }
-                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                        if std::fs::read(&quarantine).ok().as_deref() != Some(&original[..]) {
-                            return Err(UnsafeState(format!(
-                                "Invalid {display}; quarantine collision. Original retained; startup blocked."
-                            )));
-                        }
-                    }
-                    Err(e) => {
-                        return Err(UnsafeState(format!(
-                            "Invalid {display}; quarantine could not be preserved ({e}). Startup blocked."
-                        )));
-                    }
+                    );
+                    return Ok(Obj::new());
                 }
-                Err(UnsafeState(format!(
-                    "Invalid {display}; original retained and quarantined at {}. Restore a verified cache before restarting; delivery is blocked to prevent duplicates.",
-                    quarantine.display()
-                )))
+                Err(UnsafeState(match kept {
+                    Ok(copy) => format!(
+                        "Invalid {display}; original retained and quarantined at {}. Restore a verified cache before restarting; delivery is blocked to prevent duplicates.",
+                        copy.display()
+                    ),
+                    Err(error) => format!("Invalid {display}; {error}. Startup blocked."),
+                }))
             }
         }
     }
@@ -220,7 +246,7 @@ impl JsonStore {
 
     fn snapshot(&self) -> Vec<u8> {
         let data = self.data.lock().expect("lock");
-        if self.raw_items {
+        if self.feeds {
             feeds_json(&data)
         } else if self.packs() {
             history_json(&data)
@@ -250,6 +276,10 @@ impl JsonStore {
             tokio::task::spawn_blocking(move || write_atomic(&path, &snapshot, 0o600)).await;
         match result {
             Ok(Ok(())) => Ok(()),
+            Ok(Err(e)) if self.feeds => Err(UnsafeState(format!(
+                "Cannot save {}: {e}",
+                self.path.display()
+            ))),
             Ok(Err(e)) => Err(self.block(format!("Cannot persist {}; delivery state is now unsafe. Refusing further operation. ({e})", self.path.display()))),
             Err(e) => Err(self.block(format!("Cannot persist {}: {e}", self.path.display()))),
         }
@@ -752,11 +782,8 @@ impl StateStore {
             ));
         }
         let store = Self {
-            delivery: JsonStore::open_with(cache_path, packed)?,
-            feeds: JsonStore {
-                raw_items: true,
-                ..JsonStore::open(&feeds_path)?
-            },
+            delivery: JsonStore::open_history(cache_path, packed)?,
+            feeds: JsonStore::open_feeds(&feeds_path)?,
             persist,
             feeds_dirty: std::sync::atomic::AtomicBool::new(false),
             feeds_touched: std::sync::atomic::AtomicBool::new(false),
@@ -1498,6 +1525,57 @@ mod tests {
             (&json!(1), &json!(2)),
             "{saved}"
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The worker goes on without the feeds' state; without the history it
+    /// must not.
+    #[tokio::test]
+    async fn only_the_history_stops_the_worker() {
+        let dir = temp_dir("damaged");
+        let cache = dir.join("cache.json");
+        let feeds = dir.join("cache.feeds.json");
+        let copies = || {
+            let names = std::fs::read_dir(&dir).unwrap().flatten();
+            names
+                .filter(|f| f.file_name().to_string_lossy().contains(".corrupt-"))
+                .count()
+        };
+        for damaged in ["", "[]", "{\"__xfeeder\":{\"feedSn"] {
+            std::fs::write(&feeds, damaged).unwrap();
+            for _ in 0..2 {
+                let store = StateStore::open(&cache, true).unwrap();
+                assert_eq!(store.feed_state("https://a"), Value::Null);
+                assert_eq!(std::fs::read_to_string(&feeds).unwrap(), damaged);
+            }
+        }
+        assert_eq!(copies(), 3, "one copy of each");
+        // Deleted, with a copy still there.
+        std::fs::remove_file(&feeds).unwrap();
+        let store = StateStore::open(&cache, true).unwrap();
+        let etag = json!({ "etag": "1" });
+        store.set_feed_state("https://a", etag).await.unwrap();
+
+        // A write that fails is tried again; the history's is final.
+        let away = dir.with_extension("away");
+        let _ = std::fs::remove_dir_all(&away);
+        std::fs::rename(&dir, &away).unwrap();
+        *store.feeds_saved.lock().unwrap() -= FEEDS_SAVE_EVERY;
+        assert!(store.save_feeds_if_due().await.is_err());
+        assert!(store.usable());
+        std::fs::rename(&away, &dir).unwrap();
+        *store.feeds_saved.lock().unwrap() -= FEEDS_SAVE_EVERY;
+        store.save_feeds_if_due().await.unwrap();
+        assert!(std::fs::read_to_string(&feeds).unwrap().contains("etag"));
+        std::fs::rename(&dir, &away).unwrap();
+        assert!(store.delivery.save().await.is_err());
+        assert!(!store.usable());
+        std::fs::rename(&away, &dir).unwrap();
+
+        std::fs::write(&cache, "[]").unwrap();
+        assert!(StateStore::open(&cache, true).is_err());
+        std::fs::remove_file(&cache).unwrap();
+        assert!(StateStore::open(&cache, true).is_err(), "restore a copy");
         std::fs::remove_dir_all(&dir).ok();
     }
 

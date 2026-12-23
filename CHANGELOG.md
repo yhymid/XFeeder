@@ -455,6 +455,17 @@ section below as its description.
 
   A start takes 0.35 s more CPU for all of these feeds, a changed feed 0.4 ms. `--once` keeps the
   text (same CPU as before). `flate2` is named in `Cargo.toml` for it; reqwest had it in already.
+- **A fifth of the disk writes.** A worker with 100 feeds, checked every minute, one new entry a
+  minute, wrote 9.3 MB a minute (13 GB a day), now 1.9 MB:
+  - the feeds' state (`cache.feeds.json`, 6 MB here) is written whole, so a large file now waits
+    longer: a minute per megabyte, at most 15 for new entries and 3 for a feed that fails or is
+    back, and not at all after "Check now" and "Fetch again" in the dashboard. A crash in between
+    costs downloads, never a post; a normal stop writes it. `Settings.FeedsSaveMinutes` sets the
+    time, `1` = as before;
+  - the last 2,000 events for the dashboard (300 KB) were written every two seconds while something
+    happened. They are now written once a minute, what comes after them in the small file next to
+    it, and the dashboard reads both, as fresh as before (`Settings.SkipUnchangedTelemetry: false` =
+    as before). Neither waits for the disk any more: after a crash they are worth nothing.
 - `--once` checks as many channels at a time as `Settings.MaxConcurrentChannels` says; it went
   one by one whatever the setting. With the default (1) nothing changes. For cron jobs: 321
   channels with a feed each, two posts a feed, took 476 s one by one and 75 s with 6.

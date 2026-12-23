@@ -41,7 +41,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `state.rs` | `cache.json` (delivery history) with atomic writes, corrupt-file quarantine and an "unsafe" latch; what changes in the feeds' state and when it is saved. |
 | `feed_store.rs` | `cache.feeds.json` (validators, health, saved entries): entries packed in memory, the file read and written feed by feed; the dashboard's reader of it. |
 | `diagnostics.rs` | Optional always-on recorder: JSON-lines event files and a periodic Markdown latency report (`Settings.Diagnostics`). |
-| `telemetry.rs` | Bounded, pseudonymised activity events and metrics, published every 2 s for the dashboard (unchanged files every 4 s). |
+| `telemetry.rs` | Bounded, pseudonymised activity events and metrics for the dashboard: all of them once a minute, the news every 2 s (4 s when there is none). |
 | `dashboard.rs` | JSON API, password sessions, Host/Origin checks, `If-Match` revisions, worker control. |
 | `dashboard/ui.rs` | Server-rendered HTML pages and form posts (no JavaScript; CSP `default-src 'none'`), revision-checked saves, SVG charts, journal reader, read-only Discord webhook check. |
 | `dashboard/i18n.rs` | English → Polish translation of finished HTML (exact strings and patterns), chosen by the `xf_lang` cookie. |

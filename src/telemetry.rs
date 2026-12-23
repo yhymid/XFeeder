@@ -1,6 +1,8 @@
-//! Bounded, sanitized activity events and metrics. The worker publishes a
-//! snapshot every two seconds next to the config file; the dashboard (a
-//! separate process) only reads these files.
+//! Bounded, sanitized activity events and metrics. The worker publishes them
+//! every two seconds next to the config file; the dashboard (a separate
+//! process) only reads these files: the activity file with the last 2,000
+//! events, written once a minute, and the small network file with what came
+//! after it.
 
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -345,6 +347,13 @@ pub fn network_signature(config: &crate::config::NetworkConfig) -> String {
 /// idle worker writes every 4 s instead of every 2 s.
 const UNCHANGED_EVERY: Duration = Duration::from_secs(3);
 
+/// With that setting, the activity file (300 KB when full) is written at most
+/// this often, or after so many new events. Until then they are in the
+/// network file, with the metrics (`news`): both files whole every two
+/// seconds were 3 MB a minute for 100 feeds.
+const ACTIVITY_EVERY: Duration = Duration::from_secs(60);
+const NEWS_MAX: u64 = 500;
+
 pub struct Publisher {
     pub config_path: PathBuf,
     pub worker_id: String,
@@ -355,8 +364,17 @@ pub struct Publisher {
 #[derive(Default)]
 pub struct Written {
     runtime: Option<(String, Instant)>,
-    /// The event sequence number and the metrics text.
-    activity: Option<(u64, String, Instant)>,
+    activity: Option<Activity>,
+}
+
+/// The activity file as last written.
+struct Activity {
+    /// The number of its last event.
+    sequence: u64,
+    /// Its `updatedAt`.
+    stamp: String,
+    metrics: Value,
+    at: Instant,
 }
 
 impl Publisher {
@@ -370,7 +388,8 @@ impl Publisher {
 
     /// Writes the network and activity files. `skip_unchanged`: a file whose
     /// content is what it last got is left alone until it is
-    /// `UNCHANGED_EVERY` old (never when `stopping`).
+    /// `UNCHANGED_EVERY` old, and the activity file for `ACTIVITY_EVERY`
+    /// (never when `stopping`).
     pub fn publish(&self, ready: bool, stopping: bool, skip_unchanged: bool) {
         let config = net().config();
         let snapshot = json!({
@@ -385,45 +404,71 @@ impl Publisher {
                 json!({ "remaining": remaining, "limit": limit, "reset": reset })
             }),
         });
-        let metrics = metrics_snapshot().to_string();
-        self.write(snapshot, metrics, stopping, skip_unchanged);
+        self.write(snapshot, metrics_snapshot(), stopping, skip_unchanged);
     }
 
-    /// `snapshot`: the network file with `updatedAt: null`; `metrics`: the
-    /// metrics of the activity file as text.
-    fn write(&self, mut snapshot: Value, metrics: String, stopping: bool, skip_unchanged: bool) {
+    /// `snapshot`: the network file with `updatedAt: null`.
+    fn write(&self, mut snapshot: Value, metrics: Value, stopping: bool, skip_unchanged: bool) {
         let mut written = self.written.lock().expect("lock");
         let fresh = |at: &Instant| skip_unchanged && !stopping && at.elapsed() < UNCHANGED_EVERY;
+        let put = |path: PathBuf, text: &str| {
+            crate::state::replace(&path, 0o600, false, |file| {
+                std::io::Write::write_all(file, text.as_bytes())
+            })
+            .is_ok()
+        };
+        let whole = {
+            let guard = STATE.lock().expect("lock");
+            let none = VecDeque::new();
+            let (sequence, events) =
+                (guard.as_ref()).map_or((0, &none), |state| (state.sequence, &state.events));
+            let news = (written.activity.as_ref())
+                .filter(|last| {
+                    skip_unchanged
+                        && !stopping
+                        && last.at.elapsed() < ACTIVITY_EVERY
+                        && sequence - last.sequence <= NEWS_MAX
+                })
+                .map(|last| (last.stamp.clone(), (sequence - last.sequence) as usize));
+            if let Some((since, count)) = news {
+                let news = events.range(events.len().saturating_sub(count)..);
+                let news = news.map(|event| serde_json::from_str(event).unwrap_or(Value::Null));
+                snapshot["news"] = json!({
+                    "since": since,
+                    "events": news.collect::<Vec<_>>(),
+                    "metrics": metrics,
+                });
+                None
+            } else {
+                let kept = (written.activity.as_ref()).is_some_and(|last| {
+                    last.sequence == sequence && last.metrics == metrics && fresh(&last.at)
+                });
+                let stamp = crate::text::now_iso();
+                (!kept).then(|| {
+                    let text = activity_payload(events, &stamp, &metrics.to_string());
+                    (sequence, text, stamp)
+                })
+            }
+        };
+        if let Some((sequence, payload, stamp)) = whole
+            && payload.len() <= 2 * 1024 * 1024
+            && put(activity_path(&self.config_path), &payload)
+        {
+            written.activity = Some(Activity {
+                sequence,
+                stamp,
+                metrics,
+                at: Instant::now(),
+            });
+        }
         let content = snapshot.to_string();
         let kept =
             (written.runtime.as_ref()).is_some_and(|(last, at)| *last == content && fresh(at));
         if !kept {
             snapshot["updatedAt"] = json!(crate::text::now_iso());
-            let path = runtime_path(&self.config_path);
-            if crate::state::write_atomic(&path, snapshot.to_string().as_bytes(), 0o600).is_ok() {
+            if put(runtime_path(&self.config_path), &snapshot.to_string()) {
                 written.runtime = Some((content, Instant::now()));
             }
-        }
-        let (sequence, payload) = {
-            let guard = STATE.lock().expect("lock");
-            let sequence = guard.as_ref().map_or(0, |state| state.sequence);
-            let kept = (written.activity.as_ref())
-                .is_some_and(|(seq, last, at)| *seq == sequence && *last == metrics && fresh(at));
-            if kept {
-                return;
-            }
-            let none = VecDeque::new();
-            let events = guard.as_ref().map_or(&none, |state| &state.events);
-            (
-                sequence,
-                activity_payload(events, &crate::text::now_iso(), &metrics),
-            )
-        };
-        let path = activity_path(&self.config_path);
-        if payload.len() <= 2 * 1024 * 1024
-            && crate::state::write_atomic(&path, payload.as_bytes(), 0o600).is_ok()
-        {
-            written.activity = Some((sequence, metrics, Instant::now()));
         }
     }
 
@@ -436,6 +481,43 @@ impl Publisher {
             .is_some_and(|v| v["workerId"] == json!(self.worker_id));
         if ours {
             let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// The activity file with what came after it, from the network file. `None`:
+/// no file that can be read. (An older worker writes no `news`, and nor does
+/// one with `SkipUnchangedTelemetry: false`: then the file has everything.)
+pub fn read_activity(config_path: &Path) -> Option<Value> {
+    let read = |path: PathBuf| -> Option<Value> {
+        let text = std::fs::read_to_string(path).ok()?;
+        (text.len() <= 2 * 1024 * 1024).then(|| serde_json::from_str(&text).ok())?
+    };
+    let mut tries = 0;
+    loop {
+        let mut data = read(activity_path(config_path))
+            .filter(|data| data["schemaVersion"] == json!(1) && data["events"].is_array())?;
+        let mut runtime = read(runtime_path(config_path)).unwrap_or_default();
+        let news = runtime.get_mut("news").map(Value::take);
+        let Some(mut news) = news.filter(Value::is_object) else {
+            return Some(data);
+        };
+        if news["since"] == data["updatedAt"] {
+            data["updatedAt"] = runtime["updatedAt"].take();
+            data["metrics"] = news["metrics"].take();
+            if let (Value::Array(events), Value::Array(more)) =
+                (&mut data["events"], news["events"].take())
+            {
+                events.extend(more);
+                let excess = events.len().saturating_sub(CAPACITY);
+                events.drain(..excess);
+            }
+            return Some(data);
+        }
+        // The worker wrote one of them between the two reads.
+        tries += 1;
+        if tries == 3 {
+            return Some(data);
         }
     }
 }
@@ -480,7 +562,7 @@ mod tests {
     }
 
     #[test]
-    fn unchanged_files_are_rewritten_only_when_they_get_old() {
+    fn the_files_are_written_as_seldom_as_they_can_be() {
         let dir = std::env::temp_dir().join(format!("xfeeder-publish-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let config = dir.join("config.json");
@@ -496,30 +578,97 @@ mod tests {
                 .checked_sub(Duration::from_secs(seconds))
                 .unwrap()
         };
-        let mut stamps = vec![];
-        let mut step = |ready: bool, stopping: bool, skip: bool, older: Option<u64>| {
-            if let Some(seconds) = older {
-                let mut written = publisher.written.lock().unwrap();
-                written.runtime.as_mut().unwrap().1 = age(seconds);
-                written.activity.as_mut().unwrap().2 = age(seconds);
+        // (Nothing else in the tests keeps events.)
+        *STATE.lock().unwrap() = Some(State::default());
+        let events = |count: u64| {
+            let mut guard = STATE.lock().unwrap();
+            let state = guard.as_mut().unwrap();
+            for _ in 0..count {
+                state.sequence += 1;
+                let event =
+                    event_text(json!({ "id": state.sequence, "type": "feed.not_modified" }));
+                state.events.push_back(event);
             }
-            std::thread::sleep(Duration::from_millis(5));
-            let snapshot = json!({ "schemaVersion": 1, "updatedAt": null, "workerReady": ready });
-            publisher.write(snapshot, r#"{"counters":{}}"#.into(), stopping, skip);
-            stamps.push(read());
         };
-        step(true, false, true, None); // first: both written
-        step(true, false, true, None); // unchanged and fresh: both kept
-        step(true, false, false, None); // the switch off: both written
-        step(true, false, true, Some(4)); // unchanged but 4 s old: both written
-        step(false, false, true, None); // runtime changed (workerReady): only it written
-        step(false, true, true, None); // stopping: both written
-        let same = |a: usize, b: usize, file: usize| stamps[a][file] == stamps[b][file];
-        assert!(same(0, 1, 0) && same(0, 1, 1));
-        assert!(!same(1, 2, 0) && !same(1, 2, 1));
-        assert!(!same(2, 3, 0) && !same(2, 3, 1));
-        assert!(!same(3, 4, 0) && same(3, 4, 1));
-        assert!(!same(4, 5, 0) && !same(4, 5, 1));
+        let mut stamps = read_none();
+        // What is written, and what a reader finds: the last event, how many,
+        // and the metrics.
+        let mut step = |ready: bool, stopping: bool, skip: bool, older: u64, new: u64| {
+            if let Some((_, at)) = &mut publisher.written.lock().unwrap().runtime {
+                *at = age(older);
+            }
+            if let Some(last) = &mut publisher.written.lock().unwrap().activity {
+                last.at = age(older);
+            }
+            events(new);
+            std::thread::sleep(Duration::from_millis(5));
+            let count = STATE.lock().unwrap().as_ref().unwrap().sequence;
+            let snapshot = json!({ "schemaVersion": 1, "updatedAt": null, "workerReady": ready });
+            publisher.write(snapshot, json!({ "count": count }), stopping, skip);
+            let now = read();
+            let written = [now[0] != stamps[0], now[1] != stamps[1]];
+            stamps = now;
+            let seen = read_activity(&config).unwrap();
+            let list = seen["events"].as_array().unwrap();
+            assert_eq!(seen["metrics"]["count"], json!(count));
+            assert_eq!(list.len() as u64, count.min(CAPACITY as u64));
+            assert_eq!(
+                list.last().map_or(json!(0), |last| last["id"].clone()),
+                json!(count)
+            );
+            assert!(seen["updatedAt"] == stamps[0] || seen["updatedAt"] == stamps[1]);
+            written
+        };
+        assert_eq!(
+            step(true, false, true, 0, 2),
+            [true, true],
+            "the first time"
+        );
+        // From the next time on the network file has a list of news.
+        assert_eq!(step(true, false, true, 0, 0), [true, false]);
+        assert_eq!(step(true, false, true, 0, 0), [false, false], "unchanged");
+        assert_eq!(
+            step(true, false, true, 4, 0),
+            [true, false],
+            "a sign of life"
+        );
+        assert_eq!(step(true, false, true, 0, 3), [true, false], "new events");
+        assert_eq!(step(false, false, true, 0, 0), [true, false], "not ready");
+        assert_eq!(step(true, false, true, 61, 1), [true, true], "a minute old");
+        assert_eq!(step(true, false, true, 0, NEWS_MAX), [true, false]);
+        assert_eq!(step(true, false, true, 0, 1), [true, true], "too much news");
+        assert_eq!(step(true, false, true, 0, 1), [true, false]);
+        assert_eq!(step(true, true, true, 0, 0), [true, true], "stopping");
+        assert_eq!(
+            step(true, false, false, 0, 0),
+            [true, true],
+            "the switch off"
+        );
+        assert_eq!(step(true, false, false, 0, 1), [true, true]);
+        *STATE.lock().unwrap() = None;
+
+        // Files that do not belong together: the activity file alone.
+        let news = json!({ "updatedAt": "u", "news": { "since": "other", "events": [{ "id": 9 }], "metrics": 1 } });
+        let file = json!({ "schemaVersion": 1, "updatedAt": "t", "events": [], "metrics": 0 });
+        std::fs::write(activity_path(&config), file.to_string()).unwrap();
+        for (runtime, expected) in [
+            (news.to_string(), "t"),
+            (news.to_string().replace("other", "t"), "u"),
+            ("[]".into(), "t"),
+            ("{".into(), "t"),
+        ] {
+            std::fs::write(runtime_path(&config), &runtime).unwrap();
+            let seen = read_activity(&config).unwrap();
+            assert_eq!(seen["updatedAt"], json!(expected), "{runtime}");
+        }
+        std::fs::remove_file(runtime_path(&config)).unwrap();
+        assert_eq!(read_activity(&config), Some(file));
+        std::fs::write(activity_path(&config), "{}").unwrap();
+        assert_eq!(read_activity(&config), None);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn read_none() -> [Value; 2] {
+        [Value::Null, Value::Null]
     }
 }

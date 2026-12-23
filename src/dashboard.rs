@@ -23,7 +23,7 @@ use sha2::{Digest, Sha256};
 use crate::config::{self, Env};
 use crate::diag::sanitize_text;
 use crate::js;
-use crate::telemetry::{self, COUNTERS, DURATIONS};
+use crate::telemetry::{self, COUNTERS, DURATIONS, read_activity};
 
 const MAX_BODY: usize = 2 * 1024 * 1024;
 const COOKIE: &str = "xfeeder_session";
@@ -547,17 +547,6 @@ fn public_event(raw: &Value) -> Option<Value> {
         "durationMs": raw["durationMs"].as_u64(), "message": kind.replace('.', " "), "dryRun": raw["dryRun"] == json!(true),
         "details": { "event": kind, "httpStatus": raw["httpStatus"].as_u64(), "itemCount": raw["itemCount"].as_u64(), "errorCode": raw["errorCode"] },
     }))
-}
-
-fn read_activity(config_path: &Path) -> Option<Value> {
-    let text = std::fs::read_to_string(telemetry::activity_path(config_path))
-        .ok()
-        .filter(|t| t.len() <= 2 * 1024 * 1024)?;
-    let data: Value = serde_json::from_str(&text).ok()?;
-    if data["schemaVersion"] != json!(1) || !data["events"].is_array() {
-        return None;
-    }
-    Some(data)
 }
 
 fn structured_activity(config_path: &Path, limit: usize) -> Value {

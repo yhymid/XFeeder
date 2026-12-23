@@ -33,7 +33,7 @@ usługi (`chmod 600`). Wszystko inne XFeeder tworzy tam sam:
 | `cache.sending.json` | worker | Post, który właśnie wychodzi (`Settings.SendJournal`); znika, gdy XFeeder kończy normalnie. Zostawiony przez awarię sprawia, że następny start nie wyśle tego wpisu ponownie. |
 | `sent.json` | worker | ID wiadomości i wpisy 2000 najnowszych postów na Discordzie, do edycji (`rerender`, `SteamMerge`). Bez adresów webhooków. |
 | `clearance.json` | worker | Zapisane ciasteczka Cloudflare (`Scrapling.ReuseClearance`). Usuń, żeby zapomnieć wszystkie. |
-| `config.json.*-runtime.json` | worker | Migawki telemetrii dla dashboardu, nadpisywane co 2 s, gdy się zmieniają, i co 4 s, gdy nie (`Settings.SkipUnchangedTelemetry`). |
+| `config.json.*-runtime.json` | worker | Telemetria dla dashboardu: ostatnie zdarzenia, zapisywane raz na minutę, i mały plik z nowymi zdarzeniami i metrykami, co 2 s, gdy się zmieniają, i co 4 s, gdy nie (`Settings.SkipUnchangedTelemetry`). |
 | `requests/` | dashboard | Prośby czekające na workera (Sprawdź teraz, Zapomnij); opróżniany co 30 s. |
 | `diagnostics/` | worker | Pliki zdarzeń i raporty (`Settings.Diagnostics`). |
 | `scrapling/` | worker, Ty | Skrypt przeglądarki i jego `.venv` ([Scrapling](../scrapling/README.pl.md)). |

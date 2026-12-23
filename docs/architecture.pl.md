@@ -41,7 +41,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `state.rs` | `cache.json` (historia dostaw) z atomowym zapisem, kwarantanną uszkodzonych plików i blokadą „unsafe”; zmiany stanu feedów i kiedy są zapisywane. |
 | `feed_store.rs` | `cache.feeds.json` (walidatory, zdrowie, zapisane wpisy): wpisy spakowane w pamięci, plik czytany i zapisywany feed po feedzie; jego odczyt dla dashboardu. |
 | `diagnostics.rs` | Opcjonalny stały rejestrator: pliki zdarzeń JSON-lines i okresowy raport opóźnień w Markdown (`Settings.Diagnostics`). |
-| `telemetry.rs` | Ograniczone, pseudonimizowane zdarzenia aktywności i metryki, publikowane co 2 s dla dashboardu (pliki bez zmian co 4 s). |
+| `telemetry.rs` | Ograniczone, pseudonimizowane zdarzenia aktywności i metryki dla dashboardu: wszystkie raz na minutę, nowe co 2 s (co 4 s, gdy ich nie ma). |
 | `dashboard.rs` | API JSON, sesje z hasłem, sprawdzanie Host/Origin, rewizje `If-Match`, sterowanie workerem. |
 | `dashboard/ui.rs` | Strony HTML renderowane po stronie serwera i formularze (bez JavaScriptu; CSP `default-src 'none'`), zapis ze sprawdzaniem rewizji, wykresy SVG, odczyt dziennika, sprawdzanie webhooków Discorda tylko do odczytu. |
 | `dashboard/i18n.rs` | Tłumaczenie gotowego HTML z angielskiego na polski (dokładne teksty i wzorce), wybierane ciasteczkiem `xf_lang`. |

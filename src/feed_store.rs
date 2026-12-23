@@ -541,7 +541,7 @@ fn report_damaged(path: &Path) {
 fn write(content: &Mutex<Content>, path: &Path) -> std::io::Result<u64> {
     const AT_ONCE: usize = 16;
     let mut size = 0;
-    replace(path, 0o600, |file| {
+    replace(path, 0o600, true, |file| {
         let mut out = BufWriter::with_capacity(4 * BUFFER, &mut *file);
         out.write_all(b"{")?;
         {

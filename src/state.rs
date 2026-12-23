@@ -87,13 +87,16 @@ pub fn put_aside(path: &Path, content: &[u8]) -> Result<PathBuf, String> {
 
 /// Atomic replace: exclusive temp file (0600), fsync, rename, fsync dir.
 pub fn write_atomic(path: &Path, content: &[u8], mode: u32) -> std::io::Result<()> {
-    replace(path, mode, |file| file.write_all(content))
+    replace(path, mode, true, |file| file.write_all(content))
 }
 
-/// [`write_atomic`] for a file that `fill` writes itself.
+/// [`write_atomic`] for a file that `fill` writes itself. Without `lasting` a
+/// reader still finds the old file or the new one, but nobody waits for the
+/// disk: for what is worth nothing after a crash.
 pub fn replace(
     path: &Path,
     mode: u32,
+    lasting: bool,
     fill: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
 ) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
@@ -114,10 +117,12 @@ pub fn replace(
             .mode(mode)
             .open(&temp)?;
         fill(&mut file)?;
-        file.sync_all()?;
+        if lasting {
+            file.sync_all()?;
+        }
         drop(file);
         std::fs::rename(&temp, path)?;
-        sync_dir(dir)
+        if lasting { sync_dir(dir) } else { Ok(()) }
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&temp);

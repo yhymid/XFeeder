@@ -882,6 +882,8 @@ pub(crate) mod tests {
         /// Each app's change number and info.
         pub apps: BTreeMap<u32, (u32, String)>,
         pub packages: BTreeMap<u32, (u32, Vec<u8>)>,
+        /// Apps whose depots are shown only with this access token.
+        pub tokens: BTreeMap<u32, u64>,
         /// The questions that came: what changed since, info of.
         pub asked: Vec<String>,
     }
@@ -922,10 +924,12 @@ pub(crate) mod tests {
                     }
                 }
                 kind::INFO => {
-                    let ids: Vec<u32> = body
+                    let apps: Vec<(u32, u64)> = body
                         .parts(2)
-                        .map(|app| Fields::read(app).unwrap().id(1))
+                        .map(|app| Fields::read(app).unwrap())
+                        .map(|app| (app.id(1), app.number(2).unwrap_or(0)))
                         .collect();
+                    let ids: Vec<u32> = apps.iter().map(|(id, _)| *id).collect();
                     for id in body.parts(1).map(|p| Fields::read(p).unwrap().id(1)) {
                         self.asked.push(format!("package {id}"));
                         let (change, content) = &self.packages[&id];
@@ -938,9 +942,21 @@ pub(crate) mod tests {
                     if !ids.is_empty() {
                         self.asked.push(format!("info of {ids:?}"));
                     }
-                    for id in ids {
+                    for (id, token) in apps {
+                        let hidden = self.tokens.get(&id).is_some_and(|t| *t != token);
                         out = match self.apps.get(&id) {
                             None => out.number(2, id.into()),
+                            Some((change, _)) if hidden => {
+                                let content = format!(
+                                    "\"appinfo\" {{ \"appid\" \"{id}\" \"public_only\" \"1\" \"common\" {{ \"name\" \"Hidden\" }} }}\0"
+                                );
+                                let one = Message::default()
+                                    .number(1, id.into())
+                                    .number(2, (*change).into())
+                                    .number(3, 1)
+                                    .bytes(5, content.as_bytes());
+                                out.bytes(1, &one.0)
+                            }
                             Some((change, content)) => {
                                 let one = Message::default()
                                     .number(1, id.into())

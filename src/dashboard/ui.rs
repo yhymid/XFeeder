@@ -929,11 +929,13 @@ fn steam_status_html(server: &Server) -> String {
     };
     let status = &data["status"];
     let live = &status["live"];
-    let mut login = 0;
+    let (mut login, mut token) = (0, 0);
     let mut hidden: Vec<String> = Vec::new();
     for (id, app) in apps {
-        if app["mode"] == json!("login") {
-            login += 1;
+        match app["mode"].as_str() {
+            Some("login") => login += 1,
+            Some("token") => token += 1,
+            _ => {}
         }
         let depots = app["flat"]
             .as_object()
@@ -969,10 +971,13 @@ fn steam_status_html(server: &Server) -> String {
     row("Games", apps.len().to_string());
     row(
         "Read with",
-        if login > 0 {
-            format!("Steam account: {login}, anonymous: {}", apps.len() - login)
-        } else {
-            esc("anonymous Steam")
+        match (login, token) {
+            (0, 0) => esc("anonymous Steam"),
+            (_, 0) => format!("Steam account: {login}, anonymous: {}", apps.len() - login),
+            _ => format!(
+                "Steam account: {login}, access token: {token}, anonymous: {}",
+                apps.len() - login - token
+            ),
         },
     );
     row(
@@ -996,7 +1001,7 @@ fn steam_status_html(server: &Server) -> String {
             let _ = write!(
                 list,
                 " <small>{}</small>",
-                esc("(no builds or branches for these)")
+                esc("(no builds or branches for these; SteamPics.Tokens may show them)")
             );
             list
         },

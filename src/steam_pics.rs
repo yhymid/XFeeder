@@ -45,7 +45,7 @@
 //!   "Command": "/usr/games/steamcmd",
 //!   "MinIntervalMinutes": 10, "TimeoutSeconds": 180,
 //!   "IgnoreBranches": "^dprp?$", "RawLog": true, "Changelists": false,
-//!   "Details": false,
+//!   "Details": false, "Tokens": { "1422450": "…" },
 //!   "Login": "${STEAMCMD_LOGIN}", "Password": "${STEAMCMD_PASSWORD}" } }
 //! ```
 //!
@@ -73,7 +73,7 @@ use tokio_util::sync::CancellationToken;
 use crate::js;
 use crate::steam_changes;
 use crate::steam_free::{self, Offer};
-use crate::steam_net::{Steam, Stream};
+use crate::steam_net::{Product, Steam, Stream};
 
 pub const SCHEME: &str = "steampics://";
 /// Events kept per app for the feed and for finding returning builds. With
@@ -125,6 +125,8 @@ struct Settings {
     raw_log: bool,
     changelists: bool,
     details: bool,
+    /// `Tokens`: what Steam wants to be asked with for the games it hides.
+    tokens: BTreeMap<u32, u64>,
     login: Option<String>,
     password: Option<String>,
     live: bool,
@@ -156,9 +158,11 @@ fn settings(root: &Value) -> Settings {
         match Regex::new(&pattern) {
             Ok(re) => Some(re),
             Err(error) => {
-                crate::warn!(
-                    "SteamPics",
-                    "IgnoreBranches is not a valid regex ({error}); using {DEFAULT_IGNORE}"
+                warn_once(
+                    &pattern,
+                    &format!(
+                        "IgnoreBranches is not a valid regex ({error}); using {DEFAULT_IGNORE}"
+                    ),
                 );
                 Regex::new(DEFAULT_IGNORE).ok()
             }
@@ -177,6 +181,7 @@ fn settings(root: &Value) -> Settings {
         raw_log: section.get("RawLog") != Some(&Value::Bool(false)),
         changelists: section.get("Changelists") == Some(&Value::Bool(true)),
         details: section.get("Details") == Some(&Value::Bool(true)),
+        tokens: tokens_of(section.get("Tokens")),
         login: login_name(section.get("Login")),
         password: login_password(section.get("Password")),
         live: section.get("Live") == Some(&Value::Bool(true)),
@@ -189,11 +194,53 @@ fn settings(root: &Value) -> Settings {
     }
 }
 
+/// The settings are read with every check, and a game is hidden each time:
+/// that is said once.
+fn warn_once(about: &str, message: &str) {
+    static SAID: std::sync::Mutex<BTreeSet<String>> = std::sync::Mutex::new(BTreeSet::new());
+    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+    if said.insert(about.into()) {
+        crate::warn!("SteamPics", "{message}");
+    }
+}
+
 impl Settings {
     /// Steam itself is asked, not SteamCMD.
     fn asks_steam(&self) -> bool {
         self.direct.unwrap_or(!self.has_command)
     }
+
+    /// The access token of `app`; 0 = none.
+    fn token(&self, app: u32) -> u64 {
+        self.tokens.get(&app).copied().unwrap_or(0)
+    }
+
+    fn with_tokens<'a>(&'a self, apps: &'a BTreeSet<u32>) -> impl Iterator<Item = (u32, u64)> {
+        apps.iter().map(|app| (*app, self.token(*app)))
+    }
+}
+
+/// `Tokens`: `{ "APPID": "token" }`. A token is a number of up to 20 digits,
+/// better written as text: some editors round such numbers.
+fn tokens_of(value: Option<&Value>) -> BTreeMap<u32, u64> {
+    let mut out = BTreeMap::new();
+    for (app, token) in value.and_then(Value::as_object).into_iter().flatten() {
+        let number = token
+            .as_u64()
+            .or_else(|| token.as_str()?.trim().parse().ok());
+        match (app.trim().parse(), number) {
+            (Ok(app), Some(token)) => {
+                out.insert(app, token);
+            }
+            _ => warn_once(
+                &format!("Tokens {app}"),
+                &format!(
+                    "SteamPics.Tokens has \"{app}\", which is not an AppID with its token as `xfeeder steam-tokens` prints them"
+                ),
+            ),
+        }
+    }
+    out
 }
 
 /// Whether the shell would find `program`.
@@ -215,9 +262,9 @@ fn login_name(value: Option<&Value>) -> Option<String> {
     {
         Some(name.to_string())
     } else {
-        crate::warn!(
-            "SteamPics",
-            "SteamPics.Login is not a Steam account name (letters, digits, _); using anonymous"
+        warn_once(
+            "Login",
+            "SteamPics.Login is not a Steam account name (letters, digits, _); using anonymous",
         );
         None
     }
@@ -235,9 +282,9 @@ fn login_password(value: Option<&Value>) -> Option<String> {
         .chars()
         .any(|c| c.is_whitespace() || c == '"' || c.is_control())
     {
-        crate::warn!(
-            "SteamPics",
-            "SteamPics.Password has spaces, quotes or line breaks, which SteamCMD scripts cannot take; not using it (log in once by hand: steamcmd +login NAME)"
+        warn_once(
+            "Password",
+            "SteamPics.Password has spaces, quotes or line breaks, which SteamCMD scripts cannot take; not using it (log in once by hand: steamcmd +login NAME)",
         );
         return None;
     }
@@ -307,6 +354,11 @@ impl Watch {
     }
 }
 
+/// Every `steampics://` game of a config.
+pub fn configured(root: &Value) -> BTreeSet<u32> {
+    Watch::new(root, Path::new("."), false).apps
+}
+
 /// `None` before the first check of a `steampics://` source.
 pub fn watch() -> Option<Arc<Watch>> {
     WATCH.lock().unwrap_or_else(|e| e.into_inner()).clone()
@@ -367,6 +419,8 @@ pub enum View {
     Anonymous,
     /// SteamCMD with an account (`Login`).
     Login,
+    /// With the game's access token (`Tokens`).
+    Token,
 }
 
 impl View {
@@ -374,6 +428,7 @@ impl View {
         match self {
             Self::Anonymous => "anonymous",
             Self::Login => "login",
+            Self::Token => "token",
         }
     }
 }
@@ -494,7 +549,7 @@ pub fn parse_output(text: &str) -> Vec<App> {
 
 /// An app in Steam's own answer: the text SteamCMD prints, with two more
 /// names at the top.
-fn from_steam(product: &crate::steam_net::Product) -> App {
+fn from_steam(product: &Product) -> App {
     let mut flat = flatten_vdf(&String::from_utf8_lossy(&product.content));
     flat.remove("appid");
     flat.remove("public_only");
@@ -971,7 +1026,7 @@ struct Runner {
     path: Option<PathBuf>,
     apps: Map<String, Value>,
     last_run: Option<Instant>,
-    covered: BTreeSet<u32>,
+    covered: BTreeMap<u32, u64>,
     last_error: Option<String>,
     last_saved: Option<Instant>,
     /// Something changed since then.
@@ -1561,9 +1616,23 @@ async fn ask_steamcmd(
 }
 
 /// The info of `wanted`, asked on an open connection.
-async fn ask<S: Stream>(steam: &mut Steam<S>, wanted: &BTreeSet<u32>) -> Result<Vec<App>, String> {
-    let wanted: Vec<_> = wanted.iter().map(|app| (*app, 0)).collect();
+async fn ask<S: Stream>(
+    steam: &mut Steam<S>,
+    wanted: &BTreeSet<u32>,
+    cfg: &Settings,
+) -> Result<Vec<App>, String> {
+    let wanted: Vec<_> = cfg.with_tokens(wanted).collect();
     let info = steam.info(&wanted, &[]).await?;
+    let read = |product: &Product| {
+        let mut app = from_steam(product);
+        let token = cfg.token(product.id);
+        if product.needs_token {
+            hidden(&app, token);
+        } else if token != 0 {
+            app.view = View::Token;
+        }
+        app
+    };
     let unknown = info.unknown_apps.iter().map(|id| App {
         appid: *id,
         change: 0,
@@ -1571,15 +1640,36 @@ async fn ask<S: Stream>(steam: &mut Steam<S>, wanted: &BTreeSet<u32>) -> Result<
         view: View::Anonymous,
         flat: BTreeMap::new(),
     });
-    Ok(info.apps.iter().map(from_steam).chain(unknown).collect())
+    Ok(info.apps.iter().map(read).chain(unknown).collect())
+}
+
+/// Steam shows no builds of `app`: it wants the game's access token, or
+/// another one than it was given.
+fn hidden(app: &App, token: u64) {
+    let id = app.appid;
+    let game = format!("{} ({id})", app_name(&app.flat, id));
+    let how = format!("`xfeeder steam-tokens {id}`, where Steam is installed, prints it");
+    warn_once(
+        &format!("{id} {token}"),
+        &if token == 0 {
+            format!(
+                "Steam shows builds and branches of {game} only to those who have its access token; {how} for SteamPics.Tokens"
+            )
+        } else {
+            format!(
+                "Steam does not take the access token of {game} in SteamPics.Tokens (any more); no build is seen until the right one is there: {how}"
+            )
+        },
+    );
 }
 
 /// Asks Steam itself, on a connection of its own.
 async fn ask_steam(
     wanted: &BTreeSet<u32>,
+    cfg: &Settings,
     cancel: &CancellationToken,
 ) -> Result<Vec<App>, RunError> {
-    let answer = async { ask(&mut Steam::connect(cancel).await?, wanted).await };
+    let answer = async { ask(&mut Steam::connect(cancel).await?, wanted, cfg).await };
     tokio::select! {
         answer = answer => answer.map_err(|e| RunError::Failed(format!("cannot ask Steam: {e}"))),
         () = cancel.cancelled() => Err(RunError::Cancelled),
@@ -1594,13 +1684,13 @@ pub async fn read_live<S: Stream>(
     apps: &BTreeSet<u32>,
 ) -> Result<(), String> {
     let started = Instant::now();
-    let answer = ask(steam, apps).await?;
+    let answer = ask(steam, apps, &watch.cfg).await?;
     let mut runner = steam.beside(RUNNER.lock()).await?;
     runner.load(&state_path(&watch.base));
     runner.mode = "steam".into();
     let changed = runner.take(answer, watch, started);
     runner.last_run = Some(Instant::now());
-    runner.covered.extend(apps);
+    runner.covered.extend(watch.cfg.with_tokens(apps));
     save_sometimes(&mut runner, watch);
     drop(runner);
     if !changed.is_empty() {
@@ -1812,7 +1902,9 @@ pub async fn fetch(
         .is_none_or(|at| at.elapsed() >= cfg.min_interval);
     // A wake from live mode runs SteamCMD now (taken by the first channel).
     let forced = persist && FORCE.swap(false, std::sync::atomic::Ordering::SeqCst);
-    if stale || forced || !runner.covered.contains(&id) {
+    // Not asked about yet, or without the token it has now.
+    let new = runner.covered.get(&id) != Some(&cfg.token(id));
+    if stale || forced || new {
         let mut wanted = watch.apps.clone();
         wanted.insert(id);
         let started = Instant::now();
@@ -1830,7 +1922,7 @@ pub async fn fetch(
             Some(answer) => answer,
             None => {
                 runner.mode = "steam".into();
-                ask_steam(&wanted, cancel).await
+                ask_steam(&wanted, cfg, cancel).await
             }
         };
         match answer {
@@ -1867,7 +1959,7 @@ pub async fn fetch(
             }
         }
         runner.last_run = Some(Instant::now());
-        runner.covered = wanted;
+        runner.covered = cfg.with_tokens(&wanted).collect();
     }
     let known = runner.apps.contains_key(&id.to_string());
     let failure = runner.last_error.clone().or_else(|| {
@@ -2242,6 +2334,67 @@ pub(crate) mod tests {
         assert_eq!(second.items.len(), 2);
         assert_eq!(second.items[0]["steamPics"]["buildid"], "6");
         assert_eq!(second.items[0]["steamPics"]["previous"], "5");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_hidden_game_is_seen_with_its_token() {
+        let _alone = ONE_AT_A_TIME.lock().await;
+        let (world, dir) = steam("token").await;
+        let deadlock = |build| {
+            let mut world = world.lock().unwrap();
+            world.tokens.insert(1_422_450, u64::MAX - 5);
+            world.change(1_422_450, &game("Deadlock", build, ""));
+        };
+        deadlock(5);
+        let cancel = CancellationToken::new();
+        // A check soon after the last one asks Steam only if there is reason
+        // to.
+        let check = async |tokens: Value, later: bool| {
+            if later {
+                RUNNER.lock().await.last_run = None;
+            }
+            let root = json!({
+                "Settings": { "SteamPics": { "Direct": true, "Tokens": tokens } },
+                "channels1": [{ "RSS": ["steampics://1422450"] }],
+            });
+            let fetched = fetch(&root, &dir, "steampics://1422450", true, &cancel).await;
+            assert_eq!(fetched.failure, None);
+            let titles = fetched.items.iter().map(|e| e["title"].clone());
+            titles.collect::<Vec<_>>()
+        };
+        let mode = || {
+            let saved = std::fs::read(state_path(&dir)).unwrap();
+            let saved: Value = serde_json::from_slice(&saved).unwrap();
+            saved["apps"]["1422450"]["mode"].clone()
+        };
+        // Without the token, or with another one: only what the store shows.
+        for tokens in [Value::Null, json!({ "1422450": 5, "730": "?" })] {
+            assert_eq!(check(tokens, false).await, [""; 0]);
+            assert_eq!(mode(), "anonymous");
+        }
+        // As text or as a number.
+        let token = json!({ "1422450": (u64::MAX - 5).to_string() });
+        let asked = world.lock().unwrap().asked.len();
+        for _ in 0..2 {
+            let posted = check(token.clone(), false).await;
+            assert_eq!(posted, [""; 0], "seen first, not new");
+        }
+        assert_eq!(world.lock().unwrap().asked.len(), asked + 1);
+        assert_eq!(mode(), "token");
+        deadlock(6);
+        let update = "Deadlock update (build 6)";
+        assert_eq!(check(token.clone(), true).await, [update]);
+        // Steam has a new token: nothing is lost, and nothing "removed".
+        world.lock().unwrap().tokens.insert(1_422_450, 7);
+        world.lock().unwrap().now += 1;
+        assert_eq!(check(token, true).await, [update]);
+        world
+            .lock()
+            .unwrap()
+            .change(1_422_450, &game("Deadlock", 8, ""));
+        let next = check(json!({ "1422450": 7 }), false).await;
+        assert_eq!(next, ["Deadlock update (build 8)", update]);
         std::fs::remove_dir_all(&dir).ok();
     }
 

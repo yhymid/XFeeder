@@ -636,8 +636,8 @@ const EXACT: &[(&str, &str)] = &[
     ("anonymous Steam", "anonimowy Steam"),
     ("Without depots", "Bez depotów"),
     (
-        "(no builds or branches for these)",
-        "(dla nich brak buildów i gałęzi)",
+        "(no builds or branches for these; SteamPics.Tokens may show them)",
+        "(dla nich brak buildów i gałęzi; może je pokazać SteamPics.Tokens)",
     ),
     ("Last SteamCMD run", "Ostatni przebieg SteamCMD"),
     ("Last error", "Ostatni błąd"),
@@ -1265,6 +1265,15 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         rule(r"^Steam account: (\d+), anonymous: (\d+)$", |c| {
             format!("konto Steam: {}, anonimowo: {}", &c[1], &c[2])
         }),
+        rule(
+            r"^Steam account: (\d+), access token: (\d+), anonymous: (\d+)$",
+            |c| {
+                format!(
+                    "konto Steam: {}, token dostępu: {}, anonimowo: {}",
+                    &c[1], &c[2], &c[3]
+                )
+            },
+        ),
         rule(r"^and (\d+) more$", |c| format!("i {} więcej", &c[1])),
         rule(r"^failed; anonymous for (\d+) more min$", |c| {
             format!("nieudane; anonimowo jeszcze przez {} min", &c[1])

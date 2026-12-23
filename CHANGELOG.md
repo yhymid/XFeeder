@@ -7,6 +7,15 @@ section below as its description.
 
 ### Added
 
+- **Hidden Steam games without an account** (`Settings.SteamPics.Tokens`, `xfeeder steam-tokens`,
+  `src/steam_tokens.rs`). Steam shows builds and branches of some games (Deadlock, Risk of Rain 2)
+  only to owners, so SteamCMD had to be signed in with an account on the server. An owner's Steam
+  client asks with the game's access token, a number that is the same for all owners, and SteamDB
+  asks with it, too. The new command prints it from the client's files (`appinfo.vdf`, and the 256
+  files the client uses since December 2026), and with it XFeeder asks anonymously. Of 3,422 apps
+  that changed within some hours, Steam hid 1,989. The log now names the hidden games of the
+  config, and says when Steam no longer takes a token. Tried on Steam with wrong tokens only: they
+  do no harm.
 - **What changed in a Steam game, in words** (`Settings.SteamPics.Details`, off by default). A
   changelist named Steam's keys ("Changed: review_percentage"). Now it can say what SteamDB's
   History page does: "Reviews: 86% → 85%", "Systems: Windows → Windows, macOS", "Rating: Very

@@ -63,6 +63,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `mojang.rs` | Minecraft Java and Bedrock patch notes from the launcher's JSON files; each entry keeps its own id. |
 | `steam_events.rs` | Steam store events JSON as a feed; patch notes told apart from news by event type. |
 | `steam_changes.rs` | What changed in a Steam game, in words (`SteamPics.Details`). |
+| `steam_tokens.rs` | `xfeeder steam-tokens`: access tokens of hidden games, from the files of the Steam client. |
 | `steam_free.rs` | `steampics://free`: giveaways and free weekends of all games, from Steam's packages. |
 | `steam_net.rs` | A connection to Steam itself (WebSocket, anonymous): what changed since a change number, the info of apps and packages. |
 | `steam_pics.rs` | `steampics://APPID`: builds, branches and change numbers from Steam itself or SteamCMD (`Settings.SteamPics`). |

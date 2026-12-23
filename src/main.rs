@@ -83,6 +83,7 @@ mod steam_free;
 mod steam_merge;
 mod steam_net;
 mod steam_pics;
+mod steam_tokens;
 mod stopper;
 mod subject;
 mod telegram_channel;
@@ -112,6 +113,7 @@ const HELP: &str = "Usage: xfeeder [run] [options]
        xfeeder health [--config PATH]   whether the worker of this config.json gets on (exit code 0 or 1)
        xfeeder preview <URL>... [--profile NAME] [--bench N]   (see xfeeder preview --help)
        xfeeder rerender [--channel NAME] [--hours N] [--apply]   rebuild sent Discord posts in the current layout
+       xfeeder steam-tokens [APPID]...   access tokens of games that Steam hides, from the Steam client here
 
 Worker options:
   --dry-run       Simulate deliveries without persisting cache changes.
@@ -155,9 +157,10 @@ pub async fn shutdown_signal() -> &'static str {
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // Commands with a `--help` of their own.
     let preview = matches!(
         args.first().map(String::as_str),
-        Some("preview" | "rerender")
+        Some("preview" | "rerender" | "steam-tokens")
     );
     if !preview && args.iter().any(|a| a == "--help" || a == "-h") {
         crate::out!("{HELP}");
@@ -186,6 +189,9 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         };
+    }
+    if args.first().map(String::as_str) == Some("steam-tokens") {
+        return steam_tokens::run(&args[1..]);
     }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)

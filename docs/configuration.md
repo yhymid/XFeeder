@@ -434,7 +434,7 @@ Channel requirements (checked by `--check-config`):
 | GitHub issues, PRs, releases, branches | `https://api.github.com/repos/user/repo/releases`, see [6.1](#61-the-github-api-as-a-source-authgithubtoken) |
 | A game's Steam news | `https://store.steampowered.com/feeds/news/app/730` |
 | A game's Steam news, sorted into patches and news | `https://store.steampowered.com/events/ajaxgetadjacentpartnerevents/?appid=730&count_before=0&count_after=5&lang_list=0`: same posts and ids as the RSS (history is kept per URL, so after switching, `FirstRunSend` keeps old posts from being sent again), but every entry gets the category `Patch`, `Major update`, `Beta`, `Release` or `News`, and broadcasts are left out. Patch notes of a build on a beta or test branch (`public-beta`, `latest_experimental`, …) are `Beta`. A free trial (a "Play for Free" weekend, event type 31) stays `News` and also gets `Free trial`; every entry also has its raw type, `event_type:<n>`. The date is when the post was published, not when an event starts. `count_after=5` halves the download (the newest 5 posts). Patches only: `"Filters": { "Include": ["Patch", "Major update"], "Fields": ["categories"] }`. The images come from the post itself. Steam does not document this address; the RSS above is the way back. |
-| Steam builds and branches, from Steam itself | `steampics://730`: a new `public` build (category `Build`, linked to SteamDB's patch notes page, the same link as SteamDB's RSS; history is kept per URL, so after switching `FirstRunSend` keeps old posts from being sent again), a branch added or removed (`Branch added` / `Branch removed`, e.g. CS2's `1.42.0.0`) and a new build on another branch (`Branch build`). Needs neither another program nor an account: XFeeder asks Steam itself, about every `steampics://` URL of the config at once and at most every 10 minutes, or within seconds with `"SteamPics": { "Live": true }`. The first answer gives one entry, the current build, which the first check marks as seen (or sends with `FirstRunSend`). Settings: [`Settings.SteamPics`](#settingssteampics). Some games show anonymous Steam no depots (Deadlock, Risk of Rain 2, NARAKA on 2026-11-23); they give no entries, so keep SteamDB or the store feed for them. Use this instead of `steamdb.info/api/PatchnotesRSS/`, which SteamDB asks people not to poll. |
+| Steam builds and branches, from Steam itself | `steampics://730`: a new `public` build (category `Build`, linked to SteamDB's patch notes page, the same link as SteamDB's RSS; history is kept per URL, so after switching `FirstRunSend` keeps old posts from being sent again), a branch added or removed (`Branch added` / `Branch removed`, e.g. CS2's `1.42.0.0`) and a new build on another branch (`Branch build`). Needs neither another program nor an account: XFeeder asks Steam itself, about every `steampics://` URL of the config at once and at most every 10 minutes, or within seconds with `"SteamPics": { "Live": true }`. The first answer gives one entry, the current build, which the first check marks as seen (or sends with `FirstRunSend`). Settings: [`Settings.SteamPics`](#settingssteampics). Some games Steam hides (Deadlock, Risk of Rain 2, NARAKA on 2026-11-23): they give no entries without [their access token](#settingssteampics), so keep the store feed for them. Use this instead of `steamdb.info/api/PatchnotesRSS/`, which SteamDB asks people not to poll. |
 | Free games (Epic, Steam, GOG) | Epic: `https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=en-US&country=PL&allowCountries=PL` (games free now, and the next ones as `Upcoming`). Steam (free to keep): `https://api.steampowered.com/IStoreQueryService/Query/v1/?input_json={"query":{"start":0,"count":50,"filters":{"price_filters":{"min_discount_percent":99},"type_filters":{"include_apps":true,"include_dlc":true}}},"context":{"language":"english","country_code":"PL","steam_realm":1},"data_request":{"include_basic_info":true,"include_assets":true,"include_all_purchase_options":true}}`. GOG: `https://catalog.gog.com/v1/catalog?limit=48&price=between:0,0&discounted=eq:true&productType=in:game,pack,dlc&countryCode=PL&locale=en-US&currencyCode=PLN&order=desc:trending&page=1`. Only games that are free and normally paid are posted (no sales, demos or free-to-play). The post shows "🎁 Free now · until …" in each reader's time zone, the normal price struck through, and a `Claim` button (an upcoming offer gets `Open`, since it cannot be claimed yet). Categories: `Free now` or `Upcoming`, plus `Epic Games`, `Steam` or `GOG`, and `DLC` for add-ons (Steam often gives away DLC only: drop it with `"Filters": { "Exclude": ["/^DLC$/"], "Fields": ["categories"] }`). These are the stores' own backends, not documented APIs; a day with no free game is an empty feed. A game that Epic or Steam gives away again after 30 days or more is posted again; GOG gives no offer dates, so a second giveaway there is not. Epic's answer is cached for about 30 minutes, so checking more often than that gains nothing. Epic's holiday mystery games (December) have no price but are posted too: the game of the day as `Free now`, the next one as `Upcoming` with the category `Mystery` while its title is still a placeholder (drop those with `"Exclude": ["/^Mystery$/"]` on `categories`). Steam free weekends of chosen games: `https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json={"ids":[{"appid":236390},{"appid":1172470}],"context":{"language":"english","country_code":"PL","steam_realm":1},"data_request":{"include_basic_info":true,"include_assets":true}}` (the appids to watch). A game Steam lets everyone play for free for a few days is posted once, as `Upcoming` with `Free weekend` before it starts, else as `Free weekend`, with "🎁 Free weekend · until …" and an `Open` button (the game stays paid: no price struck through, no `Claim`); its next free weekend is posted again. Not in `Free now`, so a giveaway channel filtered on `Free now` does not get them. |
 | Giveaways and free weekends on Steam, of every game | `steampics://free`, or `steampics://free?cc=pl` with the prices and offers of one country. From Steam itself: to it such an offer is a package that changes when its time comes, and XFeeder asks which packages changed. So it finds the free weekend of any game, not only of those it is told to watch, and with `"SteamPics": { "Live": true }` some seconds after the start. The entries are the same as those of the Steam addresses above (`Free now`, `Free weekend`, `Upcoming`, `DLC` in the categories), so a channel with both posts an offer once. The first check looks back about ten hours. Steam remembers half a day: offers that begin while XFeeder is off for longer are not found. Settings: [`Settings.SteamPics`](#settingssteampics). |
 | Discounts (Steam, GOG) | One Steam game: its store page with `#sales` at the end, `https://store.steampowered.com/app/1245620/ELDEN_RING/?cc=pl#sales` (`cc`: the country of the price, US without it; `l=polish`: the language of the text). From 50 % up: `#sales=50`. Several games: the `GetItems` address above with their ids and `#sales`. Popular games on sale: the `Query` address above with `"min_discount_percent":50` and `#sales`, or GOG's catalog without `price=between:0,0`: `https://catalog.gog.com/v1/catalog?limit=20&order=desc:trending&discounted=eq:true&productType=in:game,pack&countryCode=PL&currencyCode=PLN&locale=pl-PL#sales=80` | One post per sale: "ELDEN RING −35%: 161,85 zł", with the regular price and, on Steam, the end of the sale; category `Sale`. Free games come as in the row above. Where a game was as cheap within the last 30 days, Steam itself shows no discount in the EU: the post says so. A sale that is on when the address is added counts as seen (`FirstRunSend`). |
@@ -739,6 +739,7 @@ question and about a second.
 | `IgnoreBranches` | `^dprp?$` | Branches that are not posted (regex). The default are Valve's internal ones; `""` = none. |
 | `Changelists` | `false` | `true` also posts every change number that has no new build or branch, with the names of what changed (category `Changelist`). |
 | `Details` | `false` | `true` says in the post what else changed, in words, as SteamDB's History page does: `Reviews: 86% → 85%`, `Systems: Windows → Windows, macOS`, `Steam Deck: Playable → Verified`, `Languages added: Polish`, `Pictures: header, logo`. In a new build's post, or with `Changelists` in a post of its own, in place of Steam's names (`review_percentage`). |
+| `Tokens` | none | Access tokens of games that Steam hides, `{ "1422450": "…" }`; see below. |
 | `RawLog` | `true` | Every change of a game, noise included, goes to `steam_pics.changes.jsonl` next to `cache.json`; it rotates at 20 MB. |
 | `Command` | `/usr/games/steamcmd` if it exists, else `steamcmd` | SteamCMD. |
 | `TimeoutSeconds` | `180` | How long a SteamCMD run may take; the first of the day updates SteamCMD itself. |
@@ -747,18 +748,37 @@ question and about a second.
 The state lives in `steam_pics.json`.
 
 **Games that Steam hides.** Of some games an anonymous asker sees neither builds nor branches
-(Deadlock, Risk of Rain 2). SteamCMD can ask with an account that owns the game: `"Login":
-"${STEAMCMD_LOGIN}"` and `"Password": "${STEAMCMD_PASSWORD}"`, with both in `.env`. Runs use
-SteamCMD's saved session; only when there is none (first run, expired) the password is used, from
+(Deadlock, Risk of Rain 2); the log names them. There are two ways.
+
+*With the game's access token* no account is needed where XFeeder runs. It is a number that Steam
+gives to the owners of a game, the same to all of them, and it says nothing about who asks; SteamDB
+gets it from people who run its [token dumper](https://github.com/SteamDatabase/SteamTokenDumper).
+Your Steam client has written it down. Run this where Steam is installed (on the Deck, too), and
+put the line that it prints into `Settings`:
+
+```bash
+xfeeder steam-tokens 1422450 632360
+# "SteamPics": { "Direct": true, "Tokens": { "1422450": "…", "632360": "…" } }
+```
+
+Without numbers it looks for the `steampics://` games of `config.json`; `--steam DIR` names Steam's
+folder where it is not found. The command only reads files of the client and asks nobody. Steam
+gives a game a new token now and then: then a warning in the log says that the old one is no longer
+taken, and the command prints the new one.
+
+*With an account that owns the game* SteamCMD can ask (`"Direct": false`, or without `Direct`):
+`"Login": "${STEAMCMD_LOGIN}"` and `"Password": "${STEAMCMD_PASSWORD}"`, with both in `.env`. Runs
+use SteamCMD's saved session; only when there is none (first run, expired) the password is used, from
 a 0600 temporary script, never on the command line or in logs. Steam may then ask to approve the
 login in the Steam Mobile app: the log says so. SteamCMD itself waits only about a minute (`ERROR
 (Timeout)` after ~68 s, seen 2026-11-26), so approve it right away. If the login fails (wrong
 password, not approved in time, a code by e-mail), a warning is logged and anonymous is used for 6
 hours, also across restarts, so Steam is not asked again and again; a network error or rate limit
 never sends the password. The dashboard never shows or changes `STEAMCMD_PASSWORD`. Without
-`Password`, log in once by hand (`steamcmd +login NAME`). A game read for the first time in the
-other mode is compared from that run on, so switching posts nothing. A separate Steam account for
-the bot is safer than your own.
+`Password`, log in once by hand (`steamcmd +login NAME`). A separate Steam account for the bot is
+safer than your own.
+
+A game read for the first time in another way is compared from then on, so switching posts nothing.
 
 ## 5. `Telegram`
 
@@ -1066,6 +1086,7 @@ xfeeder dashboard [--data-dir FOLDER]
 xfeeder health [--config PATH]
 xfeeder preview <URL>... [--profile NAME] [--items N] [--bench N] [--json]
 xfeeder rerender [--channel NAME] [--hours N] [--limit N] [--apply]
+xfeeder steam-tokens [APPID]... [--steam DIR]
 xfeeder --version | --help
 ```
 
@@ -1078,6 +1099,7 @@ xfeeder --version | --help
 | `--config`, `--cache` | Another location of `config.json` and `cache.json` (default: the current folder). |
 | `preview <URL>` | Shows what XFeeder reads from a feed (title, author, date, image, link, text) and how long the download, parsing and image check take. Sends and saves nothing; uses Scrapling, the solver and the proxy from `config.json`. `--bench 10` measures 10 times (min/median/p95/max), `--profile news` checks all feeds of a profile, `--json` gives output for scripts. |
 | `rerender` | Rebuilds Discord posts already sent in the current layout, by editing the messages through their webhook (sends nothing new). Uses `sent.json` (next to `cache.json`, written since this version: message ID and entry content, no webhook URLs), so older posts stay as they are, and so do posts of Discord messages (the addresses of their pictures expire). Without `--apply` it only lists what it would change. `--channel channels11#11` limits it to a channel, `--hours 24` to the last hours, `--limit` (50) to the newest posts. |
+| `steam-tokens` | Prints the access tokens of games that Steam hides, from the files of the Steam client on this machine, for [`Settings.SteamPics.Tokens`](#settingssteampics). |
 | `health` | Says in a line whether the worker of this `config.json` gets on: `ok: …` and exit code 0, or what is wrong and 1 (no worker, silent for a minute, state that cannot be saved, checks in which nothing happens). For Docker (the images ask it once a minute), a monitor or a script. |
 | `dashboard --data-dir` | Starts the web dashboard for a folder with `config.json`. Default `http://127.0.0.1:3000`. English or Polish: the EN · PL switch in the top right corner (remembered in a cookie). It controls only a worker it started itself; a systemd worker is handled with `systemctl`. All pages: [dashboard guide](dashboard.md). |
 

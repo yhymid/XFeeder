@@ -1053,9 +1053,24 @@ fn atom_is_html(node: &Value) -> bool {
 
 /// The text of an Atom text construct, ready for the HTML helpers: plain
 /// text is escaped first, so `Vec<String>` or `5 < 6` survive.
+///
+/// Some feeds call their HTML plain text (Our World in Data: `…this year.
+/// <br><br><a href="…"><img src="…"/></a>`): two tags that no prose has are
+/// taken as markup.
 fn atom_body(node: &Value) -> String {
+    static MARKUP: OnceLock<Regex> = OnceLock::new();
     let text = node_text(node);
-    if atom_is_html(node) || text.is_empty() {
+    let is_markup = || {
+        text.contains('<')
+            && re(
+                &MARKUP,
+                r#"(?i)<br\s*/?>|</(?:p|a|li|ul|div|strong|em)>|<a\s[^<>]*href=["'][^<>]*>|<img\s[^<>]*src=["'][^<>]*>"#,
+            )
+            .find_iter(&text)
+            .nth(1)
+            .is_some()
+    };
+    if atom_is_html(node) || text.is_empty() || is_markup() {
         text
     } else {
         text.replace('&', "&amp;")
@@ -2682,6 +2697,28 @@ mod tests {
         let items = parse_xml("https://site.example/rss.xml", &Body::new(feed.into()));
         assert_eq!(items[0]["contentText"], "We ran a lot of tests.");
         assert_eq!(items[0]["contentSnippet"], "We ran a lot of tests.");
+    }
+
+    #[test]
+    fn atom_text_that_is_markup_is_read_as_such() {
+        let entry = |summary: &str| {
+            let feed = format!(
+                r#"<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>T</title><id>https://a.example/1</id><link href="https://a.example/1"/><summary>{summary}</summary></entry></feed>"#
+            );
+            parse_atom("https://a.example/atom.xml", &Body::new(feed)).remove(0)
+        };
+        let html = entry(
+            r#"<![CDATA[Our most popular work.<br><br><a href="https://a.example/1"><img src="https://a.example/i.png"/></a>]]>"#,
+        );
+        assert_eq!(html["contentText"], "Our most popular work.");
+        assert_eq!(html["enclosure"], "https://a.example/i.png");
+        // Prose about markup and generics stays text.
+        for (text, shown) in [
+            ("Vec&lt;String&gt; and 5 &lt; 6", "Vec<String> and 5 < 6"),
+            ("Use &lt;br&gt; sparingly", "Use <br> sparingly"),
+        ] {
+            assert_eq!(entry(text)["contentSnippet"], shown);
+        }
     }
 
     #[test]

@@ -783,6 +783,8 @@ section below as its description.
   everything again when it answered with the other one (naukawpolsce.pl and scienceinpoland.pl,
   within minutes on 23.12.2026): links and guids name the site, so Drupal's number in the guid
   (`116533 at https://…`) now counts too, unless a feed collects several sites.
+- Atom summaries that are HTML but do not say so (Our World in Data) are read as HTML: posts showed
+  the tags, and no picture.
 - A relative picture address starts from the post's page, not from the feed (feeds.kottke.org, a
   blog that moved); where the two differ both are tried before the post goes out. A line break
   inside a picture's address is no part of it. An author's face (`github.com/name.png`,

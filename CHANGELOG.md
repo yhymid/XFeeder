@@ -828,6 +828,18 @@ section below as its description.
   counts like a post nobody confirmed (`RetryUnconfirmed`), and without a note nothing is posted.
   Tested with a full 1.4 MB disk (four starts: 4 posts of one entry before, 1 now) and with 24
   `kill -9` in the middle of posts (75 entries: none twice, none missing).
+- **Channels keep their history when config.json is rearranged** (3.1 did this only for a list
+  channel edited in its place). After a group or a named channel was renamed, or list channels
+  were moved to another group, swapped and edited, merged or split, every feed started anew:
+  entries that came in since the last check were marked as seen (lost), and with `FirstRunSend`
+  the newest entry of every feed was posted again. A channel without a history now takes over
+  what the last config's channels had for its feeds. Of 30 such edits, each with new entries
+  arriving at the same time, 16 lost or repeated entries before, now none. In a running worker
+  also:
+  - an edit that was undone lost the history (the old key was gone);
+  - with `MaxConcurrentChannels` above 1, a channel edited while it was posting started under
+    its new key at once, and both posted the rest (6 of 20 entries twice in the test). The new
+    one waits for the old one's check to end.
 - **A site's address in `RSS` could post entries twice** (also in 3.0 and 3.1). XFeeder follows
   such a page to the feed it names and keeps that feed's history; when the page itself then
   failed (a timeout, a 503), the saved entries were compared with the history of the page's own

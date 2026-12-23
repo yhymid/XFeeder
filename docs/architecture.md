@@ -27,6 +27,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `config.rs` | `.env` parsing, `${VAR}` resolution, 2.x and schema-v2 configs, channel collection and validation, network settings, cache-key fingerprints (current and 2.x legacy). |
 | `app.rs` | Channel runner (pending detection, per-destination buckets, burst limit, 500 ms send pacing, persist after every confirmed send) and the round-robin scheduler (30 s tick, per-channel interval, failure backoff, optional concurrency, graceful shutdown). |
 | `feed.rs` | Feed pipeline: conditional download, fallbacks, parser chain, saved-snapshot replay on failure, per-feed circuit breaker. |
+| `histories.rs` | Which bucket of `cache.json` belongs to which channel, also after a hand edit that changed its key: channels renamed, moved, merged, split. |
 | `in_flight.rs` | The post on its way (`Settings.SendJournal`): noted in `cache.sending.json` before its request, settled at the next start when XFeeder ended in between. |
 | `find_feed.rs` | Where the feed of a web page may be (`Settings.FindFeeds`): feeds it names, links that look like one, the site's blog, the usual addresses. Only reads the page; `feed.rs` asks for the addresses. |
 | `essence.rs` | Which parts of an answer decide its entries (`Settings.SkipUnchangedBody`): generation times, counters and Steam's image host are left out of the key that recognises an answer without news. |
@@ -77,10 +78,14 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
   current entries are written to the bucket as already seen, except the newest
   `FirstRunSend` (by date, among entries the filter accepts). Every listed
   entry is recorded, also those the filter hides.
-- Editing a list channel changes its cache key. `__xfeeder.channelKeys` in
-  `cache.json` keeps the key each slot (`<group>#<position>`) used last; when
-  the new key has no history, the old bucket is moved to it (copied when
-  another configured channel still uses the old key).
+- Editing a list channel, or renaming a named channel or a group, changes the
+  cache key. `__xfeeder.channelKeys` in `cache.json` keeps the keys of the last
+  config by place (`<group>#<position>`), `formerKeys` those that went out of use
+  in the last 24 hours. A channel without a history takes over what these keys
+  hold for its feeds (`histories.rs`): the bucket moves to the channel in the old
+  place or with most of the feeds, others get their feeds' lists. Its messages in
+  `sent.json` follow. A check of the former channel that is still running ends
+  first.
 - `Filters` decide only what is pending: history decisions see every listed
   entry. Entries hidden by a filter on a later check are not recorded, so
   relaxing a filter can let them through.

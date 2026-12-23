@@ -136,7 +136,7 @@ DISCORD_WEBHOOK=https://discord.com/api/webhooks/123456/abcdef
 
 | Co | Po co |
 |----|-------|
-| **Kanały z nazwami** (`"news": {…}` zamiast listy `[…]`) | Historia wysłanych wpisów zależy tylko od nazwy, więc zmiana webhooka, wątku albo listy feedów niczego nie psuje. W kanałach w liście `[…]` taka zmiana zaczyna historię od nowa. |
+| **Kanały z nazwami** (`"news": {…}` zamiast listy `[…]`) | Historia wysłanych wpisów zależy tylko od nazwy, więc przy zmianie webhooka, wątku albo listy feedów nic nie trzeba przenosić. W kanałach w liście `[…]` XFeeder przenosi historię do zmienionego kanału. |
 | **`ChannelDefaults`** | Wspólny webhook i interwał wpisujesz raz; kanał może je nadpisać (`cs2` ma 60 min). |
 | **`Thread`** | Webhook pisze do wątku albo posta na forum zamiast do samego kanału. ID wątku: prawy klik na wątek → *Kopiuj ID* (włącz tryb dewelopera w ustawieniach Discorda). |
 | **`MaxConcurrentChannels: 2`** | Wolny kanał (np. strona przez przeglądarkę) nie blokuje pozostałych. |
@@ -366,13 +366,16 @@ Kanały są w kluczach, których nazwa zaczyna się od `channels` (`channels`, `
 | lista `[...]`       | `channels#1`, `channels#2`… | klucz liczony z webhooka, wątku i listy feedów |
 | obiekt `{"nazwa": …}` | `news`, `steam`     | klucz `grupa:nazwa`, stały                |
 
-> **Ważne:** w grupie-liście zmiana `Webhook`, `Thread` albo listy feedów daje kanałowi
-> nowy klucz historii. XFeeder pamięta, jakiego klucza ostatnio używała każda pozycja kanału,
-> i przenosi historię pod nowy klucz, więc nic nie idzie dwa razy ani nie ginie. Zmiana adresu
-> samego feedu nadal zaczyna dla niego nową historię (działa tylko zasada pierwszego
-> sprawdzenia, `FirstRunSend`). Przestawienie kanałów na liście może przenieść historię do
-> innego kanału, co nigdy nie jest gorsze niż pusta historia. W grupie z nazwami klucz zależy
-> tylko od nazwy. Własny stały klucz można ustawić parametrem `ID` / `CacheKey` (patrz niżej).
+> **Ważne:** w grupie-liście zmiana `Webhook`, `Thread` albo listy feedów daje kanałowi nowy
+> klucz historii; w grupie z nazwami robi to nowa nazwa kanału, a w obu nowa nazwa grupy.
+> Kanał, który pod swoim kluczem nie ma historii, przejmuje tę, którą jego feedy miały przed
+> zmianą configu, więc nic nie idzie dwa razy ani nie ginie: kanały można edytować, zmieniać
+> im nazwy, przestawiać, łączyć i dzielić, a listę zamienić na kanały z nazwami. Działa to
+> przez 24 godziny od zniknięcia kanału z configu; kanał, który wróci później w innej postaci,
+> zaczyna od nowa (`FirstRunSend`), bo inaczej wysłałby wszystko, co jego feedy opublikowały
+> w międzyczasie. Nową historię feedu zawsze zaczynają dwie rzeczy: nowy adres i dodanie go do
+> kanału, który ma już swoją historię. Własny stały klucz można ustawić parametrem `ID` /
+> `CacheKey` (patrz niżej).
 
 Skróty: zamiast obiektu kanał może być samym adresem albo listą adresów. Wtedy wszystkie
 pozostałe ustawienia (np. `Webhook`) muszą przyjść z [`ChannelDefaults`](#3-channeldefaults-wspólne-ustawienia-kanałów):

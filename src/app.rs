@@ -15,6 +15,7 @@ use crate::config::{self, Channel, Config};
 use crate::deliver::{self, SendError};
 use crate::diag::{expert, sanitize_text, sanitize_url};
 use crate::feed::{Circuit, Pipeline, Stop};
+use crate::histories;
 use crate::http::net;
 use crate::in_flight::{Journal, Note, Post};
 use crate::state::{StateStore, UnsafeState, push_cache};
@@ -170,8 +171,12 @@ pub struct App {
     pub stop: CancellationToken,
     stopping: AtomicBool,
     debug_expert: bool,
-    /// Live delivery-cache bucket key per channel (current or 2.x legacy).
+    /// The key of each channel's history in `cache.json` (its own, or the
+    /// 2.x one), by `Channel::cache_key`: the channels of the config whose
+    /// history was found.
     bucket_keys: Mutex<HashMap<String, String>>,
+    /// The channels being checked, and how many checks of each there are.
+    checking: Mutex<HashMap<String, usize>>,
     /// The bytes of `config.json` and `.env` the last load read: `refresh`
     /// (every 2 s) loads again only when one of them changed. It parsed,
     /// resolved and serialized the whole config each time to compare digests
@@ -308,6 +313,7 @@ impl App {
             stopping: AtomicBool::new(false),
             debug_expert,
             bucket_keys: Mutex::new(HashMap::new()),
+            checking: Mutex::new(HashMap::new()),
             loaded_from: Mutex::new(None),
             first_seen: Mutex::new(HashMap::new()),
             feed_due: Mutex::new(HashMap::new()),
@@ -394,13 +400,27 @@ impl App {
                     "config.loaded",
                     json!({ "channelCount": next.channels.len() }),
                 );
-                *self.config.write().expect("lock") = Arc::new(next);
+                let next = Arc::new(next);
+                *self.config.write().expect("lock") = next.clone();
+                self.forget_channels(&next);
                 true
             }
             Err(error) => {
                 crate::error!("App", "Configuration reload failed: {error}");
                 false
             }
+        }
+    }
+
+    /// After a config change. An edited channel looks for its history when
+    /// it is checked (`begin`); with none to look for one, the keys of the
+    /// channels that are gone are noted as out of use from now on.
+    fn forget_channels(&self, config: &Config) {
+        let mut keys = self.bucket_keys.lock().expect("lock");
+        keys.retain(|key, _| has_channel(config, key));
+        let mut channels = config.channels.iter();
+        if !config.channels.is_empty() && channels.all(|c| keys.contains_key(&c.cache_key)) {
+            let _ = self.settle_keys(config, &mut keys);
         }
     }
 
@@ -570,94 +590,127 @@ impl App {
             .retain(|k, _| !k.starts_with(&prefix));
     }
 
+    /// The key of the channel's history in `cache.json`.
     fn bucket_key(&self, channel: &Channel) -> String {
         let mut keys = self.bucket_keys.lock().expect("lock");
-        if let Some(key) = keys.get(&channel.cache_key) {
-            return key.clone();
-        }
-        let key = self.state.delivery.read(|cache| {
-            if cache.contains_key(&channel.cache_key) {
-                return channel.cache_key.clone();
+        if !keys.contains_key(&channel.cache_key) {
+            let config = self.config();
+            if has_channel(&config, &channel.cache_key) {
+                let _ = self.settle_keys(&config, &mut keys);
             }
-            match &channel.legacy_cache_key {
-                Some(legacy) if cache.contains_key(legacy) => {
-                    crate::info!(
-                        "Cache",
-                        "{}: using delivery history recorded by XFeeder 2.x ({legacy})",
-                        channel.label()
-                    );
-                    legacy.clone()
-                }
-                _ => channel.cache_key.clone(),
-            }
-        });
-        if let Some(adopted) = self.adopt_history(channel, &key) {
-            crate::info!(
-                "Cache",
-                "{}: the channel's settings changed (new history key {key}); keeping the delivery history recorded under {adopted}",
-                channel.label()
-            );
         }
-        keys.insert(channel.cache_key.clone(), key.clone());
-        key
+        match keys.get(&channel.cache_key) {
+            Some(key) => key.clone(),
+            // A check that goes on after its channel left the config.
+            None => self
+                .state
+                .delivery
+                .read(|root| histories::key_of(root, channel)),
+        }
     }
 
-    /// A hand edit of a channel without `CacheKey` (a feed added, a webhook
-    /// rotated) changes its history key. Without this, every feed of the
-    /// channel got an empty history: entries that came in since the last
-    /// check were marked as seen (lost), and with `FirstRunSend` the newest
-    /// of every feed were posted again (F07-5). The key each channel slot
-    /// (group + position) used last is kept in `cache.json`; a slot whose
-    /// new key has no history takes over the old one. Taking a wrong
-    /// slot's history is never worse than starting empty: only ids that
-    /// were really sent are carried over.
-    fn adopt_history(&self, channel: &Channel, key: &str) -> Option<String> {
-        let slot = format!("{}#{}", channel.source_key, channel.position);
-        let config = self.config();
-        let in_use = |k: &str| {
-            config
-                .channels
-                .iter()
-                .any(|c| c.cache_key == k || c.legacy_cache_key.as_deref() == Some(k))
-        };
-        let result = self.state.delivery.with(|root| {
-            let previous = root
-                .get(crate::state::META_KEY)
-                .and_then(|m| m.get("channelKeys"))
-                .and_then(|k| k.get(&slot))
-                .and_then(Value::as_str)
-                .map(str::to_string);
-            let mut adopted = None;
-            if let Some(old) = previous.filter(|old| old != key)
-                && !root.contains_key(key)
-                && let Some(history) = root.get(&old).cloned()
+    /// Finds the history of every channel that is not in `keys` yet, also
+    /// after a hand edit that changed its key (see `histories`).
+    fn settle_keys(
+        &self,
+        config: &Config,
+        keys: &mut HashMap<String, String>,
+    ) -> Result<(), UnsafeState> {
+        let new: Vec<bool> = config
+            .channels
+            .iter()
+            .map(|channel| !keys.contains_key(&channel.cache_key))
+            .collect();
+        // Before the history is locked: a feed's state may be read from it.
+        let names: Vec<histories::Names> = config
+            .channels
+            .iter()
+            .zip(&new)
+            .map(|(channel, new)| match new {
+                true => self.history_names(channel),
+                false => Vec::new(),
+            })
+            .collect();
+        let moved = self
+            .state
+            .delivery
+            .with(|root| histories::settle(root, &config.channels, keys, &names, now_ms()))?;
+        for (channel, _) in config.channels.iter().zip(new).filter(|(_, new)| *new) {
+            let key = &keys[&channel.cache_key];
+            if *key != channel.cache_key {
+                crate::info!(
+                    "Cache",
+                    "{}: using delivery history recorded by XFeeder 2.x ({key})",
+                    channel.label()
+                );
+            }
+        }
+        for moved in moved {
+            let channel = &config.channels[moved.channel];
+            crate::info!(
+                "Cache",
+                "{}: the channel's settings changed (new history key {}); keeping the delivery history recorded under {}",
+                channel.label(),
+                channel.cache_key,
+                moved.from
+            );
+            if !has_channel(config, &moved.from) {
+                crate::sent::take_over(&moved.from, &channel.cache_key, moved.names.as_ref());
+            }
+        }
+        Ok(())
+    }
+
+    /// The names under which the histories of the channel's sources can be.
+    /// A page's is kept under the feed it led to.
+    fn history_names(&self, channel: &Channel) -> histories::Names {
+        let mut names: histories::Names = channel
+            .feeds
+            .iter()
+            .map(|url| {
+                let found = self.state.found_feed(url).map(|found| found.url);
+                std::iter::once(url.clone())
+                    .chain(found)
+                    .chain(crate::youtube::feed_url(url))
+                    .flat_map(|source| history_keys(&source))
+                    .collect()
+            })
+            .collect();
+        if channel.discord.is_some() {
+            names.push(history_keys("discord"));
+        }
+        names
+    }
+
+    /// Registers a check of the channel, for as long as the result lives.
+    /// `None`: the config no longer has the channel.
+    ///
+    /// A channel new to the config may be one that was edited. Its former
+    /// self has to end its check before the history is taken over: what it
+    /// still posts would be posted again.
+    async fn begin(&self, channel: &Channel) -> Result<Option<Checking<'_>>, Stop> {
+        let checking = Checking::new(&self.checking, &channel.cache_key);
+        loop {
             {
-                root.insert(key.to_string(), history);
-                if !in_use(&old) {
-                    root.remove(&old);
+                // Locked before the config is read: a newer one then drops
+                // the keys found under this one (`forget_channels`).
+                let mut keys = self.bucket_keys.lock().expect("lock");
+                let config = self.config();
+                if !has_channel(&config, &channel.cache_key) {
+                    return Ok(None);
                 }
-                adopted = Some(old);
-            }
-            let meta = root
-                .entry(crate::state::META_KEY)
-                .or_insert_with(|| Value::Object(Map::new()));
-            if !meta.is_object() {
-                *meta = Value::Object(Map::new());
-            }
-            if let Some(meta) = meta.as_object_mut() {
-                let keys = meta
-                    .entry("channelKeys")
-                    .or_insert_with(|| Value::Object(Map::new()));
-                if !keys.is_object() {
-                    *keys = Value::Object(Map::new());
+                let former = |key: &String| !has_channel(&config, key);
+                if !keys.contains_key(&channel.cache_key)
+                    && !self.checking.lock().expect("lock").keys().any(former)
+                {
+                    self.settle_keys(&config, &mut keys)?;
                 }
-                if let Some(keys) = keys.as_object_mut() {
-                    keys.insert(slot.clone(), json!(key));
+                if keys.contains_key(&channel.cache_key) {
+                    return Ok(Some(checking));
                 }
             }
-            adopted
-        });
-        result.ok().flatten()
+            self.sleep(Duration::from_millis(200)).await?;
+        }
     }
 
     fn pending(
@@ -1682,6 +1735,12 @@ impl App {
             "channel.process.begin",
             json!({ "index": channel.index + 1, "channel": label, "feedCount": channel.feeds.len(), "dryRun": self.dry_run }),
         );
+        let Some(_checking) = self.begin(channel).await? else {
+            return Ok(ChannelResult {
+                failure: None,
+                next_due_ms: None,
+            });
+        };
         let bucket_key = self.bucket_key(channel);
         // Each source is processed on a copy of its own history, written back
         // after every confirmed send (`persist`). A copy of the whole channel
@@ -2909,6 +2968,39 @@ fn sent_guid(channel: &str, source: &str, link: &str) -> Option<String> {
         })
 }
 
+fn has_channel(config: &Config, cache_key: &str) -> bool {
+    config.channels.iter().any(|c| c.cache_key == cache_key)
+}
+
+/// A check of a channel in progress (`App::checking`).
+struct Checking<'a> {
+    all: &'a Mutex<HashMap<String, usize>>,
+    key: String,
+}
+
+impl<'a> Checking<'a> {
+    fn new(all: &'a Mutex<HashMap<String, usize>>, key: &str) -> Self {
+        let key = key.to_string();
+        *all.lock().expect("lock").entry(key.clone()).or_default() += 1;
+        Self { all, key }
+    }
+}
+
+impl Drop for Checking<'_> {
+    fn drop(&mut self) {
+        let mut all = self
+            .all
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(checks) = all.get_mut(&self.key) {
+            *checks -= 1;
+            if *checks == 0 {
+                all.remove(&self.key);
+            }
+        }
+    }
+}
+
 /// The keys of one source's history in a channel's bucket: the single bucket
 /// of XFeeder before the split by target, and one bucket per target.
 fn history_keys(source: &str) -> Vec<String> {
@@ -3633,6 +3725,79 @@ mod tests {
         });
         assert_eq!(moved, Some(json!(["https://a.example/1"])));
         assert!(gone, "the old bucket is moved, not copied");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A channel edited while it is checked: the check goes on under the old
+    /// key, and the new one takes the history over when it has ended.
+    #[tokio::test]
+    async fn an_edited_channel_waits_for_its_last_check() {
+        let dir = std::env::temp_dir().join(format!("xfeeder-test-former-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = dir.join("config.json");
+        let write = |feeds: &[&str]| {
+            let raw = json!({ "channels": [
+                { "Webhook": "https://discord.com/api/webhooks/1/abc", "RSS": feeds },
+                { "Webhook": "https://discord.com/api/webhooks/2/def", "RSS": ["https://c.example/feed"] },
+            ] });
+            std::fs::write(&config, raw.to_string()).unwrap();
+        };
+        let ids = |app: &App, key: &str| {
+            app.state.delivery.read(|root| {
+                root.get(key)
+                    .and_then(|b| b.get("https://a.example/feed::webhook"))
+                    .map(crate::state::unpacked)
+            })
+        };
+        let (one, two) = (
+            ["https://a.example/feed"],
+            ["https://a.example/feed", "https://b.example/feed"],
+        );
+        write(&one);
+        let app = App::new(&config, &dir.join("cache.json"), false, false).unwrap();
+        app.refresh(true);
+        let before = app.config().channels[0].clone();
+        let other = app.config().channels[1].clone();
+        let checking = app.begin(&before).await.unwrap().unwrap();
+        let history = |id: &str| -> Map<String, Value> {
+            json!({ "https://a.example/feed::webhook": [id] })
+                .as_object()
+                .cloned()
+                .unwrap()
+        };
+        app.persist(&app.bucket_key(&before), &history("1"))
+            .await
+            .unwrap();
+
+        write(&two);
+        assert!(app.refresh(true));
+        let after = app.config().channels[0].clone();
+        assert_ne!(after.cache_key, before.cache_key);
+        // The channel that did not change is checked meanwhile.
+        assert!(app.begin(&other).await.unwrap().is_some());
+        let mut waiting = std::pin::pin!(app.begin(&after));
+        let soon = Duration::from_millis(300);
+        assert!(tokio::time::timeout(soon, &mut waiting).await.is_err());
+        app.persist(&app.bucket_key(&before), &history("2"))
+            .await
+            .unwrap();
+        assert_eq!(ids(&app, &after.cache_key), None);
+        drop(checking);
+        let checking = waiting.await.unwrap().unwrap();
+        assert_eq!(ids(&app, &after.cache_key), Some(json!(["2"])));
+        assert_eq!(ids(&app, &before.cache_key), None, "moved, not copied");
+        // A check of the old channel that comes too late does nothing.
+        assert!(app.begin(&before).await.unwrap().is_none());
+        drop(checking);
+
+        // The edit undone: the history goes back.
+        write(&one);
+        assert!(app.refresh(true));
+        assert!(app.begin(&before).await.unwrap().is_some());
+        assert_eq!(app.bucket_key(&before), before.cache_key);
+        assert_eq!(ids(&app, &before.cache_key), Some(json!(["2"])));
+        assert!(app.checking.lock().unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

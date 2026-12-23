@@ -137,7 +137,7 @@ DISCORD_WEBHOOK=https://discord.com/api/webhooks/123456/abcdef
 
 | What | Why |
 |------|-----|
-| **Named channels** (`"news": {…}` instead of a list `[…]`) | The history of sent entries depends only on the name, so changing the webhook, the thread or the feed list breaks nothing. In list channels `[…]` such a change starts the history over. |
+| **Named channels** (`"news": {…}` instead of a list `[…]`) | The history of sent entries depends only on the name, so nothing has to be carried over when the webhook, the thread or the feed list changes. In list channels `[…]` XFeeder carries the history over to the changed channel. |
 | **`ChannelDefaults`** | You write the shared webhook and interval once; a channel can override them (`cs2` has 60 min). |
 | **`Thread`** | The webhook writes into a thread or forum post instead of the channel itself. Thread ID: right-click the thread → *Copy ID* (turn on developer mode in Discord's settings). |
 | **`MaxConcurrentChannels: 2`** | A slow channel (e.g. a site fetched through the browser) does not hold up the others. |
@@ -367,12 +367,14 @@ Channels live in keys whose name starts with `channels` (`channels`, `channels2`
 | object `{"name": …}` | `news`, `steam`     | the key `group:name`, fixed             |
 
 > **Important:** in a list group, changing `Webhook`, `Thread` or the feed list gives the
-> channel a new history key. XFeeder remembers which key each channel position used last and
-> carries the history over to the new key, so nothing is posted twice or lost. Changing a
-> feed's own address still starts a new history for that feed (only the first-check rule,
-> `FirstRunSend`, applies). Moving channels around in the list can carry a history to the
-> wrong channel, which is never worse than an empty one. In a named group the key depends only
-> on the name. A fixed key of your own can be set with `ID` / `CacheKey` (see below).
+> channel a new history key; in a named group a new name does, and in both a new name of the
+> group. A channel without a history under its key takes over the one its feeds had before the
+> config changed, so nothing is posted twice or lost: channels can be edited, renamed, moved,
+> merged and split, a list can become named channels. This works for 24 hours after a channel
+> left the config; one that comes back later in another form starts anew (`FirstRunSend`), as
+> it would otherwise post everything its feeds published since. Two things always start a new
+> history for a feed: a new address, and adding it to a channel that has a history already.
+> A fixed key of your own can be set with `ID` / `CacheKey` (see below).
 
 Shorthands: instead of an object, a channel can be just a URL or a list of URLs. Then all
 other settings (e.g. `Webhook`) must come from [`ChannelDefaults`](#3-channeldefaults-shared-channel-settings):

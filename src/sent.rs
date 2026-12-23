@@ -231,6 +231,19 @@ pub fn select(wanted: impl Fn(&Record) -> bool) -> Vec<Record> {
         .collect()
 }
 
+/// Gives the messages of one channel key to another: those of these feeds,
+/// or all.
+pub fn take_over(from: &str, to: &str, sources: Option<&std::collections::HashSet<String>>) {
+    let mut guard = STORE.lock().expect("sent lock");
+    let Some(store) = guard.as_mut() else { return };
+    for Kept { head, .. } in &mut store.records {
+        if head.channel == from && sources.is_none_or(|feeds| feeds.contains(&head.source)) {
+            head.channel = to.to_string();
+            store.dirty = true;
+        }
+    }
+}
+
 /// Store the entry a message now shows (after an edit).
 pub fn update_entry(message_id: &str, entry: &Value) {
     let mut guard = STORE.lock().expect("sent lock");
@@ -320,6 +333,14 @@ pub(crate) mod tests {
         update_entry("1", &json!({ "title": "New \"q\"", "secret": 1 }));
         assert_eq!(all()[0].entry, json!({ "title": "New \"q\"" }));
         assert!(select(|r| r.channel == "other" || !r.entry.is_null()).is_empty());
+        // A channel under a new key: of some feeds, or all.
+        let feeds = |feed: &str| Some(std::collections::HashSet::from([feed.to_string()]));
+        take_over("ch", "other", feeds("https://b/feed").as_ref());
+        assert_eq!(all()[0].channel, "ch");
+        take_over("ch", "other", feeds("https://a/feed").as_ref());
+        assert_eq!(all()[0].channel, "other");
+        take_over("other", "ch", None);
+        assert_eq!(all()[0].channel, "ch");
         assert_eq!(to_json(&[]), b"[]");
         let long_ago = std::time::Instant::now().checked_sub(SAVE_EVERY).unwrap();
         STORE.lock().unwrap().as_mut().unwrap().written = long_ago;

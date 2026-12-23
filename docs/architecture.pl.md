@@ -27,6 +27,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `config.rs` | Odczyt `.env`, podstawianie `${VAR}`, configi 2.x i schema v2, zbieranie i sprawdzanie kanałów, ustawienia sieci, odciski kluczy cache (obecne i ze starszego 2.x). |
 | `app.rs` | Obsługa kanału (wykrywanie nowych wpisów, osobne kubełki na cel, limit serii, 500 ms odstępu między wysyłkami, zapis po każdej potwierdzonej wysyłce) i harmonogram round-robin (takt 30 s, interwał na kanał, wydłużanie po błędach, opcjonalna równoległość, łagodne zamykanie). |
 | `feed.rs` | Potok feedu: pobieranie warunkowe, ścieżki zapasowe, łańcuch parserów, odtworzenie zapisanego stanu po błędzie, bezpiecznik na feed. |
+| `histories.rs` | Który kubełek `cache.json` należy do którego kanału, także po ręcznej edycji, która zmieniła jego klucz: zmiana nazwy, przestawienie, połączenie, podział kanałów. |
 | `in_flight.rs` | Post w drodze (`Settings.SendJournal`): zapisany w `cache.sending.json` przed zapytaniem, rozliczany przy następnym starcie, gdy XFeeder skończył w trakcie. |
 | `find_feed.rs` | Gdzie może być feed strony internetowej (`Settings.FindFeeds`): feedy, które wskazuje, linki, które na feed wyglądają, blog serwisu, typowe adresy. Tylko czyta stronę; o adresy pyta `feed.rs`. |
 | `essence.rs` | Które części odpowiedzi decydują o jej wpisach (`Settings.SkipUnchangedBody`): czas wygenerowania, liczniki i host obrazków Steama nie wchodzą do klucza, po którym poznaje się odpowiedź bez nowości. |
@@ -76,10 +77,13 @@ Układ `cache.json` (bez zmian od 2.x):
   `<feed>::<cel>` albo jest pusty, i brak starego kubełka), obecne wpisy trafiają do
   kubełka jako już widziane, poza `FirstRunSend` najnowszymi (wg daty, spośród wpisów
   przepuszczonych przez filtr). Zapisywany jest każdy wpis z listy, także ukryty filtrem.
-- Edycja kanału z listy zmienia jego klucz cache. `__xfeeder.channelKeys` w `cache.json`
-  trzyma klucz, którego ostatnio używała każda pozycja (`<grupa>#<pozycja>`); gdy pod nowym
-  kluczem nie ma historii, stary kubełek jest do niego przenoszony (kopiowany, gdy inny kanał
-  z configu nadal używa starego klucza).
+- Edycja kanału z listy albo zmiana nazwy kanału lub grupy zmienia klucz cache.
+  `__xfeeder.channelKeys` w `cache.json` trzyma klucze ostatniego configu według miejsca
+  (`<grupa>#<pozycja>`), a `formerKeys` te, które wyszły z użycia w ostatnich 24 godzinach.
+  Kanał bez historii przejmuje to, co te klucze mają dla jego feedów (`histories.rs`):
+  kubełek przechodzi do kanału na starym miejscu albo z największą częścią feedów, pozostałe
+  dostają listy swoich feedów. Jego wiadomości w `sent.json` idą za nim. Trwające jeszcze
+  sprawdzenie dawnego kanału najpierw się kończy.
 - `Filters` decydują tylko o tym, co czeka na wysłanie: decyzje o historii widzą każdy wpis
   z listy. Wpisy ukryte filtrem przy późniejszym sprawdzeniu nie są zapisywane, więc
   złagodzenie filtra może je przepuścić.

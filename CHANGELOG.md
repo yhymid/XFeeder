@@ -775,6 +775,9 @@ section below as its description.
   `&zdot;` and every other letter from U+0100 to U+0FFF a control character. Both now ask the HTML
   parser, which has the standard's table (all 2,125 names compared), each name once: 1.5 µs. The
   program is 36 KB smaller without the other table.
+- Authors are shown as names. RSS asks for `mail@site.example (Name)`, some feeds put the name on
+  three lines: posts said `👤 jeff@site.example (Jeff Geerling)`. Filters read what the feed says,
+  as before.
 - A relative picture address starts from the post's page, not from the feed (feeds.kottke.org, a
   blog that moved); where the two differ both are tried before the post goes out. A line break
   inside a picture's address is no part of it. An author's face (`github.com/name.png`,

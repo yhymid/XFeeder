@@ -123,6 +123,65 @@ fn with_summary(entry: &Value) -> String {
     }
 }
 
+/// Who wrote it, as a name on one line. RSS asks for an e-mail with the name
+/// after it (`jeff@site.example (Jeff Geerling)`), others write `Name <mail>`
+/// or spread the name over three lines; an address without a name gives its
+/// first part, and one of a whole office nothing. Only for showing: filters
+/// read what the feed says.
+pub(crate) fn author_name(value: &Value) -> String {
+    let text = js::to_string_or_empty(value);
+    let text = js::collapse_ws(&text);
+    let text = text.trim();
+    let mail = |word: &str| {
+        let word = word.trim_matches(['<', '>', '(', ')', ',']);
+        word.split_once('@')
+            .filter(|(name, host)| !name.is_empty() && host.contains('.') && !host.contains('/'))
+            .map(|(name, _)| name.to_string())
+    };
+    let bare = |name: &str| {
+        name.trim()
+            .trim_start_matches('(')
+            .trim_end_matches(')')
+            .trim()
+            .to_string()
+    };
+    match text.split_once(' ') {
+        Some((first, name)) if mail(first).is_some() && !bare(name).is_empty() => bare(name),
+        Some(_) => match text.rsplit_once(' ') {
+            Some((name, last)) if last.starts_with(['<', '(']) && mail(last).is_some() => {
+                name.trim().to_string()
+            }
+            _ => text.to_string(),
+        },
+        None => match mail(text) {
+            Some(name) => {
+                let office = [
+                    "admin",
+                    "contact",
+                    "editor",
+                    "hello",
+                    "info",
+                    "kontakt",
+                    "mail",
+                    "news",
+                    "no-reply",
+                    "noreply",
+                    "office",
+                    "redakcja",
+                    "rss",
+                    "webmaster",
+                ];
+                if office.contains(&name.to_ascii_lowercase().as_str()) {
+                    String::new()
+                } else {
+                    name
+                }
+            }
+            None => text.to_string(),
+        },
+    }
+}
+
 fn post_body(entry: &Value) -> String {
     let length = post_text_shown();
     match get(entry, "contentText").as_str() {
@@ -611,8 +670,7 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
                             .map(|h| h.trim_start_matches("www.").to_string())
                     })
                     .unwrap_or_default();
-                let author =
-                    crate::text::escape_markdown(&js::to_string_or_empty(get(entry, "author")));
+                let author = crate::text::escape_markdown(&author_name(get(entry, "author")));
                 let categories = get(entry, "categories")
                     .as_array()
                     .map(|list| {
@@ -683,11 +741,9 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
         }
         // Who wrote it, or else which site it is from (feeds like Steam,
         // SteamDB and onet name no author), and when.
-        let who = if truthy(get(entry, "author")) {
-            Some(format!(
-                "👤 {}",
-                crate::text::escape_markdown(&js::to_string(get(entry, "author")))
-            ))
+        let author = author_name(get(entry, "author"));
+        let who = if !author.is_empty() {
+            Some(format!("👤 {}", crate::text::escape_markdown(&author)))
         } else {
             link.as_str()
                 .and_then(|l| url::Url::parse(l).ok())
@@ -1623,7 +1679,7 @@ fn telegram_long(entry: &Value) -> Option<Vec<String>> {
         return None;
     }
     let title = escape_limited(js::or(&[get(entry, "title"), &json!("New entry")]), 480);
-    let author = escape_limited(get(entry, "author"), 300);
+    let author = escape_limited(&json!(author_name(get(entry, "author"))), 300);
     let date = telegram_time(get(entry, "isoDate"));
     let meta = [author, date]
         .into_iter()
@@ -1740,7 +1796,10 @@ fn telegram_template(entry: &Value) -> Option<String> {
                     .map(|l| escape_html(&l))
                     .unwrap_or_default(),
             ),
-            ("author", escape_limited(get(entry, "author"), 300)),
+            (
+                "author",
+                escape_limited(&json!(author_name(get(entry, "author"))), 300),
+            ),
             ("site", escape_html(&site)),
             ("date", telegram_time(get(entry, "isoDate"))),
             ("categories", escape_html(&categories)),
@@ -1758,7 +1817,7 @@ pub fn telegram_text(entry: &Value) -> Result<String, String> {
     }
     let title = escape_limited(js::or(&[get(entry, "title"), &json!("New entry")]), 480);
     let snippet = escape_limited_lines(&json!(with_summary(entry)), TELEGRAM_SNIPPET_MAX);
-    let author = escape_limited(get(entry, "author"), 300);
+    let author = escape_limited(&json!(author_name(get(entry, "author"))), 300);
     let date = telegram_time(get(entry, "isoDate"));
     let meta = [author, date]
         .into_iter()
@@ -2223,8 +2282,7 @@ async fn telegram_post(
 
 /// Who an entry is from, for a digest line: its author, else its site.
 fn digest_who(entry: &Value) -> String {
-    let author = js::to_string_or_empty(get(entry, "author"));
-    let author = js::collapse_ws(&author).trim().to_string();
+    let author = author_name(get(entry, "author"));
     if !author.is_empty() {
         return js::prefix16(&author, 60).to_string();
     }
@@ -3516,6 +3574,40 @@ mod pacing_tests {
         settle_pictures().await;
         set_drop_broken(&Value::Null);
         assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn authors_are_shown_as_names() {
+        for (raw, shown) in [
+            ("jeff@jeffgeerling.com (Jeff Geerling)", "Jeff Geerling"),
+            ("prasowe@ithardware.pl Marcin Jeżewski", "Marcin Jeżewski"),
+            ("Jane Doe <jane@site.example>", "Jane Doe"),
+            ("Jane Doe (jane@site.example)", "Jane Doe"),
+            (
+                "\n                    Kyle Orland\n                ",
+                "Kyle Orland",
+            ),
+            ("Piotr Bazydlo (@chudyPB)", "Piotr Bazydlo (@chudyPB)"),
+            ("Ann, Bob", "Ann, Bob"),
+            ("jane.doe@site.example", "jane.doe"),
+            ("redakcja@site.example", ""),
+            ("@user@mastodon.example", "@user@mastodon.example"),
+            ("a@b", "a@b"),
+            ("", ""),
+        ] {
+            assert_eq!(author_name(&json!(raw)), shown, "{raw:?}");
+        }
+        assert_eq!(author_name(&Value::Null), "");
+        // An office has no name: the site stands there.
+        let entry = |author: &str| json!({ "title": "T", "link": "https://www.site.example/1", "author": author });
+        let meta = |author: &str| preview_payload(&entry(author)).to_string();
+        assert!(meta("rss@site.example").contains("🌐 site.example"));
+        assert!(meta("x@site.example (Jane)").contains("👤 Jane\""));
+        assert!(
+            telegram_text(&entry("x@site.example (Jane)"))
+                .unwrap()
+                .contains("Jane")
+        );
     }
 
     #[test]

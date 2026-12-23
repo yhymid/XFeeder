@@ -162,8 +162,9 @@ pub fn chat_payload(hook: &ChatHook, entry: &Value, source: &str) -> Value {
     if let Some(snippet) = js::trimmed_str(get(entry, "contentSnippet")) {
         attachment["text"] = json!(shown(snippet, 1_000));
     }
-    if let Some(author) = js::trimmed_str(get(entry, "author")) {
-        attachment["author_name"] = json!(shown(author, 100));
+    let author = crate::deliver::author_name(get(entry, "author"));
+    if !author.is_empty() {
+        attachment["author_name"] = json!(shown(&author, 100));
     }
     if let Some(image) = http_url(get(entry, "enclosure")) {
         attachment["image_url"] = json!(image);

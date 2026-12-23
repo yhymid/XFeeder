@@ -1135,6 +1135,8 @@ fn render_rows(
     b: &dyn Fn(&str) -> String,
     esc: &dyn Fn(&str) -> String,
 ) -> String {
+    // "Version:" in the table's own cell.
+    let label = |text: &str| -> String { text.trim_end_matches([':', ' ']).to_string() };
     let para = |lines: Vec<String>| format!("<p>{}</p>", lines.join("<br>"));
     let list = |items: Vec<String>| {
         format!(
@@ -1182,7 +1184,7 @@ fn render_rows(
         para(
             data.iter()
                 .map(|r| match (r[0].0.is_empty(), r[1].0.is_empty()) {
-                    (false, false) => format!("{}: {}", b(&r[0].0), esc(&r[1].0)),
+                    (false, false) => format!("{}: {}", b(&label(&r[0].0)), esc(&r[1].0)),
                     (true, _) => esc(&r[1].0),
                     (_, true) => esc(&r[0].0),
                 })
@@ -1199,7 +1201,7 @@ fn render_rows(
         Vec::new()
     };
     let field = |i: usize, v: &str| match heads.get(i).filter(|h| !h.is_empty()) {
-        Some(h) => format!("{}: {}", esc(h), esc(v)),
+        Some(h) => format!("{}: {}", esc(&label(h)), esc(v)),
         None => esc(v),
     };
     let matrix = header_row && heads[0].is_empty() && data.iter().all(|r| r[0].1);
@@ -1640,14 +1642,17 @@ pub fn cut_text(text: &str, max: usize) -> String {
     }
     let mut out = cut_raw(text, max);
     // A heading with nothing under it is not worth keeping before the "…"
-    // (19 % of cut posts ended like that on 27.11).
-    if let Some(body) = out.strip_suffix("\n…")
-        && let Some((before, last)) = body.trim_end().rsplit_once('\n')
-        && last.starts_with("**")
-        && last.ends_with("**")
-        && !before.trim().is_empty()
-    {
-        out = format!("{}\n…", before.trim_end());
+    // (19 % of cut posts ended like that on 27.11), nor the one above it.
+    // More of them are a list written as headings (deals with prices).
+    for _ in 0..2 {
+        if let Some(body) = out.strip_suffix("\n…")
+            && let Some((before, last)) = body.trim_end().rsplit_once('\n')
+            && last.starts_with("**")
+            && last.ends_with("**")
+            && !before.trim().is_empty()
+        {
+            out = format!("{}\n…", before.trim_end());
+        }
     }
     // An escape cut off from its character would escape the "…".
     let body = out.trim_end_matches(['…', '\n']);
@@ -2653,6 +2658,28 @@ pub(crate) mod tests {
             let html = format!("{open}<p>Text.</p><video>No video.</video><p>End.</p>");
             assert!(rich_from(&html, true).starts_with("Text."), "{open}");
         }
+    }
+
+    #[test]
+    fn labels_and_headings_before_a_cut() {
+        assert_eq!(
+            rich_from(
+                "<table><tr><th>Version:</th><td>7.4</td></tr><tr><th>Released:</th><td>2026-12-20</td></tr></table>",
+                true
+            ),
+            "**Version**: 7.4\n**Released**: 2026-12-20"
+        );
+        // Two headings over nothing go before the cut, a list of them stays.
+        let body = "Text of the post. ".repeat(10);
+        assert_eq!(
+            cut_text(
+                &format!("{body}\n**Schedule**\n**Monday**\n{}", "x".repeat(300)),
+                230
+            ),
+            format!("{}\n…", body.trim_end())
+        );
+        let deals: String = (1..40).map(|n| format!("\n**Deal {n}: 99 zł**")).collect();
+        assert!(cut_text(&format!("{body}{deals}"), 400).contains("Deal 5"));
     }
 
     #[test]

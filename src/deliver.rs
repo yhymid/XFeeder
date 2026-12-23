@@ -129,7 +129,8 @@ fn with_summary(entry: &Value) -> String {
 /// first part, and one of a whole office nothing. Only for showing: filters
 /// read what the feed says.
 pub(crate) fn author_name(value: &Value) -> String {
-    let text = js::to_string_or_empty(value);
+    // (WordPress puts HTML into `<dc:creator>`: "Adam &#38; Eve".)
+    let text = crate::text::decode_entities(&js::to_string_or_empty(value));
     let text = js::collapse_ws(&text);
     let text = text.trim();
     let mail = |word: &str| {
@@ -3589,6 +3590,10 @@ mod pacing_tests {
             ),
             ("Piotr Bazydlo (@chudyPB)", "Piotr Bazydlo (@chudyPB)"),
             ("Ann, Bob", "Ann, Bob"),
+            (
+                "Adam Harvey &#38; Walter Pearce",
+                "Adam Harvey & Walter Pearce",
+            ),
             ("jane.doe@site.example", "jane.doe"),
             ("redakcja@site.example", ""),
             ("@user@mastodon.example", "@user@mastodon.example"),

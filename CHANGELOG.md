@@ -785,6 +785,9 @@ section below as its description.
 
 ### Fixed
 
+- Small things in post texts: a table's own colons ("**Version:**: 7.4", kernel.org), HTML in an
+  author's name ("Adam Harvey &#38; Walter Pearce"), and two headings with nothing under them
+  before the "…" of a cut text.
 - **`--check-config` says what the worker will not execute.** It answered `"channels": 0,
   "warnings": []` to a config whose channel stands next to the groups instead of in one; the
   worker itself and the dashboard did warn. It now lists the same problems as the dashboard, and

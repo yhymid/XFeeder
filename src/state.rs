@@ -8,6 +8,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use serde::Deserialize as _;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
@@ -672,6 +673,14 @@ pub struct StateStore {
 /// See `feed::body_key`.
 pub type BodyKey = u64;
 
+/// The feed a web page led to, saved in the page's snapshot (`feed`): the
+/// saved entries are that feed's, and so is their history.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FoundFeed {
+    pub url: String,
+}
+
 /// The feed store (snapshots, validators, health) is written at most this
 /// often, as compact JSON. It is rewritten whole, and with one save per
 /// changed feed production 3.0 wrote 185 MB in 5 minutes (6.1 MB file,
@@ -884,6 +893,15 @@ impl StateStore {
         snapshot_items(&self.feed_state(url))
     }
 
+    /// The feed that the saved entries of the page `url` came from.
+    pub fn found_feed(&self, url: &str) -> Option<FoundFeed> {
+        self.with_feed_state(url, |state| {
+            FoundFeed::deserialize(&state["feed"])
+                .ok()
+                .filter(|found| !found.url.is_empty())
+        })
+    }
+
     /// The feeds whose saved state `pick` accepts (address, state).
     pub fn feeds_where(&self, pick: impl Fn(&str, &Value) -> bool) -> Vec<String> {
         self.feeds.read(|map| {
@@ -965,6 +983,7 @@ impl StateStore {
     /// `body_key`: the key of the body `items` were parsed from (`None`: not
     /// known). It is kept with the snapshot (and in memory, `same_body`) only
     /// when there are items; any other snapshot drops the key it replaces.
+    /// `found`: the feed that the page `url` led to, when `items` are its.
     pub async fn set_feed_snapshot(
         &self,
         url: &str,
@@ -972,6 +991,7 @@ impl StateStore {
         last_modified: &str,
         items: &[Value],
         body_key: Option<BodyKey>,
+        found: Option<&FoundFeed>,
     ) -> Result<(), UnsafeState> {
         let body_key = body_key.filter(|_| !items.is_empty());
         {
@@ -988,6 +1008,10 @@ impl StateStore {
         let mut next = old.as_object().cloned().unwrap_or_default();
         next.insert("etag".into(), json!(etag));
         next.insert("lastModified".into(), json!(last_modified));
+        match found {
+            Some(found) => next.insert("feed".into(), json!(found)),
+            None => next.remove("feed"),
+        };
         next.remove("bodyKey");
         next.remove("bodyKeyBuild");
         if let (Some(key), Some(build)) = (body_key, body_key_build()) {
@@ -1001,7 +1025,8 @@ impl StateStore {
             _ => items.is_empty(),
         };
         let recognised = |state: &Map<String, Value>| {
-            ["etag", "lastModified", "bodyKey", "bodyKeyBuild"].map(|name| state.get(name).cloned())
+            ["etag", "lastModified", "bodyKey", "bodyKeyBuild", "feed"]
+                .map(|name| state.get(name).cloned())
         };
         next.insert("items".into(), Value::String(text));
         if !same_items {
@@ -1445,7 +1470,7 @@ mod tests {
             ("3", &two, 2, true),
         ] {
             store
-                .set_feed_snapshot("https://d", tag, "", items, Some(key))
+                .set_feed_snapshot("https://d", tag, "", items, Some(key), None)
                 .await
                 .unwrap();
             due(FEEDS_SAVE_EVERY);
@@ -1488,15 +1513,15 @@ mod tests {
         let items = vec![json!({ "title": "a", "link": "https://f/1" })];
         let key = 0x0707_0000_0000_0001;
         store
-            .set_feed_snapshot("https://f", "e", "", &items, Some(key))
+            .set_feed_snapshot("https://f", "e", "", &items, Some(key), None)
             .await
             .unwrap();
         store
-            .set_feed_snapshot("https://g", "", "", &items, None)
+            .set_feed_snapshot("https://g", "", "", &items, None, None)
             .await
             .unwrap();
         store
-            .set_feed_snapshot("https://h", "", "", &[], Some(9))
+            .set_feed_snapshot("https://h", "", "", &[], Some(9), None)
             .await
             .unwrap();
         assert_eq!(store.saved_body("https://f"), Some(key));
@@ -1528,14 +1553,14 @@ mod tests {
         assert!(again.feed_state("https://h").get("bodyKey").is_none());
         // A snapshot without a key drops the old one, in memory and on disk.
         again
-            .set_feed_snapshot("https://f", "e2", "", &items, None)
+            .set_feed_snapshot("https://f", "e2", "", &items, None, None)
             .await
             .unwrap();
         assert_eq!(again.saved_body("https://f"), None);
         assert!(again.feed_state("https://f").get("bodyKey").is_none());
         // The keys of another build are not trusted.
         again
-            .set_feed_snapshot("https://f", "e", "", &items, Some(key))
+            .set_feed_snapshot("https://f", "e", "", &items, Some(key), None)
             .await
             .unwrap();
         again.flush().await.unwrap();
@@ -1579,7 +1604,7 @@ mod tests {
         );
         // A new snapshot: same file as serde_json writes for the array.
         store
-            .set_feed_snapshot("https://g", "e2", "lm", &items[1..], None)
+            .set_feed_snapshot("https://g", "e2", "lm", &items[1..], None, None)
             .await
             .unwrap();
         store.flush().await.unwrap();

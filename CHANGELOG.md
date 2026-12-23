@@ -802,6 +802,12 @@ section below as its description.
 
 ### Fixed
 
+- **A site's address in `RSS` could post entries twice** (also in 3.0 and 3.1). XFeeder follows
+  such a page to the feed it names and keeps that feed's history; when the page itself then
+  failed (a timeout, a 503), the saved entries were compared with the history of the page's own
+  address, where none of them had ever been sent, and everything posted since its first failure
+  went out again. The same for a YouTube `@name` page that failed after a restart. Entries are
+  now saved with the feed they came from.
 - Small things in post texts: a table's own colons ("**Version:**: 7.4", kernel.org), HTML in an
   author's name ("Adam Harvey &#38; Walter Pearce"), and two headings with nothing under them
   before the "…" of a cut text.

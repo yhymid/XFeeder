@@ -15,7 +15,7 @@ use crate::diag::{expert, sanitize_url};
 use crate::http::{self, HttpError};
 use crate::parsers::{self, Body};
 use crate::scrapling::{self, ScraplingConfig, Signals};
-use crate::state::{BodyKey, StateStore, UnsafeState};
+use crate::state::{BodyKey, FoundFeed, StateStore, UnsafeState};
 
 #[derive(Debug)]
 pub enum Stop {
@@ -1197,7 +1197,23 @@ impl Pipeline<'_> {
         Ok(outcome)
     }
 
-    async fn save(&self, url: &str, dl: &Download, items: &[Value]) -> Result<(), Stop> {
+    /// The entries saved for `url`. When it is a page, they are those of the
+    /// feed it led to, and that feed's history knows which were sent: under
+    /// the page's own address they would all look new.
+    fn saved_entries(&self, url: &str, source: &mut Option<String>) -> Vec<Value> {
+        if source.is_none() {
+            *source = self.state.found_feed(url).map(|found| found.url);
+        }
+        self.state.feed_items(url)
+    }
+
+    async fn save(
+        &self,
+        url: &str,
+        source: Option<&str>,
+        dl: &Download,
+        items: &[Value],
+    ) -> Result<(), Stop> {
         if self.cancel.is_cancelled() {
             return Err(Stop::Cancelled);
         }
@@ -1209,6 +1225,11 @@ impl Pipeline<'_> {
                     &header(&dl.headers, "last-modified"),
                     items,
                     dl.body_key,
+                    source
+                        .map(|url| FoundFeed {
+                            url: url.to_string(),
+                        })
+                        .as_ref(),
                 )
                 .await?;
         } else if dl.ok && dl.status != Some(304) {
@@ -1409,7 +1430,7 @@ impl Pipeline<'_> {
             let items = if settled {
                 Vec::new()
             } else {
-                self.state.feed_items(url)
+                self.saved_entries(url, discovered)
             };
             expert(
                 "feed.not_modified",
@@ -1435,7 +1456,7 @@ impl Pipeline<'_> {
             let items = if settled {
                 Vec::new()
             } else {
-                self.state.feed_items(url)
+                self.saved_entries(url, discovered)
             };
             if settled || !items.is_empty() {
                 expert(
@@ -1479,7 +1500,7 @@ impl Pipeline<'_> {
         if !dl.ok {
             let reason = dl.reason.unwrap_or("REQUEST_FAILED");
             let message = dl.error.clone().unwrap_or_else(|| reason.to_string());
-            let items = self.state.feed_items(url);
+            let items = self.saved_entries(url, discovered);
             crate::warn!(
                 "Feed pipeline",
                 "Feed download failed for {}; replaying {} saved entries ({})",
@@ -1520,7 +1541,7 @@ impl Pipeline<'_> {
                     "feed.parsed",
                     json!({ "url": url, "parser": "scrapling-html", "itemCount": items.len(), "durationMs": started.elapsed().as_millis() as u64, "parseMs": parse_started.elapsed().as_millis() as u64 }),
                 );
-                self.save(url, &dl, &items).await?;
+                self.save(url, discovered.as_deref(), &dl, &items).await?;
                 return Ok((
                     Outcome {
                         items,
@@ -1548,7 +1569,7 @@ impl Pipeline<'_> {
                     "feed.parsed",
                     json!({ "url": url, "parser": "html-list", "itemCount": items.len(), "durationMs": started.elapsed().as_millis() as u64, "parseMs": parse_started.elapsed().as_millis() as u64 }),
                 );
-                self.save(url, &dl, &items).await?;
+                self.save(url, discovered.as_deref(), &dl, &items).await?;
                 return Ok((
                     Outcome {
                         items,
@@ -1708,7 +1729,7 @@ impl Pipeline<'_> {
                     "feed.parsed",
                     json!({ "url": url, "parser": name, "itemCount": items.len(), "durationMs": started.elapsed().as_millis() as u64, "parseMs": parse_started.elapsed().as_millis() as u64 }),
                 );
-                self.save(url, &dl, &items).await?;
+                self.save(url, discovered.as_deref(), &dl, &items).await?;
                 return Ok((
                     Outcome {
                         items,
@@ -1733,7 +1754,7 @@ impl Pipeline<'_> {
                 "feed.parsed",
                 json!({ "url": url, "parser": "rss-regex", "itemCount": items.len(), "durationMs": started.elapsed().as_millis() as u64, "parseMs": parse_started.elapsed().as_millis() as u64 }),
             );
-            self.save(url, &dl, &items).await?;
+            self.save(url, discovered.as_deref(), &dl, &items).await?;
             return Ok((
                 Outcome {
                     items,
@@ -1876,12 +1897,19 @@ mod tests {
         let mut marked = first.items.clone();
         marked[0]["title"] = json!("From the snapshot");
         state
-            .set_feed_snapshot(&url, "", "", &marked, None)
+            .set_feed_snapshot(&url, "", "", &marked, None, None)
             .await
             .unwrap();
         assert_ne!(state.saved_body(&url), Some(body_key(&config, &url, ONE)));
         state
-            .set_feed_snapshot(&url, "", "", &marked, Some(body_key(&config, &url, ONE)))
+            .set_feed_snapshot(
+                &url,
+                "",
+                "",
+                &marked,
+                Some(body_key(&config, &url, ONE)),
+                None,
+            )
             .await
             .unwrap();
         let (second, _) = pipeline
@@ -1905,6 +1933,44 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(titles(&fourth.items), ["Two"]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A page fails: its saved entries come from the feed it led to, whose
+    /// history knows them. Under the page's address they were all sent again.
+    #[tokio::test]
+    async fn saved_entries_of_a_page_belong_to_its_feed() {
+        let gone = crate::http::tests::answers_not_found().await;
+        let dir = std::env::temp_dir().join(format!("xfeeder-page-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = crate::config::from_value(&json!({}), &crate::config::Env::new()).unwrap();
+        let state = StateStore::open(&dir.join("cache.json"), true).unwrap();
+        let (circuit, cancel) = (Circuit::new(), CancellationToken::new());
+        let pipeline = Pipeline {
+            config: &config,
+            state: &state,
+            circuit: &circuit,
+            base: &dir,
+            cancel: &cancel,
+        };
+        let items = [json!({ "title": "One", "link": "https://example.com/1" })];
+        let feed = "https://example.com/feed.xml";
+        let (ok, dl) = (
+            Some(feed),
+            Download {
+                ok: true,
+                status: Some(200),
+                ..Default::default()
+            },
+        );
+        pipeline.save(&gone, ok, &dl, &items).await.unwrap();
+        let failed = pipeline.fetch(&gone, None).await.unwrap();
+        assert!(failed.failure.is_some());
+        assert_eq!((failed.items.len(), failed.source.as_deref()), (1, ok));
+        // The address is a feed itself now: its entries are its own.
+        pipeline.save(&gone, None, &dl, &items).await.unwrap();
+        assert_eq!(state.found_feed(&gone), None);
+        assert!(state.feed_state(&gone).get("feed").is_none());
         std::fs::remove_dir_all(&dir).ok();
     }
 

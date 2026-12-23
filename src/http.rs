@@ -1424,7 +1424,7 @@ async fn post_inner(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     /// reqwest takes our TLS setup only from the rustls version it was built
     /// with; after an update that splits them this fails, and the worker
     /// goes on with reqwest's own setup.
@@ -1466,6 +1466,11 @@ mod tests {
             }
         });
         (url, seen)
+    }
+
+    /// The address of a server that has nothing (404).
+    pub(crate) async fn answers_not_found() -> String {
+        asks_the_name(|_| 404).await.0
     }
 
     async fn ask(url: &str, own_name: bool, headers: Vec<(String, String)>) -> Option<u16> {

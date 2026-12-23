@@ -85,10 +85,15 @@ Układ `cache.json` (bez zmian od 2.x):
 - Edycja kanału z listy albo zmiana nazwy kanału lub grupy zmienia klucz cache.
   `__xfeeder.channelKeys` w `cache.json` trzyma klucze ostatniego configu według miejsca
   (`<grupa>#<pozycja>`), a `formerKeys` te, które wyszły z użycia w ostatnich 24 godzinach.
-  Kanał bez historii przejmuje to, co te klucze mają dla jego feedów (`histories.rs`):
-  kubełek przechodzi do kanału na starym miejscu albo z największą częścią feedów, pozostałe
-  dostają listy swoich feedów. Jego wiadomości w `sent.json` idą za nim. Trwające jeszcze
-  sprawdzenie dawnego kanału najpierw się kończy.
+  `channelIs` mówi, czym każdy z nich był (skrót miejsc, do których wysyła, i skrót jego
+  feedów). Kanał z tymi samymi dwoma skrótami pod innym kluczem to ten sam kanał: dostaje cały
+  kubełek, cokolwiek było wcześniej pod jego nowym kluczem (`histories.rs`). Każdy inny kanał
+  bez historii przejmuje to, co klucze ostatniego configu mają dla jego feedów: kubełek
+  przechodzi do kanału na starym miejscu albo z największą częścią feedów, pozostałe dostają
+  listy swoich feedów, a z listy feedu, który miały dwa kanały, tę z tego, który wysyłał w to
+  samo miejsce. Jego wiadomości w `sent.json` idą za nim. Trwające jeszcze sprawdzenie dawnego
+  kanału najpierw się kończy; gdy dwa kanały zamieniają się kluczami, kończą się wszystkie,
+  a nowe nie ruszają, dopóki nowy config nie wejdzie w życie.
 - Historia strony jest zapisana pod feedem, do którego prowadzi. Gdy zacznie prowadzić pod
   inny adres, lista przechodzi tam razem z feedem (`App::follow_feed`), chyba że zna mniej niż
   połowę wpisów nowego feedu: wtedy to inny feed tej strony.

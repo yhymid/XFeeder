@@ -178,6 +178,9 @@ pub struct App {
     bucket_keys: Mutex<HashMap<String, String>>,
     /// The channels being checked, and how many checks of each there are.
     checking: Mutex<HashMap<String, usize>>,
+    /// A changed config is taken in when no check runs any more, and none is
+    /// started until then: channels of it have exchanged their keys.
+    waits_for_checks: AtomicBool,
     /// The bytes of `config.json` and `.env` the last load read: `refresh`
     /// (every 2 s) loads again only when one of them changed. It parsed,
     /// resolved and serialized the whole config each time to compare digests
@@ -350,6 +353,7 @@ impl App {
             debug_expert,
             bucket_keys: Mutex::new(HashMap::new()),
             checking: Mutex::new(HashMap::new()),
+            waits_for_checks: AtomicBool::new(false),
             loaded_from: Mutex::new(None),
             problems: Mutex::new(Vec::new()),
             first_seen: Mutex::new(HashMap::new()),
@@ -440,8 +444,18 @@ impl App {
         }
         match config::load(&self.config_path) {
             Ok(next) => {
+                let now = self.config();
+                // Two channels exchanged their names: the checks that run
+                // end first, and no new ones start (`waits_for_checks`).
+                let trade =
+                    next.digest != now.digest && histories::trades(&now.channels, &next.channels);
+                let waits = trade && !self.checking.lock().expect("lock").is_empty();
+                self.waits_for_checks.store(waits, Ordering::Relaxed);
+                if waits {
+                    return false;
+                }
                 *self.loaded_from.lock().expect("lock") = Some(sources);
-                if next.digest == self.config().digest {
+                if next.digest == now.digest {
                     return false;
                 }
                 self.apply(&next);
@@ -459,11 +473,15 @@ impl App {
                 );
                 let next = Arc::new(next);
                 *self.config.write().expect("lock") = next.clone();
+                if trade {
+                    self.bucket_keys.lock().expect("lock").clear();
+                }
                 self.forget_channels(&next);
                 self.keep_feeds(&next);
                 true
             }
             Err(error) => {
+                self.waits_for_checks.store(false, Ordering::Relaxed);
                 // Not when it was being written just now.
                 if read() == sources {
                     *self.loaded_from.lock().expect("lock") = Some(sources);
@@ -725,6 +743,12 @@ impl App {
                 );
             }
         }
+        // At once: two channels may have exchanged their names.
+        let renamed = moved.iter().filter(|moved| moved.renamed).map(|moved| {
+            let to = config.channels[moved.channel].cache_key.clone();
+            (moved.from.clone(), to)
+        });
+        crate::sent::rename(&renamed.collect());
         for moved in moved {
             let channel = &config.channels[moved.channel];
             crate::info!(
@@ -734,7 +758,7 @@ impl App {
                 channel.cache_key,
                 moved.from
             );
-            if !has_channel(config, &moved.from) {
+            if !moved.renamed && !has_channel(config, &moved.from) {
                 crate::sent::take_over(&moved.from, &channel.cache_key, moved.names.as_ref());
             }
         }
@@ -2624,6 +2648,10 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
             }
         }
         app.refresh();
+        if app.waits_for_checks.load(Ordering::Relaxed) {
+            idle = idle.min(Duration::from_secs(1));
+            continue;
+        }
         let config = app.config();
         let channels = &config.channels;
         apply_requests(&app, channels, &mut schedules, &active).await;

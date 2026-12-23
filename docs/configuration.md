@@ -368,9 +368,11 @@ Channels live in keys whose name starts with `channels` (`channels`, `channels2`
 
 > **Important:** in a list group, changing `Webhook`, `Thread` or the feed list gives the
 > channel a new history key; in a named group a new name does, and in both a new name of the
-> group. A channel without a history under its key takes over the one its feeds had before the
-> config changed, so nothing is posted twice or lost: channels can be edited, renamed, moved,
-> merged and split, a list can become named channels. This works for 24 hours after a channel
+> group. A channel that reads the same feeds and posts to the same places as before is the same
+> channel under any name, also when two exchange theirs or one gets a name that was in use long
+> ago. One that was edited as well takes over what its feeds had before the config changed. So
+> nothing is posted twice or lost: channels can be edited, renamed, moved, merged and split, a
+> list can become named channels. This works for 24 hours after a channel
 > left the config; one that comes back later in another form starts anew (`FirstRunSend`), as
 > it would otherwise post everything its feeds published since. Two things always start a new
 > history for a feed: a new address, and adding it to a channel that has a history already.

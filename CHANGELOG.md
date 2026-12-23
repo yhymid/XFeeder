@@ -918,10 +918,19 @@ section below as its description.
   channel edited in its place). After a group or a named channel was renamed, or list channels
   were moved to another group, swapped and edited, merged or split, every feed started anew:
   entries that came in since the last check were marked as seen (lost), and with `FirstRunSend`
-  the newest entry of every feed was posted again. A channel without a history now takes over
-  what the last config's channels had for its feeds. Of 30 such edits, each with new entries
-  arriving at the same time, 16 lost or repeated entries before, now none. In a running worker
-  also:
+  the newest entry of every feed was posted again. A channel that reads the same feeds and posts
+  to the same places is now the same channel under any name, and any other one without a history
+  takes over what the last config's channels had for its feeds. Of 30 such edits, each with new
+  entries arriving at the same time, 16 lost or repeated entries before, now none. That includes
+  the rare ones:
+  - two channels that exchange their names, or one that gets a name used long ago: it went on
+    with the history found under that name;
+  - two channels with one feed in common, both edited at once: what one had posted counted as
+    sent in the other.
+
+  A test that edits, adds, breaks and shuffles everything by chance (feeds, config, stores,
+  Discord's answers, `kill -9`; 40 runs of 30 steps) finds no entry posted twice any more and
+  none lost but the one a kill leaves unconfirmed. In a running worker also:
   - an edit that was undone lost the history (the old key was gone);
   - with `MaxConcurrentChannels` above 1, a channel edited while it was posting started under
     its new key at once, and both posted the rest (6 of 20 entries twice in the test). The new

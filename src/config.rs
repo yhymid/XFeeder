@@ -894,6 +894,36 @@ impl Channel {
     pub fn has_webhook(&self) -> bool {
         !self.webhook.trim().is_empty()
     }
+    /// What the channel is, whatever its name and place are: a hash of where
+    /// its posts go, `-`, and one of what it reads.
+    pub fn nature(&self) -> String {
+        let short = |value: Value| {
+            let digest = Sha1::digest(js::stable_stringify(&value).as_bytes());
+            hex::encode(digest)[..10].to_string()
+        };
+        let hook =
+            |hook: &Option<crate::hooks::ChatHook>| hook.as_ref().map(|hook| hook.webhook.clone());
+        let source = self.discord.as_ref().unwrap_or(&Value::Null);
+        let telegram = self.telegram.as_ref().filter(|t| t.is_target());
+        let to = json!([
+            self.webhook,
+            self.thread.as_deref().filter(|t| !t.is_empty()),
+            telegram.map(|t| json!([t.chat_id, t.message_thread_id])),
+            hook(&self.slack),
+            hook(&self.mattermost),
+            self.json_webhook,
+            js::get(source, "Webhook"),
+            js::get(source, "Thread"),
+        ]);
+        let mut feeds: Vec<&str> = self.feeds.iter().map(String::as_str).collect();
+        feeds.sort_unstable();
+        let reads = json!([
+            feeds,
+            js::get(source, "ChannelIDs"),
+            js::get(source, "ChannelID")
+        ]);
+        format!("{}-{}", short(to), short(reads))
+    }
     pub fn has_telegram(&self) -> bool {
         self.telegram.as_ref().is_some_and(Telegram::is_target)
     }

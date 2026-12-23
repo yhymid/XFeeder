@@ -368,8 +368,10 @@ Kanały są w kluczach, których nazwa zaczyna się od `channels` (`channels`, `
 
 > **Ważne:** w grupie-liście zmiana `Webhook`, `Thread` albo listy feedów daje kanałowi nowy
 > klucz historii; w grupie z nazwami robi to nowa nazwa kanału, a w obu nowa nazwa grupy.
-> Kanał, który pod swoim kluczem nie ma historii, przejmuje tę, którą jego feedy miały przed
-> zmianą configu, więc nic nie idzie dwa razy ani nie ginie: kanały można edytować, zmieniać
+> Kanał, który czyta te same feedy i wysyła w te same miejsca co przedtem, jest tym samym
+> kanałem pod każdą nazwą, także gdy dwa zamienią się nazwami albo jeden dostanie nazwę używaną
+> dawno temu. Kanał przy okazji zmieniony przejmuje to, co jego feedy miały przed zmianą
+> configu. Nic więc nie idzie dwa razy ani nie ginie: kanały można edytować, zmieniać
 > im nazwy, przestawiać, łączyć i dzielić, a listę zamienić na kanały z nazwami. Działa to
 > przez 24 godziny od zniknięcia kanału z configu; kanał, który wróci później w innej postaci,
 > zaczyna od nowa (`FirstRunSend`), bo inaczej wysłałby wszystko, co jego feedy opublikowały

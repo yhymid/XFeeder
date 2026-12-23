@@ -85,11 +85,16 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 - Editing a list channel, or renaming a named channel or a group, changes the
   cache key. `__xfeeder.channelKeys` in `cache.json` keeps the keys of the last
   config by place (`<group>#<position>`), `formerKeys` those that went out of use
-  in the last 24 hours. A channel without a history takes over what these keys
-  hold for its feeds (`histories.rs`): the bucket moves to the channel in the old
-  place or with most of the feeds, others get their feeds' lists. Its messages in
-  `sent.json` follow. A check of the former channel that is still running ends
-  first.
+  in the last 24 hours, `channelIs` what each of them was (a hash of its
+  destinations and one of its feeds). A channel with the same two hashes under
+  another key is the same channel and gets the whole bucket, whatever its new key
+  held before (`histories.rs`). Any other channel without a history takes over what
+  the keys of the last config hold for its feeds: the bucket moves to the channel in
+  the old place or with most of the feeds, others get their feeds' lists; of a feed
+  that two channels had, the list of the one that posted to the same place. Its
+  messages in `sent.json` follow. A check of the former channel that is still
+  running ends first; when two channels exchange their keys, all checks do, and
+  none starts until the new config is in use.
 - A page's history is kept under the feed it leads to. When it leads to another
   address, the list moves there with the feed (`App::follow_feed`), unless less than
   half of the new feed's entries are in it: then it is another feed of the site.

@@ -8,11 +8,15 @@
 //! entries that came in since the last check marked as seen (lost), and with
 //! `FirstRunSend` the newest of every feed posted again (F07-5).
 //!
-//! So a channel without a history takes over what the keys of the config
-//! before the change hold for its feeds. Only those: a key that went out of
-//! use longer ago (`FORMER_MS`) knows nothing of what its feeds published
-//! since, and all of it would be posted at once. A feed that is new to a
-//! channel with a history is a new feed, as always.
+//! So a channel is known again by what it is (`Channel::nature`): the same
+//! feeds posted to the same places under another key are the same channel,
+//! also when its new name was another's or was in use long ago. One that was
+//! edited as well takes over what the keys of the config before the change
+//! hold for its feeds, first of all those that posted to where it posts. Only
+//! keys of that config: one that went out of use longer ago (`FORMER_MS`)
+//! knows nothing of what its feeds published since, and all of it would be
+//! posted at once. A feed that is new to a channel with a history is a new
+//! feed, as always.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -39,6 +43,16 @@ pub struct Moved {
     pub from: String,
     /// What of it: these names, or everything (`None`).
     pub names: Option<HashSet<String>>,
+    /// The same channel under another key.
+    pub renamed: bool,
+}
+
+/// What an old key has for a new channel.
+#[derive(Default)]
+struct Share {
+    /// Of how many of its sources.
+    sources: usize,
+    names: HashSet<String>,
 }
 
 /// The place of a channel in the config, as `channelKeys` names it.
@@ -89,13 +103,28 @@ pub fn settle(
     };
     let places = meta("channelKeys");
     let before = |channel: &Channel| places.get(&place(channel)).and_then(Value::as_str);
+    let natures = meta("channelIs");
+    let former = meta("formerKeys");
+    let last: HashSet<&str> = places.values().filter_map(Value::as_str).collect();
+    let lately = |since: &Value| {
+        since
+            .as_u64()
+            .is_some_and(|since| now.saturating_sub(since) < FORMER_MS)
+    };
+    let was: BTreeMap<&str, &str> = natures
+        .iter()
+        .filter(|(key, _)| last.contains(key.as_str()) || former.get(*key).is_some_and(lately))
+        .filter_map(|(key, nature)| Some((key.as_str(), nature.as_str()?)))
+        .collect();
+    let is: Vec<String> = channels.iter().map(Channel::nature).collect();
+    let mut moved = rename(root, channels, &is, keys, &was);
     let used: HashSet<&str> = channels
         .iter()
         .flat_map(|c| std::iter::once(&c.cache_key).chain(&c.legacy_cache_key))
         .map(String::as_str)
         .collect();
     // The keys no channel uses any more, and since when.
-    let mut former: BTreeMap<String, u64> = meta("formerKeys")
+    let mut former: BTreeMap<String, u64> = former
         .into_iter()
         .filter_map(|(key, since)| Some((key, since.as_u64()?)))
         .collect();
@@ -108,14 +137,16 @@ pub fn settle(
             && now.saturating_sub(*since) < FORMER_MS
     });
 
-    // Which channels share feeds with which old key, and how many.
-    let mut takers: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
+    // Which channels find feeds of theirs under which old key.
+    let mut takers: BTreeMap<String, BTreeMap<usize, Share>> = BTreeMap::new();
     for (index, channel) in channels.iter().enumerate() {
         if keys.contains_key(&channel.cache_key) {
             continue;
         }
         let key = key_of(root, channel);
-        let known = root.contains_key(&key);
+        // A key the last config did not have may still be there from a
+        // channel of long ago.
+        let known = root.contains_key(&key) && (last.is_empty() || last.contains(key.as_str()));
         keys.insert(channel.cache_key.clone(), key);
         if known {
             continue;
@@ -123,32 +154,41 @@ pub fn settle(
         // The key its place had may be another channel's now: a channel was
         // there twice, and one of the two was edited.
         let twin = before(channel).filter(|old| used.contains(old) && root.contains_key(*old));
-        for old in former.keys().map(String::as_str).chain(twin) {
-            let shared = names[index]
-                .iter()
-                .filter(|names| names.iter().any(|name| has_ids(root[old].get(name))))
-                .count();
-            if shared > 0 {
-                takers
-                    .entry(old.to_string())
-                    .or_default()
-                    .push((index, shared));
+        let olds: Vec<&str> = former.keys().map(String::as_str).chain(twin).collect();
+        let own = &keys[&channel.cache_key];
+        let here = |old: &str| goes_to(was.get(old), &is[index]);
+        for names in &names[index] {
+            let knows = |old: &str| {
+                let has = |ids: &Value| names.iter().any(|name| has_ids(ids.get(name)));
+                root.get(old).is_some_and(has)
+            };
+            let mut have: Vec<&str> = olds.iter().copied().filter(|old| knows(old)).collect();
+            // Two channels had the feed: what the other one sent elsewhere
+            // was not sent here.
+            if have.iter().any(|old| here(old)) || here(own) && knows(own) {
+                have.retain(|old| here(old));
+            }
+            for old in have {
+                let share = takers.entry(old.to_string()).or_default();
+                let share = share.entry(index).or_default();
+                share.sources += 1;
+                share.names.extend(names.iter().cloned());
             }
         }
     }
 
-    let mut moved = Vec::new();
-    for (old, mut takers) in takers {
+    for (old, takers) in takers {
         // The last one gets everything, also of feeds it does not have (any
         // more): the channel in the old place, or with most of the feeds.
-        takers.sort_by_key(|&(index, shared)| {
-            let in_place = before(&channels[index]) == Some(old.as_str());
-            (in_place, shared, Reverse(index))
+        let mut takers: Vec<(usize, Share)> = takers.into_iter().collect();
+        takers.sort_by_key(|(index, share)| {
+            let in_place = before(&channels[*index]) == Some(old.as_str());
+            (in_place, share.sources, Reverse(*index))
         });
         let heir = former
             .remove(&old)
             .and_then(|_| takers.last().map(|(index, _)| *index));
-        for (index, _) in takers {
+        for (index, Share { names: share, .. }) in takers {
             let whole = heir == Some(index);
             let history = if whole {
                 root.shift_remove(&old)
@@ -158,10 +198,8 @@ pub fn settle(
             let Some(Value::Object(mut history)) = history else {
                 continue;
             };
-            let names: HashSet<String> = names[index].iter().flatten().cloned().collect();
-            if !whole {
-                history.retain(|name, _| names.contains(name));
-            }
+            let other = |name: &String| !names[index].iter().flatten().any(|own| own == name);
+            history.retain(|name, _| share.contains(name) || whole && other(name));
             let own = root
                 .entry(keys[&channels[index].cache_key].clone())
                 .or_insert_with(|| json!({}));
@@ -171,7 +209,8 @@ pub fn settle(
             moved.push(Moved {
                 channel: index,
                 from: old.clone(),
-                names: (!whole).then_some(names),
+                names: (!whole).then_some(share),
+                renamed: false,
             });
         }
     }
@@ -180,17 +219,91 @@ pub fn settle(
         .iter()
         .map(|channel| (place(channel), json!(keys[&channel.cache_key])))
         .collect();
+    let mut natures: Map<String, Value> = former
+        .keys()
+        .filter_map(|key| Some((key.clone(), json!(was.get(key.as_str())?))))
+        .collect();
+    natures.extend(
+        channels
+            .iter()
+            .zip(is)
+            .map(|(channel, is)| (keys[&channel.cache_key].clone(), json!(is))),
+    );
     let meta = root.entry(META_KEY).or_insert_with(|| json!({}));
     if !meta.is_object() {
         *meta = json!({});
     }
     meta["channelKeys"] = Value::Object(places);
+    meta["channelIs"] = Value::Object(natures);
     if former.is_empty() {
         meta.as_object_mut().map(|m| m.shift_remove("formerKeys"));
     } else {
         meta["formerKeys"] = json!(former);
     }
     moved
+}
+
+/// Whether two natures post to the same places.
+fn goes_to(was: Option<&&str>, is: &str) -> bool {
+    was.is_some_and(|was| was.split('-').next() == is.split('-').next())
+}
+
+/// Channels that are the same under another key: renamed, moved to another
+/// group, two that exchanged their names. Each keeps its whole history; what
+/// its new key has for the same feeds is another channel's.
+fn rename(
+    root: &mut Map<String, Value>,
+    channels: &[Channel],
+    is: &[String],
+    keys: &mut HashMap<String, String>,
+    was: &BTreeMap<&str, &str>,
+) -> Vec<Moved> {
+    let mut histories = Vec::new();
+    for (index, channel) in channels.iter().enumerate() {
+        let (key, nature) = (channel.cache_key.as_str(), is[index].as_str());
+        let twins = is.iter().filter(|is| *is == nature).count();
+        if twins > 1 || keys.contains_key(key) || was.get(key) == Some(&nature) {
+            continue;
+        }
+        let mut before = was.iter().filter(|(_, was)| **was == nature);
+        if let (Some((from, _)), None) = (before.next(), before.next())
+            && root.get(*from).is_some_and(Value::is_object)
+        {
+            histories.push((index, *from, root.shift_remove(*from)));
+        }
+    }
+    let mut moved = Vec::new();
+    for (index, from, history) in histories {
+        let key = channels[index].cache_key.clone();
+        let own = root.entry(key.clone()).or_insert_with(|| json!({}));
+        if let (Some(own), Some(Value::Object(history))) = (own.as_object_mut(), history) {
+            own.extend(history);
+        }
+        keys.insert(key.clone(), key);
+        moved.push(Moved {
+            channel: index,
+            from: from.to_string(),
+            names: None,
+            renamed: true,
+        });
+    }
+    moved
+}
+
+/// Whether two configs give one key to different channels, one of which is
+/// still there, or was, under another. The checks of the old ones have to end
+/// before the histories change hands.
+pub fn trades(old: &[Channel], new: &[Channel]) -> bool {
+    let natures = |channels: &[Channel]| -> HashMap<String, String> {
+        let nature = |c: &Channel| (c.cache_key.clone(), c.nature());
+        channels.iter().map(nature).collect()
+    };
+    let (old, new) = (natures(old), natures(new));
+    old.iter().any(|(key, was)| {
+        new.get(key).is_some_and(|is| {
+            is != was && (new.values().any(|v| v == was) || old.values().any(|v| v == is))
+        })
+    })
 }
 
 /// The history of a feed that a page led to at another address before: the
@@ -418,6 +531,175 @@ mod tests {
         }
     }
 
+    /// Channels that post somewhere else: `("ab", 2)` posts to webhook 2.
+    fn to(feeds: &str, hook: u8) -> Value {
+        let mut channel = channel(feeds);
+        channel["Webhook"] = json!(format!("https://discord.com/api/webhooks/{hook}/x"));
+        channel
+    }
+
+    /// The lists of a config's channels, by feed.
+    fn lists(worker: &Worker, config: &Value) -> Vec<Vec<Value>> {
+        let bucket = |c: &Channel| worker.0[&key_of(&worker.0, c)].clone();
+        collect_channels(config)
+            .iter()
+            .map(|c| {
+                let bucket = bucket(c);
+                let list = |f: &String| unpacked(&bucket[format!("{f}::webhook")]);
+                c.feeds.iter().map(list).collect()
+            })
+            .collect()
+    }
+
+    /// Gives every list of a worker an id that says where it was sent:
+    /// `a1` for the feed `a` in the channel that posts to webhook 1.
+    fn mark(worker: &mut Worker, config: &Value) {
+        for channel in collect_channels(config) {
+            let hook = channel.webhook.chars().nth(33).unwrap();
+            let key = key_of(&worker.0, &channel);
+            for feed in &channel.feeds {
+                worker.0[&key][format!("{feed}::webhook")] =
+                    json!([format!("{}{hook}", &feed[8..9])]);
+            }
+        }
+    }
+
+    #[test]
+    fn channels_are_known_by_what_they_are() {
+        let named = |one: (&str, Value), two: (&str, Value)| json!({ "channels": { one.0: one.1, two.0: two.1 } });
+        let before = named(("x", to("ab", 1)), ("y", to("ac", 2)));
+        for (name, config) in [
+            (
+                "names exchanged",
+                named(("y", to("ab", 1)), ("x", to("ac", 2))),
+            ),
+            ("places too", named(("x", to("ac", 2)), ("y", to("ab", 1)))),
+            (
+                "one gets the other's",
+                named(("y", to("ab", 1)), ("z", to("ac", 2))),
+            ),
+            (
+                "a list, in another order",
+                json!({ "channels": [to("ac", 2), to("ab", 1)] }),
+            ),
+            (
+                "other groups",
+                json!({ "channels": { "x": to("ca", 2) }, "channelsB": [to("ba", 1)] }),
+            ),
+        ] {
+            let mut worker = Worker(Map::new());
+            worker.run(before.clone(), NOW);
+            mark(&mut worker, &before);
+            let moved = worker.run(config.clone(), NOW + DAY);
+            assert!(
+                moved.iter().all(|m| m.renamed) && moved.len() == 2,
+                "{name}"
+            );
+            // Each has its own, also of the feed that both read.
+            for (channel, lists) in collect_channels(&config)
+                .iter()
+                .zip(lists(&worker, &config))
+            {
+                let hook = channel.webhook.chars().nth(33).unwrap();
+                let own = channel
+                    .feeds
+                    .iter()
+                    .map(|f| json!([format!("{}{hook}", &f[8..9])]));
+                assert_eq!(lists, own.collect::<Vec<_>>(), "{name}");
+            }
+            assert_eq!(worker.histories(), 2, "{name}");
+            assert_eq!(worker.run(config, NOW + DAY), [], "{name}");
+        }
+    }
+
+    /// A name that was in use long ago has a history that ended then.
+    #[test]
+    fn an_old_name_does_not_bring_its_old_history() {
+        let named = |name: &str, feeds: &str| json!({ "channels": { name: to(feeds, 1) } });
+        for feeds in ["ab", "abx"] {
+            let mut worker = Worker(Map::new());
+            worker.run(named("test", "ax"), NOW);
+            worker.0["channels:test"] = json!({ "https://a.example/feed::webhook": ["old"], "https://z.example/feed::webhook": ["old"] });
+            let other = json!({ "channels": { "other": to("q", 3) } });
+            worker.run(other, NOW + DAY);
+            let news = named("news", "ab");
+            worker.run(news.clone(), NOW + 9 * DAY);
+            mark(&mut worker, &news);
+            let config = named("test", feeds);
+            worker.run(config.clone(), NOW + 9 * DAY);
+            let lists = lists(&worker, &config);
+            assert!(
+                lists[0][0].as_array().unwrap().contains(&json!("a1")),
+                "{lists:?}"
+            );
+            assert_eq!(lists[0][1], json!(["b1"]));
+            assert!(!worker.0.contains_key("channels:news"));
+        }
+    }
+
+    /// Two channels that read one feed are edited at once: what one has not
+    /// sent yet is not taken for sent because the other one has.
+    #[test]
+    fn a_shared_feed_keeps_its_lists_apart() {
+        let before = json!({ "channels": [to("ab", 1), to("ac", 2)] });
+        let mut worker = Worker(Map::new());
+        worker.run(before.clone(), NOW);
+        mark(&mut worker, &before);
+        let config = json!({ "channels": [to("acx", 2), to("aby", 1)] });
+        worker.run(config.clone(), NOW + DAY);
+        assert_eq!(
+            lists(&worker, &config),
+            [
+                [json!(["a2"]), json!(["c2"]), json!(["new x"])],
+                [json!(["a1"]), json!(["b1"]), json!(["new y"])]
+            ]
+        );
+        assert_eq!(worker.histories(), 2);
+        // One webhook for both now: what either has sent.
+        let config = json!({ "channels": [to("abcxyz", 2)] });
+        worker.run(config.clone(), NOW + DAY);
+        assert_eq!(lists(&worker, &config)[0][0], json!(["a2"]));
+        assert_eq!(lists(&worker, &config)[0][1], json!(["b1"]));
+    }
+
+    #[test]
+    fn when_two_configs_trade_keys() {
+        let trade = |old: Value, new: Value| {
+            trades(
+                &collect_channels(&json!({ "channels": old })),
+                &collect_channels(&json!({ "channels": new })),
+            )
+        };
+        let old = json!({ "x": to("ab", 1), "y": to("ac", 2) });
+        assert!(trade(
+            old.clone(),
+            json!({ "y": to("ab", 1), "x": to("ac", 2) })
+        ));
+        assert!(
+            trade(old.clone(), json!({ "y": to("ab", 1) })),
+            "a name taken over"
+        );
+        assert!(
+            trade(old.clone(), json!({ "z": to("ab", 1), "x": to("q", 2) })),
+            "a name given away"
+        );
+        assert!(!trade(old.clone(), old.clone()));
+        assert!(
+            !trade(old.clone(), json!({ "y": to("ac", 2), "x": to("ab", 1) })),
+            "only moved"
+        );
+        assert!(
+            !trade(old.clone(), json!({ "z": to("ab", 1), "y": to("ac", 2) })),
+            "renamed"
+        );
+        assert!(
+            !trade(old, json!({ "x": to("abq", 1), "y": to("ac", 3) })),
+            "edited"
+        );
+        let list = json!([to("ab", 1), to("ac", 2)]);
+        assert!(!trade(list, json!([to("ac", 2), to("ab", 1), to("q", 1)])));
+    }
+
     #[test]
     fn a_channel_that_was_out_for_long_starts_anew() {
         let without = json!({ "channels": [channel("cd")] });
@@ -468,7 +750,11 @@ mod tests {
         let config = json!({ "channels": [channel("ab"), channel("axc")] });
         let moved = worker.run(config.clone(), NOW);
         assert_eq!(moved.len(), 1);
-        assert!(moved[0].names.as_ref().unwrap().len() == 6);
+        assert_eq!(
+            moved[0].names.as_ref().unwrap().len(),
+            2,
+            "of the feed both have"
+        );
         let bucket = &worker.0[&collect_channels(&config)[1].cache_key];
         assert_eq!(bucket["https://a.example/feed::webhook"], json!(["new a"]));
         assert!(bucket.get("https://b.example/feed::webhook").is_none());
@@ -548,7 +834,8 @@ mod tests {
             [Moved {
                 channel: 0,
                 from: legacy.clone(),
-                names: None
+                names: None,
+                renamed: false,
             }]
         );
         assert!(!worker.0.contains_key(&legacy));

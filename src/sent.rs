@@ -244,6 +244,20 @@ pub fn take_over(from: &str, to: &str, sources: Option<&std::collections::HashSe
     }
 }
 
+/// Channels got other keys: from → to, all at once.
+pub fn rename(keys: &std::collections::HashMap<String, String>) {
+    let mut guard = STORE.lock().expect("sent lock");
+    let Some(store) = guard.as_mut().filter(|_| !keys.is_empty()) else {
+        return;
+    };
+    for Kept { head, .. } in &mut store.records {
+        if let Some(to) = keys.get(&head.channel) {
+            head.channel.clone_from(to);
+            store.dirty = true;
+        }
+    }
+}
+
 /// Store the entry a message now shows (after an edit).
 pub fn update_entry(message_id: &str, entry: &Value) {
     let mut guard = STORE.lock().expect("sent lock");
@@ -340,6 +354,12 @@ pub(crate) mod tests {
         take_over("ch", "other", feeds("https://a/feed").as_ref());
         assert_eq!(all()[0].channel, "other");
         take_over("other", "ch", None);
+        assert_eq!(all()[0].channel, "ch");
+        // Two channels exchanged their names: nothing goes there and back.
+        let names = |a: &str, b: &str| (a.to_string(), b.to_string());
+        rename(&[names("ch", "x"), names("x", "ch")].into());
+        assert_eq!(all()[0].channel, "x");
+        rename(&[names("ch", "x"), names("x", "ch")].into());
         assert_eq!(all()[0].channel, "ch");
         assert_eq!(to_json(&[]), b"[]");
         let long_ago = std::time::Instant::now().checked_sub(SAVE_EVERY).unwrap();

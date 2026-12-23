@@ -245,6 +245,17 @@ struct Digested {
     entry: Value,
 }
 
+impl Digested {
+    /// Whether another feed's entry is the same (`Settings.OncePerChannel`).
+    fn same(&self, other: &Self) -> bool {
+        self.source != other.source
+            && crate::once::same_entry(
+                (&self.identity, &self.entry),
+                (&other.identity, &other.entry),
+            )
+    }
+}
+
 /// What a digest run gathers: the pending entries, and per feed the ids it
 /// lists now (history trimming never drops these, as in `process`).
 #[derive(Default)]
@@ -2018,7 +2029,8 @@ impl App {
     /// `QuietHours.Digest`: one message (more when long) listing `digested`
     /// for each Discord and Telegram target that has at least two of them
     /// to send. Every confirmed message records its entries as sent, all
-    /// feeds in one history write, before the next message. Other targets,
+    /// feeds in one history write, before the next message. An entry that two
+    /// feeds have is listed once (`Settings.OncePerChannel`). Other targets,
     /// and the entries of a message that was refused, are left to the usual
     /// delivery. Returns whether a message failed, and the targets to try
     /// again at the next check: they cannot be reached now, which says
@@ -2033,6 +2045,7 @@ impl App {
     ) -> Result<(bool, Vec<Target>), Stop> {
         let label = channel.label();
         let digested = &gathered.entries;
+        let once = crate::once::enabled(&self.config().root);
         let mut failed = false;
         let mut again = Vec::new();
         for target in targets.list() {
@@ -2042,18 +2055,25 @@ impl App {
             {
                 continue;
             }
-            let mut wanted: Vec<&Digested> = Vec::new();
+            // Each with the same entry of other feeds behind it.
+            let mut wanted: Vec<Vec<&Digested>> = Vec::new();
             for item in digested {
                 let mut history = self.source_history(bucket_key, &item.source)?;
-                if !Self::pending(&mut history, &item.source, &item.identity, &[target]).is_empty()
-                {
-                    wanted.push(item);
+                if Self::pending(&mut history, &item.source, &item.identity, &[target]).is_empty() {
+                    continue;
+                }
+                let listed = wanted
+                    .iter_mut()
+                    .find(|listed| once && listed.iter().any(|other| item.same(other)));
+                match listed {
+                    Some(listed) => listed.push(item),
+                    None => wanted.push(vec![item]),
                 }
             }
             if wanted.len() < 2 {
                 continue;
             }
-            let entries: Vec<&Value> = wanted.iter().map(|d| &d.entry).collect();
+            let entries: Vec<&Value> = wanted.iter().map(|listed| &listed[0].entry).collect();
             let messages = match target {
                 Target::Webhook => deliver::digest_discord(&entries),
                 _ => deliver::digest_telegram(&entries),
@@ -2066,9 +2086,11 @@ impl App {
                     self.sleep(SEND_DELAY).await?;
                 }
                 let title = format!("a digest of {} entries", members.len());
+                let members: Vec<&Vec<&Digested>> = members.iter().map(|&i| &wanted[i]).collect();
                 let listed = members
                     .iter()
-                    .map(|&i| wanted[i])
+                    .copied()
+                    .flatten()
                     .map(|d| (d.source.as_str(), d.identity.as_str(), d.alias.as_ref()))
                     .collect();
                 let note = self.note(bucket_key, &label, target, &title, listed);
@@ -2080,21 +2102,20 @@ impl App {
                             target.kind()
                         );
                         let mut listed = self.dry_digested.lock().expect("lock");
-                        for &i in members {
+                        for item in members.iter().copied().flatten() {
                             listed.insert(format!(
                                 "{}\n{}\n{}\n{}",
                                 channel.cache_key,
-                                wanted[i].source,
-                                wanted[i].identity,
+                                item.source,
+                                item.identity,
                                 target.kind()
                             ));
                         }
                         Ok(())
                     } else if target == Target::Webhook {
                         let mention = targets.ping.as_ref().and_then(|p| {
-                            members
-                                .iter()
-                                .find_map(|&i| p.mention(&wanted[i].entry, &wanted[i].source))
+                            let mut listed = members.iter().copied().flatten();
+                            listed.find_map(|item| p.mention(&item.entry, &item.source))
                         });
                         deliver::send_webhook_digest(
                             &targets.webhook,
@@ -2136,8 +2157,7 @@ impl App {
                         // the message listed; written once for all of them.
                         let mut written = Map::new();
                         let name_of = |source: &str| format!("{source}::{}", target.kind());
-                        for &i in members {
-                            let item = wanted[i];
+                        for item in members.iter().copied().flatten() {
                             let name = name_of(&item.source);
                             if !written.contains_key(&name) {
                                 let mut history = self.source_history(bucket_key, &item.source)?;
@@ -2166,6 +2186,11 @@ impl App {
                                     )),
                                 );
                             }
+                        }
+                        for item in members.iter().map(|listed| listed[0]) {
+                            let (key, kind) = (&channel.cache_key, target.kind());
+                            self.posted
+                                .note(key, kind, &item.source, &item.identity, &item.entry);
                         }
                         self.persist(bucket_key, &written).await?;
                         if let Some(note) = &note {
@@ -4063,6 +4088,78 @@ mod tests {
         assert!(sent[2].to_string().contains("Quiet hours: 2 new posts"));
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An entry that two feeds have is listed once, and the history of both
+    /// has it (`Settings.OncePerChannel`).
+    #[test]
+    fn a_digest_lists_an_entry_of_two_feeds_once() {
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let entries = |names: &[&str]| {
+            let entry = |(i, name): (usize, &&str)| {
+                format!(
+                    "<item><title>Post {name}</title><link>https://x.example/{name}</link>\
+                     <pubDate>Fri, 18 Dec 2026 0{i}:00:00 GMT</pubDate></item>"
+                )
+            };
+            let items: String = names.iter().enumerate().map(entry).collect();
+            format!("<rss version=\"2.0\"><channel><title>t</title>{items}</channel></rss>")
+        };
+        for (once, posts_then) in [(true, 1), (false, 2)] {
+            let dir = std::env::temp_dir()
+                .join(format!("xfeeder-test-twice-{once}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let feeds = Arc::new(Mutex::new(vec![entries(&["a"]), entries(&["b"])]));
+            let posts = Arc::new(Mutex::new(Vec::new()));
+            let site = runtime.block_on(digest_site(feeds.clone(), posts.clone()));
+            let (config, cache) = (dir.join("config.json"), dir.join("cache.json"));
+            let raw = json!({ "channels": [{
+                "Webhook": format!("{site}/api/webhooks/9/twice-{once}"),
+                "RSS": [format!("{site}/feed/0"), format!("{site}/feed/1"), format!("{site}/feed/2")],
+                "QuietHours": { "From": "23:00", "To": "07:00", "Digest": true },
+            }], "Settings": { "OncePerChannel": once } });
+            std::fs::write(&config, raw.to_string()).unwrap();
+            let app = App::new(&config, &cache, false, false).unwrap();
+            let channel = app.config().channels[0].clone();
+            let check = |digest: bool| {
+                if digest {
+                    let mut due = app.digest_due.lock().unwrap();
+                    due.insert(channel.cache_key.clone(), DigestDue::default());
+                }
+                runtime.block_on(app.run_channel(&channel)).unwrap();
+                posts.lock().unwrap().clone()
+            };
+            feeds.lock().unwrap().push(entries(&["c"]));
+            assert!(check(false).is_empty());
+            *feeds.lock().unwrap() = vec![
+                entries(&["a", "x", "y"]),
+                entries(&["b", "x"]),
+                entries(&["c"]),
+            ];
+            let sent = check(true);
+            assert_eq!(sent.len(), 1);
+            let text = sent[0]["components"][0]["components"][0]["content"]
+                .as_str()
+                .unwrap();
+            let times = text.matches("Post x").count();
+            assert_eq!(times, if once { 1 } else { 2 }, "{text}");
+            assert!(text.contains("Post y"));
+            // Both feeds have it in their history, and a third feed that
+            // brings it later has nothing new.
+            assert_eq!(check(false).len(), 1);
+            feeds.lock().unwrap()[2] = entries(&["c", "x"]);
+            assert_eq!(check(false).len(), posts_then);
+            drop(app);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     /// A digest that cannot be sent waits for the next check; one that is

@@ -78,6 +78,8 @@ section below as its description.
   each posted its copy. Also the commits of two branches, once one is merged into the other. Now the
   second copy counts as sent when address and title are the same, also after a restart or a crash.
   Among 12,949 entries of 532 saved feeds 293 were in two of them, all with the same title.
+  A digest (`QuietHours.Digest`) lists such an entry once, too, and what it listed is remembered:
+  a third feed that brings the entry later has nothing new.
 - **A free game that a store and GamerPower list is posted once** (part of `Settings.OncePerChannel`).
   The two have other addresses and titles: "Vampire Party" from Steam came again 45 minutes later as
   "Vampire Party (Steam) Giveaway". Now the store (Epic, Steam, GOG) and the game's name tell, for 30

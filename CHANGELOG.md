@@ -7,6 +7,13 @@ section below as its description.
 
 ### Added
 
+- **New versions from registries that have no feed** (`src/registries.rs`): Flathub, the AUR, Arch's
+  own packages, npm, Firefox add-ons, the App Store, Open VSX, Modrinth and endoflife.date (some 400
+  products from the Linux kernel to PostgreSQL), and the new models of a Hugging Face account. The
+  address of the page is enough: `https://archlinux.org/packages/extra/x86_64/mesa/` posts
+  "mesa 1:26.3.3-1" when it comes. One small request to the registry's own API (0.1-10 KB), under
+  XFeeder's own name; several AUR packages or App Store apps share one. What was only built again,
+  pre-releases, a mod's loader and game version and quantized models have categories for `Filters`.
 - **A post says which game or repository it is about** (`Settings.PostSubject`, on by default; `false`
   = as before, with a switch on the dashboard). "Store Update 2.11.0" or "2.10.1.1 hotfix" from
   `store.steampowered.com` could be any of two hundred games: Steam's feeds have only the game's

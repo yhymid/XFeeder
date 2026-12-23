@@ -75,7 +75,8 @@ fn in_link(link: &str) -> Option<String> {
             .iter()
             .any(|start| host.starts_with(start));
     match (host, parts.as_slice()) {
-        ("pypi.org", ["project", name, ..]) => Some(name.to_string()),
+        ("pypi.org", ["project", name, ..])
+        | ("modrinth.com", ["project", name, "version", ..]) => Some(name.to_string()),
         (_, [owner, name, part, ..]) if forge && *owner != "orgs" && PARTS.contains(part) => {
             Some(format!("{owner}/{name}"))
         }

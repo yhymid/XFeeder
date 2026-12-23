@@ -87,7 +87,7 @@ static BOLD_LEAD: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\s*(?:[*+-]\s+)?\*\*([^*]+?)\*\*:?").unwrap());
 
 /// Markdown for the post: template tags dropped, relative links absolute.
-fn markdown(lines: &[&str], base: &str) -> String {
+pub fn markdown(lines: &[&str], base: &str) -> String {
     let text = lines.join("\n");
     let text = TEMPLATE.replace_all(&text, "");
     let text = RELATIVE.replace_all(&text, |c: &regex::Captures| format!("]({base}{})", &c[1]));
@@ -107,7 +107,7 @@ fn markdown(lines: &[&str], base: &str) -> String {
 }
 
 /// Plain text of Markdown, for titles, snippets and ids.
-fn plain(markdown: &str) -> String {
+pub fn plain(markdown: &str) -> String {
     let text = LINK.replace_all(markdown, "$1");
     let text = text.replace("**", "").replace('`', "");
     text.lines()

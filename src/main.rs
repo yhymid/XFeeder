@@ -58,6 +58,7 @@ mod preview;
 #[cfg(test)]
 mod profile_tests;
 mod quiet;
+mod registries;
 #[cfg(test)]
 mod render_tests;
 mod requests;

@@ -2276,6 +2276,10 @@ pub fn is_avatar(value: &Value) -> bool {
                 .strip_prefix('/')
                 .and_then(|file| file.strip_suffix(".png"))
                 .is_some_and(|name| !name.contains('/')))
+        // A program's icon (`registries.rs`).
+        || (host == "dl.flathub.org" && path.contains("/icons/"))
+        || (host == "addons.mozilla.org" && path.contains("/addon_icons/"))
+        || (host.ends_with(".mzstatic.com") && path.contains("AppIcon"))
         // A blog's `/assets/avatar.jpeg`: its author, with every post.
         || path
             .rsplit('/')

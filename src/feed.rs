@@ -723,6 +723,10 @@ impl Ctx<'_> {
             return Ok(result);
         }
         let mut headers = vec![("accept".to_string(), accept_auto())];
+        // Registries ask programs to say who they are.
+        if crate::registries::is_api(url) {
+            headers.push(("user-agent".into(), http::OWN_UA.into()));
+        }
         // `Settings.RequestHeaders`: this URL's User-Agent / Accept.
         for (name, value) in http::profile_headers(&self.config.root, url) {
             if name == "accept" {
@@ -2007,6 +2011,10 @@ impl Pipeline<'_> {
         // Free-game stores and Riot pages are read by their own parser only:
         // a store answer with no free game today is an empty feed, and the
         // generic parsers would turn its JSON or HTML into junk entries.
+        // A package's page leads to the registry's answer, which is read by
+        // the address it is from.
+        let read = via.as_ref().map(|found| found.url.as_str());
+        let read = read.filter(|read| crate::registries::is_api(read));
         let own = if crate::free_games::is_api(url) {
             Some("parseFreeGames")
         } else if crate::riot::is_page(url) {
@@ -2049,6 +2057,8 @@ impl Pipeline<'_> {
             Some("parsePlayNC")
         } else if crate::telegram_channel::is_page(url) {
             Some("parseTelegramChannel")
+        } else if read.is_some() || crate::registries::is_api(url) {
+            Some("parseRegistry")
         } else {
             None
         };
@@ -2087,6 +2097,7 @@ impl Pipeline<'_> {
                 crate::telegram_channel::answered(b)
             })),
             Some("parseFreeGames") => Some((crate::free_games::parse, crate::free_games::answered)),
+            Some("parseRegistry") => Some((crate::registries::parse, crate::registries::answered)),
             _ => None,
         };
         let mut own_items: Option<Vec<Value>> = None;
@@ -2095,6 +2106,7 @@ impl Pipeline<'_> {
             || (own == Some("parseNvidia") && crate::nvidia::found_nothing(&body))
             || (own == Some("parseUnity") && crate::unity::empty(&body))
             || checked.is_some_and(|(parse, answered)| {
+                let url = read.unwrap_or(url);
                 let items = parse(url, &body);
                 let empty = items.is_empty() && answered(url, &body);
                 own_items = Some(items);

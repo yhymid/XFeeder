@@ -52,6 +52,41 @@ const LETTERBOXD: [&str; 16] = [
     "welcome",
 ];
 
+/// First parts of Modrinth addresses that a project follows.
+const MODRINTH: [&str; 7] = [
+    "mod",
+    "plugin",
+    "modpack",
+    "shader",
+    "resourcepack",
+    "datapack",
+    "project",
+];
+
+/// Pages of Hugging Face that are not an account.
+const HUGGING_FACE: [&str; 20] = [
+    "api",
+    "blog",
+    "chat",
+    "collections",
+    "datasets",
+    "docs",
+    "enterprise",
+    "inference",
+    "join",
+    "languages",
+    "learn",
+    "login",
+    "metrics",
+    "models",
+    "organizations",
+    "papers",
+    "posts",
+    "pricing",
+    "spaces",
+    "tasks",
+];
+
 fn number(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
 }
@@ -85,6 +120,41 @@ pub fn feed_url(page: &str) -> Option<String> {
         }
         ("packagist.org", ["packages", vendor, name]) => {
             format!("https://packagist.org/feeds/package.{vendor}/{name}.rss")
+        }
+        // Registries without a feed (`registries.rs`).
+        ("flathub.org", ["apps", id] | [_, "apps", id]) if id.contains('.') => {
+            format!("https://flathub.org/api/v2/appstream/{id}")
+        }
+        ("aur.archlinux.org", ["packages", name]) => {
+            format!("https://aur.archlinux.org/rpc/v5/info/{name}")
+        }
+        ("archlinux.org", ["packages", repo, arch, name]) => {
+            format!("https://archlinux.org/packages/{repo}/{arch}/{name}/json/")
+        }
+        ("npmjs.com", ["package", scope, name, ..]) if scope.starts_with('@') => {
+            format!("https://registry.npmjs.org/-/package/{scope}%2F{name}/dist-tags")
+        }
+        ("npmjs.com", ["package", name, ..]) => {
+            format!("https://registry.npmjs.org/-/package/{name}/dist-tags")
+        }
+        ("addons.mozilla.org", [.., "addon", name] | [.., "addon", name, "versions"]) => {
+            format!("https://addons.mozilla.org/api/v5/addons/addon/{name}/")
+        }
+        ("apps.apple.com", [country, "app", .., id]) => format!(
+            "https://itunes.apple.com/lookup?id={}&country={country}",
+            id.strip_prefix("id").filter(|id| number(id))?
+        ),
+        ("open-vsx.org", ["extension", owner, name, ..]) => {
+            format!("https://open-vsx.org/api/{owner}/{name}")
+        }
+        ("modrinth.com", [kind, name, ..]) if MODRINTH.contains(kind) => {
+            format!("https://api.modrinth.com/v2/project/{name}/version?limit=20")
+        }
+        ("endoflife.date", [name]) => format!("https://endoflife.date/api/v1/products/{name}/"),
+        ("huggingface.co", [name] | [name, "models"]) if !HUGGING_FACE.contains(name) => {
+            format!(
+                "https://huggingface.co/api/models?author={name}&sort=createdAt&direction=-1&limit=20"
+            )
         }
         ("store.steampowered.com", ["app", id] | ["app", id, _] | ["news", "app", id, ..])
         | ("steamcommunity.com", ["app" | "games", id] | ["app" | "games", id, "announcements"])
@@ -209,6 +279,54 @@ mod tests {
                 "https://packagist.org/packages/monolog/monolog",
                 "https://packagist.org/feeds/package.monolog/monolog.rss",
             ),
+            (
+                "https://flathub.org/pl/apps/org.mozilla.firefox",
+                "https://flathub.org/api/v2/appstream/org.mozilla.firefox",
+            ),
+            ("https://flathub.org/apps/collection/popular", ""),
+            (
+                "https://aur.archlinux.org/packages/yay",
+                "https://aur.archlinux.org/rpc/v5/info/yay",
+            ),
+            (
+                "https://archlinux.org/packages/extra/x86_64/mesa/",
+                "https://archlinux.org/packages/extra/x86_64/mesa/json/",
+            ),
+            ("https://archlinux.org/packages/", ""),
+            (
+                "https://www.npmjs.com/package/vite?activeTab=versions",
+                "https://registry.npmjs.org/-/package/vite/dist-tags",
+            ),
+            (
+                "https://www.npmjs.com/package/@anthropic-ai/claude-code",
+                "https://registry.npmjs.org/-/package/@anthropic-ai%2Fclaude-code/dist-tags",
+            ),
+            (
+                "https://addons.mozilla.org/pl/firefox/addon/ublock-origin/",
+                "https://addons.mozilla.org/api/v5/addons/addon/ublock-origin/",
+            ),
+            (
+                "https://apps.apple.com/pl/app/discord/id985746746",
+                "https://itunes.apple.com/lookup?id=985746746&country=pl",
+            ),
+            (
+                "https://open-vsx.org/extension/rust-lang/rust-analyzer",
+                "https://open-vsx.org/api/rust-lang/rust-analyzer",
+            ),
+            (
+                "https://modrinth.com/mod/sodium/versions",
+                "https://api.modrinth.com/v2/project/sodium/version?limit=20",
+            ),
+            ("https://modrinth.com/mods", ""),
+            (
+                "https://endoflife.date/linux",
+                "https://endoflife.date/api/v1/products/linux/",
+            ),
+            (
+                "https://huggingface.co/Qwen",
+                "https://huggingface.co/api/models?author=Qwen&sort=createdAt&direction=-1&limit=20",
+            ),
+            ("https://huggingface.co/blog", ""),
             (
                 "https://store.steampowered.com/app/730/CounterStrike_2/",
                 "https://store.steampowered.com/feeds/news/app/730/",

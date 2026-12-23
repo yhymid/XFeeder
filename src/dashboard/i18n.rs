@@ -459,6 +459,14 @@ const EXACT: &[(&str, &str)] = &[
         "Kanały sprawdzane jednocześnie",
     ),
     (
+        "Feeds of a channel read at once",
+        "Feedy jednego kanału czytane naraz",
+    ),
+    (
+        "1–16. Empty = 4, 1 = one after another.",
+        "1–16. Puste = 4, 1 = jeden po drugim.",
+    ),
+    (
         "First-run send (global)",
         "Wysyłka przy pierwszym sprawdzeniu (globalnie)",
     ),
@@ -506,6 +514,10 @@ const EXACT: &[(&str, &str)] = &[
     (
         "Channels processed at once must be 1–8.",
         "Liczba kanałów sprawdzanych jednocześnie musi być od 1 do 8.",
+    ),
+    (
+        "Feeds of a channel read at once must be 1–16.",
+        "Liczba feedów czytanych naraz musi być od 1 do 16.",
     ),
     (
         "Channels processed at once must be a number 1–8.",
@@ -1579,10 +1591,10 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             },
         ),
         rule(
-            r"^(\S+) takes (.+) s per fetch \(p50\)( through the browser)?; it delays the rest of its channel\.$",
+            r"^(\S+) takes (.+) s per fetch \(p50\)( through the browser)?: it holds one of the places in which its channel reads feeds \(Settings\.MaxConcurrentFeeds\)\.$",
             |c| {
                 format!(
-                    "{} potrzebuje {} s na pobranie (p50){}; opóźnia resztę swojego kanału.",
+                    "{} potrzebuje {} s na pobranie (p50){}: zajmuje jedno z miejsc, w których jego kanał czyta feedy (Settings.MaxConcurrentFeeds).",
                     &c[1],
                     &c[2],
                     if c.get(3).is_some() {

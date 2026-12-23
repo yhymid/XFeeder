@@ -13,7 +13,7 @@ what was measured here. Numbers without a source are XFeeder's own (see also the
 | --- | --- | --- |
 | [Memory and allocators](memory.md) | Why the process is bigger than its heap, what musl's allocator does, "leaks" that are none, compact forms for data that is rarely read | change how entries or history are kept, or try another allocator |
 | [CPU time](cpu.md) | Finding the work that need not be done, profiles that can be trusted, hashing, regular expressions, HTML parsing | optimise anything |
-| [Async Rust with tokio](async.md) | Cancellation, `select!`, futurelock, `Notify`, long computations, stopping a worker | write a `select!`, a timeout or a lock that is held over an `.await` |
+| [Async Rust with tokio](async.md) | Cancellation, `select!`, futurelock, several futures in one task, `Notify`, long computations, stopping a worker | write a `select!`, a timeout or a lock that is held over an `.await` |
 | [Delivering messages](delivery.md) | Twice or never: what to do when nobody answers; atomic files, disk errors, limits | touch sending, history or the shutdown |
 | [HTTP and TLS](http-and-tls.md) | Timeouts, sessions, validators, limits, manners | change the HTTP client or update hyper, reqwest or rustls |
 | [Dates and text](dates-and-text.md) | chrono, jiff and time; dates as feeds write them; slicing strings; encodings | read a new date format or cut a text |

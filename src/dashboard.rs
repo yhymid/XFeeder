@@ -2239,6 +2239,21 @@ mod tests {
             assert_eq!(status, StatusCode::FORBIDDEN, "{host} {origin}");
         }
 
+        // General: an empty field is the default and leaves no key behind.
+        let config_path = dir.join("config.json");
+        let before = std::fs::read_to_string(&config_path).unwrap();
+        for (feeds, saved) in [("8", json!(8)), ("", Value::Null), ("17", Value::Null)] {
+            let rev = revision(&std::fs::read_to_string(&config_path).unwrap());
+            let form = format!("rev={rev}&max_concurrent=2&feeds_at_once={feeds}&logs=on");
+            let (status, _, _) =
+                call(&server, Method::POST, "/settings/general", &form, &auth).await;
+            assert_eq!(status, StatusCode::SEE_OTHER);
+            let text = std::fs::read_to_string(&config_path).unwrap();
+            let config: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(config["Settings"]["MaxConcurrentFeeds"], saved, "{feeds:?}");
+        }
+        std::fs::write(&config_path, before).unwrap();
+
         // .env in Advanced: reserved lines stay hidden and untouched.
         std::fs::write(
             dir.join(".env"),

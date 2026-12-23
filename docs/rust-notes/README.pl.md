@@ -13,7 +13,7 @@ zostało zmierzone tutaj. Liczby bez źródła są z XFeedera (patrz też
 | --- | --- | --- |
 | [Pamięć i alokatory](memory.pl.md) | Dlaczego proces jest większy niż jego sterta, co robi alokator musl, „wycieki”, które nimi nie są, zwarte postaci danych czytanych rzadko | zmienisz sposób trzymania wpisów albo historii lub spróbujesz innego alokatora |
 | [Czas procesora](cpu.pl.md) | Szukanie pracy, której nie trzeba robić, profile, którym można ufać, haszowanie, wyrażenia regularne, parsowanie HTML | zaczniesz cokolwiek optymalizować |
-| [Async w Ruście z tokio](async.pl.md) | Anulowanie, `select!`, futurelock, `Notify`, długie obliczenia, zatrzymywanie workera | napiszesz `select!`, limit czasu albo blokadę trzymaną przez `.await` |
+| [Async w Ruście z tokio](async.pl.md) | Anulowanie, `select!`, futurelock, kilka future w jednym zadaniu, `Notify`, długie obliczenia, zatrzymywanie workera | napiszesz `select!`, limit czasu albo blokadę trzymaną przez `.await` |
 | [Dostarczanie wiadomości](delivery.pl.md) | Dwa razy albo wcale: co zrobić, gdy nikt nie odpowiada; pliki atomowe, błędy dysku, limity | ruszysz wysyłkę, historię albo zamykanie |
 | [HTTP i TLS](http-and-tls.pl.md) | Limity czasu, sesje, walidatory, limity, kultura | zmienisz klienta HTTP albo zaktualizujesz hyper, reqwest lub rustls |
 | [Daty i tekst](dates-and-text.pl.md) | chrono, jiff i time; daty takie, jakie naprawdę piszą feedy; cięcie napisów; kodowania | dodasz format daty albo będziesz ciąć tekst |

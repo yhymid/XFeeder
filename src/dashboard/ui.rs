@@ -4493,7 +4493,7 @@ fn settings(server: &Server, req: &Req, notice: Option<String>) -> Response {
     let _ = write!(
         body,
         "<form method=\"post\" action=\"/settings/general\" class=\"stack\">{}\
-         <fieldset><legend>General</legend>{}{}<div class=\"grid3\">{}{}</div></fieldset>\
+         <fieldset><legend>General</legend>{}{}<div class=\"grid3\">{}{}{}</div></fieldset>\
          <fieldset><legend>Diagnostics recorder</legend><p class=\"muted\">Records every event, timing and log line to <code>diagnostics/</code> and writes a latency report. Applied after a worker restart.</p>{}<div class=\"grid3\">{}{}{}</div></fieldset>\
          <div class=\"row\">{}<button>Save</button></div></form>",
         hidden("rev", &rev),
@@ -4515,6 +4515,13 @@ fn settings(server: &Server, req: &Req, notice: Option<String>) -> Response {
                 json!(1)
             )),
             "1–8.",
+            "number"
+        ),
+        text_input(
+            "Feeds of a channel read at once",
+            "feeds_at_once",
+            &js::to_string_or_empty(key("MaxConcurrentFeeds", "maxConcurrentFeeds")),
+            "1–16. Empty = 4, 1 = one after another.",
             "number"
         ),
         text_input(
@@ -5074,6 +5081,19 @@ fn settings_general(server: &Server, req: &Req) -> Response {
     if !(1..=8).contains(&max) {
         return redirect("/settings", "Channels processed at once must be 1–8.", true);
     }
+    let feeds = match req.f("feeds_at_once").trim() {
+        "" => None,
+        t => match t.parse::<u64>() {
+            Ok(n) if (1..=16).contains(&n) => Some(n),
+            _ => {
+                return redirect(
+                    "/settings",
+                    "Feeds of a channel read at once must be 1–16.",
+                    true,
+                );
+            }
+        },
+    };
     let first_run = match req.f("first_run_send").trim() {
         "" => None,
         t => match t.parse::<u64>() {
@@ -5093,13 +5113,18 @@ fn settings_general(server: &Server, req: &Req) -> Response {
     s[name("Logs", "logs")] = json!(req.checked("logs"));
     s[name("DebugExpert", "debugExpert")] = json!(req.checked("expert"));
     s[name("MaxConcurrentChannels", "maxConcurrentChannels")] = json!(max);
-    let frs = name("FirstRunSend", "firstRunSend");
-    match first_run {
-        Some(n) => s[frs] = json!(n),
-        None => {
-            if let Some(map) = s.as_object_mut() {
-                map.shift_remove(frs);
+    for (key, value) in [
+        (name("MaxConcurrentFeeds", "maxConcurrentFeeds"), feeds),
+        (name("FirstRunSend", "firstRunSend"), first_run),
+    ] {
+        match (value, s.as_object_mut()) {
+            (Some(n), Some(map)) => {
+                map.insert(key.into(), json!(n));
             }
+            (None, Some(map)) => {
+                map.shift_remove(key);
+            }
+            (_, None) => {}
         }
     }
     let diag_key = name("Diagnostics", "diagnostics");

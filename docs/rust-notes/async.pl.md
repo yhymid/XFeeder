@@ -30,6 +30,25 @@ Co psuje się między dwoma `.await` i jakich zasad trzyma się przez to XFeeder
   future ([odpowiedź Alice Ryhl](https://users.rust-lang.org/t/137188)).
 - `&mut future`, którego nadal chcemy, jest w porządku, gdy zwycięska gałąź dalej go odpytuje.
 
+## Kilka future w jednym zadaniu
+
+- `buffered(n)` czyta z wyprzedzeniem tylko wtedy, gdy pętla czeka na następny element. Dopóki
+  działa ciało pętli, reszty nikt nie odpytuje: żądaniom mija limit czasu, serwery zrywają
+  połączenia, których uzgadniania nikt nie kończy
+  ([futures-rs #2387](https://github.com/rust-lang/futures-rs/issues/2387)), a ciało czekające na
+  coś, co trzyma jeden z nich, nie skończy się nigdy. Boats rysuje to w
+  [poll_progress](https://without.boats/blog/poll-progress/), Jack O'Connor nazywa to
+  [drzemką](https://jacko.io/snooze.html).
+- Są dwa wyjścia: osobne zadanie dla każdego (`spawn`, czyli wszystko na własność i `'static`) albo
+  pętla, która odpytuje resztę, gdy działa jej ciało. To drugie to kilka linii z `poll_fn`, bez
+  dodatkowej biblioteki.
+- Wyniki po kolei oznaczają, że tempo nadaje najwolniejszy, bo miejsca zapełniają się wynikami, które
+  na niego czekają. Do limitu licz tylko to, co jeszcze trwa, i pozwól wyprzedzić tego, kto trwa za
+  długo.
+- `iter().map(|url| async { … })` po referencjach wewnątrz future oddanego do `spawn` kończy się
+  błędem „implementation of `FnOnce` is not general enough”. To ograniczenie kompilatora
+  ([#110338](https://github.com/rust-lang/rust/issues/110338)); wystarczy iść po indeksach.
+
 ## Drobniejsze rzeczy
 
 - `Notify::notify_one` zostawia pozwolenie, gdy nikt jeszcze nie czeka; `notify_waiters` nie, ale
@@ -49,6 +68,10 @@ Co psuje się między dwoma `.await` i jakich zasad trzyma się przez to XFeeder
 
 - Każdy `select!` został 22 grudnia przeczytany pod kątem futurelocka: żaden nie czeka w gałęzi na
   blokadę, do której kolejki mógłby stać inny future tego samego zadania.
+- Kanał czyta kilka feedów naraz we własnym zadaniu (`ahead.rs`): w kolejności z configu, po jednym
+  na stronę, a posty jednego feedu wychodzą, gdy czytane są następne. 23 grudnia runda 666 źródeł
+  trwała 160 s jeden po drugim i 81 s po cztery naraz; kanały z wieloma stronami zeszły z 82 do 20 s
+  i z 28 do 10 s, a ten z 203 feedami jednej strony został bez zmian.
 - Zatrzymanie ma dwa etapy. `stop` kończy harmonogram, a post w drodze może się dokończyć (w czasie
   na zamknięcie); `cancel` kończy wszystko. Post ucięty w połowie nie byłby ani wysłany, ani
   niewysłany, patrz [Dostarczanie wiadomości](delivery.pl.md).

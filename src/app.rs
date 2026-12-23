@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
+use crate::ahead::{self, Ahead, Sites};
 use crate::config::{self, Channel, Config};
 use crate::deliver::{self, SendError};
 use crate::diag::{expert, sanitize_text, sanitize_url};
@@ -2298,12 +2299,14 @@ impl App {
             }
         }
 
+        let browser = tokio::sync::Mutex::new(());
         let pipeline = Pipeline {
             config: &config,
             state: &self.state,
             circuit: &self.circuit,
             base: &self.base,
             cancel: &self.cancel,
+            browser: Some(&browser),
         };
         // One instance per channel run: an unreachable destination is
         // skipped for every remaining feed of this channel.
@@ -2315,7 +2318,7 @@ impl App {
             &channel.raw,
         )
         .with_hooks(channel);
-        let mut next_due: Option<u64> = None;
+        let next_due = AtomicU64::new(u64::MAX);
         let max_ms = channel.time_checker * 60_000;
         // `QuietHours.Digest`: the first run after the quiet window gathers
         // the new entries of every feed first, sends them as one digest, and
@@ -2330,158 +2333,176 @@ impl App {
         let mut digested = Gathered::default();
         let mut gathered: Vec<(String, Vec<Value>)> = Vec::new();
         let (mut read, mut unread) = (false, false);
-        for url in &channel.feeds {
-            if self.cancel.is_cancelled() || self.stopping() {
-                return Err(Stop::Cancelled);
-            }
-            let due_key = format!("{}|{url}", channel.cache_key);
-            let feed_key = format!("{}|{url}", channel.index);
+        let sites = Sites::of(&channel.feeds);
+        // Diagnostics look at every entry at every check.
+        let may_skip = digest.is_none() && !crate::diagnostics::enabled();
+        // By number: a closure over `&String` makes the future of the check
+        // "not general enough" to be spawned (rust-lang/rust#110338).
+        let readings = (0..channel.feeds.len()).filter_map(|feed| {
+            let url = &channel.feeds[feed];
             if channel.adaptive.is_some() {
+                let due_key = format!("{}|{url}", channel.cache_key);
                 let due = self.feed_due.lock().expect("lock").get(&due_key).copied();
                 if let Some(due) = due.filter(|d| *d > now_ms()) {
-                    next_due = Some(next_due.map_or(due, |n| n.min(due)));
+                    next_due.fetch_min(due, Ordering::Relaxed);
                     expert(
                         "channel.feed.not_due",
                         json!({ "channel": label, "url": url, "dueInSec": (due - now_ms()) / 1000 }),
                     );
-                    continue;
+                    return None;
                 }
             }
-            expert(
-                "channel.feed.begin",
-                json!({ "channel": label, "url": url }),
-            );
-            // Diagnostics look at every entry at every check.
             let known = self
                 .settled
                 .lock()
                 .expect("lock")
-                .get(&feed_key)
-                .filter(|s| {
-                    digest.is_none()
-                        && !crate::diagnostics::enabled()
-                        && s.config == config.fingerprint
-                        && s.bucket == bucket_key
-                })
+                .get(&format!("{}|{url}", channel.index))
+                .filter(|s| may_skip && s.config == config.fingerprint && s.bucket == bucket_key)
                 .cloned();
-            let outcome = pipeline.fetch(url, known.as_ref().map(|s| s.body)).await?;
-            if let Some(adaptive) = &channel.adaptive {
-                let fetched_at = now_ms();
-                let (interval, reason) = if outcome.failure.is_some() {
-                    (max_ms, "failed")
-                } else if let Some(known) = known.as_ref().filter(|_| outcome.settled) {
-                    crate::adaptive::interval_from(
-                        &known.dates,
-                        fetched_at as i64,
-                        max_ms,
-                        adaptive,
-                    )
-                } else {
-                    crate::adaptive::interval_ms(
-                        &outcome.items,
-                        fetched_at as i64,
-                        max_ms,
-                        adaptive,
-                    )
-                };
-                let due = fetched_at + interval;
-                self.feed_due.lock().expect("lock").insert(due_key, due);
-                next_due = Some(next_due.map_or(due, |n| n.min(due)));
-                expert(
-                    "feed.interval",
-                    json!({ "channel": label, "url": url, "minutes": interval as f64 / 60_000.0, "reason": reason }),
-                );
-            }
-            // A feed that fails backs off on its own (feed health); it does
-            // not hold back the channel's other feeds (channels12: 232 feeds
-            // waited 2–8× their interval for one broken one). Only failed
-            // deliveries back off the whole channel.
-            read |= outcome.failure.is_none() && (outcome.settled || !outcome.items.is_empty());
-            unread |= outcome.failure.is_some();
-            if let Some(error) = outcome.failure {
-                expert(
-                    "channel.feed.failed",
-                    json!({ "channel": label, "url": url, "error": { "message": error } }),
-                );
-            }
-            if outcome.settled {
-                expert(
-                    "channel.feed.settled",
-                    json!({ "channel": label, "url": url }),
-                );
-                continue;
-            }
-            if outcome.items.is_empty() {
-                if outcome.empty {
-                    let source = outcome.source.as_deref().unwrap_or(url);
-                    self.note_empty(&bucket_key, source, &targets.list())
-                        .await?;
+            let (sites, pipeline, label) = (&sites, &pipeline, &label);
+            Some(async move {
+                let _turn = sites.turn(url).await;
+                if self.cancel.is_cancelled() || self.stopping() {
+                    return (url, known, Err(Stop::Cancelled), now_ms());
                 }
                 expert(
-                    "channel.feed.empty",
+                    "channel.feed.begin",
                     json!({ "channel": label, "url": url }),
                 );
-                continue;
+                let outcome = pipeline
+                    .fetch(url, known.as_ref().map(|s| s.body))
+                    .await;
+                (url, known, outcome, now_ms())
+            })
+        });
+        let mut ahead = Ahead::new(readings, config.max_concurrent_feeds(), ahead::PATIENCE);
+        while let Some((url, known, outcome, fetched_at)) = ahead.next().await {
+            if self.cancel.is_cancelled() || self.stopping() {
+                return Err(Stop::Cancelled);
             }
-            if targets.list().is_empty() {
-                crate::warn!(
-                    "Channel",
-                    "[Channel {}] {label}: Feed {} has no delivery target configured.",
-                    channel.index + 1,
-                    sanitize_url(url)
-                );
-                continue;
-            }
-            let source = outcome.source.as_deref().unwrap_or(url);
-            if outcome.source.is_some() {
-                self.follow_feed(channel, &bucket_key, url, source, &outcome.items)
+            let outcome = outcome?;
+            let feed_key = format!("{}|{url}", channel.index);
+            let take = async {
+                if let Some(adaptive) = &channel.adaptive {
+                    let (interval, reason) = if outcome.failure.is_some() {
+                        (max_ms, "failed")
+                    } else if let Some(known) = known.as_ref().filter(|_| outcome.settled) {
+                        crate::adaptive::interval_from(
+                            &known.dates,
+                            fetched_at as i64,
+                            max_ms,
+                            adaptive,
+                        )
+                    } else {
+                        crate::adaptive::interval_ms(
+                            &outcome.items,
+                            fetched_at as i64,
+                            max_ms,
+                            adaptive,
+                        )
+                    };
+                    let due = fetched_at + interval;
+                    let due_key = format!("{}|{url}", channel.cache_key);
+                    self.feed_due.lock().expect("lock").insert(due_key, due);
+                    next_due.fetch_min(due, Ordering::Relaxed);
+                    expert(
+                        "feed.interval",
+                        json!({ "channel": label, "url": url, "minutes": interval as f64 / 60_000.0, "reason": reason }),
+                    );
+                }
+                // A feed that fails backs off on its own (feed health); it does
+                // not hold back the channel's other feeds (channels12: 232 feeds
+                // waited 2–8× their interval for one broken one). Only failed
+                // deliveries back off the whole channel.
+                read |= outcome.failure.is_none() && (outcome.settled || !outcome.items.is_empty());
+                unread |= outcome.failure.is_some();
+                if let Some(error) = outcome.failure {
+                    expert(
+                        "channel.feed.failed",
+                        json!({ "channel": label, "url": url, "error": { "message": error } }),
+                    );
+                }
+                if outcome.settled {
+                    expert(
+                        "channel.feed.settled",
+                        json!({ "channel": label, "url": url }),
+                    );
+                    return Ok::<(), Stop>(());
+                }
+                if outcome.items.is_empty() {
+                    if outcome.empty {
+                        let source = outcome.source.as_deref().unwrap_or(url);
+                        self.note_empty(&bucket_key, source, &targets.list())
+                            .await?;
+                    }
+                    expert(
+                        "channel.feed.empty",
+                        json!({ "channel": label, "url": url }),
+                    );
+                    return Ok(());
+                }
+                if targets.list().is_empty() {
+                    crate::warn!(
+                        "Channel",
+                        "[Channel {}] {label}: Feed {} has no delivery target configured.",
+                        channel.index + 1,
+                        sanitize_url(url)
+                    );
+                    return Ok(());
+                }
+                let source = outcome.source.as_deref().unwrap_or(url);
+                if outcome.source.is_some() {
+                    self.follow_feed(channel, &bucket_key, url, source, &outcome.items)
+                        .await?;
+                }
+                if digest.is_some() {
+                    self.process(
+                        channel,
+                        &mut self.source_history(&bucket_key, source)?,
+                        source,
+                        outcome.items.clone(),
+                        &targets,
+                        false,
+                        Some(&mut digested),
+                    )
                     .await?;
-            }
-            if digest.is_some() {
-                self.process(
-                    channel,
-                    &mut self.source_history(&bucket_key, source)?,
-                    source,
-                    outcome.items.clone(),
-                    &targets,
-                    false,
-                    Some(&mut digested),
-                )
-                .await?;
-                gathered.push((source.to_string(), outcome.items));
-                continue;
-            }
-            let dates = match channel.adaptive {
-                Some(_) => crate::adaptive::dates(&outcome.items),
-                None => Vec::new(),
+                    gathered.push((source.to_string(), outcome.items));
+                    return Ok(());
+                }
+                let dates = match channel.adaptive {
+                    Some(_) => crate::adaptive::dates(&outcome.items),
+                    None => Vec::new(),
+                };
+                let done = self
+                    .process(
+                        channel,
+                        &mut self.source_history(&bucket_key, source)?,
+                        source,
+                        outcome.items,
+                        &targets,
+                        false,
+                        None,
+                    )
+                    .await?;
+                if done.failed {
+                    failure.get_or_insert_with(|| "Delivery failed".into());
+                }
+                let mut settled = self.settled.lock().expect("lock");
+                match outcome.body.filter(|_| done.settled) {
+                    Some(body) => settled.insert(
+                        feed_key,
+                        Settled {
+                            body,
+                            config: config.fingerprint,
+                            bucket: bucket_key.clone(),
+                            dates,
+                        },
+                    ),
+                    None => settled.remove(&feed_key),
+                };
+                Ok(())
             };
-            let done = self
-                .process(
-                    channel,
-                    &mut self.source_history(&bucket_key, source)?,
-                    source,
-                    outcome.items,
-                    &targets,
-                    false,
-                    None,
-                )
-                .await?;
-            if done.failed {
-                failure.get_or_insert_with(|| "Delivery failed".into());
-            }
-            let mut settled = self.settled.lock().expect("lock");
-            match outcome.body.filter(|_| done.settled) {
-                Some(body) => settled.insert(
-                    feed_key,
-                    Settled {
-                        body,
-                        config: config.fingerprint,
-                        bucket: bucket_key.clone(),
-                        dates,
-                    },
-                ),
-                None => settled.remove(&feed_key),
-            };
+            ahead.during(take).await?;
         }
         if let Some(due) = digest {
             digest_order(&mut digested.entries);
@@ -2536,7 +2557,7 @@ impl App {
         );
         Ok(ChannelResult {
             failure,
-            next_due_ms: next_due,
+            next_due_ms: Some(next_due.into_inner()).filter(|due| *due < u64::MAX),
         })
     }
 

@@ -133,6 +133,18 @@ struct Ctx<'a> {
     /// The configured feed and the store with its saved entries, when a body
     /// they were parsed from need not be read again (`SkipUnchangedBody`).
     known: Option<(&'a StateStore, &'a str)>,
+    browser: OneBrowser<'a>,
+}
+
+/// The place for a browser (Scrapling, a solver): a channel starts one at a
+/// time, however many of its feeds are read at once.
+pub type OneBrowser<'a> = Option<&'a tokio::sync::Mutex<()>>;
+
+async fn browser_turn(browser: OneBrowser<'_>) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+    match browser {
+        Some(turn) => Some(turn.lock().await),
+        None => None,
+    }
 }
 
 impl Ctx<'_> {
@@ -261,6 +273,7 @@ impl Ctx<'_> {
             let timeout = Duration::from_millis(
                 timeout_ms.map_or(120_000.0, |t| (t + 30_000.0).clamp(10_000.0, 300_000.0)) as u64,
             );
+            let _turn = browser_turn(self.browser).await;
             let _permit = http::net()
                 .acquire(true, self.cancel)
                 .await
@@ -386,6 +399,7 @@ impl Ctx<'_> {
             });
         }
         let started = Instant::now();
+        let _turn = browser_turn(self.browser).await;
         let _permit = http::net()
             .acquire(true, self.cancel)
             .await
@@ -1152,6 +1166,19 @@ impl Circuit {
     }
 }
 
+/// The one try of a feed that kept failing. It ends with the future, also
+/// when that is dropped.
+struct Probe<'a> {
+    probes: &'a Mutex<HashSet<String>>,
+    url: &'a str,
+}
+
+impl Drop for Probe<'_> {
+    fn drop(&mut self) {
+        self.probes.lock().expect("lock").remove(self.url);
+    }
+}
+
 // ---------------------------------------------------------------- pipeline --
 
 pub struct Pipeline<'a> {
@@ -1160,6 +1187,7 @@ pub struct Pipeline<'a> {
     pub circuit: &'a Circuit,
     pub base: &'a Path,
     pub cancel: &'a CancellationToken,
+    pub browser: OneBrowser<'a>,
 }
 
 /// A page is asked again for its feed once a day; until then the feed it led
@@ -1201,7 +1229,7 @@ impl Pipeline<'_> {
         // The last failure is yet to come: the pause was counted from a
         // clock that has been set back since.
         let clock_was_ahead = health.last_failure_at > at + 5_000;
-        let probe = health.consecutive_failures >= FAILURE_THRESHOLD;
+        let mut probe = None;
         {
             let mut probes = self.circuit.probes.lock().expect("lock");
             if (health.next_retry_at > at && !clock_was_ahead) || probes.contains(url) {
@@ -1214,8 +1242,12 @@ impl Pipeline<'_> {
                     ..Default::default()
                 });
             }
-            if probe {
+            if health.consecutive_failures >= FAILURE_THRESHOLD {
                 probes.insert(url.to_string());
+                probe = Some(Probe {
+                    probes: &self.circuit.probes,
+                    url,
+                });
             }
         }
         let allow_scrapling = health.scrapling_cooldown_until <= at || clock_was_ahead;
@@ -1223,9 +1255,7 @@ impl Pipeline<'_> {
         let result = self
             .fetch_core(url, allow_scrapling, settled, &mut discovered, true)
             .await;
-        if probe {
-            self.circuit.probes.lock().expect("lock").remove(url);
-        }
+        drop(probe);
         let (mut outcome, report) = result?;
         outcome.source = discovered;
         match report {
@@ -1581,6 +1611,7 @@ impl Pipeline<'_> {
             base: self.base,
             cancel: self.cancel,
             known,
+            browser: self.browser,
         };
         let mut answered = None;
         if let Some(found) = earlier.as_ref().filter(|found| fresh(found)) {
@@ -2244,6 +2275,7 @@ mod tests {
             circuit: &circuit,
             base: &dir,
             cancel: &cancel,
+            browser: None,
         };
         let titles = |items: &[Value]| -> Vec<String> {
             items
@@ -2312,6 +2344,7 @@ mod tests {
             circuit: &circuit,
             base: &dir,
             cancel: &cancel,
+            browser: None,
         };
         let items = [json!({ "title": "One", "link": "https://example.com/1" })];
         let feed = FoundFeed {
@@ -2369,6 +2402,7 @@ mod tests {
                 circuit: &circuit,
                 base: &dir,
                 cancel: &cancel,
+                browser: None,
             };
             let first = pipeline.fetch(&url, None).await.unwrap();
             assert_eq!(first.items.len(), 1);
@@ -2411,6 +2445,7 @@ mod tests {
             circuit: &circuit,
             base: &dir,
             cancel: &cancel,
+            browser: None,
         };
         let mut found = None;
         let (listed, _) = pipeline
@@ -2480,6 +2515,7 @@ mod tests {
             circuit: &circuit,
             base: &dir,
             cancel: &cancel,
+            browser: None,
         };
         let mut found = None;
         pipeline
@@ -2531,6 +2567,7 @@ mod tests {
             circuit: &circuit,
             base: &dir,
             cancel: &cancel,
+            browser: None,
         };
         let feed = "rsshub://feed.xml";
         let outcome = pipeline.fetch(feed, None).await.unwrap();
@@ -2545,6 +2582,7 @@ mod tests {
             circuit: &circuit,
             base: &dir,
             cancel: &cancel,
+            browser: None,
         };
         let outcome = without
             .fetch("rsshub://github/trending", None)
@@ -2640,6 +2678,7 @@ mod tests {
             circuit: &circuit,
             base: &dir,
             cancel: &cancel,
+            browser: None,
         };
         let outcome = pipeline.fetch(&url, None).await.unwrap();
         assert!(outcome.items.is_empty() && outcome.failure.is_none());
@@ -2673,6 +2712,7 @@ mod tests {
             circuit: &circuit,
             base: &dir,
             cancel: &cancel,
+            browser: None,
         };
         let outcome = plain.fetch(&url, None).await.unwrap();
         assert_eq!(outcome.items.len(), 1);

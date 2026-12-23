@@ -5,6 +5,7 @@
 #![warn(clippy::print_stdout, clippy::print_stderr)]
 
 mod adaptive;
+mod ahead;
 mod amd;
 mod app;
 mod blizzard;

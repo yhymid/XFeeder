@@ -208,6 +208,7 @@ const SETTINGS: &[&str] = &[
     "DebugExpert",
     "Diagnostics",
     "MaxConcurrentChannels",
+    "MaxConcurrentFeeds",
     "FirstRunSend",
     "AdaptivePolling",
     "PostText",

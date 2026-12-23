@@ -1099,7 +1099,7 @@ impl Aggregates {
                 slow.push((
                     s.p50,
                     format!(
-                        "{url} takes {:.1} s per fetch (p50){browser}; it delays the rest of its channel.",
+                        "{url} takes {:.1} s per fetch (p50){browser}: it holds one of the places in which its channel reads feeds (Settings.MaxConcurrentFeeds).",
                         s.p50 / 1000.0
                     ),
                 ));

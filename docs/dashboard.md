@@ -148,7 +148,7 @@ the unit has another name.
 
 ### Settings
 
-- **General**: `Logs`, `DebugExpert`, `MaxConcurrentChannels`, `FirstRunSend`.
+- **General**: `Logs`, `DebugExpert`, `MaxConcurrentChannels`, `MaxConcurrentFeeds`, `FirstRunSend`.
 - **Diagnostics recorder**, **Adaptive polling**, **Steam + SteamDB in one post**
   (`SteamMerge`), **Posts and feeds** (`TidyPosts`, `DropBrokenImages`, `FindFeeds`, `QuickRecovery`,
   `HonestUserAgent`, `MovedEntries`, `SkipOldEntries`, `OncePerChannel`, `SendJournal`, `RetryUnconfirmed`), **Cloudflare** (`Scrapling.ReuseClearance`) and **Telegram** (defaults

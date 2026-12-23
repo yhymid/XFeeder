@@ -126,6 +126,10 @@ pub fn collect_env_refs(value: &Value, out: &mut HashSet<String>) {
 
 // ------------------------------------------------------------- network --
 
+/// Feeds of a channel read at once, unless `Settings.MaxConcurrentFeeds` says
+/// otherwise.
+const FEEDS_AT_ONCE: usize = 4;
+
 pub const PRESETS: [(&str, Option<f64>); 6] = [
     ("potato", Some(10_000.0)),
     ("low", Some(2_000_000.0)),
@@ -436,6 +440,10 @@ pub fn v2_to_legacy(v2: &Value) -> Result<Value, Vec<Issue>> {
                 "MaxConcurrentChannels",
                 js::get(settings, "maxConcurrentChannels"),
             ),
+            (
+                "MaxConcurrentFeeds",
+                js::get(settings, "maxConcurrentFeeds"),
+            ),
             ("FirstRunSend", js::get(settings, "firstRunSend")),
             ("Diagnostics", js::get(settings, "diagnostics")),
         ],
@@ -701,6 +709,13 @@ impl Config {
             .as_u64()
             .map_or(1, |n| n as usize)
     }
+    /// `Settings.MaxConcurrentFeeds`: how many feeds of a channel are read at
+    /// once (`ahead`); `1` = one after another.
+    pub fn max_concurrent_feeds(&self) -> usize {
+        js::get(self.settings(), "MaxConcurrentFeeds")
+            .as_u64()
+            .map_or(FEEDS_AT_ONCE, |n| n as usize)
+    }
 }
 
 pub fn load(config_path: &Path) -> Result<Config, String> {
@@ -718,9 +733,13 @@ pub fn from_value(raw: &Value, env: &Env) -> Result<Config, String> {
     let root = resolve_env(&shape, env);
     let network =
         normalize_network(js::get(&root, "network")).map_err(|issues| issues_text(&issues))?;
-    let concurrency = js::get(js::get(&root, "Settings"), "MaxConcurrentChannels");
-    if !concurrency.is_null() && !concurrency.as_u64().is_some_and(|n| (1..=8).contains(&n)) {
-        return Err("Settings.MaxConcurrentChannels must be an integer from 1 to 8".into());
+    for (key, most) in [("MaxConcurrentChannels", 8), ("MaxConcurrentFeeds", 16)] {
+        let value = js::get(js::get(&root, "Settings"), key);
+        if !value.is_null() && !value.as_u64().is_some_and(|n| (1..=most).contains(&n)) {
+            return Err(format!(
+                "Settings.{key} must be an integer from 1 to {most}"
+            ));
+        }
     }
     let channels = collect_channels(&root);
     let digest = root.to_string();

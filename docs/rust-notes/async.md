@@ -32,6 +32,23 @@ What goes wrong between two `.await`s, and the rules XFeeder follows because of 
 - One `&mut future` that is still wanted afterwards is fine when the branch that won goes on
   polling it.
 
+## Several futures in one task
+
+- `buffered(n)` reads ahead only while the loop waits for its next item. While the loop's body runs,
+  nobody polls the others: requests run into their timeouts, servers hang up on handshakes that
+  nobody finishes ([futures-rs #2387](https://github.com/rust-lang/futures-rs/issues/2387)), and a
+  body that waits for something one of them holds never ends. Boats draws it in
+  [poll_progress](https://without.boats/blog/poll-progress/), Jack O'Connor calls it
+  [snoozing](https://jacko.io/snooze.html).
+- Two ways out: a task for each (`spawn`, so everything owned and `'static`), or a loop that polls
+  the others while its body runs. The second is a few lines of `poll_fn` and needs no crate.
+- Results in order mean that the slowest one sets the pace, because the places fill up with results
+  that wait for it. Count only what is still running against the limit, and let the others pass one
+  that takes too long.
+- `iter().map(|url| async { … })` over references inside a spawned future ends in "implementation
+  of `FnOnce` is not general enough". That is a limit of the compiler
+  ([#110338](https://github.com/rust-lang/rust/issues/110338)); going over the indices avoids it.
+
 ## Smaller things
 
 - `Notify::notify_one` leaves a permit when nobody waits yet; `notify_waiters` does not, but wakes
@@ -49,6 +66,10 @@ What goes wrong between two `.await`s, and the rules XFeeder follows because of 
 
 - Every `select!` was read for futurelock on 22 December: none waits for a lock in a branch while
   another future of the same task may hold a place in its queue.
+- A channel reads several feeds at once in its own task (`ahead.rs`): in the order of the config, one
+  per site, and the posts of one feed go out while the next ones are read. On 23 December a round
+  of 666 sources took 160 s one by one and 81 s with four at a time; channels with many sites went
+  from 82 to 20 s and from 28 to 10 s, the one with 203 feeds of one site stayed as it was.
 - Stopping has two stages. `stop` ends the schedule, a post on its way may finish (up to the
   shutdown grace); `cancel` ends everything. A post cut off in between would be neither sent nor
   not sent, see [Delivering messages](delivery.md).

@@ -54,6 +54,23 @@ section below as its description.
   the price of your country, the regular one and the end: "ELDEN RING −35%: 161,85 zł". Where Steam
   hides the percent in the EU because the game was as cheap in the last 30 days, the post says so.
   Category `Sale`; without `#sales` nothing changes.
+- **The feeds of a channel are read four at a time** (`Settings.MaxConcurrentFeeds`, 1–16; `1` = one
+  after another, as before). New entries still go out one feed at a time and in the order of the
+  config, while the next feeds are read; only a feed that takes longer than 3 s is overtaken. Feeds
+  of one site take turns, so nothing changes for the site, and a channel starts one browser at a
+  time. Checking 666 sources in 20 channels, two channels at a time, one first round each:
+
+  | | one by one | four at a time |
+  |---|---|---|
+  | all channels | 160 s | 81 s |
+  | 69 feeds of 64 sites | 82 s | 20 s |
+  | 73 feeds of 70 sites | 39 s | 14 s |
+  | 70 feeds of 65 sites | 28 s | 10 s |
+  | 203 feeds of one site | 37 s | 33 s |
+
+  A server that does not answer held up all feeds behind it: their posts went out after 47 s, now
+  after 3 s. With 524 local feeds the memory at the peak grew by 6 MB (79 → 85, 58 → 65 after a
+  restart), at rest and in CPU time nothing changed.
 - **An entry in two feeds of a channel is posted once** (`Settings.OncePerChannel`, on by default;
   `false` = once per feed, as before). A site's feed and its section's, Pepper's "hot" and one of its
   groups, Hacker News and hnrss, a planet and the blogs it collects: the history is kept per feed, so

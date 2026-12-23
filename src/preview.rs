@@ -473,6 +473,7 @@ pub async fn run(args: Vec<String>) -> ExitCode {
                 circuit: &circuit,
                 base: &base,
                 cancel: &cancel,
+                browser: None,
             };
             match fetch_once(&pipeline, url, args.items, &cancel, &adaptive).await {
                 Ok(run) => runs.push(run),

@@ -154,7 +154,7 @@ przed wyświetleniem. Użytkownik dashboardu potrzebuje dostępu do odczytu dzie
 
 ### Ustawienia
 
-- **Ogólne**: `Logs`, `DebugExpert`, `MaxConcurrentChannels`, `FirstRunSend`.
+- **Ogólne**: `Logs`, `DebugExpert`, `MaxConcurrentChannels`, `MaxConcurrentFeeds`, `FirstRunSend`.
 - **Rejestrator diagnostyki**, **Adaptacyjne sprawdzanie**, **Steam + SteamDB w jednym
   poście** (`SteamMerge`), **Posty i feedy** (`TidyPosts`, `DropBrokenImages`,
   `FindFeeds`, `QuickRecovery`, `HonestUserAgent`, `MovedEntries`, `SkipOldEntries`, `OncePerChannel`, `SendJournal`, `RetryUnconfirmed`), **Cloudflare** (`Scrapling.ReuseClearance`) i **Telegram**

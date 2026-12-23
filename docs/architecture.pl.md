@@ -30,6 +30,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `feed.rs` | Potok feedu: pobieranie warunkowe, ścieżki zapasowe, łańcuch parserów, odtworzenie zapisanego stanu po błędzie, bezpiecznik na feed. |
 | `histories.rs` | Który kubełek `cache.json` należy do którego kanału, także po ręcznej edycji, która zmieniła jego klucz: zmiana nazwy, przestawienie, połączenie, podział kanałów. |
 | `moved.rs` | Co ostatnia lista feedu mówi o nowej, zanim ta ją zastąpi: wpisy, których adres się zmienił (`Settings.MovedEntries`), stare wpisy listy, która się wydłużyła (`Settings.SkipOldEntries`). |
+| `ahead.rs` | Czyta kilka feedów kanału naraz (`Settings.MaxConcurrentFeeds`) i oddaje je w ich kolejności; czytanie trwa dalej, gdy wychodzą posty jednego feedu. |
 | `once.rs` | Wpis, który mają dwa feedy kanału, jest wysyłany raz (`Settings.OncePerChannel`): który feed co wysłał, z pamięci, z `__xfeeder.posted` w `cache.json` (100 ostatnich postów, zapisywane z każdym postem) i z `sent.json`. |
 | `in_flight.rs` | Post w drodze (`Settings.SendJournal`): zapisany w `cache.sending.json` przed zapytaniem, rozliczany przy następnym starcie, gdy XFeeder skończył w trakcie. |
 | `find_feed.rs` | Gdzie może być feed strony internetowej (`Settings.FindFeeds`): feedy, które wskazuje, linki, które na feed wyglądają, blog serwisu, typowe adresy. Tylko czyta stronę; o adresy pyta `feed.rs`. |
@@ -123,7 +124,9 @@ Układ `cache.json` (bez zmian od 2.x):
   teraz* od razu oznacza kanał do sprawdzenia, *Zapomnij* usuwa jeden
   identyfikator z kubełka (odkładane, gdy kanał akurat pracuje) i zapisuje
   `cache.json`.
-- `MaxConcurrentChannels > 1` uruchamia różne kanały równolegle.
+- `MaxConcurrentChannels > 1` uruchamia różne kanały równolegle. W kanale naraz czytanych jest
+  `MaxConcurrentFeeds` feedów (`ahead.rs`), po jednym z każdej strony, a posty wychodzą w kolejności
+  z configu.
 - Po SIGTERM/SIGINT żaden nowy kanał nie startuje; trwające dostają
   `network.shutdownGraceMs` na dokończenie, potem są przerywane. Drugi sygnał przerywa
   od razu.

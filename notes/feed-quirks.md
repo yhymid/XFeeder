@@ -48,6 +48,11 @@ These are odd things found while checking real feeds, first on 2026-11-23 and ag
 | The feed's name for its section inside the titles (`[aktualnosci] …`) | ITHardware `/rss.xml` | take `/feed` |
 | Two addresses for one site, both in the links | Nauka w Polsce (naukawpolsce.pl, scienceinpoland.pl) | identity by `guid` |
 | Every entry dated with the moment of the request | Security Bez Tabu | identity by link; such a feed always looks new |
+| The feed has the game's number, not its name (`<title>251570 RSS Feed</title>`) | every feed of Steam's store, the events JSON too | ask `store.steampowered.com/api/appdetails?appids=N&filters=basic` once per game (3 KB); XFeeder since Beta a85b9d0 |
+| Titles that are only a version (`0.17.8`) | PyPI's feed of a project, releases on forges | add the name from the link; XFeeder since Beta 715c7c9 |
+| Lists in brackets inside HTML, often without an end (`[LIST][*]One[*]Two`) | Slickdeals | read them as lists; XFeeder since Beta bc46b80 |
+| Links of release notes go through a page of the store's own (`…outgoing…/v1/<hash>/https%3A//…`) | addons.mozilla.org API | the rest of the path is the address |
+| A date that is a joke or a mistake (Prism Launcher 12.0.0: 2011-11-11) | Flathub's release notes, written by the authors | do not sort or filter such sources by age |
 
 ## Blocking and errors
 
@@ -71,6 +76,10 @@ These are odd things found while checking real feeds, first on 2026-11-23 and ag
 | Feed advertised in `<head>` but returns HTML | Star Citizen comm-link RSS | check the body |
 | A section's feed leads to the whole site's | GitHub's blog since it moved to blog.github.com (December 2026): `/changelog/label/copilot/feed/`, `/engineering/feed/` | read the whole feed and filter on `categories` |
 | 308 / 301 / 307 redirect | WordPress `/rss` → `/feed/` (gry-wideo.pl, lowcygier.pl), Mesa news RSS (drops `www.`), Gemini blog RSS, Fall Guys and Rocket League news (`?lang=`) | follow it and store the new address |
+| The page of a section names the whole site's feed first, its own after it | WordPress (`/feed/`, `/comments/feed/`, `/category/x/feed/`), Discourse (`/posts.rss`, `/latest.rss`, `/c/x/6.rss`): 18 of 60 section pages on 2026-12-23 | take the one whose address is the page's; on a single WordPress post that one is its comments. XFeeder since Beta b4b637d |
+| The page refuses programs, the feed does not | Kickstarter, Royal Road, Stack Overflow, Letterboxd (403), crates.io (404) | go straight to the feed's address; XFeeder since Beta 1284a08 |
+| The feed named on every page is the whole site's | PyPI (`/rss/updates.xml` on each project), Flathub (new apps) | `/rss/project/NAME/releases.xml`; Flathub's `/api/v2/appstream/ID` |
+| 429 after a few requests | steamcommunity.com (groups, Workshop) | longer intervals; the store's host is not affected |
 
 ## Polling politeness
 

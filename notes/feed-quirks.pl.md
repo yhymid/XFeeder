@@ -48,6 +48,11 @@ To dziwne rzeczy znalezione przy sprawdzaniu prawdziwych feedów, najpierw 2026-
 | Nazwa działu w tytułach (`[aktualnosci] …`) | ITHardware `/rss.xml` | brać `/feed` |
 | Dwa adresy jednej strony, oba w linkach | Nauka w Polsce (naukawpolsce.pl, scienceinpoland.pl) | tożsamość po `guid` |
 | Każdy wpis z datą chwili zapytania | Security Bez Tabu | tożsamość po linku; taki feed zawsze wygląda na nowy |
+| Feed ma numer gry zamiast nazwy (`<title>251570 RSS Feed</title>`) | każdy feed sklepu Steam, JSON wydarzeń też | zapytać raz na grę `store.steampowered.com/api/appdetails?appids=N&filters=basic` (3 KB); XFeeder od Bety a85b9d0 |
+| Tytuł to sama wersja (`0.17.8`) | feed projektu na PyPI, wydania na forge'ach | dopisać nazwę z linku; XFeeder od Bety 715c7c9 |
+| Listy w nawiasach w środku HTML, często bez końca (`[LIST][*]Jeden[*]Dwa`) | Slickdeals | czytać je jako listy; XFeeder od Bety bc46b80 |
+| Linki z opisu wersji prowadzą przez własną stronę sklepu (`…outgoing…/v1/<hash>/https%3A//…`) | API addons.mozilla.org | reszta ścieżki to adres |
+| Data dla żartu albo z pomyłki (Prism Launcher 12.0.0: 2011-11-11) | opisy wydań na Flathubie, pisane przez autorów | nie sortować ani nie filtrować takich źródeł po wieku |
 
 ## Blokady i błędy
 
@@ -71,6 +76,10 @@ To dziwne rzeczy znalezione przy sprawdzaniu prawdziwych feedów, najpierw 2026-
 | Feed ogłoszony w `<head>`, ale zwraca HTML | RSS comm-linków Star Citizen | sprawdzić treść |
 | Feed działu prowadzi do feedu całej strony | blog GitHuba, odkąd przeniósł się na blog.github.com (grudzień 2026): `/changelog/label/copilot/feed/`, `/engineering/feed/` | czytać cały feed i filtrować po `categories` |
 | Przekierowanie 308 / 301 / 307 | WordPress `/rss` → `/feed/` (gry-wideo.pl, lowcygier.pl), RSS newsów Mesy (bez `www.`), RSS bloga Gemini, newsy Fall Guys i Rocket League (`?lang=`) | iść za nim i zapisać nowy adres |
+| Strona działu wskazuje najpierw feed całego serwisu, dopiero potem swój | WordPress (`/feed/`, `/comments/feed/`, `/category/x/feed/`), Discourse (`/posts.rss`, `/latest.rss`, `/c/x/6.rss`): 18 z 60 stron działów 2026-12-23 | wziąć ten, którego adres jest adresem strony; na stronie pojedynczego wpisu WordPressa to feed jego komentarzy. XFeeder od Bety b4b637d |
+| Strona odmawia programom, a feed nie | Kickstarter, Royal Road, Stack Overflow, Letterboxd (403), crates.io (404) | iść od razu pod adres feedu; XFeeder od Bety 1284a08 |
+| Feed wskazany na każdej stronie jest feedem całego serwisu | PyPI (`/rss/updates.xml` przy każdym projekcie), Flathub (nowe aplikacje) | `/rss/project/NAZWA/releases.xml`; na Flathubie `/api/v2/appstream/ID` |
+| 429 po kilku zapytaniach | steamcommunity.com (grupy, Warsztat) | dłuższe odstępy; hosta sklepu to nie dotyczy |
 
 ## Kulturalne odpytywanie
 

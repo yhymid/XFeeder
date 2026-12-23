@@ -18,6 +18,7 @@ Każdy plik ma wersję polską i angielską.
 | [drivers.pl.md](drivers.pl.md) | NVIDIA Game Ready / Studio / Linux, AMD Radeon i chipset, Intel Arc i Arc Pro, Mesa | 9 źródeł |
 | [ai.pl.md](ai.pl.md) | Claude, ChatGPT / OpenAI, Gemini, GitHub Copilot, Cursor, Ollama, OpenClaw, Grok, Artificial Analysis | 17 źródeł |
 | [game-dev.pl.md](game-dev.pl.md) | Unreal Engine, Unity, Roblox, Blender, OBS Studio, Godot (4.x / 3.x, stabilne / testowe), s&box | 7 narzędzi |
+| [software.pl.md](software.pl.md) | Nowe wersje programów, pakietów, modeli AI i modów: Arch Linux, AUR, Flathub, npm, crates.io, PyPI, endoflife.date, Hugging Face, dodatki Firefoksa, Modrinth, Open VSX, App Store, Warsztat Steam | 101 adresów |
 | [tracked.pl.md](tracked.pl.md) | Co XFeeder śledzi na produkcji: polskie newsy, darmowe gry, repozytoria, YouTube, Steam (ze SteamDB) | 49 feedów |
 | [reading/polish.pl.md](reading/polish.pl.md) | Strony po polsku: bezpieczeństwo, technologia, gry, przeceny, nauka, ciekawostki | 69 feedów |
 | [reading/tech.pl.md](reading/tech.pl.md) | Wiadomości o technologii, Linux i Steam Deck, sprzęt, bezpieczeństwo, własny serwer | 73 feedy |

@@ -16,6 +16,7 @@ The code of the bot is on the [`main`](https://github.com/yhymid/XFeeder/tree/ma
 | [drivers.md](drivers.md) | NVIDIA Game Ready / Studio / Linux, AMD Radeon and chipset, Intel Arc and Arc Pro, Mesa | 9 sources |
 | [ai.md](ai.md) | Claude, ChatGPT / OpenAI, Gemini, GitHub Copilot, Cursor, Ollama, OpenClaw, Grok, Artificial Analysis | 17 sources |
 | [game-dev.md](game-dev.md) | Unreal Engine, Unity, Roblox, Blender, OBS Studio, Godot (4.x / 3.x, stable / pre-release), s&box | 7 tools |
+| [software.md](software.md) | New versions of programs, packages, AI models and mods: Arch Linux, AUR, Flathub, npm, crates.io, PyPI, endoflife.date, Hugging Face, Firefox add-ons, Modrinth, Open VSX, App Store, Steam Workshop | 101 addresses |
 | [tracked.md](tracked.md) | What XFeeder tracks in production: Polish news, free games, repos, YouTube, Steam (with SteamDB) | 49 feeds |
 | [reading/polish.md](reading/polish.md) | Sites in Polish: security, technology, games, deals, science, curiosities | 69 feeds |
 | [reading/tech.md](reading/tech.md) | Technology news, Linux and the Steam Deck, hardware, security, self-hosting | 73 feeds |

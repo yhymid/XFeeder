@@ -54,10 +54,15 @@ restart; the web dashboard shows and edits the same settings.
 - **Web dashboard** with no JavaScript: channels, posts, logs, charts and diagnostics;
   edit settings, check a channel now or let an entry be posted again.
 
-**Sources:** RSS, Atom, JSON Feed, YouTube channels, GitHub (commits, issues, pull requests,
-releases, branches), Steam and SteamDB news, any page that links its feed, Discord channels.
+**Sources:** the address of a page is mostly enough, the feed behind it is found: a site, its
+category or tag, a YouTube or Telegram channel, a game on Steam. Read are RSS, Atom, JSON Feed,
+YouTube, GitHub (commits, issues, pull requests, releases, branches), Steam (news, builds, sales,
+Workshop items), the news and patch notes of some fifty games, drivers, free games (Epic, Steam,
+GOG, Game Pass), new versions from Arch Linux, the AUR, Flathub, npm, PyPI, crates.io and others,
+new models on Hugging Face, and Discord channels. The whole list is in
+[docs/configuration.md](docs/configuration.md#which-addresses-work-as-a-feed).
 **Destinations:** Discord webhooks (channels and forum threads), Telegram (chats, channels,
-topics).
+topics), Slack, Mattermost, and any address that takes JSON.
 
 ## Quick Install
 

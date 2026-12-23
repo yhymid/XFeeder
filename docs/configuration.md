@@ -421,7 +421,7 @@ Channel requirements (checked by `--check-config`):
 - at least one source: a feed (`RSS`…) or `Discord`;
 - at least one destination: `Webhook` or a complete Telegram (`BotToken` and `ChatID`).
 
-Which URLs work as a feed:
+#### Which addresses work as a feed
 
 | Source | Example | Notes |
 |--------|---------|-------|

@@ -54,9 +54,15 @@ i zapisuje je na dysku, więc po restarcie nic nie przychodzi drugi raz. Zmiany 
 - **Panel WWW** bez JavaScriptu: kanały, posty, logi, wykresy i diagnostyka; edycja
   ustawień, sprawdzenie kanału od razu albo ponowne wysłanie wpisu.
 
-**Źródła:** RSS, Atom, JSON Feed, kanały YouTube, GitHub (commity, issue, pull requesty,
-wydania, gałęzie), newsy ze Steama i SteamDB, każda strona, która linkuje swój feed, kanały Discorda.
-**Cele:** webhooki Discorda (kanały i wątki forum), Telegram (czaty, kanały, tematy).
+**Źródła:** zwykle wystarczy adres strony, a XFeeder sam znajdzie jej feed: serwis, jego kategoria
+albo tag, kanał YouTube lub Telegrama, gra na Steamie. Czyta RSS, Atom, JSON Feed, YouTube, GitHub
+(commity, issue, pull requesty, wydania, gałęzie), Steam (newsy, buildy, przeceny, przedmioty
+z Warsztatu), newsy i patch notes około pięćdziesięciu gier, sterowniki, darmowe gry (Epic, Steam,
+GOG, Game Pass), nowe wersje z Arch Linuksa, AUR, Flathuba, npm, PyPI, crates.io i innych, nowe
+modele na Hugging Face i kanały Discorda. Pełna lista jest w
+[docs/configuration.pl.md](docs/configuration.pl.md#jakie-adresy-działają-jako-feed).
+**Cele:** webhooki Discorda (kanały i wątki forum), Telegram (czaty, kanały, tematy), Slack,
+Mattermost i każdy adres, który przyjmuje JSON.
 
 ## Szybka instalacja
 

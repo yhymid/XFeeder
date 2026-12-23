@@ -422,7 +422,7 @@ Wymagania kanału (sprawdza je `--check-config`):
 - co najmniej jedno źródło: feed (`RSS`…) albo `Discord`;
 - co najmniej jeden cel: `Webhook` albo pełny Telegram (`BotToken` i `ChatID`).
 
-Jakie adresy działają jako feed:
+#### Jakie adresy działają jako feed
 
 | Źródło | Przykład | Uwagi |
 |--------|----------|-------|

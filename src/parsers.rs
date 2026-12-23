@@ -146,6 +146,16 @@ fn with_text(mut entry: Value, raw: &str, feed_url: &str) -> Value {
             Some(link) => feed.join(link.trim()).unwrap_or(feed),
             None => feed,
         });
+    let whole = match crate::text::tidy() {
+        true => crate::text::media_escaped_twice(raw),
+        false => std::borrow::Cow::Borrowed(raw),
+    };
+    if let std::borrow::Cow::Owned(html) = &whole
+        && !truthy(&entry["enclosure"])
+    {
+        entry["enclosure"] = json!(first_image_in_html(html));
+    }
+    let raw = whole.as_ref();
     let media = match &base {
         Some(base) => crate::text::absolute_media(raw, base),
         None => std::borrow::Cow::Borrowed(raw),
@@ -1634,6 +1644,7 @@ pub fn parse_xml(url: &str, body: &Body) -> Vec<Value> {
                 .or_else(plain_image)
                 .or_else(|| first_image_in_html(&raw))
                 .or_else(|| first_video_still(&raw))
+                .or_else(|| crate::video::still_of_elements(e))
                 .or(media)
                 .map_or(Value::Null, Value::String);
             // RSS 1.0 has the Dublin Core's subjects.
@@ -4300,6 +4311,29 @@ mod tests {
         ] {
             assert!(crate::text::is_shown_format(shown), "{shown}");
         }
+    }
+
+    #[test]
+    fn pictures_and_videos_escaped_twice() {
+        // Cursor's changelog, 23.12.2026.
+        let read = |html: &str| {
+            let xml = format!(
+                "<rss version=\"2.0\"><channel><item><title>Build Live Apps</title><link>https://a.example/1</link><content:encoded xmlns:content=\"http://purl.org/rss/1.0/modules/content/\"><![CDATA[{html}]]></content:encoded></item></channel></rss>"
+            );
+            parse_xml("https://a.example/rss", &Body::new(xml)).remove(0)
+        };
+        let video = read(
+            "<p>Describe it.</p>\n<p>&lt;figure&gt;&lt;video src=&quot;https://a.example/1.mp4?x=1&amp;amp;y=2&quot; controls&gt;&lt;/video&gt;&lt;/figure&gt;</p>\n<p>Then &lt;video&gt; it.</p>",
+        );
+        assert_eq!(video["video"], "https://a.example/1.mp4?x=1&y=2");
+        assert_eq!(
+            video["contentText"],
+            "Describe it.\n[Video](https://a.example/1.mp4?x=1&y=2)\nThen <video> it."
+        );
+        let picture =
+            read("<p>&lt;img src=&quot;/1.png&quot; alt=&quot;&quot; /&gt;</p><p>Text.</p>");
+        assert_eq!(picture["enclosure"], "/1.png");
+        assert_eq!(picture["contentText"], "Text.");
     }
 
     #[test]

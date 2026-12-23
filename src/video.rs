@@ -104,6 +104,17 @@ pub fn of_elements(e: &Value) -> Option<String> {
     .next()
 }
 
+/// The still of a YouTube video the entry's elements name (Yoast's
+/// `<media:content url="https://www.youtube.com/embed/…">`).
+pub fn still_of_elements(e: &Value) -> Option<String> {
+    as_list(get(e, "media:content"))
+        .into_iter()
+        .find_map(|node| {
+            let player = js::trimmed_str(path(node, &["ATTR", "url"]))?;
+            crate::text::first_video_still(&format!("<iframe src=\"{player}\">"))
+        })
+}
+
 /// Sets the `video` of an entry without a picture to the one its elements
 /// name.
 pub fn attach_elements(entry: &mut Value, e: &Value) {
@@ -248,6 +259,11 @@ mod tests {
         ] {
             assert_eq!(feed(item).get("video").is_some(), video, "{item}");
         }
+        let embed = r#"<media:content url="https://www.youtube.com/embed/30QIOR-kMHE" medium="video"><media:player url="https://www.youtube.com/embed/30QIOR-kMHE"/></media:content>"#;
+        assert_eq!(
+            feed(embed)["enclosure"],
+            "https://i.ytimg.com/vi/30QIOR-kMHE/hqdefault.jpg"
+        );
         let atom = r#"<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>T</title><id>1</id><link href="https://a.example/1"/><link rel="enclosure" type="video/mp4" href="https://a.example/3.mp4"/></entry></feed>"#;
         let entry = crate::parsers::parse_atom(
             "https://a.example/atom",

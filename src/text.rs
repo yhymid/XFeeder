@@ -1364,6 +1364,20 @@ pub(crate) fn media_file(element: &str) -> Option<String> {
     Some(file.to_string())
 }
 
+/// Paragraphs that are only a picture or a video escaped twice (Cursor's
+/// changelog), as the elements they were.
+pub fn media_escaped_twice(html: &str) -> std::borrow::Cow<'_, str> {
+    static BLOCK: OnceLock<Regex> = OnceLock::new();
+    if !html.contains("<p>&lt;") {
+        return html.into();
+    }
+    let block = re(
+        &BLOCK,
+        r"(?i)<p>(?:&lt;/?(?:figure|figcaption|video|audio|source|img|picture)(?-u:\b)[^<]*?&gt;\s*)+</p>",
+    );
+    replace_matches(block, html, |whole| Some(decode_entities(whole)))
+}
+
 /// The addresses of players made absolute against `base`.
 pub fn absolute_media<'a>(html: &'a str, base: &Url) -> std::borrow::Cow<'a, str> {
     static TAG: OnceLock<Regex> = OnceLock::new();

@@ -226,9 +226,22 @@ fn is_blog(page: &Url) -> bool {
             .is_some_and(|last| BLOGS.contains(&last.as_str()))
 }
 
-/// A site's front page or its blog, by the address alone.
+/// A site's front page or its blog, by the address alone. `/rss.xml` and
+/// `/?feed=rss2` are feeds, even when the site refuses them.
 pub fn is_site(page: &str) -> bool {
+    const PAGES: [&str; 6] = ["html", "htm", "php", "aspx", "asp", "jsp"];
     Url::parse(page).is_ok_and(|page| {
+        let feed = segments(&page)
+            .last()
+            .and_then(|file| file.rsplit_once('.'))
+            .is_some_and(|(_, kind)| !PAGES.contains(&kind))
+            || page.query().is_some_and(|query| {
+                let query = query.to_lowercase();
+                ["feed", "rss", "atom"].iter().any(|k| query.contains(k))
+            });
+        if feed {
+            return false;
+        }
         let folder = folder(&page);
         is_front(&folder) || is_blog(&folder)
     })
@@ -559,6 +572,16 @@ mod tests {
         );
         assert!(is_site(FRONT) && is_site("https://example.com/pl/blog/?x=1"));
         assert!(!is_site("https://example.com/feed.xml/a") && !is_site("https://example.com/feed"));
+        assert!(is_site("https://example.com/index.php?lang=pl"));
+        for feed in [
+            "rss.xml",
+            "user.atom",
+            "news.data?lang=en",
+            "?feed=rss2",
+            "index.php?format=RSS",
+        ] {
+            assert!(!is_site(&format!("https://example.com/{feed}")), "{feed}");
+        }
         // Not twice.
         assert!(usual(FRONT, &format!(r#"{wordpress}<a href="/feed">RSS</a>"#)).is_empty());
         let ghost = r#"<meta name="generator" content="Ghost 5.8">"#;

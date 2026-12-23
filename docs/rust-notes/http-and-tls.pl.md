@@ -35,6 +35,27 @@ Jak przez cały dzień zadawać setkom serwerów to samo pytanie, szybko i grzec
 - User-Agent, który mówi, kto pyta i komu się poskarżyć. Feedy są pobierane tak, jak robi to każdy
   czytnik; strona, która chce mieć pewność, że to człowiek, zostaje w spokoju.
 
+## Pod jaką nazwą
+
+- User-Agent przeglądarki otwiera mniej drzwi niż własny. 290 stron z feedami, zapytanych
+  23 grudnia 2026:
+
+| Nazwa | Ile stron dało feed |
+| --- | --- |
+| `Chrome/120` (tak przedstawia się XFeeder) | 242 |
+| `XFeeder/3.1 (+https://github.com/…)` | 252 |
+| pierwsza, a po odmowie druga | 253 |
+
+- Jedenaście stron, które odmawiają nazwie przeglądarki, widzi, że to nie ona (tak robi każdy blog na
+  WordPress.com), albo uważa Chrome'a z 2023 roku za zbyt starego
+  ([dlaczego](https://utcc.utoronto.ca/~cks/cspace-bad/cspace-old-browser.html)). Wikimedia prosi o
+  uczciwą nazwę w swoich
+  [zasadach](https://foundation.wikimedia.org/wiki/Policy:User-Agent_policy).
+- Przejście po odmowie z nazwy przeglądarki na własną mówi o pytającym więcej, więc niczego nie
+  ukrywa; w drugą stronę by ukrywało. Limitu (429) przestrzega się pod każdą nazwą.
+- Jak wygląda odmowa: 403, 406, 520, gdy serwer za Cloudflare się rozłącza, i 202 ze stroną, gdy
+  zapora chce najpierw obejrzeć gościa.
+
 ## Limity, które powinien mieć każdy klient
 
 - Największy rozmiar liczony *po* rozpakowaniu i sprawdzany w trakcie czytania; `Content-Length` to

@@ -133,6 +133,7 @@ pub async fn run(args: Vec<String>) -> ExitCode {
     crate::http::net().configure(&config.network, config.proxy());
     deliver::set_post_text(&config.root);
     deliver::set_drop_broken(&config.root);
+    crate::http::set_own_name(&config.root);
     crate::text::set_tidy(&config.root);
     let base = config::absolute(&args.config)
         .parent()

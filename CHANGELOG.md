@@ -7,6 +7,17 @@ section below as its description.
 
 ### Added
 
+- **Sites that refuse a browser's name are asked as XFeeder** (`Settings.HonestUserAgent`, on by
+  default, `false` = as before). XFeeder asks as `Chrome/120`; some sites see that it is none, or
+  find the version too old, and let feed readers in all the same. After HTTP 403, 405, 406, 418
+  or 520 the request goes out once more as `XFeeder/3.1.0 (+https://github.com/yhymid/XFeeder)`;
+  a site that answers gets that name from then on, one that refuses both is asked twice again
+  after a day. Of 290 sites on 23.12.2026 eleven answered only the own name (Bleeping Computer,
+  Schneier on Security, OMG! Ubuntu, SpaceNews, Rest of World, Humble Bundle's blog and the other
+  blogs on WordPress.com, Daniel Lemire, Programista, Konsolowe.info, the osu! changelog) and one
+  only the browser's (amd.com). One request more at a site's first check, none later. Also for
+  pictures, article pages and page lists; a `User-Agent` in `RequestHeaders` is kept. The
+  dashboard has a switch.
 - **Post texts without what only leads around the article** (`Settings.TidyPosts`, on by default,
   `false` = as before, with a switch on the dashboard):
   - last lines like "The post X first appeared on Y" and its translations ("Artykuł X pochodzi z

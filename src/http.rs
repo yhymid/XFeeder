@@ -16,6 +16,12 @@ use crate::config::NetworkConfig;
 use crate::diag::{expert, sanitize_text, sanitize_url};
 
 pub const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+/// XFeeder's own name, for sites that refuse the browser's ([`OwnName`]).
+pub const OWN_UA: &str = concat!(
+    "XFeeder/",
+    env!("CARGO_PKG_VERSION"),
+    " (+https://github.com/yhymid/XFeeder)"
+);
 pub const ACCEPT_AUTO: &str =
     "application/rss+xml,application/atom+xml,application/xml,application/json;q=0.9,*/*;q=0.8";
 const RETRYABLE: [u16; 7] = [408, 425, 429, 500, 502, 503, 504];
@@ -24,6 +30,50 @@ const RETRYABLE: [u16; 7] = [408, 425, 429, 500, 502, 503, 504];
 /// site that wants a feed reader's or a bot's User-Agent, JSON instead of
 /// HTML), never cookies or credentials.
 const PROFILE_HEADERS: [&str; 3] = ["user-agent", "accept", "accept-language"];
+
+/// `Settings.HonestUserAgent` (on unless `false`): a site that refuses the
+/// browser's name [`UA`] is asked once more under XFeeder's own, [`OWN_UA`],
+/// and gets that name from then on when it answers. Some sites see that this
+/// is no Chrome, or find the version too old, and still let feed readers in:
+/// of 290 sites on 23.12.2026 eleven answered only the own name (Bleeping
+/// Computer, Schneier, OMG! Ubuntu and every other blog on WordPress.com, the
+/// osu! changelog) and one only the browser's (AMD's driver pages).
+static OWN_NAME_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_own_name(root: &Value) {
+    let on =
+        crate::js::get(crate::js::get(root, "Settings"), "HonestUserAgent") != &Value::Bool(false);
+    OWN_NAME_ON.store(on, Ordering::Relaxed);
+}
+
+/// What sites (`host:port`) said to XFeeder's own name, once they had
+/// refused the browser's.
+#[derive(Clone, Copy)]
+enum OwnName {
+    /// It answered: used at once.
+    Answers,
+    /// It refused that too: not tried again for a day.
+    Refuses(Instant),
+}
+
+static OWN_NAMES: Mutex<std::collections::BTreeMap<String, OwnName>> =
+    Mutex::new(std::collections::BTreeMap::new());
+const OWN_NAME_AGAIN: Duration = Duration::from_secs(24 * 60 * 60);
+
+fn site(url: &url::Url) -> String {
+    format!(
+        "{}:{}",
+        url.host_str().unwrap_or(""),
+        url.port_or_known_default().unwrap_or(0)
+    )
+}
+
+/// Statuses that may be about who asks: 403, 405 (the captcha of Amazon's
+/// firewall), 406 (ModSecurity), 418 and 520 (Cloudflare: the server hung
+/// up). Not 429: a limit is kept under any name.
+fn refuses_the_name(error: &HttpError) -> bool {
+    matches!(error.status(), Some(403 | 405 | 406 | 418 | 520))
+}
 
 /// The request profile of a URL: `Settings.RequestHeaders` maps a URL prefix
 /// to headers, e.g. `{ "https://osu.ppy.sh/home/changelog": { "Accept":
@@ -971,13 +1021,57 @@ fn jitter() -> u64 {
 /// Longest `Retry-After` waited out inside one request.
 const MAX_RETRY_AFTER_MS: u64 = 30_000;
 
-/// GET with up to three attempts for transient failures (`getWithFallback`).
+/// GET with up to three attempts for transient failures (`getWithFallback`),
+/// and one more under XFeeder's own name where the browser's is refused
+/// ([`OwnName`]).
 pub async fn get(get: Get<'_>) -> Result<Response, HttpError> {
+    get_named(get, OWN_NAME_ON.load(Ordering::Relaxed)).await
+}
+
+async fn get_named(mut get: Get<'_>, own_name: bool) -> Result<Response, HttpError> {
     let url = parse_url(get.url)?;
     let max_attempts = 3;
     let deadline = net().config().request_deadline_ms;
+    let site = site(&url);
+    // A request that brings a User-Agent (a request profile, a saved
+    // clearance, GitHub's API) keeps it.
+    let own_name = own_name
+        && !get
+            .headers
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("user-agent"));
+    let known = OWN_NAMES.lock().expect("lock").get(&site).copied();
+    let own_ua = || ("user-agent".to_string(), OWN_UA.to_string());
+    let mut named = own_name && matches!(known, Some(OwnName::Answers));
+    if named {
+        get.headers.push(own_ua());
+    }
+    let may_name = own_name
+        && match known {
+            None => true,
+            Some(OwnName::Answers) => false,
+            Some(OwnName::Refuses(at)) => at.elapsed() >= OWN_NAME_AGAIN,
+        };
+    let address = get.url;
+    let report = |error: &HttpError, attempt: u32, started: Instant| {
+        if matches!(error, HttpError::Cancelled) {
+            return;
+        }
+        expert(
+            "http.request.failed",
+            serde_json::json!({ "method": "GET", "url": address, "attempt": attempt + 1, "status": error.status(), "durationMs": started.elapsed().as_millis() as u64, "error": { "code": error.code(), "message": error.to_string() } }),
+        );
+        crate::warn!(
+            "HTTP",
+            "Request failed for {}: {}",
+            sanitize_url(address),
+            error
+        );
+    };
     let run = async {
         let mut attempt = 0u32;
+        // The answer to the browser's name, while the own one is tried.
+        let mut refusal: Option<HttpError> = None;
         loop {
             let started = Instant::now();
             expert(
@@ -994,7 +1088,39 @@ pub async fn get(get: Get<'_>) -> Result<Response, HttpError> {
                             "durationMs": started.elapsed().as_millis() as u64,
                         }),
                     );
+                    if let Some(refused) = refusal {
+                        let mut names = OWN_NAMES.lock().expect("lock");
+                        names.insert(site.clone(), OwnName::Answers);
+                        crate::info!(
+                            "HTTP",
+                            "{} refuses the browser's User-Agent (HTTP {}) and answers XFeeder's own name: used there from now on.",
+                            sanitize_text(url.host_str().unwrap_or("")),
+                            refused.status().unwrap_or(0)
+                        );
+                    }
                     return Ok(response);
+                }
+                // The own name got no further: what counts is the answer to
+                // the first one.
+                Err(error) if refusal.is_some() => {
+                    if matches!(error, HttpError::Cancelled) {
+                        return Err(error);
+                    }
+                    if refuses_the_name(&error) {
+                        let mut names = OWN_NAMES.lock().expect("lock");
+                        if names.len() >= 2_000 {
+                            names.retain(|_, said| matches!(said, OwnName::Answers));
+                        }
+                        names.insert(site.clone(), OwnName::Refuses(Instant::now()));
+                    }
+                    let error = refusal.take().unwrap_or(error);
+                    report(&error, attempt, started);
+                    return Err(error);
+                }
+                Err(error) if may_name && !named && refuses_the_name(&error) => {
+                    named = true;
+                    get.headers.push(own_ua());
+                    refusal = Some(error);
                 }
                 Err(error)
                     if error.retryable()
@@ -1032,18 +1158,12 @@ pub async fn get(get: Get<'_>) -> Result<Response, HttpError> {
                     attempt += 1;
                 }
                 Err(error) => {
-                    if !matches!(error, HttpError::Cancelled) {
-                        expert(
-                            "http.request.failed",
-                            serde_json::json!({ "method": "GET", "url": get.url, "attempt": attempt + 1, "status": error.status(), "durationMs": started.elapsed().as_millis() as u64, "error": { "code": error.code(), "message": error.to_string() } }),
-                        );
-                        crate::warn!(
-                            "HTTP",
-                            "Request failed for {}: {}",
-                            sanitize_url(get.url),
-                            error
-                        );
+                    // The site may have changed its mind: the next check
+                    // starts with the browser's name again.
+                    if named && refuses_the_name(&error) {
+                        OWN_NAMES.lock().expect("lock").remove(&site);
                     }
+                    report(&error, attempt, started);
                     return Err(error);
                 }
             }
@@ -1181,6 +1301,95 @@ mod tests {
         let tls = super::tls().expect("a TLS setup");
         assert_eq!(tls.alpn_protocols, [b"h2".to_vec(), b"http/1.1".to_vec()]);
         assert!(super::net().client_with(Some(tls)).is_ok());
+    }
+
+    /// A server that answers by the User-Agent; the requests it saw.
+    async fn asks_the_name(answer: fn(&str) -> u16) -> (String, Arc<Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/feed.xml", listener.local_addr().unwrap());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = vec![0u8; 8192];
+                let n = socket.read(&mut request).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&request[..n]).into_owned();
+                let name = request
+                    .lines()
+                    .find_map(|l| l.strip_prefix("user-agent: "))
+                    .unwrap_or("")
+                    .to_string();
+                let status = answer(&name);
+                log.lock().unwrap().push(name);
+                let reply = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Length: 4\r\nConnection: close\r\n\r\n<a/>"
+                );
+                let _ = socket.write_all(reply.as_bytes()).await;
+            }
+        });
+        (url, seen)
+    }
+
+    async fn ask(url: &str, own_name: bool, headers: Vec<(String, String)>) -> Option<u16> {
+        let cancel = CancellationToken::new();
+        let get = Get {
+            url,
+            headers,
+            cancel: &cancel,
+            timeout_ms: Some(5_000),
+        };
+        match get_named(get, own_name).await {
+            Ok(response) => Some(response.status),
+            Err(error) => error.status(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_site_that_refuses_the_browser_name_gets_the_own_one() {
+        let own = |name: &str| {
+            if name.starts_with("XFeeder/") {
+                200
+            } else {
+                403
+            }
+        };
+        let (url, seen) = asks_the_name(own).await;
+        // Off: one request, refused as before.
+        assert_eq!(ask(&url, false, Vec::new()).await, Some(403));
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        // On: asked again at once, and by the own name from then on.
+        assert_eq!(ask(&url, true, Vec::new()).await, Some(200));
+        assert_eq!(ask(&url, true, Vec::new()).await, Some(200));
+        let names = seen.lock().unwrap().clone();
+        assert_eq!(names.len(), 4);
+        assert_eq!(names[1], UA);
+        assert_eq!(&names[2..], [OWN_UA, OWN_UA]);
+        // A request that brings a name keeps it.
+        let theirs = vec![("User-Agent".to_string(), "Test/1".to_string())];
+        assert_eq!(ask(&url, true, theirs).await, Some(403));
+        assert_eq!(seen.lock().unwrap().last().unwrap(), "Test/1");
+        assert_eq!(seen.lock().unwrap().len(), 5);
+    }
+
+    #[tokio::test]
+    async fn a_site_that_refuses_both_names_is_asked_twice_only_once_a_day() {
+        let (url, seen) = asks_the_name(|_| 403).await;
+        for _ in 0..3 {
+            assert_eq!(ask(&url, true, Vec::new()).await, Some(403));
+        }
+        let names = seen.lock().unwrap().clone();
+        assert_eq!(names, [UA, OWN_UA, UA, UA]);
+        // A missing page and a limit are not about the name.
+        for (status, answer) in [
+            (404, (|_: &str| 404) as fn(&str) -> u16),
+            (401, |_: &str| 401),
+        ] {
+            let (url, seen) = asks_the_name(answer).await;
+            assert_eq!(ask(&url, true, Vec::new()).await, Some(status));
+            assert_eq!(seen.lock().unwrap().len(), 1, "HTTP {status}");
+        }
     }
 
     #[test]

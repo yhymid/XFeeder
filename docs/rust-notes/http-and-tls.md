@@ -33,6 +33,26 @@ Asking hundreds of servers the same question all day, quickly and politely.
 - A user agent that says who is asking and where to complain. Feeds are fetched as any reader
   does; a page that wants to be sure of a human is left alone.
 
+## Under which name
+
+- A browser's User-Agent opens fewer doors than one's own. 290 sites with feeds, asked on
+  23 December 2026:
+
+| Name | Sites that answered with a feed |
+| --- | --- |
+| `Chrome/120` (what XFeeder says) | 242 |
+| `XFeeder/3.1 (+https://github.com/…)` | 252 |
+| the first, and the second after a refusal | 253 |
+
+- The eleven that refuse the browser's name see that it is not one (every blog on WordPress.com
+  does) or find a Chrome of 2023 too old
+  ([why](https://utcc.utoronto.ca/~cks/cspace-bad/cspace-old-browser.html)). Wikimedia asks for an
+  honest name in its [policy](https://foundation.wikimedia.org/wiki/Policy:User-Agent_policy).
+- Going from a browser's name to one's own after a refusal says more about who asks, so it hides
+  nothing; the other way round it would. A limit (429) is kept under any name.
+- What a refusal looks like: 403, 406, 520 when the server hangs up behind Cloudflare, and 202 with
+  a page where a firewall wants to look at the visitor first.
+
 ## Limits that belong in every client
 
 - A maximum size *after* decompression, checked while reading; `Content-Length` is only a hint for

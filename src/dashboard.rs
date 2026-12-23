@@ -2394,6 +2394,10 @@ mod tests {
             switches("&drop_broken=1&quick_recovery=1").await,
             [json!(true), none, json!(false)]
         );
+        // One the form did not have stays as it was.
+        let text = std::fs::read_to_string(dir.join("config.json")).unwrap();
+        let saved: Value = serde_json::from_str(&text).unwrap();
+        assert!(saved["Settings"].get("HonestUserAgent").is_none());
 
         // Telegram's long posts and albums: written once switched on.
         let save_telegram = async |extra: &str| {

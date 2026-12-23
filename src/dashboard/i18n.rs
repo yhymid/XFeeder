@@ -216,6 +216,10 @@ const EXACT: &[(&str, &str)] = &[
         "Pomijaj wiersze i linki, które tylko prowadzą z powrotem do artykułu",
     ),
     (
+        "Where a site refuses the browser's name, ask once more as XFeeder",
+        "Gdy strona odmawia przeglądarce, zapytaj jeszcze raz jako XFeeder",
+    ),
+    (
         "Look sooner whether a feed that was down for hours is back",
         "Sprawdzaj szybciej, czy feed po kilku godzinach awarii wrócił",
     ),

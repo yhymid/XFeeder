@@ -50,7 +50,7 @@ const SWITCHES: [(&str, &str, &str); 3] = [
 
 /// Switches of the whole installation the settings page shows: key, field,
 /// default, label.
-const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 4] = [
+const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 5] = [
     (
         "TidyPosts",
         "tidy_posts",
@@ -68,6 +68,12 @@ const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 4] = [
         "quick_recovery",
         true,
         "Look sooner whether a feed that was down for hours is back",
+    ),
+    (
+        "HonestUserAgent",
+        "own_name",
+        true,
+        "Where a site refuses the browser's name, ask once more as XFeeder",
     ),
     (
         "RetryUnconfirmed",
@@ -1442,6 +1448,7 @@ async fn post_rerender(server: &Server, req: &Req<'_>) -> Response {
         crate::http::net().configure(&config.network, config.proxy());
         crate::deliver::set_post_text(&config.root);
         crate::deliver::set_drop_broken(&config.root);
+        crate::http::set_own_name(&config.root);
         crate::text::set_tidy(&config.root);
         let mut channels = config.channels.into_iter();
         channels.find(|channel| crate::rerender::owns(channel, &post))

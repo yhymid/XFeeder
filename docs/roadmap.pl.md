@@ -39,6 +39,7 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 | Eksport i import OPML na stronie Kanały (`/channels/opml`, `/channels/import-opml`) | rss-to-telegram-worker, FreshRSS | Import dodaje feedy wklejonego pliku do jednego kanału, pomija te, które ma, i zachowuje jego klucz historii. |
 | Godziny ciszy (kanał `QuietHours`) | MultiNotify | W oknie kanał nie jest sprawdzany automatycznie; następne sprawdzenie wysyła to, co przyszło. Czas lokalny albo `UtcOffset`. Z `Digest` to sprawdzenie wysyła na Discorda i Telegrama jedną wiadomość z listą (domyślnie wyłączone). |
 | Bluesky jako źródło (`public.api.bsky.app` `getAuthorFeed`, `getFeed`, `getListFeed`) | DiscordNewsBot, Tausendsassa | Bez logowania. Reposty, cytaty, karty linków i obrazki; konta z etykietą `!no-unauthenticated` są pomijane. |
+| Publiczne kanały Telegrama jako źródło (`https://t.me/<nazwa>`) | RSSHub, RSS-Bridge | Ze strony, którą Telegram pokazuje przeglądarce; bez konta i bota. |
 | Webhooki Slacka, Mattermosta i JSON (kanał `Slack`, `Mattermost`, `JsonWebhook`) | MultiNotify | Każdy z własną historią, więc dodanie go nie wysyła starych wpisów. Tekst z feedu nikogo nie oznaczy (spacja o zerowej szerokości po `@`, escaping Slacka). |
 | `rsshub://ścieżka` z własną instancją (`Settings.RssHub`) | RSSHub, RSSWorker | Bez domyślnej instancji; feed zachowuje adres `rsshub://`. |
 | Przekaźnik obrazków blokujących hotlinki (`Settings.ImageProxy`) | rsstt-img-relay | Domyślnie wyłączone; prefiks z `{url}` albo bez, opcjonalne hosty, także na kanał. |

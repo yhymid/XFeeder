@@ -942,6 +942,12 @@ fn quick_recovery(root: &Value) -> bool {
     crate::js::get(crate::js::get(root, "Settings"), "QuickRecovery") != &Value::Bool(false)
 }
 
+/// The address to read for a page whose own address tells it: a YouTube
+/// channel or playlist, a Telegram channel. Its history is kept under it.
+pub fn page_feed(url: &str) -> Option<String> {
+    crate::youtube::feed_url(url).or_else(|| crate::telegram_channel::feed_url(url))
+}
+
 const SHORTEST_CAP_MS: u64 = 30 * 60 * 1000;
 
 /// [`poll_delay_ms`], but at most a quarter of `failing_for`.
@@ -1547,7 +1553,7 @@ impl Pipeline<'_> {
         let mut via: Option<FoundFeed> = None;
         // A YouTube channel or playlist page: its feed, kept in the history
         // under the feed's own address, like a feed found on its page.
-        let fetch_url = match crate::youtube::feed_url(&fetch_url) {
+        let fetch_url = match page_feed(&fetch_url) {
             Some(feed) if earlier.is_none() => {
                 *discovered = Some(feed.clone());
                 via = Some(FoundFeed {
@@ -1953,6 +1959,8 @@ impl Pipeline<'_> {
             Some("parseWordPress")
         } else if crate::plaync::is_api(url) {
             Some("parsePlayNC")
+        } else if crate::telegram_channel::is_page(url) {
+            Some("parseTelegramChannel")
         } else {
             None
         };
@@ -1987,6 +1995,9 @@ impl Pipeline<'_> {
                 crate::wordpress::answered(b)
             })),
             Some("parsePlayNC") => Some((crate::plaync::parse, |_, b| crate::plaync::answered(b))),
+            Some("parseTelegramChannel") => Some((crate::telegram_channel::parse, |_, b| {
+                crate::telegram_channel::answered(b)
+            })),
             Some("parseFreeGames") => Some((crate::free_games::parse, crate::free_games::answered)),
             _ => None,
         };
@@ -2121,7 +2132,15 @@ impl Pipeline<'_> {
                     .await;
                 }
             }
-            crate::warn!("Feed pipeline", "No data from feed {}", sanitize_url(url));
+            if own == Some("parseTelegramChannel") {
+                crate::warn!(
+                    "Feed pipeline",
+                    "{} has no page with posts: a group, a private channel, a channel without a preview, or no such name",
+                    sanitize_url(url)
+                );
+            } else {
+                crate::warn!("Feed pipeline", "No data from feed {}", sanitize_url(url));
+            }
         }
         expert(
             "feed.empty",

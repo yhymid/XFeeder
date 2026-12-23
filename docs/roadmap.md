@@ -39,6 +39,7 @@ rejected, so the review does not have to be repeated.
 | OPML export and import on the Channels page (`/channels/opml`, `/channels/import-opml`) | rss-to-telegram-worker, FreshRSS | Import adds a pasted file's feeds to one channel, skips what it has, keeps its history key. |
 | Quiet hours (channel `QuietHours`) | MultiNotify | Not checked automatically in the window; the next check sends what came in. Local time or `UtcOffset`. With `Digest` that check sends Discord and Telegram one list message instead (off by default). |
 | Bluesky as a source (`public.api.bsky.app` `getAuthorFeed`, `getFeed`, `getListFeed`) | DiscordNewsBot, Tausendsassa | No sign-in. Reposts, quotes, link cards and images; accounts labelled `!no-unauthenticated` are skipped. |
+| Public Telegram channels as a source (`https://t.me/<name>`) | RSSHub, RSS-Bridge | From the page Telegram shows to a browser; no account, no bot. |
 | Slack, Mattermost and JSON webhooks (channel `Slack`, `Mattermost`, `JsonWebhook`) | MultiNotify | Each with its own history, so adding one sends nothing old. Feed text cannot ping anyone (zero-width space after `@`, Slack escaping). |
 | `rsshub://route` with your instance (`Settings.RssHub`) | RSSHub, RSSWorker | No default instance; the feed keeps its `rsshub://` address. |
 | Image relay for hotlink-protected images (`Settings.ImageProxy`) | rsstt-img-relay | Off by default; a prefix with or without `{url}`, optional hosts, per channel too. |

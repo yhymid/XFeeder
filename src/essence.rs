@@ -7,8 +7,8 @@
 //! views and votes. None of that reaches an entry, so it is left out of the
 //! body's key (`feed::body_key`), and the saved entries are used again.
 //!
-//! Left out is only what no parser reads. Anything else, and every web page,
-//! counts whole.
+//! Left out is only what no parser reads. Anything else, and every web page
+//! but Telegram's channels, counts whole.
 
 use std::sync::OnceLock;
 
@@ -25,6 +25,7 @@ pub fn parts<'a>(url: &str, body: &'a str, keep: &mut impl FnMut(&'a str)) {
     static COUNTS: OnceLock<Regex> = OnceLock::new();
     static HEAD: OnceLock<Regex> = OnceLock::new();
     static JSON: OnceLock<Regex> = OnceLock::new();
+    static TELEGRAM: OnceLock<Regex> = OnceLock::new();
     // `[ -;=-~]` is printable ASCII but `<`: enough for dates, numbers and
     // addresses, and small compiled.
     let start = body.trim_start_matches('\u{feff}').trim_start();
@@ -41,6 +42,10 @@ pub fn parts<'a>(url: &str, body: &'a str, keep: &mut impl FnMut(&'a str)) {
         return keep(body);
     }
     let Some((head, entries, atom)) = split(start) else {
+        if crate::telegram_channel::is_page(url) {
+            let volatile = re(&TELEGRAM, crate::telegram_channel::VOLATILE);
+            return without(body, volatile, keep);
+        }
         return keep(body);
     };
     // An RSS channel's own title, dates and generator reach no entry; an

@@ -24,6 +24,13 @@ section below as its description.
     (several lists of seclists.org), and the dashboard lists the page among the feeds with
     problems. Pages with their own parser, `HtmlLists` or `HtmlFallback` are never searched.
   `xfeeder preview` and the feed's page in the dashboard show which feed is read.
+- **Public Telegram channels as a source**: `https://t.me/durov` in `RSS`, no account, no bot. The
+  page Telegram shows to a browser is read (120 KB, about 4 ms): the newest 20 posts with their
+  text, pictures (albums too), video thumbnails, link cards, files and polls. The first line that
+  says something is the title; a post that is only an address gets the title of its link card. Text
+  under a spoiler stays hidden, categories mark forwarded posts, replies, videos, files and polls for
+  `Filters`, `?q=%23tag` reads only posts with a hashtag. New views and reactions alone do not make
+  the page count as changed. Tried with 25 channels.
 - **A site that changes its addresses no longer gets its feed posted again** (`Settings.MovedEntries`,
   on by default; `false` = as before). An entry is known by its link, so https, a new domain, other
   permalinks or one corrected slug made old entries look new (Mesa's 494 releases on 25.11.2026).

@@ -65,6 +65,7 @@ mod state;
 mod steam_events;
 mod steam_merge;
 mod steam_pics;
+mod telegram_channel;
 mod telemetry;
 mod template;
 mod text;

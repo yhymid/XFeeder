@@ -671,7 +671,7 @@ impl App {
                 let found = self.state.found_feed(url).map(|found| found.url);
                 std::iter::once(url.clone())
                     .chain(found)
-                    .chain(crate::youtube::feed_url(url))
+                    .chain(crate::feed::page_feed(url))
                     .flat_map(|source| history_keys(&source))
                     .collect()
             })

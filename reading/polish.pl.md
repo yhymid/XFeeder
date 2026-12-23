@@ -19,7 +19,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 69 feedów, po dwa wpisy z każd
 |---|---|---|---|---|---|
 | ⭐ | Sekurak | https://sekurak.pl/feed/ | 2 dziennie | `FullText`, `OgImage` | Newsy o bezpieczeństwie wyjaśnione w kilku akapitach, podatności, oszustwa |
 | ⭐ | Niebezpiecznik | https://feeds.feedburner.com/niebezpiecznik | 2 w tygodniu | — | Incydenty, wycieki i oszustwa w Polsce, długie analizy |
-| ⭐ | Zaufana Trzecia Strona | https://zaufanatrzeciastrona.pl/feed/ | 2 w tygodniu | — | Śledztwa w sprawie ataków i oszustw |
+| ⭐ | Zaufana Trzecia Strona | https://zaufanatrzeciastrona.pl/feed.xml | 2 w tygodniu | — | Śledztwa w sprawie ataków i oszustw |
 | ⭐ | CERT Polska | https://cert.pl/rss.xml | 6 w tygodniu | `FullText`, `OgImage` | Ostrzeżenia i opisy podatności krajowego zespołu reagowania |
 | ⭐ | Informatyk Zakładowy | https://informatykzakladowy.pl/feed/ | 2 w miesiącu | `FullText`, `OgImage` | E-podpisy, prywatność, jak usługi traktują użytkowników |
 |  | CyberDefence24 | https://cyberdefence24.pl/_rss | 9 dziennie | `FullText` | Cyberbezpieczeństwo państwa, wojska i firm |
@@ -53,11 +53,11 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 69 feedów, po dwa wpisy z każd
 |---|---|---|---|---|---|
 | ⭐ | Linuxiarze.pl | https://linuxiarze.pl/feed/ | 3 dziennie | `FullText`, `OgImage` | Nowe wersje dystrybucji, wiadomości o Linuksie |
 | ⭐ | OSWorld.pl | https://osworld.pl/feed/ | 2 w miesiącu | `OgImage` | Jądro, open source, bezpieczeństwo |
-| ⭐ | Forbot | https://forbot.pl/blog/feed | 2 w tygodniu | — | Elektronika, Arduino, Raspberry Pi, kursy |
+| ⭐ | Forbot | https://forbot.pl/blog/kanal-rss | 2 w tygodniu | — | Elektronika, Arduino, Raspberry Pi, kursy |
 |  | Mikrokontroler.pl | https://mikrokontroler.pl/feed/ | 6 dziennie | — | Systemy wbudowane i branża elektroniczna |
-|  | Devstyle | https://devstyle.pl/feed/ | 3 w miesiącu | `FullText`, `OgImage` | Programowanie jako praca: rozmowy, podcast, kursy |
+|  | Devstyle | https://devstyle.pl/feed | 3 w miesiącu | `FullText`, `OgImage` | Programowanie jako praca: rozmowy, podcast, kursy |
 |  | Programista | https://programistamag.pl/feed/ | 2 w tygodniu | `OgImage` | Magazyn Programista: co w nowym numerze |
-|  | Just Geek IT | https://geek.justjoin.it/feed/ | 2 w tygodniu | — | Bazy danych, narzędzia, kariera w IT |
+|  | Just Geek IT | https://justjoin.it/blog/feed | 2 w tygodniu | — | Bazy danych, narzędzia, kariera w IT |
 
 ## Sprzęt
 
@@ -73,7 +73,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 69 feedów, po dwa wpisy z każd
 |---|---|---|---|---|---|
 | ⭐ | Polski Gamedev | https://polskigamedev.pl/feed/ | 1 w tygodniu | — | Polskie studia, premiery, branża |
 |  | GRYOnline.pl | https://www.gry-online.pl/rss/news.xml | 50 dziennie | — | Największy polski serwis o grach: newsy cały dzień |
-|  | CD-Action | https://cdaction.pl/feed | 20 dziennie | — | Newsy i felietony magazynu |
+|  | CD-Action | https://cdaction.pl/feed/ | 20 dziennie | — | Newsy i felietony magazynu |
 |  | PPE.pl | https://www.ppe.pl/rss.html | 60 dziennie | `OgImage` | Konsole, filmy, opinie graczy |
 |  | XGP.pl | https://xgp.pl/feed/ | 8 dziennie | `FullText`, `OgImage` | Xbox, Game Pass, promocje |
 |  | Konsolowe.info | https://konsolowe.info/feed/ | 4 dziennie | `OgImage` | PlayStation, Xbox, Nintendo |
@@ -83,7 +83,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 69 feedów, po dwa wpisy z każd
 
 | | Źródło | Feed | Wpisy | Kanał | O czym |
 |---|---|---|---|---|---|
-| ⭐ | Pepper: gorące | https://www.pepper.pl/rss/hot | 180 dziennie | — | Okazje wybrane głosami społeczności, wszystko |
+| ⭐ | Pepper: gorące | https://www.pepper.pl/rss/gor%C4%85ce | 180 dziennie | — | Okazje wybrane głosami społeczności, wszystko |
 | ⭐ | Pepper: gry | https://www.pepper.pl/rss/grupa/gry | 70 dziennie | — | Gry, klucze, konsole |
 | ⭐ | Pepper: Steam | https://www.pepper.pl/rss/grupa/steam | 18 dziennie | — | Tylko to, co na Steam |
 |  | Pepper: elektronika | https://www.pepper.pl/rss/grupa/elektronika | 60 dziennie | — | Sprzęt, słuchawki, ładowarki |
@@ -101,14 +101,14 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 69 feedów, po dwa wpisy z każd
 | ⭐ | Nauka w Polsce | https://naukawpolsce.pl/rss.xml | 2 w tygodniu | `FullText`, `OgImage` | Polskie badania, serwis PAP |
 | ⭐ | Puls Kosmosu | https://www.pulskosmosu.pl/feed/ | 8 dziennie | `OgImage` | Astronomia i loty kosmiczne |
 | ⭐ | Kwantowo | https://www.kwantowo.pl/feed/ | 1 w tygodniu | `FullText`, `OgImage` | Fizyka i astronomia z dowcipem |
-| ⭐ | AstroNET | https://news.astronet.pl/index.php/feed/ | 4 w tygodniu | — | Astronomia pisana przez młodych pasjonatów |
+| ⭐ | AstroNET | https://astronet.pl/feed/ | 4 w tygodniu | — | Astronomia pisana przez młodych pasjonatów |
 |  | Urania | https://www.urania.edu.pl/rss.xml | 5 w tygodniu | `FullText`, `OgImage` | Wiadomości najstarszego polskiego pisma o astronomii |
 |  | Kosmonauta.net | https://kosmonauta.net/feed/ | 6 w tygodniu | `OgImage` | Rakiety, misje, polski sektor kosmiczny |
 |  | Space24 | https://space24.pl/_rss | 3 dziennie | `FullText` | Kosmos w biznesie i obronności |
-|  | To tylko teoria | https://totylkoteoria.pl/feed/ | 1 w miesiącu | — | Psychologia, medycyna, mity |
-|  | Nauka o klimacie | https://naukaoklimacie.pl/feed/ | 1 w tygodniu | — | Badania klimatu wyjaśniane przez naukowców |
+|  | To tylko teoria | https://www.totylkoteoria.pl/feed/ | 1 w miesiącu | — | Psychologia, medycyna, mity |
+|  | Nauka o klimacie | https://naukaoklimacie.pl/feed | 1 w tygodniu | — | Badania klimatu wyjaśniane przez naukowców |
 |  | SmogLab | https://smoglab.pl/feed/ | 10 w tygodniu | — | Środowisko, powietrze, energia |
-|  | National Geographic Polska | https://www.national-geographic.pl/rss/ | 11 dziennie | — | Przyroda, podróże, historia |
+|  | National Geographic Polska | https://www.national-geographic.pl/rss | 11 dziennie | — | Przyroda, podróże, historia |
 |  | Focus.pl | https://www.focus.pl/feed | 17 dziennie | — | Popularna nauka i technika, dużo |
 |  | Radio Naukowe | https://radionaukowe.pl/feed/ | 1 w miesiącu | `FullText`, `OgImage` | Wiadomości podcastu o nauce i jego książek |
 
@@ -127,7 +127,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 69 feedów, po dwa wpisy z każd
 Pepper wrzuca okazję do `/rss/hot`, gdy ma około 100°, mniej więcej 180 dziennie. Temperatura jest w tytule („489° - …”) i rośnie, dopóki okazja jest w feedzie (ostatnie 30, dwie-trzy godziny), więc filtr przepuszcza tylko najlepsze. Wpis odrzucony przez filtr nie liczy się w XFeederze jako wysłany: okazja przyjdzie, gdy tyle uzbiera, i tylko raz (sprawdzone na testowym feedzie: przy 120° nic, przy 640° jeden post, potem nic).
 
 ```json
-{ "RSS": ["https://www.pepper.pl/rss/hot"], "TimeChecker": 10,
+{ "RSS": ["https://www.pepper.pl/rss/gor%C4%85ce"], "TimeChecker": 10,
   "Filters": { "Include": ["/^(?:[4-9]\\d\\d|\\d{4,})°/"], "Fields": ["title"] } }
 ```
 
@@ -155,7 +155,7 @@ Adresy webhooków idą do `.env`; kanał, którego nie chcesz, po prostu usuń.
       "RSS": [
         "https://sekurak.pl/feed/",
         "https://feeds.feedburner.com/niebezpiecznik",
-        "https://zaufanatrzeciastrona.pl/feed/",
+        "https://zaufanatrzeciastrona.pl/feed.xml",
         "https://cert.pl/rss.xml",
         "https://informatykzakladowy.pl/feed/"
       ],
@@ -173,7 +173,7 @@ Adresy webhooków idą do `.env`; kanał, którego nie chcesz, po prostu usuń.
       "RSS": [
         "https://linuxiarze.pl/feed/",
         "https://osworld.pl/feed/",
-        "https://forbot.pl/blog/feed"
+        "https://forbot.pl/blog/kanal-rss"
       ],
       "FullText": true,
       "OgImage": true
@@ -193,7 +193,7 @@ Adresy webhooków idą do `.env`; kanał, którego nie chcesz, po prostu usuń.
     "przeceny-hot": {
       "Webhook": "${DISCORD_WEBHOOK_PRZECENY}",
       "RSS": [
-        "https://www.pepper.pl/rss/hot"
+        "https://www.pepper.pl/rss/gor%C4%85ce"
       ],
       "TimeChecker": 10,
       "Filters": {
@@ -221,7 +221,7 @@ Adresy webhooków idą do `.env`; kanał, którego nie chcesz, po prostu usuń.
         "https://naukawpolsce.pl/rss.xml",
         "https://www.pulskosmosu.pl/feed/",
         "https://www.kwantowo.pl/feed/",
-        "https://news.astronet.pl/index.php/feed/"
+        "https://astronet.pl/feed/"
       ],
       "FullText": true,
       "OgImage": true

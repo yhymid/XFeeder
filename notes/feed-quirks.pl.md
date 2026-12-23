@@ -42,6 +42,7 @@ To dziwne rzeczy znalezione przy sprawdzaniu prawdziwych feedów, najpierw 2026-
 | Treść inna przy każdym zapytaniu, choć nic nowego nie ma | Steam (czas zapytania, na zmianę host obrazków), YouTube (liczniki wyświetleń), strony z jednorazowym tokenem | porównywać wpisy, nie bajty; XFeeder tak robi (`Settings.SkipUnchangedBody`) |
 | Linki opakowane w stronę „opuszczasz serwis” | każdy link na zewnątrz w RSS sklepu Steam: `steamcommunity.com/linkfilter/?u=https%3A%2F%2F…`; linki do miejsc na stronie stają się tam `http://#nazwa` | rozpakować, a te bez hosta usunąć; XFeeder od Bety 9dd0a9d |
 | HTML zakodowany dwa razy, więc post pokazuje `<figure><img src=…` | RSS listy zmian Cursora | pominąć taki wiersz |
+| BBCode zostawiony w HTML-u (`[h5]`, `[color=#33FFDD]`, `[expand …]`, czasem cały wpis), ukośnik wsteczny zapisany dwa razy | RSS sklepu Steam: 77 z 2035 wpisów 205 gier (2026-12-23) | odczytać tagi, które mają koniec; XFeeder od Bety 781c534. JSON zdarzeń ma je wszystkie, jako BBCode |
 | HTML w nazwisku autora (`Adam Harvey &#38; Walter Pearce`) | `dc:creator` WordPressa (Rust Foundation) | zdekodować |
 | Podpis pod obrazkiem, który czyta się jak zdanie tekstu | `<figcaption>` w 57 z 529 feedów (2230 sztuk 2026-12-23) | pominąć, gdy jego obrazka nie widać |
 | Nazwa działu w tytułach (`[aktualnosci] …`) | ITHardware `/rss.xml` | brać `/feed` |
@@ -68,6 +69,7 @@ To dziwne rzeczy znalezione przy sprawdzaniu prawdziwych feedów, najpierw 2026-
 | Skrypt do rozwiązania przed stroną (JDM Shield) przy HTTP 200 | crazynauka.pl | traktować jako blokadę |
 | Feed, który sieciom chmurowym wysyła co innego | Chris's Wiki (jeden stary wpis) | sprawdzać z maszyny, która będzie go czytać |
 | Feed ogłoszony w `<head>`, ale zwraca HTML | RSS comm-linków Star Citizen | sprawdzić treść |
+| Feed działu prowadzi do feedu całej strony | blog GitHuba, odkąd przeniósł się na blog.github.com (grudzień 2026): `/changelog/label/copilot/feed/`, `/engineering/feed/` | czytać cały feed i filtrować po `categories` |
 | Przekierowanie 308 / 301 / 307 | WordPress `/rss` → `/feed/` (gry-wideo.pl, lowcygier.pl), RSS newsów Mesy (bez `www.`), RSS bloga Gemini, newsy Fall Guys i Rocket League (`?lang=`) | iść za nim i zapisać nowy adres |
 
 ## Kulturalne odpytywanie

@@ -17,11 +17,11 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 19 feedów, po dwa wpisy z każd
 
 | | Źródło | Feed | Wpisy | Kanał | O czym |
 |---|---|---|---|---|---|
-| ⭐ | Digital Foundry | https://www.digitalfoundry.net/feed | 2 dziennie | — | Jak gry działają i wyglądają, z pomiarami |
+| ⭐ | Digital Foundry | https://www.digitalfoundry.net/feeds/latest | 2 dziennie | — | Jak gry działają i wyglądają, z pomiarami |
 | ⭐ | Rock Paper Shotgun | https://www.rockpapershotgun.com/feed | 7 dziennie | — | Gry na PC, z charakterem |
 | ⭐ | Time Extension | https://www.timeextension.com/feeds/latest | 7 dziennie | — | Retro i historia gier |
 | ⭐ | Game File | https://www.gamefile.news/feed | 3 w tygodniu | — | Branża okiem doświadczonego reportera (część płatna) |
-|  | Aftermath | https://aftermath.site/feed | 2 dziennie | — | Gry i praca, od niezależnych dziennikarzy |
+|  | Aftermath | https://aftermath.site/rss/ | 2 dziennie | — | Gry i praca, od niezależnych dziennikarzy |
 |  | PC Gamer | https://www.pcgamer.com/rss/ | 18 dziennie | — | Newsy i poradniki, dużo wpisów |
 |  | Eurogamer | https://www.eurogamer.net/feed | 7 dziennie | `FullText` | Newsy, recenzje |
 |  | Ars Technica: gry | https://feeds.arstechnica.com/arstechnica/gaming | 2 w tygodniu | — | Mało wpisów, długie teksty |
@@ -40,10 +40,10 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 19 feedów, po dwa wpisy z każd
 
 | | Źródło | Feed | Wpisy | Kanał | O czym |
 |---|---|---|---|---|---|
-| ⭐ | Pepper: gorące (PL) | https://www.pepper.pl/rss/hot | 180 dziennie | — | Polska |
-|  | mydealz: gorące (DE) | https://www.mydealz.de/rss/hot | 220 dziennie | — | Niemcy |
-|  | HotUKDeals: gorące (UK) | https://www.hotukdeals.com/rss/hot | 210 dziennie | — | Wielka Brytania |
-|  | Dealabs: gorące (FR) | https://www.dealabs.com/rss/hot | 190 dziennie | — | Francja |
+| ⭐ | Pepper: gorące (PL) | https://www.pepper.pl/rss/gor%C4%85ce | 180 dziennie | — | Polska |
+|  | mydealz: gorące (DE) | https://www.mydealz.de/rss/trending | 220 dziennie | — | Niemcy |
+|  | HotUKDeals: gorące (UK) | https://www.hotukdeals.com/rss/trending | 210 dziennie | — | Wielka Brytania |
+|  | Dealabs: gorące (FR) | https://www.dealabs.com/rss/tendance | 190 dziennie | — | Francja |
 |  | Slickdeals: strona główna (US) | https://slickdeals.net/newsearch.php?mode=frontpage&searcharea=deals&searchin=first&rss=1 | 140 dziennie | — | Stany Zjednoczone |
 |  | 9to5Toys (US) | https://9to5toys.com/feed/ | 30 dziennie | — | Elektronika i Apple, dużo wpisów |
 
@@ -52,7 +52,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 19 feedów, po dwa wpisy z każd
 Pepper, mydealz, HotUKDeals i Dealabs działają na tym samym oprogramowaniu: `/rss/hot` ma od 180 do 220 okazji dziennie z temperaturą w tytule, a filtr zostawia najlepsze. Okazja poniżej progu nie przepada: przyjdzie, gdy tyle uzbiera, o ile jest jeszcze wśród ostatnich 30 w feedzie (dwie-trzy godziny; stąd `TimeChecker` 10).
 
 ```json
-{ "RSS": ["https://www.pepper.pl/rss/hot"], "TimeChecker": 10,
+{ "RSS": ["https://www.pepper.pl/rss/gor%C4%85ce"], "TimeChecker": 10,
   "Filters": { "Include": ["/^(?:[4-9]\\d\\d|\\d{4,})°/"], "Fields": ["title"] } }
 ```
 
@@ -74,7 +74,7 @@ Adresy webhooków idą do `.env`; kanał, którego nie chcesz, po prostu usuń.
     "game-news": {
       "Webhook": "${DISCORD_WEBHOOK_GAME_NEWS}",
       "RSS": [
-        "https://www.digitalfoundry.net/feed",
+        "https://www.digitalfoundry.net/feeds/latest",
         "https://www.rockpapershotgun.com/feed",
         "https://www.timeextension.com/feeds/latest",
         "https://www.gamefile.news/feed"
@@ -92,7 +92,7 @@ Adresy webhooków idą do `.env`; kanał, którego nie chcesz, po prostu usuń.
     "deals-hot": {
       "Webhook": "${DISCORD_WEBHOOK_DEALS}",
       "RSS": [
-        "https://www.pepper.pl/rss/hot"
+        "https://www.pepper.pl/rss/gor%C4%85ce"
       ],
       "TimeChecker": 10,
       "Filters": {

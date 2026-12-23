@@ -22,11 +22,11 @@ Sprawdzone **2026-11-23**. Żadne źródło tutaj nie wymaga przeglądarki bez i
 | Gemini (aplikacja) | https://gemini.google/us/release-notes/?hl=en | HTML | ✅ 200 | karty `[class*=_releaseNoteCard_]`: `h2` data `YYYY.MM.DD`, `h3` funkcja | — |
 | Gemini (blog) | https://blog.google/products-and-platforms/products/gemini/rss/ | **RSS** + `media:content` | ✅ 200 | — | — |
 | Gemini API | https://aistudio.google.com/docs/changelog.md | MD | ✅ 200 | `## November 19, 2026 {% id="11-19-2026" %}`, gdzie id to stała kotwica | strona HTML |
-| GitHub Copilot | https://github.blog/changelog/label/copilot/feed/ | **RSS** | ✅ 200 | kategoria `changelog-type`: Release / Improvement / Retired | https://github.blog/changelog/feed/ + Include `copilot` na kategoriach |
+| GitHub Copilot | https://blog.github.com/changelog/feed/ | **RSS** | ✅ 200 (2026-12-23: blog przeniósł się na blog.github.com, a `…/changelog/label/copilot/feed/` prowadzi teraz do całego changelogu) | `"Filters": { "Include": ["copilot"], "Fields": ["categories"] }`; kategoria `changelog-type`: Release / Improvement / Retired | — |
 | Cursor | https://cursor.com/changelog/rss.xml | **RSS** | ✅ 200 (50 wpisów) | — | HTML `/changelog` |
 | Ollama | https://github.com/ollama/ollama/releases.atom | **Atom** | ✅ 200 | stabilne: Exclude `/-rc\d+/` | GitHub API |
 | OpenClaw | https://github.com/openclaw/openclaw/releases.atom | **Atom** | ✅ 200 | **Include `/^openclaw \d/`** (feed zawiera szum `release-publish/...`); beta: `/-beta\.\d+/` | GitHub API (flaga `prerelease`) |
-| Grok / xAI (API) | https://docs.x.ai/developers/release-notes.md | MD | ✅ 200 | `## November` → `### title` (**bez dnia i roku**) | — |
+| Grok / xAI (API) | https://docs.grok.com/developers/release-notes.md | MD | ✅ 200 (2026-12-23: przeniesione z docs.x.ai) | `## November` → `### title` (**bez dnia i roku**) | — |
 | Grok / xAI (newsy) | https://x.ai/news | HTML | ✅ 200 | karty `a[href^="/news/"]` | https://x.ai/sitemap.xml (`/news/<slug>` + `lastmod`) |
 | Artificial Analysis | https://artificialanalysis.ai/articles | HTML | ✅ 200 | karty `a[href^="/articles/"]` | `/changelog` (bardzo dużo szumu); stare API = 410, nowe API wymaga klucza |
 

@@ -44,7 +44,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 70 feedów, po dwa wpisy z każd
 |---|---|---|---|---|---|
 | ⭐ | Simon Willison | https://simonwillison.net/atom/everything/ | 4 dziennie | `OgImage` | Narzędzia AI w praktyce, SQLite, codzienne notatki |
 | ⭐ | Julia Evans | https://jvns.ca/atom.xml | rzadko | `OgImage` | Jak to działa: DNS, Git, terminal |
-| ⭐ | The Old New Thing | https://devblogs.microsoft.com/oldnewthing/feed | 5 w tygodniu | — | Dlaczego Windows jest taki, jaki jest, prawie codziennie |
+| ⭐ | The Old New Thing | https://devblogs.microsoft.com/oldnewthing/feed/ | 5 w tygodniu | — | Dlaczego Windows jest taki, jaki jest, prawie codziennie |
 | ⭐ | Ken Shirriff | https://www.righto.com/feeds/posts/default | 2 w miesiącu | — | Stare układy pod mikroskopem |
 | ⭐ | Fabien Sanglard | https://fabiensanglard.net/rss.xml | 1 w miesiącu | `FullText`, `OgImage` | Jak działały stare gry i konsole |
 | ⭐ | Cloudflare | https://blog.cloudflare.com/rss/ | 7 w tygodniu | — | Sieć od środka, opisy awarii |
@@ -52,7 +52,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 70 feedów, po dwa wpisy z każd
 |  | Discord | https://discord.com/blog/rss.xml | 1 w tygodniu | `FullText` | Nowości i inżynieria Discorda |
 |  | Tailscale | https://tailscale.com/blog/index.xml | 2 w tygodniu | `FullText` | Sieci, VPN, narzędzia |
 |  | Fly.io | https://fly.io/blog/feed.xml | 3 w miesiącu | — | Serwery blisko użytkowników, piaskownice |
-|  | GitHub Engineering | https://github.blog/engineering/feed/ | 5 w tygodniu | `OgImage` | Jak zbudowany jest GitHub |
+|  | GitHub Blog | https://blog.github.com/feed/ | 5 w tygodniu | `OgImage` | Jak zbudowany jest GitHub, bezpieczeństwo, AI, open source |
 |  | Meta Engineering | https://engineering.fb.com/feed/ | 3 w tygodniu | `OgImage` | Systemy ogromnej skali |
 |  | The Pragmatic Engineer | https://newsletter.pragmaticengineer.com/feed | 3 w tygodniu | — | Jak działają firmy software'owe (część płatna) |
 |  | Marc Brooker | https://brooker.co.za/blog/rss.xml | 2 w miesiącu | `OgImage` | Systemy rozproszone i bazy danych, z AWS |
@@ -71,7 +71,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 70 feedów, po dwa wpisy z każd
 
 | | Źródło | Feed | Wpisy | Kanał | O czym |
 |---|---|---|---|---|---|
-| ⭐ | Latent Space | https://www.latent.space/feed | 10 w tygodniu | — | Wiadomości dla budujących na modelach |
+| ⭐ | Latent Space | https://latent.space/feed | 10 w tygodniu | — | Wiadomości dla budujących na modelach |
 | ⭐ | Import AI | https://importai.substack.com/feed | 1 w tygodniu | — | Badania tygodnia z komentarzem |
 | ⭐ | Ahead of AI | https://magazine.sebastianraschka.com/feed | 1 w tygodniu | — | Jak zbudowane są modele językowe, z rysunkami |
 |  | Interconnects | https://www.interconnects.ai/feed | 2 w tygodniu | — | Otwarte modele i trenowanie |
@@ -94,7 +94,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 70 feedów, po dwa wpisy z każd
 |  | 80 Level | https://80.lv/feed | 20 dziennie | `FullText` | Grafika 3D i technika gier, dużo wpisów |
 |  | Steamworks | https://store.steampowered.com/feeds/news/group/4145017/ | 1 w tygodniu | — | Ogłoszenia Valve dla twórców |
 |  | NVIDIA Developer | https://developer.nvidia.com/blog/feed | 9 w tygodniu | `FullText` | Grafika, AI, symulacje |
-|  | GPUOpen | https://gpuopen.com/feed/ | 2 w tygodniu | `FullText` | Biblioteki AMD: FSR, narzędzia |
+|  | GPUOpen | https://gpuopen.com/feed.xml | 2 w tygodniu | `FullText` | Biblioteki AMD: FSR, narzędzia |
 |  | DirectX | https://devblogs.microsoft.com/directx/feed/ | 1 w tygodniu | `OgImage` | Agility SDK, nowe funkcje |
 |  | Khronos | https://www.khronos.org/feeds/news_feed | 1 w tygodniu | — | Vulkan, OpenXR, glTF |
 |  | Dolphin | https://dolphin-emu.org/blog/feeds/ | rzadko | — | Raporty emulatora: małe arcydzieła |
@@ -113,6 +113,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 70 feedów, po dwa wpisy z każd
 - **Daniel Lemire** odrzuca nazwę przeglądarki (HTTP 520), a odpowiada na własną nazwę XFeedera (`Settings.HonestUserAgent`, w Becie domyślnie włączone).
 - **RustSec** w tygodniu sprawdzenia dał 30 ostrzeżeń. Tylko twoje biblioteki: `"Filters": { "Include": ["tokio", "/\\bserde\\b/"], "Fields": ["title"] }`.
 - **Dan Luu, Phil Eaton, corrode, Baby Steps, This Week in GNOME** wysyłają za każdym razem całą historię (3 do 8 MB). XFeeder najpierw pyta, czy coś się zmieniło, więc liczy się to tylko wtedy albo na łączu z limitem.
+- **GitHub Blog**: feedy jego działów (`/engineering/feed/`) prowadzą do całego bloga, odkąd przeniósł się na blog.github.com (grudzień 2026). Jeden dział: `"Filters": { "Include": ["engineering"], "Fields": ["categories"] }`.
 - Wydania projektu na GitHubie: `https://github.com/<właściciel>/<repozytorium>/releases.atom`.
 
 ## Gotowe do wklejenia: te z ⭐
@@ -138,7 +139,7 @@ Adresy webhooków idą do `.env`; kanał, którego nie chcesz, po prostu usuń.
       "RSS": [
         "https://simonwillison.net/atom/everything/",
         "https://jvns.ca/atom.xml",
-        "https://devblogs.microsoft.com/oldnewthing/feed",
+        "https://devblogs.microsoft.com/oldnewthing/feed/",
         "https://www.righto.com/feeds/posts/default",
         "https://fabiensanglard.net/rss.xml",
         "https://blog.cloudflare.com/rss/",
@@ -150,7 +151,7 @@ Adresy webhooków idą do `.env`; kanał, którego nie chcesz, po prostu usuń.
     "ai": {
       "Webhook": "${DISCORD_WEBHOOK_AI}",
       "RSS": [
-        "https://www.latent.space/feed",
+        "https://latent.space/feed",
         "https://importai.substack.com/feed",
         "https://magazine.sebastianraschka.com/feed"
       ]

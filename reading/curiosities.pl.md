@@ -21,8 +21,8 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 44 feedy, po dwa wpisy z każdeg
 | ⭐ | Aeon | https://aeon.co/feed.rss | 7 w tygodniu | `FullText` | Jeden długi esej dziennie: filozofia, nauka, społeczeństwo |
 | ⭐ | Our World in Data | https://ourworldindata.org/atom.xml | 2 w tygodniu | `FullText`, `OgImage` | Świat na wykresach, z danymi |
 | ⭐ | Knowable Magazine | https://knowablemagazine.org/rss | 2 w tygodniu | — | Przeglądy badań prostym językiem |
-| ⭐ | bioGraphic | https://www.biographic.com/feed/ | 2 w tygodniu | — | Przyroda na zdjęciach i w długich tekstach |
-|  | Nautilus | https://nautil.us/feed/ | 7 dziennie | `FullText` | Nauka z opowieścią |
+| ⭐ | bioGraphic | https://biographic.com/feed/ | 2 w tygodniu | — | Przyroda na zdjęciach i w długich tekstach |
+|  | Nautilus | https://nautil.us/feed | 7 dziennie | `FullText` | Nauka z opowieścią |
 |  | Science News | https://www.sciencenews.org/feed | 2 dziennie | `FullText` | Nowe badania w skrócie |
 |  | Big Think | https://bigthink.com/feed/ | 2 dziennie | — | Fizyka, filozofia, umysł |
 |  | Undark | https://undark.org/feed/ | 3 w tygodniu | `FullText` | Nauka i społeczeństwo, śledztwa |
@@ -43,7 +43,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 44 feedy, po dwa wpisy z każdeg
 |  | NASASpaceflight | https://www.nasaspaceflight.com/feed/ | 6 w tygodniu | — | Rakiety w szczegółach, Starbase |
 |  | SpaceNews | https://spacenews.com/feed/ | 6 w tygodniu | — | Biznes kosmiczny |
 |  | NASA | https://www.nasa.gov/feed/ | 8 dziennie | — | Wszystko, co publikuje NASA |
-|  | Universe Today | https://www.universetoday.com/feed | 4 dziennie | `FullText` | Astronomia, kilka wpisów dziennie |
+|  | Universe Today | https://www.universetoday.com/rss.xml | 4 dziennie | `FullText` | Astronomia, kilka wpisów dziennie |
 
 ## Ciekawostki, historia, sztuka
 
@@ -51,7 +51,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 44 feedy, po dwa wpisy z każdeg
 |---|---|---|---|---|---|
 | ⭐ | Atlas Obscura | https://www.atlasobscura.com/feeds/latest | 6 w tygodniu | — | Niezwykłe miejsca i historie |
 | ⭐ | kottke.org | https://feeds.kottke.org/main | 10 w tygodniu | `OgImage` | Najlepsze z sieci, wybierane ręcznie od 1998 |
-| ⭐ | The Pudding | https://pudding.cool/feed/index.xml | 2 w miesiącu | `FullText` | Eseje na danych, którymi można się bawić |
+| ⭐ | The Pudding | https://pudding.cool/rss.xml | 2 w miesiącu | `FullText` | Eseje na danych, którymi można się bawić |
 | ⭐ | Public Domain Review | https://publicdomainreview.org/rss.xml | 2 w tygodniu | `FullText` | Dziwne stare książki i obrazy |
 | ⭐ | Colossal | https://www.thisiscolossal.com/feed/ | 2 dziennie | — | Sztuka i rzemiosło na zdjęciach |
 | ⭐ | 99% Invisible | https://99percentinvisible.org/feed/ | 2 w tygodniu | — | Projektowanie, którego nikt nie zauważa (podcast) |
@@ -94,7 +94,7 @@ Adresy webhooków idą do `.env`; kanał, którego nie chcesz, po prostu usuń.
         "https://aeon.co/feed.rss",
         "https://ourworldindata.org/atom.xml",
         "https://knowablemagazine.org/rss",
-        "https://www.biographic.com/feed/"
+        "https://biographic.com/feed/"
       ],
       "FullText": true,
       "OgImage": true
@@ -114,7 +114,7 @@ Adresy webhooków idą do `.env`; kanał, którego nie chcesz, po prostu usuń.
       "RSS": [
         "https://www.atlasobscura.com/feeds/latest",
         "https://feeds.kottke.org/main",
-        "https://pudding.cool/feed/index.xml",
+        "https://pudding.cool/rss.xml",
         "https://publicdomainreview.org/rss.xml",
         "https://www.thisiscolossal.com/feed/",
         "https://99percentinvisible.org/feed/",

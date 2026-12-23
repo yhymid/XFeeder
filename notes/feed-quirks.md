@@ -42,6 +42,7 @@ These are odd things found while checking real feeds, first on 2026-11-23 and ag
 | The body differs at every request though nothing is new | Steam (time of the request, the pictures' host in turns), YouTube (view counts), pages with a one-time token | compare the entries, not the bytes; XFeeder does (`Settings.SkipUnchangedBody`) |
 | Links wrapped in a "you are leaving" page | every link out of Steam's store RSS: `steamcommunity.com/linkfilter/?u=https%3A%2F%2F…`; links to places in the page become `http://#name` there | unwrap it, drop the ones without a host; XFeeder since Beta 9dd0a9d |
 | HTML escaped twice, so a post shows `<figure><img src=…` | Cursor changelog RSS | leave such a line out |
+| BBCode left in the HTML (`[h5]`, `[color=#33FFDD]`, `[expand …]`, now and then a whole post), a backslash written twice | Steam's store RSS: 77 of 2,035 posts of 205 games (2026-12-23) | read the tags that have an end; XFeeder since Beta 781c534. The events JSON has them all, as BBCode |
 | HTML in the author's name (`Adam Harvey &#38; Walter Pearce`) | WordPress `dc:creator` (Rust Foundation) | decode it |
 | A caption that reads as a sentence of the text | `<figcaption>` in 57 of 529 feeds (2,230 of them on 2026-12-23) | leave it out where its picture is not shown |
 | The feed's name for its section inside the titles (`[aktualnosci] …`) | ITHardware `/rss.xml` | take `/feed` |
@@ -68,6 +69,7 @@ These are odd things found while checking real feeds, first on 2026-11-23 and ag
 | A script to solve before the page (JDM Shield) with HTTP 200 | crazynauka.pl | treat as blocked |
 | Feeds that send cloud networks something else | Chris's Wiki (one old entry) | check from the machine that will read it |
 | Feed advertised in `<head>` but returns HTML | Star Citizen comm-link RSS | check the body |
+| A section's feed leads to the whole site's | GitHub's blog since it moved to blog.github.com (December 2026): `/changelog/label/copilot/feed/`, `/engineering/feed/` | read the whole feed and filter on `categories` |
 | 308 / 301 / 307 redirect | WordPress `/rss` → `/feed/` (gry-wideo.pl, lowcygier.pl), Mesa news RSS (drops `www.`), Gemini blog RSS, Fall Guys and Rocket League news (`?lang=`) | follow it and store the new address |
 
 ## Polling politeness

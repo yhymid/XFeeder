@@ -59,7 +59,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 73 feedy, po dwa wpisy z każdeg
 |  | openSUSE News | https://news.opensuse.org/feed.xml | 4 w tygodniu | — | Przeglądy Tumbleweed, wydania |
 |  | DistroWatch | https://distrowatch.com/news/dw.xml | 9 w tygodniu | — | Wydania wszystkich dystrybucji |
 |  | Flathub | https://docs.flathub.org/blog/rss.xml | 2 w miesiącu | `OgImage` | Sklep Flatpaka: zmiany i statystyki |
-|  | System76 | https://blog.system76.com/rss.xml | 2 w miesiącu | `FullText` | COSMIC, Pop!_OS i laptopy z Linuksem |
+|  | System76 | https://system76.com/blog/rss.xml | 2 w miesiącu | `FullText` | COSMIC, Pop!_OS i laptopy z Linuksem |
 |  | Framework | https://frame.work/blog.rss | 2 w miesiącu | `OgImage` | Naprawialne laptopy: nowe modele, firmware |
 
 ## Sprzęt
@@ -99,7 +99,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 73 feedy, po dwa wpisy z każdeg
 |  | SANS Internet Storm Center | https://isc.sans.edu/rssfeed_full.xml | 10 w tygodniu | — | Dzienniki osób obserwujących ataki |
 |  | oss-security | https://seclists.org/rss/oss-sec.rss | 50 dziennie | — | Lista, na której ogłasza się dziury w open source |
 |  | Risky Business News | https://risky.biz/feeds/risky-business-news/ | 5 w tygodniu | `FullText` | Skrót wiadomości (podcast) |
-|  | Help Net Security | https://www.helpnetsecurity.com/feed | 14 dziennie | `OgImage` | Produkty, raporty, podatności |
+|  | Help Net Security | https://www.helpnetsecurity.com/feed/ | 14 dziennie | `OgImage` | Produkty, raporty, podatności |
 |  | The Record | https://therecord.media/feed | 13 dziennie | `FullText` | Bezpieczeństwo, przestępczość i polityka |
 
 ## Własny serwer
@@ -107,7 +107,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 73 feedy, po dwa wpisy z każdeg
 | | Źródło | Feed | Wpisy | Kanał | O czym |
 |---|---|---|---|---|---|
 | ⭐ | selfh.st | https://selfh.st/rss/ | 1 w tygodniu | `FullText` | Tydzień w oprogramowaniu do własnego hostowania |
-|  | Noted | https://noted.lol/rss/ | 6 w tygodniu | — | Nowe aplikacje do postawienia w domu |
+|  | Noted | https://fossfeed.com/noted/rss.xml | 6 w tygodniu | — | Nowe aplikacje do postawienia w domu |
 |  | Techno Tim | https://technotim.com/feed.xml | 2 w miesiącu | `OgImage` | Homelab: Kubernetes, Proxmox, lokalne AI |
 |  | LinuxServer.io | https://www.linuxserver.io/blog.rss | rzadko | — | Zmiany w ich obrazach kontenerów |
 

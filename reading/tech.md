@@ -59,7 +59,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 73 feeds, two entries of each went all
 |  | openSUSE News | https://news.opensuse.org/feed.xml | 4 a week | — | Tumbleweed reviews, releases |
 |  | DistroWatch | https://distrowatch.com/news/dw.xml | 9 a week | — | Every distribution's release |
 |  | Flathub | https://docs.flathub.org/blog/rss.xml | 2 a month | `OgImage` | Flatpak's store: changes and statistics |
-|  | System76 | https://blog.system76.com/rss.xml | 2 a month | `FullText` | COSMIC, Pop!_OS and Linux laptops |
+|  | System76 | https://system76.com/blog/rss.xml | 2 a month | `FullText` | COSMIC, Pop!_OS and Linux laptops |
 |  | Framework | https://frame.work/blog.rss | 2 a month | `OgImage` | Repairable laptops: new models, firmware |
 
 ## Hardware
@@ -99,7 +99,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 73 feeds, two entries of each went all
 |  | SANS Internet Storm Center | https://isc.sans.edu/rssfeed_full.xml | 10 a week | — | Diaries of people who watch attacks |
 |  | oss-security | https://seclists.org/rss/oss-sec.rss | 50 a day | — | The mailing list where open-source holes are announced |
 |  | Risky Business News | https://risky.biz/feeds/risky-business-news/ | 5 a week | `FullText` | The news in a short bulletin (podcast) |
-|  | Help Net Security | https://www.helpnetsecurity.com/feed | 14 a day | `OgImage` | Products, reports, vulnerabilities |
+|  | Help Net Security | https://www.helpnetsecurity.com/feed/ | 14 a day | `OgImage` | Products, reports, vulnerabilities |
 |  | The Record | https://therecord.media/feed | 13 a day | `FullText` | Security, crime and politics |
 
 ## Self-hosting
@@ -107,7 +107,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 73 feeds, two entries of each went all
 | | Source | Feed | Posts | Channel | About |
 |---|---|---|---|---|---|
 | ⭐ | selfh.st | https://selfh.st/rss/ | 1 a week | `FullText` | The week in self-hosted software |
-|  | Noted | https://noted.lol/rss/ | 6 a week | — | New applications to host at home |
+|  | Noted | https://fossfeed.com/noted/rss.xml | 6 a week | — | New applications to host at home |
 |  | Techno Tim | https://technotim.com/feed.xml | 2 a month | `OgImage` | Homelab: Kubernetes, Proxmox, local AI |
 |  | LinuxServer.io | https://www.linuxserver.io/blog.rss | rarely | — | Changes in their container images |
 

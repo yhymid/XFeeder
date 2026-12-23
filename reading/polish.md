@@ -19,7 +19,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 69 feeds, two entries of each went all
 |---|---|---|---|---|---|
 | ⭐ | Sekurak | https://sekurak.pl/feed/ | 2 a day | `FullText`, `OgImage` | Security news explained in a few paragraphs, vulnerabilities, scams |
 | ⭐ | Niebezpiecznik | https://feeds.feedburner.com/niebezpiecznik | 2 a week | — | Incidents, leaks and scams in Poland, long analyses |
-| ⭐ | Zaufana Trzecia Strona | https://zaufanatrzeciastrona.pl/feed/ | 2 a week | — | Investigations of attacks and fraud |
+| ⭐ | Zaufana Trzecia Strona | https://zaufanatrzeciastrona.pl/feed.xml | 2 a week | — | Investigations of attacks and fraud |
 | ⭐ | CERT Polska | https://cert.pl/rss.xml | 6 a week | `FullText`, `OgImage` | Warnings and vulnerability reports of the national response team |
 | ⭐ | Informatyk Zakładowy | https://informatykzakladowy.pl/feed/ | 2 a month | `FullText`, `OgImage` | E-signatures, privacy, how services treat their users |
 |  | CyberDefence24 | https://cyberdefence24.pl/_rss | 9 a day | `FullText` | Cybersecurity in the state, the army and business |
@@ -53,11 +53,11 @@ Checked **2026-12-23** with Beta 9dd0a9d: 69 feeds, two entries of each went all
 |---|---|---|---|---|---|
 | ⭐ | Linuxiarze.pl | https://linuxiarze.pl/feed/ | 3 a day | `FullText`, `OgImage` | New versions of distributions, Linux news |
 | ⭐ | OSWorld.pl | https://osworld.pl/feed/ | 2 a month | `OgImage` | Kernel, open source, security |
-| ⭐ | Forbot | https://forbot.pl/blog/feed | 2 a week | — | Electronics, Arduino, Raspberry Pi, courses |
+| ⭐ | Forbot | https://forbot.pl/blog/kanal-rss | 2 a week | — | Electronics, Arduino, Raspberry Pi, courses |
 |  | Mikrokontroler.pl | https://mikrokontroler.pl/feed/ | 6 a day | — | Embedded systems and the electronics industry |
-|  | Devstyle | https://devstyle.pl/feed/ | 3 a month | `FullText`, `OgImage` | Programming as work: talks, podcast, courses |
+|  | Devstyle | https://devstyle.pl/feed | 3 a month | `FullText`, `OgImage` | Programming as work: talks, podcast, courses |
 |  | Programista | https://programistamag.pl/feed/ | 2 a week | `OgImage` | The programmers' magazine: contents of new issues |
-|  | Just Geek IT | https://geek.justjoin.it/feed/ | 2 a week | — | Databases, tools, careers in IT |
+|  | Just Geek IT | https://justjoin.it/blog/feed | 2 a week | — | Databases, tools, careers in IT |
 
 ## Hardware
 
@@ -73,7 +73,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 69 feeds, two entries of each went all
 |---|---|---|---|---|---|
 | ⭐ | Polski Gamedev | https://polskigamedev.pl/feed/ | 1 a week | — | Polish studios, premieres, the industry |
 |  | GRYOnline.pl | https://www.gry-online.pl/rss/news.xml | 50 a day | — | The biggest Polish game site: news all day |
-|  | CD-Action | https://cdaction.pl/feed | 20 a day | — | News and columns of the magazine |
+|  | CD-Action | https://cdaction.pl/feed/ | 20 a day | — | News and columns of the magazine |
 |  | PPE.pl | https://www.ppe.pl/rss.html | 60 a day | `OgImage` | Consoles, films, opinions of players |
 |  | XGP.pl | https://xgp.pl/feed/ | 8 a day | `FullText`, `OgImage` | Xbox, Game Pass, promotions |
 |  | Konsolowe.info | https://konsolowe.info/feed/ | 4 a day | `OgImage` | PlayStation, Xbox, Nintendo |
@@ -83,7 +83,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 69 feeds, two entries of each went all
 
 | | Source | Feed | Posts | Channel | About |
 |---|---|---|---|---|---|
-| ⭐ | Pepper: hot | https://www.pepper.pl/rss/hot | 180 a day | — | Deals voted up by the community, all kinds |
+| ⭐ | Pepper: hot | https://www.pepper.pl/rss/gor%C4%85ce | 180 a day | — | Deals voted up by the community, all kinds |
 | ⭐ | Pepper: games | https://www.pepper.pl/rss/grupa/gry | 70 a day | — | Games, keys, consoles |
 | ⭐ | Pepper: Steam | https://www.pepper.pl/rss/grupa/steam | 18 a day | — | Only what is for Steam |
 |  | Pepper: electronics | https://www.pepper.pl/rss/grupa/elektronika | 60 a day | — | Hardware, headphones, chargers |
@@ -101,14 +101,14 @@ Checked **2026-12-23** with Beta 9dd0a9d: 69 feeds, two entries of each went all
 | ⭐ | Nauka w Polsce | https://naukawpolsce.pl/rss.xml | 2 a week | `FullText`, `OgImage` | Polish research, from the Polish Press Agency |
 | ⭐ | Puls Kosmosu | https://www.pulskosmosu.pl/feed/ | 8 a day | `OgImage` | Astronomy and space flights |
 | ⭐ | Kwantowo | https://www.kwantowo.pl/feed/ | 1 a week | `FullText`, `OgImage` | Physics and astronomy told with wit |
-| ⭐ | AstroNET | https://news.astronet.pl/index.php/feed/ | 4 a week | — | Astronomy written by its young enthusiasts |
+| ⭐ | AstroNET | https://astronet.pl/feed/ | 4 a week | — | Astronomy written by its young enthusiasts |
 |  | Urania | https://www.urania.edu.pl/rss.xml | 5 a week | `FullText`, `OgImage` | News of the oldest Polish astronomy magazine |
 |  | Kosmonauta.net | https://kosmonauta.net/feed/ | 6 a week | `OgImage` | Rockets, missions, the Polish space sector |
 |  | Space24 | https://space24.pl/_rss | 3 a day | `FullText` | Space business and defence |
-|  | To tylko teoria | https://totylkoteoria.pl/feed/ | 1 a month | — | Psychology, medicine, myths |
-|  | Nauka o klimacie | https://naukaoklimacie.pl/feed/ | 1 a week | — | Climate research explained by scientists |
+|  | To tylko teoria | https://www.totylkoteoria.pl/feed/ | 1 a month | — | Psychology, medicine, myths |
+|  | Nauka o klimacie | https://naukaoklimacie.pl/feed | 1 a week | — | Climate research explained by scientists |
 |  | SmogLab | https://smoglab.pl/feed/ | 10 a week | — | Environment, air, energy |
-|  | National Geographic Polska | https://www.national-geographic.pl/rss/ | 11 a day | — | Nature, travel, history |
+|  | National Geographic Polska | https://www.national-geographic.pl/rss | 11 a day | — | Nature, travel, history |
 |  | Focus.pl | https://www.focus.pl/feed | 17 a day | — | Popular science and technology, a lot of it |
 |  | Radio Naukowe | https://radionaukowe.pl/feed/ | 1 a month | `FullText`, `OgImage` | News of the science podcast and its books |
 
@@ -127,7 +127,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 69 feeds, two entries of each went all
 Pepper puts a deal into `/rss/hot` when it reaches 100° or so, about 180 a day. Its temperature is in the title ("489° - …") and rises while the deal is in the feed (the last 30, two to three hours), so a filter on it lets only the best through. XFeeder does not take an entry it filtered out for sent: the deal is posted when it gets that far, once (checked with a test feed: at 120° nothing, at 640° one post, then none).
 
 ```json
-{ "RSS": ["https://www.pepper.pl/rss/hot"], "TimeChecker": 10,
+{ "RSS": ["https://www.pepper.pl/rss/gor%C4%85ce"], "TimeChecker": 10,
   "Filters": { "Include": ["/^(?:[4-9]\\d\\d|\\d{4,})°/"], "Fields": ["title"] } }
 ```
 
@@ -155,7 +155,7 @@ The webhook addresses go into `.env`; leave out a channel you do not want.
       "RSS": [
         "https://sekurak.pl/feed/",
         "https://feeds.feedburner.com/niebezpiecznik",
-        "https://zaufanatrzeciastrona.pl/feed/",
+        "https://zaufanatrzeciastrona.pl/feed.xml",
         "https://cert.pl/rss.xml",
         "https://informatykzakladowy.pl/feed/"
       ],
@@ -173,7 +173,7 @@ The webhook addresses go into `.env`; leave out a channel you do not want.
       "RSS": [
         "https://linuxiarze.pl/feed/",
         "https://osworld.pl/feed/",
-        "https://forbot.pl/blog/feed"
+        "https://forbot.pl/blog/kanal-rss"
       ],
       "FullText": true,
       "OgImage": true
@@ -193,7 +193,7 @@ The webhook addresses go into `.env`; leave out a channel you do not want.
     "przeceny-hot": {
       "Webhook": "${DISCORD_WEBHOOK_PRZECENY}",
       "RSS": [
-        "https://www.pepper.pl/rss/hot"
+        "https://www.pepper.pl/rss/gor%C4%85ce"
       ],
       "TimeChecker": 10,
       "Filters": {
@@ -221,7 +221,7 @@ The webhook addresses go into `.env`; leave out a channel you do not want.
         "https://naukawpolsce.pl/rss.xml",
         "https://www.pulskosmosu.pl/feed/",
         "https://www.kwantowo.pl/feed/",
-        "https://news.astronet.pl/index.php/feed/"
+        "https://astronet.pl/feed/"
       ],
       "FullText": true,
       "OgImage": true

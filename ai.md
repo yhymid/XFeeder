@@ -22,11 +22,11 @@ Checked **2026-11-23**. No source here needs a headless browser.
 | Gemini (app) | https://gemini.google/us/release-notes/?hl=en | HTML | ✅ 200 | cards `[class*=_releaseNoteCard_]`: `h2` date `YYYY.MM.DD`, `h3` feature | — |
 | Gemini (blog) | https://blog.google/products-and-platforms/products/gemini/rss/ | **RSS** + `media:content` | ✅ 200 | — | — |
 | Gemini API | https://aistudio.google.com/docs/changelog.md | MD | ✅ 200 | `## November 19, 2026 {% id="11-19-2026" %}`, where the id is a stable anchor | HTML page |
-| GitHub Copilot | https://github.blog/changelog/label/copilot/feed/ | **RSS** | ✅ 200 | category `changelog-type`: Release / Improvement / Retired | https://github.blog/changelog/feed/ + Include `copilot` on categories |
+| GitHub Copilot | https://blog.github.com/changelog/feed/ | **RSS** | ✅ 200 (2026-12-23: the blog moved to blog.github.com, and `…/changelog/label/copilot/feed/` leads to the whole changelog now) | `"Filters": { "Include": ["copilot"], "Fields": ["categories"] }`; category `changelog-type`: Release / Improvement / Retired | — |
 | Cursor | https://cursor.com/changelog/rss.xml | **RSS** | ✅ 200 (50 items) | — | `/changelog` HTML |
 | Ollama | https://github.com/ollama/ollama/releases.atom | **Atom** | ✅ 200 | stable: Exclude `/-rc\d+/` | GitHub API |
 | OpenClaw | https://github.com/openclaw/openclaw/releases.atom | **Atom** | ✅ 200 | **Include `/^openclaw \d/`** (the feed contains `release-publish/...` noise); beta: `/-beta\.\d+/` | GitHub API (`prerelease` flag) |
-| Grok / xAI (API) | https://docs.x.ai/developers/release-notes.md | MD | ✅ 200 | `## November` → `### title` (**no day, no year**) | — |
+| Grok / xAI (API) | https://docs.grok.com/developers/release-notes.md | MD | ✅ 200 (2026-12-23: moved from docs.x.ai) | `## November` → `### title` (**no day, no year**) | — |
 | Grok / xAI (news) | https://x.ai/news | HTML | ✅ 200 | cards `a[href^="/news/"]` | https://x.ai/sitemap.xml (`/news/<slug>` + `lastmod`) |
 | Artificial Analysis | https://artificialanalysis.ai/articles | HTML | ✅ 200 | cards `a[href^="/articles/"]` | `/changelog` (very noisy); old API = 410, new API needs a key |
 

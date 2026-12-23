@@ -3,8 +3,8 @@
 //! `twitter:image`), as FeedCord's `ImageParserService` does.
 //!
 //! One request per article, public addresses only (the link comes from feed
-//! content), the first 256 KB asked for (the `<head>` is at the start of a
-//! page), 8 s at most. Answers are remembered for 6 hours, so an entry sent
+//! content), the first 256 KB read (the `<head>` is at the start of a page),
+//! 8 s at most. Answers are remembered for 6 hours, so an entry sent
 //! to several channels, or retried, is fetched once.
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -19,6 +19,8 @@ use crate::js;
 
 const TTL: Duration = Duration::from_secs(6 * 3600);
 const MAX_REMEMBERED: usize = 5_000;
+/// The head of a page is at its start.
+const MAX_PAGE: usize = 256 << 10;
 /// The tags a page can name its preview image with, best first.
 const KEYS: [&str; 5] = [
     "og:image:secure_url",
@@ -106,9 +108,10 @@ pub async fn lookup(link: &str, cancel: &CancellationToken) -> Option<String> {
     }
     let response = http::public(http::get(http::Get {
         url: link,
-        headers: vec![("Range".into(), "bytes=0-262143".into())],
+        headers: Vec::new(),
         cancel,
         timeout_ms: Some(8_000),
+        first: Some(MAX_PAGE),
     }))
     .await;
     let (image, remember) = match &response {

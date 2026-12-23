@@ -469,6 +469,7 @@ impl Ctx<'_> {
             headers,
             cancel: self.cancel,
             timeout_ms: None,
+            first: None,
         })
         .await;
         let status = match &result {
@@ -545,6 +546,7 @@ impl Ctx<'_> {
             headers,
             cancel: self.cancel,
             timeout_ms: None,
+            first: None,
         })
         .await;
         match result {
@@ -724,6 +726,7 @@ impl Ctx<'_> {
             headers: headers.clone(),
             cancel: self.cancel,
             timeout_ms: None,
+            first: None,
         })
         .await;
         // Some servers reject feed-specific Accept headers (406/415).
@@ -736,6 +739,7 @@ impl Ctx<'_> {
                 headers,
                 cancel: self.cancel,
                 timeout_ms: None,
+                first: None,
             })
             .await;
         }

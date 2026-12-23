@@ -246,6 +246,7 @@ async fn get_json(url: &str, cancel: &CancellationToken) -> Result<String, Strin
         headers: vec![("Accept".into(), "application/json".into())],
         cancel,
         timeout_ms: Some(20_000),
+        first: None,
     })
     .await
     .map_err(|e| crate::diag::sanitize_text(&e.to_string()))?;

@@ -1187,6 +1187,7 @@ fn watch_pictures(
                 headers: Vec::new(),
                 cancel: &cancel,
                 timeout_ms: Some(10_000),
+                first: None,
             })
             .await;
             // Deleted meanwhile, or no network: the post stays as it is.
@@ -2062,9 +2063,14 @@ async fn check_image(image: &str, cancel: &CancellationToken) -> (bool, Option<u
     // Image URLs come from feed content: public addresses only.
     let response = http::public(http::get(http::Get {
         url: image,
-        headers: vec![("Range".into(), "bytes=0-1023".into())],
+        // Not packed: the beginning of a packed image cannot be unpacked.
+        headers: vec![
+            ("Range".into(), "bytes=0-1023".into()),
+            ("Accept-Encoding".into(), "identity".into()),
+        ],
         cancel,
         timeout_ms: Some(8_000),
+        first: Some(1_024),
     }))
     .await;
     let status = match &response {
@@ -2524,6 +2530,7 @@ pub async fn read_discord(
             headers,
             cancel,
             timeout_ms: Some(timeout),
+            first: None,
         })
         .await
         {

@@ -2347,6 +2347,7 @@ async fn webhook_info(url: String) -> Hook {
         headers: Vec::new(),
         cancel: &cancel,
         timeout_ms: Some(8000),
+        first: None,
     })
     .await;
     let hook = match result {

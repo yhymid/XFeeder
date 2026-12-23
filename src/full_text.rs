@@ -3,7 +3,7 @@
 //! as the post body (`contentText`) and the short text (`contentSnippet`).
 //!
 //! One request per article, public addresses only (the link comes from feed
-//! content), the first 1 MB asked for, 10 s at most, only HTML. The text is
+//! content), the first 1 MB read, 10 s at most, only HTML. The text is
 //! the page's `<article>` (or `main`, or the usual article-body classes), or
 //! else the block that holds the most paragraph text, or else what the page
 //! tells search engines (`articleBody`); from it, headings, paragraphs, list
@@ -635,9 +635,10 @@ async fn lookup(link: &str, cancel: &CancellationToken) -> Option<(String, Strin
     }
     let response = http::public(http::get(http::Get {
         url: link,
-        headers: vec![("Range".into(), format!("bytes=0-{}", MAX_PAGE - 1))],
+        headers: Vec::new(),
         cancel,
         timeout_ms: Some(10_000),
+        first: Some(MAX_PAGE),
     }))
     .await;
     let (text, remember) = match &response {

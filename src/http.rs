@@ -886,6 +886,10 @@ pub struct Get<'a> {
     pub headers: Vec<(String, String)>,
     pub cancel: &'a CancellationToken,
     pub timeout_ms: Option<u64>,
+    /// Only the beginning is wanted: this many bytes, unpacked. Asking for
+    /// it with `Range` cuts the packed answer of some servers (space.com),
+    /// which cannot be unpacked then, and others send the whole.
+    pub first: Option<usize>,
 }
 
 /// Diagnostics: one `http.timing` event per request with its phases.
@@ -1007,7 +1011,7 @@ async fn once_inner(
         () = net.shutdown.cancelled() => return Err(HttpError::Cancelled),
     };
     *phases = Some((permitted, Instant::now()));
-    let mut response = read_body(response, &config, get.cancel).await?;
+    let mut response = read_body(response, &config, get.cancel, get.first).await?;
     response.redirect = redirect;
     Ok(response)
 }
@@ -1016,6 +1020,7 @@ async fn read_body(
     mut response: reqwest::Response,
     config: &NetworkConfig,
     cancel: &CancellationToken,
+    first: Option<usize>,
 ) -> Result<Response, HttpError> {
     let net = net();
     let status = response.status().as_u16();
@@ -1077,6 +1082,20 @@ async fn read_body(
             && body.len() as u64 > max
         {
             return Err(HttpError::TooLarge(max));
+        }
+        // Enough; what the server still sends is not waited for.
+        if let Some(first) = first
+            && body.len() >= first
+        {
+            body.truncate(first);
+            // A character cut in two would make the rest look like another
+            // charset.
+            if let Err(error) = std::str::from_utf8(&body)
+                && error.error_len().is_none()
+            {
+                body.truncate(error.valid_up_to());
+            }
+            break;
         }
     }
     let text = decode_body(body, charset.as_deref());
@@ -1430,7 +1449,7 @@ async fn post_inner(
     };
     *phases = Some((permitted, Instant::now()));
     let status = response.status().as_u16();
-    match read_body(response, &config, cancel).await {
+    match read_body(response, &config, cancel, None).await {
         // The gateway gave the request on and stopped waiting for the answer.
         Err(HttpError::Status(r)) if matches!(r.status, 504 | 524) => {
             unanswered(&format!("status code {}", r.status))
@@ -1507,6 +1526,7 @@ pub(crate) mod tests {
             headers,
             cancel: &cancel,
             timeout_ms: Some(5_000),
+            first: None,
         };
         match get_named(get, own_name).await {
             Ok(response) => Some(response.status),
@@ -1533,6 +1553,45 @@ pub(crate) mod tests {
         let answer = client.get("http://example.com/feed").send().await.unwrap();
         assert_eq!(answer.status(), 405);
         assert_eq!(through_proxy.lock().unwrap().len(), 1);
+    }
+
+    /// Reads only the beginning of a long answer, on a character boundary:
+    /// the server would go on for ever.
+    #[tokio::test]
+    async fn only_the_beginning_is_read() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                tokio::spawn(async move {
+                    let mut request = [0u8; 2048];
+                    let _ = socket.read(&mut request).await;
+                    // Called ISO-8859-2, and UTF-8 (as many sites do).
+                    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=iso-8859-2\r\nConnection: close\r\n\r\nx";
+                    let _ = socket.write_all(head.as_bytes()).await;
+                    while socket.write_all("ż".repeat(500).as_bytes()).await.is_ok() {
+                        tokio::time::sleep(Duration::from_millis(1)).await;
+                    }
+                });
+            }
+        });
+        let cancel = CancellationToken::new();
+        for first in [1_000, 1_001, 40_000] {
+            let answer = get(Get {
+                url: &url,
+                headers: Vec::new(),
+                cancel: &cancel,
+                timeout_ms: Some(10_000),
+                first: Some(first),
+            })
+            .await
+            .unwrap();
+            // One byte of the last letter does not make it another charset.
+            let letters = (first - 1) / 2;
+            assert_eq!(answer.body, format!("x{}", "ż".repeat(letters)), "{first}");
+        }
     }
 
     /// A proxy that answers for every server: `/a` leads to `/b`, `/in` to
@@ -1720,6 +1779,7 @@ pub(crate) mod tests {
                     headers: Vec::new(),
                     cancel: &cancel,
                     timeout_ms: Some(2_000),
+                    first: None,
                 })
                 .await
             })
@@ -1825,6 +1885,7 @@ pub(crate) mod tests {
                     headers: Vec::new(),
                     cancel,
                     timeout_ms: Some(5_000),
+                    first: None,
                 })
                 .await
                 .unwrap()

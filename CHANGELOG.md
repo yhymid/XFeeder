@@ -844,6 +844,11 @@ section below as its description.
   the wrong place: it is now asked for in both, the old one first, so a feed that was found
   before keeps its address and with it its history. `<base href>` counts now too (3 of 97
   article pages have one).
+- Article pages and pictures are read only as far as needed. `FullText`, `OgImage` and the image
+  check asked for a `Range`; some servers cut the packed answer, which cannot be unpacked then
+  (space.com's live page had no picture), others ignore it and sent the whole page or picture.
+  Reading now stops after the first 1 MB, 256 KB and 1 KB. Three entries of 105 sites with these
+  settings: 25.5 -> 19.4 MB received, one picture more, the same texts.
 - **`FullText` finds the article, and only the article.** Read on 97 real pages of 97 sites; 47
   texts changed:
   - an article cut into sections next to one another is taken whole (Discord's blog began in the

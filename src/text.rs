@@ -1899,6 +1899,50 @@ fn names_another_site(text: &str, url: &str) -> bool {
     is_address && host(text).is_none_or(|site| Some(site) != host(url))
 }
 
+/// Whether a text with dots in it is the name of something else than a site:
+/// `anthropic.messages.create`, "llama.cpp", "1.6.beta", "BeamNG.drive".
+fn is_dotted_name(text: &str) -> bool {
+    // (The other endings that sites have; one like `.run` or `.build` is
+    // more often a function.)
+    const SITES: [&str; 33] = [
+        "app", "biz", "blog", "cloud", "club", "com", "dev", "edu", "games", "gov", "info", "int",
+        "live", "media", "mil", "net", "network", "news", "online", "org", "pro", "shop", "site",
+        "social", "space", "store", "studio", "support", "tech", "top", "website", "wiki", "xyz",
+    ];
+    if text.contains("://") || text.starts_with("www.") {
+        return false;
+    }
+    let site = text.split(['/', ':', '#', '?']).next().unwrap_or(text);
+    let end = site.rsplit('.').next().unwrap_or(site).to_ascii_lowercase();
+    let end = end.as_str();
+    match end.len() {
+        // The countries, without what no country has: "1.6.rc", "Windows.UI".
+        2 => matches!(
+            end,
+            "cs" | "db" | "ex" | "fn" | "go" | "hs" | "kt" | "on" | "rb" | "rc" | "ui" | "vb"
+        ),
+        _ => !SITES.contains(&end),
+    }
+}
+
+/// The address that a link shows as its text, in short: the page that a
+/// forum cut, the shop of a deal behind the forum's own counter. (One of X's
+/// `t.co` says no less than "pic.twitter.com/…".)
+fn written_address(text: &str, url: &str) -> Option<String> {
+    const LONG: usize = 60;
+    let words = text.contains(char::is_whitespace);
+    if words || !text.contains('.') || url.starts_with("https://t.co/") {
+        return None;
+    }
+    let text = text.split_once("://").map_or(text, |(_, address)| address);
+    let text = text.trim_start_matches("www.").trim_end_matches('/');
+    let mut shown: String = text.chars().take(LONG).collect();
+    if shown.len() < text.len() {
+        shown.push('…');
+    }
+    Some(shown)
+}
+
 fn rich_line_body(line: &str, tidy: bool) -> Option<String> {
     static LINK: OnceLock<Regex> = OnceLock::new();
     let link = re(
@@ -2011,10 +2055,26 @@ fn rich_line_body(line: &str, tidy: bool) -> Option<String> {
             } else {
                 String::new()
             }
-        } else if raw.is_empty() || raw == url || names_another_site(&raw, url) {
+        } else if raw.is_empty() || raw == url {
+            url.to_string()
+        } else if names_another_site(&raw, url) && !(tidy && is_dotted_name(&raw)) {
             // Text that looks like an address shows the real one: no
             // "[https://bank.example](https://evil.example)".
-            url.to_string()
+            match tidy.then(|| written_address(&raw, url)).flatten() {
+                Some(written) => format!("{} ({url})", escape_markdown(&written)),
+                None => url.to_string(),
+            }
+        } else if tidy && raw.contains("://") {
+            // Discord makes no link of a text with a whole address in it: the
+            // reader saw the brackets.
+            match written_address(&raw, url) {
+                Some(written) => format!("[{}]({url})", escape_markdown(&written)),
+                None if raw.starts_with("http") => url.to_string(),
+                None => {
+                    let words = raw.replace("https://", "").replace("http://", "");
+                    format!("{} ({url})", escape_markdown(&words))
+                }
+            }
         } else {
             format!("[{text}]({url})")
         })
@@ -3540,16 +3600,35 @@ pub(crate) mod tests {
                 r#"<p><a href="https://a.example/x">rquickjs-sys</a> (<a href="https://crates.io/crates/rquickjs-sys">crates.io</a>)</p>"#.into(),
                 "[rquickjs-sys](https://a.example/x) ([crates.io](https://crates.io/crates/rquickjs-sys))",
             ),
-            // Text that names another site shows the real one, shortly.
+            // Text that names another site is no link: the real address is,
+            // shortly.
             (
                 format!(
-                    r#"<p>At <a href="https://shop.example/click?u={}">bank.example</a>.</p>"#,
+                    r#"<p>Men's <a href="https://deals.example/click?u={}">https://shop.example.com/offers/1-o...hoodie-1</a>.</p>"#,
                     "x".repeat(200)
                 ),
                 &format!(
-                    "At [shop.example/…](https://shop.example/click?u={}).",
+                    "Men's shop.example.com/offers/1-o...hoodie-1 ([deals.example/…](https://deals.example/click?u={})).",
                     "x".repeat(200)
                 ),
+            ),
+            (
+                r#"<p>Later <a href="https://t.co/2jjRpqfpPk">pic.twitter.com/2jjRpqfpPk</a></p>"#.into(),
+                "Later https://t.co/2jjRpqfpPk",
+            ),
+            // A name with dots in it is no site.
+            (
+                r#"<p><a href="https://github.com/ggerganov/llama.cpp">llama.cpp</a> has <a href="https://docs.example/spans#a-b-create">anthropic.messages.create</a>, <a href="https://git.example/mr/1236">1.6.beta</a>, <a href="https://shop.example/1">Libro.fm</a>.</p>"#.into(),
+                "[llama.cpp](https://github.com/ggerganov/llama.cpp) has [anthropic.messages.create](https://docs.example/spans#a-b-create), [1.6.beta](https://git.example/mr/1236), Libro.fm (https://shop.example/1).",
+            ),
+            (
+                r#"<p><a href="https://shop.example/1">Buy it at https://www.shop.example/1</a></p>"#.into(),
+                "Buy it at www.shop.example/1 (https://shop.example/1)",
+            ),
+            // An address that the forum's page cuts.
+            (
+                r#"<p>See <a href="https://www.joel.example/2002/11/11/the-law-of-leaky-abstractions/">https://www.joel.example/2002/11/11/the-law-of-leaky-a...</a></p>"#.into(),
+                "See [joel.example/2002/11/11/the-law-of-leaky-a...](https://www.joel.example/2002/11/11/the-law-of-leaky-abstractions/)",
             ),
         ] {
             assert_eq!(rich_from(&html, true), expected);
@@ -3681,16 +3760,19 @@ pub(crate) mod tests {
             html_to_rich("<a href=\"https://x.example/a\">first<br>second</a>"),
             "[first second](https://x.example/a)"
         );
+        // The real address is the link, whatever the text says.
+        let login = "<a href=\"https://evil.example/login\">https://steamcommunity.com/login</a>";
         assert_eq!(
-            html_to_rich(
-                "<a href=\"https://evil.example/login\">https://steamcommunity.com/login</a>"
-            ),
-            "https://evil.example/login"
+            html_to_rich(login),
+            "steamcommunity.com/login (https://evil.example/login)"
         );
+        assert_eq!(rich_from(login, false), "https://evil.example/login");
+        let site = "<a href=\"https://evil.example/\">steamcommunity.com</a>";
         assert_eq!(
-            html_to_rich("<a href=\"https://evil.example/\">steamcommunity.com</a>"),
-            "https://evil.example/"
+            html_to_rich(site),
+            "steamcommunity.com (https://evil.example/)"
         );
+        assert_eq!(rich_from(site, false), "https://evil.example/");
         let text =
             html_to_rich("<p><a href=\"https://x.example/\">a<figure>b</figure></p><p>c</a></p>");
         assert!(

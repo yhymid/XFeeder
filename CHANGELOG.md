@@ -242,6 +242,14 @@ section below as its description.
   address after a deal's link is only its name, "[Amazon](…) [amazon.com]" instead of a second
   link "slickdeals.net/…".
 
+  A link whose text is an address: when it leads elsewhere, the real address was shown instead,
+  against "[https://bank.example](https://evil.example)". It still is the link, but what the text
+  said stands before it: "sport.woot.com/offers/1-o… ([slickdeals.net/…](…))", the shop of a deal
+  behind the forum's own counter. Names with dots in them ("llama.cpp", "1.6.beta",
+  `anthropic.messages.create`) were taken for sites and replaced by the address; they are the text
+  of their link again. And a text with `https://` in it, such as a long address that the page cut,
+  goes without it: Discord makes no link of it and showed the brackets.
+
   The space that an editor put inside a link's end (`<a>głosować </a>tradycyjnie`) parts it from
   the next word again (57 posts read "[głosować](…)tradycyjnie"). A large first letter in a
   paragraph of its own joins its word (every text of nfsec.pl began "W⏎ykryto poważną lukę"), and

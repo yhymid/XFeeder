@@ -166,6 +166,24 @@ pub fn leftover_bbcode(html: String) -> String {
     })
 }
 
+/// Lists that a forum left in brackets in its HTML (`[LIST][*]One[*]Two`,
+/// often without an end: Slickdeals), as HTML lists.
+pub fn bracket_lists(html: &str) -> std::borrow::Cow<'_, str> {
+    static LIST: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\[(/?)list\](?:\s|<br\s*/?>)*|(?:\s|<br\s*/?>)*\[\*\]").unwrap()
+    });
+    static START: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)\[list\](?:\s|<br\s*/?>)*\[\*\]").unwrap());
+    if !html.contains("[*]") || !START.is_match(html) {
+        return html.into();
+    }
+    LIST.replace_all(html, |c: &Captures| match c.get(1).map(|m| m.as_str()) {
+        Some("") => "<ul>",
+        Some(_) => "</ul>",
+        None => "<li>",
+    })
+}
+
 /// Steam writes a bracket that is no tag as `\[`, `\]` and a backslash as
 /// `\\`: set aside until the tags are read.
 fn literals_aside(text: &str) -> String {
@@ -353,6 +371,25 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lists_a_forum_left_in_brackets() {
+        let rich = |html: &str| crate::text::html_to_rich(&bracket_lists(html));
+        // Slickdeals: cut off, so without an end.
+        assert_eq!(
+            rich("Key Features:[list][*]Model: Creator 5 Pro[*]Toolheads: four<br />"),
+            "Key Features:\n• Model: Creator 5 Pro\n• Toolheads: four"
+        );
+        assert_eq!(
+            rich(
+                "<b>Available:</b><br /> [LIST] [*]<a href=\"https://a.example/1\">One</a><br />[*]Two[/LIST]After"
+            ),
+            "**Available:**\n• [One](https://a.example/1)\n• Two\nAfter"
+        );
+        for plain in ["[*] a star", "[list] of things", "the [LIST] and [*] marks"] {
+            assert_eq!(bracket_lists(plain), plain);
+        }
+    }
 
     #[test]
     fn dates_branches_and_patch_titles() {

@@ -146,6 +146,11 @@ fn with_text(mut entry: Value, raw: &str, feed_url: &str) -> Value {
         Some(base) => crate::text::absolute_hrefs(raw, base),
         None => std::borrow::Cow::Borrowed(raw),
     };
+    let raw = if crate::text::tidy() {
+        crate::steam_events::bracket_lists(&raw)
+    } else {
+        std::borrow::Cow::Borrowed(raw.as_ref())
+    };
     let mut text = rich(&raw);
     if text.is_empty() && crate::text::tidy() {
         text = crate::text::picture_title(&raw).unwrap_or_default();

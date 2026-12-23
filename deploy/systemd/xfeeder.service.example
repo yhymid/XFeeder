@@ -4,7 +4,11 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-Type=simple
+# The worker says when it has started and every few minutes that it gets on;
+# when that stays away for WatchdogSec, systemd starts it again.
+# XFeeder 3.1 and older do not: Type=simple and no WatchdogSec for them.
+Type=notify
+WatchdogSec=5min
 WorkingDirectory=/var/lib/xfeeder
 ExecStart=/usr/local/bin/xfeeder --config /var/lib/xfeeder/config.json --cache /var/lib/xfeeder/cache.json
 Restart=on-failure

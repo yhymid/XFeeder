@@ -231,6 +231,7 @@ pub fn emit(level: &str, scope: &str, message: &str, details: Option<&Value>) {
 
 /// Expert diagnostics: structured, redacted, only with `--debug-expert`.
 pub fn expert(event: &str, details: Value) {
+    crate::alive::event(event);
     crate::telemetry::observe(event, &details);
     captured(event, &details);
     let recording = crate::diagnostics::enabled();

@@ -60,6 +60,15 @@ journalctl -u xfeeder -f
 
 Run exactly **one** worker per `cache.json`.
 
+With `Type=notify` and `WatchdogSec=5min` the worker tells systemd that it has started and, from then
+on, that it gets on. `systemctl status xfeeder` shows a line with the channels being checked and the
+feeds and posts since the start. When the worker stops getting on (it hangs, the scheduler stands
+still, or channels are being checked and nothing happens for half an hour), it no longer says so and
+systemd starts it again; what was being posted at that moment is not posted twice. A unit with
+`Type=simple` works as before. XFeeder 3.1 and older know neither: before going back to one of them
+change the unit to `Type=simple` without `WatchdogSec`, or systemd would stop the worker as not
+started.
+
 ### Dashboard
 
 ```sh

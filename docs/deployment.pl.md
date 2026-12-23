@@ -60,6 +60,14 @@ journalctl -u xfeeder -f
 
 Uruchamiaj dokładnie **jednego** workera na jeden `cache.json`.
 
+Z `Type=notify` i `WatchdogSec=5min` worker mówi systemd, że wystartował, a potem, że działa dalej.
+`systemctl status xfeeder` pokazuje wiersz z liczbą właśnie sprawdzanych kanałów oraz z feedami
+i postami od startu. Gdy worker przestaje robić postępy (wisi, planista stoi w miejscu albo kanały są
+sprawdzane i przez pół godziny nic się nie dzieje), przestaje to mówić i systemd uruchamia go od nowa;
+to, co było wtedy wysyłane, nie pójdzie drugi raz. Plik z `Type=simple` działa jak dotąd. XFeeder 3.1
+i starsze nie znają ani jednego, ani drugiego: przed powrotem do takiej wersji zmień plik na
+`Type=simple` bez `WatchdogSec`, bo inaczej systemd zatrzyma workera jako nieuruchomionego.
+
 ### Dashboard
 
 ```sh

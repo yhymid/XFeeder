@@ -2874,6 +2874,7 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
     let mut idle = delay;
     let mut clock = Clock::new(now_ms(), Instant::now());
     loop {
+        crate::alive::round();
         if !first {
             // Something may have finished while the previous channel ran.
             let wait = std::mem::replace(&mut idle, delay);

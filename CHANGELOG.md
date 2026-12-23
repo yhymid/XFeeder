@@ -7,6 +7,12 @@ section below as its description.
 
 ### Added
 
+- **systemd starts a worker that hangs again** (`Type=notify` and `WatchdogSec=5min`, now in
+  `deploy/systemd/xfeeder.service.example`; a unit with `Type=simple` works as before). The worker
+  says when it has started and then that it gets on. It stops saying so when no thread runs any more,
+  when the scheduler stands still for ten minutes, or when channels are being checked and for half an
+  hour nothing has happened: no request, no answer, no post. `systemctl status xfeeder` shows a line
+  with the channels being checked and the feeds and posts since the start. Without a new dependency.
 - **New versions from registries that have no feed** (`src/registries.rs`): Flathub, the AUR, Arch's
   own packages, npm, Firefox add-ons, the App Store, Open VSX, Modrinth and endoflife.date (some 400
   products from the Linux kernel to PostgreSQL), and the new models of a Hugging Face account. The

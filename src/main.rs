@@ -6,6 +6,7 @@
 
 mod adaptive;
 mod ahead;
+mod alive;
 mod amd;
 mod app;
 mod blizzard;
@@ -451,6 +452,11 @@ async fn run_worker(options: Options) -> ExitCode {
         };
     }
 
+    let systemd = alive::Systemd::from_env().map(Arc::new);
+    if let Some(systemd) = &systemd {
+        systemd.say("READY=1");
+        tokio::spawn(systemd.clone().run());
+    }
     let publisher = Arc::new(telemetry::Publisher::new(
         options.config.clone(),
         hex::encode(rand::random::<[u8; 16]>()),
@@ -492,6 +498,9 @@ async fn run_worker(options: Options) -> ExitCode {
         tokio::spawn(async move {
             let signal = shutdown_signal().await;
             crate::out!("\n[Shutdown] {signal}: saving state and exiting...");
+            if let Some(systemd) = &systemd {
+                systemd.say("STOPPING=1");
+            }
             app.begin_stop();
             // A second signal forces immediate cancellation.
             let _ = shutdown_signal().await;

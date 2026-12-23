@@ -222,6 +222,23 @@ pub fn set_gauges(active_jobs: u64, due_channels: u64) {
     }
 }
 
+/// How many channels are being checked, and a line about the worker since its
+/// start (`alive.rs`).
+pub fn status() -> (u64, String) {
+    let guard = STATE.lock().expect("lock");
+    let Some(state) = guard.as_ref() else {
+        return (0, String::new());
+    };
+    let [fetched, failed, ..] = state.counters;
+    let posts: u64 = state.delivery.iter().map(|[sent, _]| sent).sum();
+    let lost: u64 = state.delivery.iter().map(|[_, failed]| failed).sum();
+    let line = format!(
+        "{} channels being checked, {} due. Since the start: {fetched} feed checks ({failed} failed), {posts} posts ({lost} failed)",
+        state.active_jobs, state.due_channels
+    );
+    (state.active_jobs, line)
+}
+
 pub fn network_metrics(stopping: bool) -> Value {
     let net = net();
     let config = net.config();

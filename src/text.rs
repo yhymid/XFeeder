@@ -753,6 +753,23 @@ pub(crate) fn without_cut_tag(html: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// Text escaped twice has "Killzone&apos;a" (gry-online.pl). Between two
+/// letters it is an apostrophe; other entities may be what a text is about.
+fn with_apostrophes(line: &str) -> Option<String> {
+    static APOSTROPHE: OnceLock<Regex> = OnceLock::new();
+    if !line.contains('&') {
+        return None;
+    }
+    let found = re(
+        &APOSTROPHE,
+        r"(\p{L})&(?:apos|#0?39|#x27|rsquo|#8217);(\p{L})",
+    );
+    match found.replace_all(line, "$1'$2") {
+        std::borrow::Cow::Borrowed(_) => None,
+        std::borrow::Cow::Owned(line) => Some(line),
+    }
+}
+
 /// Menus, buttons and drawings are no text: a button says "Copy to
 /// clipboard", the letters of a diagram come one by one. A button in a
 /// sentence stays, and one that is or holds a link. `None`: there are none.
@@ -987,6 +1004,10 @@ fn rich_from(input: &str, tidy: bool) -> String {
         }
         let Some(line) = rich_line(&line, tidy) else {
             continue;
+        };
+        let line = match tidy.then(|| with_apostrophes(&line)).flatten() {
+            Some(line) => line,
+            None => line,
         };
         let line = if quoted { format!("> {line}") } else { line };
         // A large first letter in a paragraph of its own (nfsec.pl).
@@ -4382,6 +4403,28 @@ pub(crate) mod tests {
             }
             assert!(seen > 300, "{pattern}: {seen}");
         }
+    }
+
+    #[test]
+    fn an_apostrophe_escaped_twice() {
+        let text = |html: &str| rich_from(html, true);
+        assert_eq!(
+            text("<p>Fani Killzone&amp;apos;a i Alien&amp;#39;a</p>"),
+            "Fani Killzone'a i Alien'a"
+        );
+        for (html, kept) in [
+            (
+                "<p>Escape &amp;lt;, &amp;amp; and &amp;apos;.</p>",
+                "Escape &lt;, &amp; and &apos;.",
+            ),
+            ("<pre>it&amp;#39;s</pre>", "```\nit&#39;s\n```"),
+        ] {
+            assert_eq!(text(html), kept, "{html}");
+        }
+        assert_eq!(
+            rich_from("<p>Killzone&amp;apos;a</p>", false),
+            "Killzone&apos;a"
+        );
     }
 
     #[test]

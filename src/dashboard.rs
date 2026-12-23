@@ -1603,7 +1603,7 @@ pub async fn serve(options: Options) -> Result<(), String> {
         }),
         worker_control: options.worker_control,
     });
-    println!(
+    crate::out!(
         "[Dashboard] XFeeder dashboard running at http://{}:{port} ({})",
         options.host,
         if server.auth.required() {

@@ -814,7 +814,7 @@ impl App {
         let merged = crate::template::carried(entry, merged);
         let title = crate::js::to_string_or_empty(crate::js::get(entry, "title"));
         if self.dry_run {
-            println!(
+            crate::out!(
                 "[Dry Run] {label}: {} -> webhook (merged into message {}): {}",
                 sanitize_url(source),
                 record.message_id,
@@ -907,7 +907,7 @@ impl App {
                     String::new()
                 }
             };
-            println!(
+            crate::out!(
                 "[Dry Run] {label}: {} -> {}{ping}: {}",
                 sanitize_url(source),
                 target.kind(),
@@ -1741,7 +1741,7 @@ impl App {
                 partial += 1;
             }
         }
-        println!(
+        crate::out!(
             "[Channel {}] {label}: {} completed {completed}/{} entries. Partial: {partial}.",
             channel.index + 1,
             sanitize_url(source),
@@ -1816,7 +1816,7 @@ impl App {
                 let note = self.note(bucket_key, &label, target, &title, listed);
                 let sending = async {
                     if self.dry_run {
-                        println!(
+                        crate::out!(
                             "[Dry Run] {label}: digest of {} entries -> {}",
                             members.len(),
                             target.kind()

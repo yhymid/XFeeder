@@ -219,9 +219,9 @@ pub fn emit(level: &str, scope: &str, message: &str, details: Option<&Value>) {
         None => format!("[{scope}][{level}] {message}"),
     };
     if level == "info" {
-        println!("{line}");
+        crate::out!("{line}");
     } else {
-        eprintln!("{line}");
+        crate::err!("{line}");
     }
 }
 
@@ -249,9 +249,41 @@ pub fn expert(event: &str, details: Value) {
     if let Value::Object(map) = sanitized {
         payload.extend(map);
     }
-    println!("[Expert] {}", Value::Object(payload));
+    crate::out!("[Expert] {}", Value::Object(payload));
 }
 
+/// Print a line. A log that cannot be written (the disk under it is full, the
+/// reader of the pipe is gone) must not end the worker, as `println!` does.
+/// (Tests keep `println!`: it is what the test runner captures.)
+#[cfg_attr(test, allow(clippy::print_stdout, clippy::print_stderr))]
+pub fn print(line: std::fmt::Arguments<'_>, error: bool) {
+    #[cfg(test)]
+    if error {
+        eprintln!("{line}");
+    } else {
+        println!("{line}");
+    }
+    #[cfg(not(test))]
+    {
+        use std::io::Write;
+        let _ = if error {
+            writeln!(std::io::stderr().lock(), "{line}")
+        } else {
+            writeln!(std::io::stdout().lock(), "{line}")
+        };
+    }
+}
+
+/// `println!` that never panics.
+#[macro_export]
+macro_rules! out {
+    ($($arg:tt)*) => { $crate::diag::print(format_args!($($arg)*), false) };
+}
+/// `eprintln!` that never panics.
+#[macro_export]
+macro_rules! err {
+    ($($arg:tt)*) => { $crate::diag::print(format_args!($($arg)*), true) };
+}
 #[macro_export]
 macro_rules! info {
     ($scope:expr, $($arg:tt)*) => { $crate::diag::emit("info", $scope, &format!($($arg)*), None) };

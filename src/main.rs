@@ -1,6 +1,9 @@
 //! XFeeder — RSS/Atom/JSON/YouTube/Discord feed relay to Discord webhooks
 //! (Components V2) and Telegram, with an optional web dashboard.
 
+// `println!` panics when the output is gone: `out!` and `err!` (diag.rs).
+#![warn(clippy::print_stdout, clippy::print_stderr)]
+
 mod adaptive;
 mod amd;
 mod app;
@@ -136,11 +139,11 @@ fn main() -> ExitCode {
         Some("preview" | "rerender")
     );
     if !preview && args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("{HELP}");
+        crate::out!("{HELP}");
         return ExitCode::SUCCESS;
     }
     if args.iter().any(|a| a == "--version" || a == "-V") {
-        println!("xfeeder {VERSION}");
+        crate::out!("xfeeder {VERSION}");
         return ExitCode::SUCCESS;
     }
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -182,12 +185,12 @@ fn main() -> ExitCode {
                 Some(value) if arg == "--config" => options.config = PathBuf::from(value),
                 Some(value) => options.cache = PathBuf::from(value),
                 None => {
-                    eprintln!("{arg} requires a path");
+                    crate::err!("{arg} requires a path");
                     return ExitCode::from(2);
                 }
             },
             other => {
-                eprintln!("Unknown argument: {other}\n\n{HELP}");
+                crate::err!("Unknown argument: {other}\n\n{HELP}");
                 return ExitCode::from(2);
             }
         }
@@ -207,7 +210,7 @@ async fn run_dashboard(args: Vec<String>) -> ExitCode {
         match (arg.as_str(), iter.next()) {
             ("--data-dir", Some(dir)) => data_dir = PathBuf::from(dir),
             _ => {
-                eprintln!("{HELP}");
+                crate::err!("{HELP}");
                 return ExitCode::from(2);
             }
         }
@@ -238,7 +241,7 @@ async fn run_dashboard(args: Vec<String>) -> ExitCode {
     match dashboard::serve(options).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("[Dashboard] {}", diag::sanitize_text(&error));
+            crate::err!("[Dashboard] {}", diag::sanitize_text(&error));
             ExitCode::FAILURE
         }
     }
@@ -270,7 +273,7 @@ fn lock_cache(cache: &std::path::Path) -> Result<Option<std::fs::File>, String> 
             path.display()
         )),
         _ => {
-            eprintln!(
+            crate::err!(
                 "[Startup Warning] cannot lock {}: {error}; not checking for a second worker",
                 path.display()
             );
@@ -294,7 +297,7 @@ async fn run_worker(options: Options) -> ExitCode {
     .into_iter()
     .filter_map(|(on, name)| on.then_some(name))
     .collect();
-    println!(
+    crate::out!(
         "XFeeder v{VERSION} started{}.",
         if modes.is_empty() {
             String::new()
@@ -306,7 +309,7 @@ async fn run_worker(options: Options) -> ExitCode {
     if options.check {
         return match config::load(&options.config) {
             Ok(config) => {
-                println!(
+                crate::out!(
                     "{}",
                     serde_json::to_string_pretty(&json!({
                         "channels": config.channels.len(),
@@ -320,7 +323,7 @@ async fn run_worker(options: Options) -> ExitCode {
                 ExitCode::SUCCESS
             }
             Err(error) => {
-                eprintln!("[Startup Error] {}", diag::sanitize_text(&error));
+                crate::err!("[Startup Error] {}", diag::sanitize_text(&error));
                 ExitCode::FAILURE
             }
         };
@@ -333,7 +336,7 @@ async fn run_worker(options: Options) -> ExitCode {
         match lock_cache(&options.cache) {
             Ok(lock) => lock,
             Err(message) => {
-                eprintln!("[Startup Error] {message}");
+                crate::err!("[Startup Error] {message}");
                 return ExitCode::FAILURE;
             }
         }
@@ -347,7 +350,7 @@ async fn run_worker(options: Options) -> ExitCode {
     ) {
         Ok(app) => app,
         Err(error) => {
-            eprintln!("[Startup Error] {}", diag::sanitize_text(&error));
+            crate::err!("[Startup Error] {}", diag::sanitize_text(&error));
             return ExitCode::FAILURE;
         }
     };
@@ -382,7 +385,7 @@ async fn run_worker(options: Options) -> ExitCode {
         let result = tokio::select! {
             result = &mut run => result,
             signal = shutdown_signal() => {
-                println!("\n[Shutdown] {signal}: saving state and exiting...");
+                crate::out!("\n[Shutdown] {signal}: saving state and exiting...");
                 app.begin_stop();
                 // A post on its way gets the time to be answered; a second
                 // signal ends the wait.
@@ -416,11 +419,11 @@ async fn run_worker(options: Options) -> ExitCode {
         diagnostics::flush();
         return match result {
             Ok((checked, total)) => {
-                println!("[Once] Completed {checked}/{total} channels.");
+                crate::out!("[Once] Completed {checked}/{total} channels.");
                 ExitCode::SUCCESS
             }
             Err(error) => {
-                eprintln!("[Startup Error] {error:?}");
+                crate::err!("[Startup Error] {error:?}");
                 ExitCode::FAILURE
             }
         };
@@ -465,7 +468,7 @@ async fn run_worker(options: Options) -> ExitCode {
         let app = app.clone();
         tokio::spawn(async move {
             let signal = shutdown_signal().await;
-            println!("\n[Shutdown] {signal}: saving state and exiting...");
+            crate::out!("\n[Shutdown] {signal}: saving state and exiting...");
             app.begin_stop();
             // A second signal forces immediate cancellation.
             let _ = shutdown_signal().await;

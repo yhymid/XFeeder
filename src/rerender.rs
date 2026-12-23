@@ -113,20 +113,20 @@ pub async fn rebuild(
 
 pub async fn run(args: Vec<String>) -> ExitCode {
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("{HELP}");
+        crate::out!("{HELP}");
         return ExitCode::SUCCESS;
     }
     let args = match parse_args(args) {
         Ok(args) => args,
         Err(error) => {
-            eprintln!("{error}\n\n{HELP}");
+            crate::err!("{error}\n\n{HELP}");
             return ExitCode::from(2);
         }
     };
     let config = match config::load(&args.config) {
         Ok(config) => config,
         Err(error) => {
-            eprintln!("{error}");
+            crate::err!("{error}");
             return ExitCode::FAILURE;
         }
     };
@@ -155,7 +155,7 @@ pub async fn run(args: Vec<String>) -> ExitCode {
     records.reverse(); // newest first
     records.truncate(args.limit);
     if records.is_empty() {
-        println!("No matching posts in {}.", path.display());
+        crate::out!("No matching posts in {}.", path.display());
         return ExitCode::SUCCESS;
     }
     let cancel = CancellationToken::new();
@@ -166,7 +166,7 @@ pub async fn run(args: Vec<String>) -> ExitCode {
             .map(|d| d.format("%Y-%m-%d %H:%M").to_string())
             .unwrap_or_default();
         if !args.apply {
-            println!(
+            crate::out!(
                 "would edit  {when}  {}  {}",
                 channel.label(),
                 js::prefix16(&title, 80)
@@ -176,7 +176,7 @@ pub async fn run(args: Vec<String>) -> ExitCode {
         match rebuild(channel, record, &cancel).await {
             Ok(()) => {
                 edited += 1;
-                println!(
+                crate::out!(
                     "edited      {when}  {}  {}",
                     channel.label(),
                     js::prefix16(&title, 80)
@@ -184,7 +184,7 @@ pub async fn run(args: Vec<String>) -> ExitCode {
             }
             Err(SendError::Gone) => {
                 gone += 1;
-                println!(
+                crate::out!(
                     "deleted     {when}  {}  {}",
                     channel.label(),
                     js::prefix16(&title, 80)
@@ -192,7 +192,7 @@ pub async fn run(args: Vec<String>) -> ExitCode {
             }
             Err(SendError::Cancelled) => break,
             Err(SendError::Later(why)) => {
-                println!("{why}: run again then.");
+                crate::out!("{why}: run again then.");
                 failed += records.len() - edited - gone - failed;
                 break;
             }
@@ -203,9 +203,9 @@ pub async fn run(args: Vec<String>) -> ExitCode {
     }
     deliver::settle_pictures().await;
     if args.apply {
-        println!("{edited} edited, {gone} deleted on Discord, {failed} failed.");
+        crate::out!("{edited} edited, {gone} deleted on Discord, {failed} failed.");
     } else {
-        println!(
+        crate::out!(
             "{} post(s); run again with --apply to edit them.",
             records.len()
         );

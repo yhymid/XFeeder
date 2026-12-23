@@ -290,11 +290,11 @@ fn hints(items: &[Value]) -> Vec<String> {
 fn print_text(url: &str, runs: &[Run], items_shown: usize) {
     let first = &runs[0];
     let t = &first.timing;
-    println!("━━ {}", crate::diag::sanitize_url(url));
+    crate::out!("━━ {}", crate::diag::sanitize_url(url));
     if let Some(feed) = &first.feed {
-        println!("  feed: {}", crate::diag::sanitize_url(feed));
+        crate::out!("  feed: {}", crate::diag::sanitize_url(feed));
     }
-    println!(
+    crate::out!(
         "  {} entries · parser {} · {} request(s), {} KB{}",
         first.items.len(),
         if t.parser.is_empty() {
@@ -313,10 +313,10 @@ fn print_text(url: &str, runs: &[Run], items_shown: usize) {
         }
     );
     if let Some(failure) = &first.failure {
-        println!("  ✗ {failure}");
+        crate::out!("  ✗ {failure}");
     }
     if runs.len() == 1 {
-        println!(
+        crate::out!(
             "  time: total {} ms = download {} ms (first byte {} ms) + parse {} ms + image check {} ms ({}×)",
             t.total_ms,
             t.http_ms,
@@ -336,27 +336,28 @@ fn print_text(url: &str, runs: &[Run], items_shown: usize) {
                 n(&s["max"])
             )
         };
-        println!(
+        crate::out!(
             "  bench ×{} (ms)       min median    p95    max",
             runs.len()
         );
-        println!("    total          {}", col(|t| t.total_ms));
-        println!("    download       {}", col(|t| t.http_ms));
-        println!("    first byte     {}", col(|t| t.ttfb_ms.unwrap_or(0)));
-        println!("    parse          {}", col(|t| t.parse_ms.unwrap_or(0)));
-        println!("    image check    {}", col(|t| t.image_ms));
+        crate::out!("    total          {}", col(|t| t.total_ms));
+        crate::out!("    download       {}", col(|t| t.http_ms));
+        crate::out!("    first byte     {}", col(|t| t.ttfb_ms.unwrap_or(0)));
+        crate::out!("    parse          {}", col(|t| t.parse_ms.unwrap_or(0)));
+        crate::out!("    image check    {}", col(|t| t.image_ms));
     }
-    println!(
+    crate::out!(
         "  AdaptivePolling: checked every {:.1} min ({}; TimeChecker 30)",
-        first.interval.0, first.interval.1
+        first.interval.0,
+        first.interval.1
     );
     for hint in hints(&first.items) {
-        println!("  · {hint}");
+        crate::out!("  · {hint}");
     }
     for (index, item) in first.items.iter().take(items_shown).enumerate() {
-        println!("  [{}] {}", index + 1, js::to_string(get(item, "title")));
-        println!("{}", line("author", get(item, "author")));
-        println!("{}", line("date", get(item, "isoDate")));
+        crate::out!("  [{}] {}", index + 1, js::to_string(get(item, "title")));
+        crate::out!("{}", line("author", get(item, "author")));
+        crate::out!("{}", line("date", get(item, "isoDate")));
         let image = match (
             get(item, "enclosure").as_str(),
             first.image_status.get(index),
@@ -372,13 +373,13 @@ fn print_text(url: &str, runs: &[Run], items_shown: usize) {
             (Some(url), _) => json!(url),
             (None, _) => Value::Null,
         };
-        println!("{}", line("image", &image));
-        println!("{}", line("link", get(item, "link")));
+        crate::out!("{}", line("image", &image));
+        crate::out!("{}", line("link", get(item, "link")));
         let text = js::to_string(get(item, "contentSnippet"));
         let text: String = text.replace('\n', " ⏎ ").chars().take(240).collect();
-        println!("{}", line("text", &json!(text)));
+        crate::out!("{}", line("text", &json!(text)));
     }
-    println!();
+    crate::out!("");
 }
 
 fn print_json(url: &str, runs: &[Run], items_shown: usize, payload: bool) {
@@ -418,25 +419,25 @@ fn print_json(url: &str, runs: &[Run], items_shown: usize, payload: bool) {
         "adaptiveReason": first.interval.1,
         "items": items,
     });
-    println!("{out}");
+    crate::out!("{out}");
 }
 
 pub async fn run(args: Vec<String>) -> ExitCode {
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("{HELP}");
+        crate::out!("{HELP}");
         return ExitCode::SUCCESS;
     }
     let args = match parse_args(args) {
         Ok(args) => args,
         Err(error) => {
-            eprintln!("{error}\n\n{HELP}");
+            crate::err!("{error}\n\n{HELP}");
             return ExitCode::from(2);
         }
     };
     let (config, config_path) = match load_config(args.config.as_deref()) {
         Ok(loaded) => loaded,
         Err(error) => {
-            eprintln!("{error}");
+            crate::err!("{error}");
             return ExitCode::FAILURE;
         }
     };
@@ -449,7 +450,7 @@ pub async fn run(args: Vec<String>) -> ExitCode {
     let state = match StateStore::open(&scratch.join("cache.json"), false) {
         Ok(state) => state,
         Err(error) => {
-            eprintln!("{error}");
+            crate::err!("{error}");
             return ExitCode::FAILURE;
         }
     };
@@ -476,7 +477,7 @@ pub async fn run(args: Vec<String>) -> ExitCode {
             match fetch_once(&pipeline, url, args.items, &cancel, &adaptive).await {
                 Ok(run) => runs.push(run),
                 Err(error) => {
-                    eprintln!("{}: {error}", crate::diag::sanitize_url(url));
+                    crate::err!("{}: {error}", crate::diag::sanitize_url(url));
                     break;
                 }
             }

@@ -890,6 +890,10 @@ section below as its description.
   of an empty feed is now remembered with its time. Entries from more than 36 hours before it, or
   more than five without a date at once, still count as seen: then the feed had only failed to
   list them. An empty JSON list is an empty feed now, too, not "No data from feed".
+- **A log that cannot be written no longer ends the worker** (also in 3.0 and 3.1). With the log on
+  a full disk (`>> xfeeder.log`, systemd's `StandardOutput=append:`), or when the program that read
+  it was gone (`xfeeder | tee`, a closed terminal), the next log line aborted XFeeder: Rust's
+  `println!` panics when its output fails. Lines that cannot be written are now dropped.
 - **When Discord asks for a long pause, it gets one** (also in 3.0 and 3.1). `Retry-After: 3600`,
   what its firewall answers to a machine that has asked too much, was read as 3.6 seconds, and any
   wait was cut to 15. Every waiting entry of every channel then asked four times, which is what

@@ -65,8 +65,9 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
         return Vec::new();
     }
     static H3: LazyLock<Selector> = LazyLock::new(|| Selector::parse("h3").unwrap());
+    // (An `<a>` until December 2026, then a `<blz-button>` in a `<div>`.)
     static TOP: LazyLock<Selector> =
-        LazyLock::new(|| Selector::parse("a[href^='#patch-']").unwrap());
+        LazyLock::new(|| Selector::parse("[href^='#patch-']").unwrap());
     if crate::parsers::html_too_deep(&body.text) {
         return Vec::new();
     }
@@ -102,12 +103,8 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                 continue;
             }
             // The "Top of post" link is not part of the notes.
-            let is_top = child.value().name() == "a"
-                && child
-                    .value()
-                    .attr("href")
-                    .is_some_and(|h| h.starts_with("#patch-"));
-            if !is_top {
+            let leads_up = || TOP.matches(&child) || child.select(&TOP).next().is_some();
+            if !(text(&child).chars().count() <= 40 && leads_up()) {
                 html.push_str(&child.html());
             }
         }
@@ -215,6 +212,23 @@ mod tests {
         assert!(!text.contains("Top of post"), "{text}");
         assert!(!text.contains("December 17, 2026\n"), "{text}");
         assert_eq!(items[2]["isoDate"], "2026-12-11T00:00:00.000Z");
+    }
+
+    // As read on 23.12.2026.
+    #[test]
+    fn the_button_to_the_top_is_no_note() {
+        let html = "<div class=\"PatchNotes-patch PatchNotes-live\"><div class=\"anchor\" id=\"patch-2026-12-23\"></div><div class=\"PatchNotes-labels\"><div class=\"PatchNotes-date\">December 23, 2026</div></div><h3 class=\"PatchNotes-patchTitle\">Overwatch Retail Patch Notes – December 8, 2026 – Addendum</h3><div class=\"PatchNotes-section\"><h4>Illari</h4><ul><li>Minimum damage decreased from 25 to 15.</li></ul></div><div class=\"PatchNotesTop\"><blz-button class=\"PatchNotesTop-link\" href=\"#patch-2026-12-23\" size=\"large\">Top of post<blz-icon icon=\"arrow-up\"></blz-icon></blz-button></div></div>";
+        let items = parse(PAGE, &body(html));
+        assert_eq!(
+            items[0]["contentText"],
+            "**Illari**\n• Minimum damage decreased from 25 to 15."
+        );
+        assert_eq!(items[0]["link"], format!("{PAGE}#patch-2026-12-23"));
+        assert_eq!(items[0]["isoDate"], "2026-12-23T00:00:00.000Z");
+        assert_eq!(
+            items[0]["identityKey"],
+            "overwatch:2026-12-23:overwatch-retail-patch-notes-december-8-2026-addendum"
+        );
     }
 
     #[test]

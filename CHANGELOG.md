@@ -1075,6 +1075,8 @@ section below as its description.
 - A code block (`<pre>`) in a heading, a link or a cell of a table was lost: a placeholder and a
   number stood in its place. A heading that is only code is a code block now, elsewhere it is code
   inside the line, 200 characters at most.
+- Overwatch's patch notes ended in "Top of post" and linked to the page instead of the patch, since
+  its page has a button there now. (Seen on 23.12.2026; the entries' identities stay.)
 - A date could stop the whole worker: "Sat, 31 Dec 262142 23:59:59 HST" is past the last moment that
   can be calculated with, the program ended there, and started again it met the same feed. Such a
   date is none now. Found by nine million random dates.

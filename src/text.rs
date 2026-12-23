@@ -214,11 +214,23 @@ const BLOCK_TAGS: [&str; 24] = [
     "pre",
 ];
 
+/// Whether an `href` needs its page to be an address.
+fn is_relative(href: &str) -> bool {
+    let href = href.trim();
+    (!href.is_empty() && !href.starts_with('#') && !href.contains(':')) || href.starts_with("//")
+}
+
 /// `href`s made absolute against `base` (only web results; `#top`,
 /// `mailto:` and other schemes stay as they are).
 pub fn absolute_hrefs<'a>(html: &'a str, base: &Url) -> std::borrow::Cow<'a, str> {
     static ANCHOR: OnceLock<Regex> = OnceLock::new();
-    if !html.contains("href") {
+    // Most texts have none that is relative.
+    let relative = html.match_indices("href").any(|(at, name)| {
+        let value = html[at + name.len()..].trim_start().strip_prefix('=');
+        let value = value.and_then(|value| value.trim_start().strip_prefix(['"', '\'']));
+        value.is_some_and(|value| is_relative(value.split(['"', '\'']).next().unwrap_or("")))
+    });
+    if !relative && !["HREF", "Href"].iter().any(|name| html.contains(name)) {
         return std::borrow::Cow::Borrowed(html);
     }
     re(
@@ -227,8 +239,7 @@ pub fn absolute_hrefs<'a>(html: &'a str, base: &Url) -> std::borrow::Cow<'a, str
     )
     .replace_all(html, |c: &regex::Captures| {
         let href = c[3].trim();
-        let relative = (!href.is_empty() && !href.starts_with('#') && !href.contains(':'))
-            || href.starts_with("//");
+        let relative = is_relative(href);
         // A link around only an image (an avatar, a screenshot) has no
         // text to show; it stays as it was and is left out.
         // (Only for a relative link: most are absolute, and the text check
@@ -730,6 +741,34 @@ fn spaced_ends(html: &str) -> (bool, bool) {
     )
 }
 
+/// The address and the content of a whole `<a … href="…">…</a>`. By hand:
+/// the regex that finds links is several times slower when it has to say
+/// where its parts are.
+fn link_parts(link: &str) -> Option<(&str, &str)> {
+    let bytes = link.as_bytes();
+    let mut from = "<a".len();
+    loop {
+        let mut names = bytes[from..].windows(4);
+        let at = from + names.position(|name| name.eq_ignore_ascii_case(b"href"))?;
+        from = at + "href".len();
+        // Not `xhref`.
+        if bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_' {
+            continue;
+        }
+        let value = link[from..].trim_start().strip_prefix('=');
+        let value = value.and_then(|value| value.trim_start().strip_prefix(['"', '\'']));
+        let Some(value) = value else { continue };
+        let Some(end) = value.find(['"', '\'']).filter(|end| *end > 0) else {
+            continue;
+        };
+        let Some(open) = value[end..].find('>') else {
+            continue;
+        };
+        let inner = &value[end + open + 1..];
+        return Some((&value[..end], &inner[..inner.rfind("</")?]));
+    }
+}
+
 /// A feed that cuts its HTML by length can end inside a tag ("…</str..."),
 /// which would be shown as text.
 pub(crate) fn without_cut_tag(html: &str) -> std::borrow::Cow<'_, str> {
@@ -949,38 +988,51 @@ fn rich_from(input: &str, tidy: bool) -> String {
         Some(format!("{STRIKE_MARK}{}{STRIKE_MARK}", tag_parts(whole).1))
     })
     .into_owned();
-    let html = re(
+    let anchor = re(
         &ANCHOR,
-        r#"(?is)<a(?-u:\b)[^>]*?(?-u:\b)href\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a\s*>"#,
-    )
-    .replace_all(&html, |c: &regex::Captures| {
+        r#"(?is)<a(?-u:\b)[^>]*?(?-u:\b)href\s*=\s*["'][^"']+["'][^>]*>.*?</a\s*>"#,
+    );
+    let shown = |whole: regex::Match| {
+        let (href, inner) = link_parts(whole.as_str())?;
         // Link text on one line, without tags (a <br> or <p> inside the
         // link would split the markers over lines).
-        let inner = strip_html(&c[2]);
-        let text = inner.split_whitespace().collect::<Vec<_>>().join(" ");
-        if tidy && is_page_mark(&c[1], &text) {
-            return PAGE_MARK.to_string();
+        let text = strip_html(inner);
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if tidy && is_page_mark(href, &text) {
+            return Some(PAGE_MARK.to_string());
         }
         let text = text
             .replace('&', "&amp;")
             .replace('<', "&lt;")
             .replace('>', "&gt;");
-        let href = match tidy.then(|| direct_link(&c[1])).flatten() {
+        let href = match tidy.then(|| direct_link(href)).flatten() {
             Some(target) => target,
-            None => c[1].to_string(),
+            None => href.to_string(),
         };
         // A space inside the link's end parts it from the next word:
         // `<a href="…">vote </a>as always`.
-        let whole = c.get(0).expect("the whole match");
-        let (starts, ends) = spaced_ends(&c[2]);
+        let (starts, ends) = spaced_ends(inner);
         let apart = |space: bool, outside: Option<char>| {
             let wanted = outside.is_some_and(|c| !".,;:!?)]}»”’\"'…".contains(c));
             if tidy && space && wanted { " " } else { "" }
         };
         let before = apart(starts, html[..whole.start()].chars().last());
         let after = apart(ends, html[whole.end()..].chars().next());
-        format!("{before}{LINK_OPEN}{text}{LINK_MID}{href}{LINK_CLOSE}{after}")
-    });
+        Some(format!(
+            "{before}{LINK_OPEN}{text}{LINK_MID}{href}{LINK_CLOSE}{after}"
+        ))
+    };
+    let mut linked = String::with_capacity(html.len());
+    let mut last = 0;
+    for whole in anchor.find_iter(&html) {
+        if let Some(link) = shown(whole) {
+            linked.push_str(&html[last..whole.start()]);
+            linked.push_str(&link);
+            last = whole.end();
+        }
+    }
+    linked.push_str(&html[last..]);
+    let html = linked;
     let html = render_tables(&html, tidy);
     let text = html_to_text(&html);
     // An empty line before a heading that follows text sets sections apart.

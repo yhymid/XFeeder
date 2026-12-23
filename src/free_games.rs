@@ -415,6 +415,9 @@ fn epic(json: &Value, now: i64) -> Vec<Value> {
             // a game gets its store page as link and identity, as before.
             if hidden {
                 item["identityKey"] = json!(guid);
+                // Two of them at once must not get another key than one
+                // alone has (`parsers::mark_shared_links`).
+                item["guid"] = json!(link);
             }
             out.push(item);
         }
@@ -1122,6 +1125,17 @@ mod tests {
             json!("epic:7b086ec5e2da42aa95a0197c4bea79e2:1797609600:upcoming")
         );
         assert_eq!(items[0].get("identityKey"), None);
+        // Two placeholders at once, with the same link: the same identity.
+        let mut two = json.clone();
+        let elements = two["data"]["Catalog"]["searchStore"]["elements"]
+            .as_array_mut()
+            .unwrap();
+        let mut next = elements[1].clone();
+        next["id"] = json!("next");
+        elements.push(next);
+        let two = crate::parsers::finish(EPIC, epic(&two, now));
+        assert_eq!(two.len(), 3);
+        assert_eq!(two[1]["identityKey"], items[1]["identityKey"]);
         // The answer of 18.12.2026, 16:06 UTC (trimmed): Mystery Game 3 kept
         // its id when revealed as PlateUp!, and Mystery Game 4 is the next
         // placeholder. The game of 17.12 has no promotion left.

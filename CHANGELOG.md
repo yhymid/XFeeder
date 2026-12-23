@@ -993,6 +993,8 @@ section below as its description.
 
 - Logs and the dashboard masked `author=` and `keyword=` in a feed's address as if they were
   secrets (they contain "auth" and "key").
+- Two of Epic's mystery games at once (a placeholder for today's and for tomorrow's) would have got
+  other identities than one alone has, and the first would have been posted again.
 - A game that Epic or Steam gave away a second time was never posted again: it is known by its store
   page, and that stays the same. After 30 days or more it is now a new entry. When it was free before
   is read from the history (the offers' days stand there next to the links), so nothing has to be

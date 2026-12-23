@@ -2142,12 +2142,12 @@ fn first_refusal(template: &str) -> bool {
 }
 
 /// Address of the Bot API (a local server in tests).
-fn telegram_api() -> String {
+fn telegram_api(config: &Telegram) -> String {
     #[cfg(test)]
     if let Ok(api) = telegram_tests::API.try_with(Clone::clone) {
         return api;
     }
-    "https://api.telegram.org".into()
+    config.api_url.clone()
 }
 
 /// The pause between the messages of one long post.
@@ -2199,7 +2199,7 @@ async fn telegram_request(
     payload: &Value,
     cancel: &CancellationToken,
 ) -> Result<(), ((SendError, u16, String), Option<u64>)> {
-    let url = format!("{}/bot{}/{method}", telegram_api(), config.bot_token);
+    let url = format!("{}/bot{}/{method}", telegram_api(config), config.bot_token);
     let response = match http::post_json(&url, payload, Some(config.timeout_ms), cancel).await {
         Ok(response) | Err(HttpError::Status(response)) => response,
         Err(HttpError::Cancelled) => return Err(((SendError::Cancelled, 0, String::new()), None)),

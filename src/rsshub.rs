@@ -19,10 +19,10 @@ pub fn is_url(url: &str) -> bool {
         .is_some_and(|p| p.eq_ignore_ascii_case(SCHEME))
 }
 
-/// `Settings.RssHub` without its trailing slashes, when it is an http(s)
-/// address without a query.
-fn instance(root: &Value) -> Option<String> {
-    let text = js::trimmed_str(js::get(js::get(root, "Settings"), "RssHub"))?;
+/// The address of a server in the config without its trailing slashes, when
+/// it is an http(s) address without a query.
+pub fn server(value: &Value) -> Option<String> {
+    let text = js::trimmed_str(value)?;
     let parsed = url::Url::parse(text).ok()?;
     (matches!(parsed.scheme(), "http" | "https")
         && parsed.host_str().is_some()
@@ -43,7 +43,8 @@ pub fn expand(root: &Value, url: &str) -> Option<Result<String, String>> {
             "rsshub:// needs a route, e.g. rsshub://github/issue/DIYgod/RSSHub".into(),
         ));
     }
-    Some(match instance(root) {
+    let instance = js::get(js::get(root, "Settings"), "RssHub");
+    Some(match server(instance) {
         Some(instance) => Ok(format!("{instance}/{route}")),
         None => {
             Err("rsshub:// feeds need Settings.RssHub, the address of your RSSHub instance".into())

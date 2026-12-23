@@ -834,6 +834,8 @@ pub fn channel_groups(root: &Value) -> Vec<(&String, &Value)> {
 #[derive(Clone, Debug)]
 pub struct Telegram {
     pub enabled: bool,
+    /// Address of the Bot API (`ApiUrl`), without a slash at the end.
+    pub api_url: String,
     pub bot_token: String,
     pub chat_id: String,
     pub message_thread_id: Option<u64>,
@@ -1079,6 +1081,8 @@ fn merge_telegram(root: &Value, local: &Value) -> Option<Telegram> {
     let timeout_value = get("TimeoutMs");
     Some(Telegram {
         enabled: get("Enabled") != &Value::Bool(false),
+        api_url: crate::rsshub::server(get("ApiUrl"))
+            .unwrap_or_else(|| "https://api.telegram.org".into()),
         bot_token: match get("BotToken") {
             Value::String(s) => s.trim().to_string(),
             v => js::to_string_or_empty(v),

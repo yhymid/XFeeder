@@ -732,6 +732,7 @@ or override them with its own `Telegram` object.
 |-------------------------|------------------|-----------|--------------|
 | `Enabled`               | `true` / `false` | `true`    | Turns Telegram on. |
 | `BotToken`              | text             | –         | The bot token from @BotFather. **Required.** |
+| `ApiUrl`                | URL              | `https://api.telegram.org` | Another address of the Bot API: a [server of your own](https://github.com/tdlib/telegram-bot-api), or a relay where `api.telegram.org` is blocked. It gets the bot token with every request, so only one you trust. |
 | `ChatID`                | text / number    | –         | Chat ID (`-100…` for groups and channels) or `@channel_name`. **Required.** |
 | `MessageThreadID`       | number / `null`  | –         | Topic (thread) ID in a group with topics. |
 | `DisableWebPagePreview` | `true` / `false` | `false`   | Turns off the link preview under the message. |

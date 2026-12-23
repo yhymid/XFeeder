@@ -732,6 +732,7 @@ nadpisać swoim obiektem `Telegram`.
 | Parametr                | Typ              | Domyślnie | Co robi |
 |-------------------------|------------------|-----------|---------|
 | `Enabled`               | `true` / `false` | `true`    | Włącza Telegram. |
+| `ApiUrl`                | URL              | `https://api.telegram.org` | Inny adres Bot API: [własny serwer](https://github.com/tdlib/telegram-bot-api) albo pośrednik tam, gdzie `api.telegram.org` jest zablokowany. Z każdym zapytaniem dostaje token bota, więc tylko taki, któremu ufasz. |
 | `BotToken`              | tekst            | –         | Token bota z @BotFather. **Wymagany.** |
 | `ChatID`                | tekst / liczba   | –         | ID czatu (`-100…` dla grup i kanałów) albo `@nazwa_kanału`. **Wymagany.** |
 | `MessageThreadID`       | liczba / `null`  | –         | ID tematu (wątku) w grupie z tematami. |

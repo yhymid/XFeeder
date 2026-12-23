@@ -14,6 +14,8 @@ section below as its description.
   at once: each entry is a post of its own in the forum, with the channel's `ForumTags`. Later
   edits find it in its thread. A digest is one post, too. Checked against Discord's documentation
   and a local stand-in for Discord, not on a real forum.
+- `Telegram.ApiUrl`: another address of Telegram's Bot API, for a server of your own or a relay where
+  `api.telegram.org` is blocked. Without it nothing changes.
 - **systemd starts a worker that hangs again** (`Type=notify` and `WatchdogSec=5min`, now in
   `deploy/systemd/xfeeder.service.example`; a unit with `Type=simple` works as before). The worker
   says when it has started and then that it gets on. It stops saying so when no thread runs any more,

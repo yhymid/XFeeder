@@ -246,6 +246,7 @@ const SETTINGS: &[&str] = &[
 
 const TELEGRAM: &[&str] = &[
     "Enabled",
+    "ApiUrl",
     "BotToken",
     "ChatID",
     "MessageThreadID",
@@ -493,6 +494,17 @@ fn addresses(root: &Value, channel: &Channel, out: &mut Vec<String>) {
     }
 }
 
+/// `Telegram.ApiUrl` that is no address.
+fn api_url(telegram: &Value, path: &str, out: &mut Vec<String>) {
+    let address = js::get(telegram, "ApiUrl");
+    let variable = address.as_str().and_then(config::env_reference).is_some();
+    if !address.is_null() && !variable && crate::rsshub::server(address).is_none() {
+        out.push(format!(
+            "{path}.ApiUrl is no http(s) address: https://api.telegram.org is used."
+        ));
+    }
+}
+
 /// Everything here for a config that loads. `shape` as it is written (its
 /// variables not replaced), `channels` with them.
 pub fn problems(shape: &Value, channels: &[Channel], env: &Env) -> Vec<String> {
@@ -516,10 +528,16 @@ pub fn problems(shape: &Value, channels: &[Channel], env: &Env) -> Vec<String> {
     }
     names(js::get(shape, "Settings"), "Settings", SETTINGS, &mut out);
     names(js::get(shape, "Telegram"), "Telegram", TELEGRAM, &mut out);
+    api_url(js::get(shape, "Telegram"), "Telegram", &mut out);
     names(js::get(shape, "Proxy"), "Proxy", PROXY, &mut out);
     names(js::get(shape, "Solver"), "Solver", SOLVER, &mut out);
     let mut channel = |raw: &Value, path: &str| {
         names(raw, path, CHANNEL, &mut out);
+        api_url(
+            js::get(raw, "Telegram"),
+            &format!("{path}.Telegram"),
+            &mut out,
+        );
         for (name, known) in [
             ("Telegram", TELEGRAM),
             ("Filters", FILTERS),
@@ -659,6 +677,24 @@ mod tests {
             .collect();
         let channels = config::collect_channels(&config::resolve_env(config, &env));
         problems(config, &channels, &env)
+    }
+
+    #[test]
+    fn an_api_address_that_is_none() {
+        let channel = |api: Value| json!({ "RSS": ["https://example.com/"], "Telegram": { "ChatID": "@a", "BotToken": "1:a", "ApiUrl": api } });
+        let config = json!({ "Telegram": { "ApiUrl": "bot.example" }, "ChannelDefaults": { "Telegram": { "ApiUrl": "${API}" } },
+            "channels": { "a": channel(json!("http://127.0.0.1:8081/")), "b": channel(json!("ftp://bot.example")) } });
+        assert_eq!(
+            found(&config, &[("API", "https://bot.example")]),
+            [
+                "Telegram.ApiUrl is no http(s) address: https://api.telegram.org is used.",
+                "channels.b.Telegram.ApiUrl is no http(s) address: https://api.telegram.org is used.",
+            ]
+        );
+        let channels = config::collect_channels(&config);
+        let api = |at: usize| channels[at].telegram.as_ref().unwrap().api_url.clone();
+        assert_eq!(api(0), "http://127.0.0.1:8081");
+        assert_eq!(api(1), "https://api.telegram.org");
     }
 
     #[test]

@@ -43,6 +43,7 @@ mod mojang;
 mod moved;
 mod nvidia;
 mod og_image;
+mod once;
 mod opml;
 mod osu;
 mod overwatch;

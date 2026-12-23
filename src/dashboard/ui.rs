@@ -51,7 +51,7 @@ const SWITCHES: [(&str, &str, &str); 3] = [
 
 /// Switches of the whole installation the settings page shows: key, field,
 /// default, label.
-const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 9] = [
+const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 10] = [
     (
         "TidyPosts",
         "tidy_posts",
@@ -93,6 +93,12 @@ const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 9] = [
         "skip_old_entries",
         true,
         "Leave out old entries that come in when a feed gets longer",
+    ),
+    (
+        "OncePerChannel",
+        "once_per_channel",
+        true,
+        "Post an entry once when two feeds of a channel have it",
     ),
     (
         "SendJournal",

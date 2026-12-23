@@ -184,6 +184,8 @@ pub struct App {
     /// The channels that were looked through for corrected addresses since
     /// the config was loaded (`keep_corrected`).
     corrected: Mutex<HashSet<String>>,
+    /// What was posted while the worker runs (`Settings.OncePerChannel`).
+    posted: crate::once::Posted,
     /// The bytes of `config.json` and `.env` the last load read: `refresh`
     /// (every 2 s) loads again only when one of them changed. It parsed,
     /// resolved and serialized the whole config each time to compare digests
@@ -358,6 +360,7 @@ impl App {
             checking: Mutex::new(HashMap::new()),
             waits_for_checks: AtomicBool::new(false),
             corrected: Mutex::default(),
+            posted: crate::once::Posted::default(),
             loaded_from: Mutex::new(None),
             problems: Mutex::new(Vec::new()),
             first_seen: Mutex::new(HashMap::new()),
@@ -1191,6 +1194,69 @@ impl App {
         );
     }
 
+    /// `Settings.OncePerChannel`: entries that another feed of the channel
+    /// posted count as sent. Returns whether there were any.
+    fn leave_out_posted(
+        &self,
+        channel: &Channel,
+        cache: &mut Map<String, Value>,
+        source: &str,
+        kinds: &[Target],
+        pending: &mut Vec<&(String, Value)>,
+        ids: &FetchIds,
+    ) -> bool {
+        let mut any = false;
+        pending.retain(|(identity, entry)| {
+            let title = crate::js::to_string_or_empty(crate::js::get(entry, "title"));
+            let targets = Self::pending(cache, source, identity, kinds);
+            let mut left = targets.len();
+            for target in targets {
+                let kind = target.kind();
+                let key = &channel.cache_key;
+                let Some(other) = self.posted.by_another(key, kind, source, identity, &title)
+                else {
+                    continue;
+                };
+                crate::info!(
+                    "Channel",
+                    "{}: {} is in {}, too, and was posted from there (Settings.OncePerChannel)",
+                    channel.label(),
+                    sanitize_text(&title),
+                    sanitize_url(&other)
+                );
+                Self::count_as_sent(cache, source, target, identity, ids);
+                (any, left) = (true, left - 1);
+            }
+            left > 0
+        });
+        any
+    }
+
+    /// Adds the entry to the feed's history for `target`; `false`: it is
+    /// there.
+    fn count_as_sent(
+        cache: &mut Map<String, Value>,
+        source: &str,
+        target: Target,
+        identity: &str,
+        ids: &FetchIds,
+    ) -> bool {
+        let name = format!("{source}::{}", target.kind());
+        let existing = cache.get(&name).and_then(Value::as_array);
+        let existing = existing.cloned().unwrap_or_default();
+        let known = |id: &str| existing.iter().any(|v| v.as_str() == Some(id));
+        if known(identity) {
+            return false;
+        }
+        let alias = ids.aliases.get(identity).filter(|alias| !known(alias));
+        let new: Vec<Value> = std::iter::once(json!(identity))
+            .chain(alias.map(|alias| json!(alias)))
+            .collect();
+        let list = crate::state::push_cache_keeping(&existing, &new, CACHE_LIMIT, &ids.keep);
+        cache.insert(name, Value::Array(list));
+        true
+    }
+
     /// Diagnostics: publication → first fetch → Discord for one delivery.
     fn observe_sent(
         &self,
@@ -1705,21 +1771,21 @@ impl App {
             &ids,
         )
         .await?;
-        let FetchIds { aliases, keep } = ids;
-        if Self::seen_when_empty(cache, source, &kinds, &identified, &keep) {
+        let FetchIds { aliases, keep } = &ids;
+        if Self::seen_when_empty(cache, source, &kinds, &identified, keep) {
             self.persist(&bucket_key, cache).await?;
         }
-        if adopt_former_identities(cache, source, &kinds, &identified, &keep) {
+        if adopt_former_identities(cache, source, &kinds, &identified, keep) {
             self.persist(&bucket_key, cache).await?;
         }
-        if sync_guid_aliases(cache, source, &kinds, &identified, &aliases, &keep, &label) {
+        if sync_guid_aliases(cache, source, &kinds, &identified, aliases, keep, &label) {
             self.persist(&bucket_key, cache).await?;
         }
         let old: Vec<&(String, Value)> = identified
             .iter()
             .filter(|(id, entry)| !id.is_empty() && crate::moved::is_old(entry))
             .collect();
-        if !old.is_empty() && Self::record_seen(cache, source, &kinds, &old, &keep) {
+        if !old.is_empty() && Self::record_seen(cache, source, &kinds, &old, keep) {
             self.persist(&bucket_key, cache).await?;
         }
         let mut pending: Vec<&(String, Value)> = identified
@@ -1732,10 +1798,15 @@ impl App {
         // Oldest first, so a long backlog (after downtime) loses nothing off
         // the end of a rolling feed; undated entries keep their feed place.
         oldest_first(&mut pending);
+        if crate::once::enabled(&self.config().root)
+            && self.leave_out_posted(channel, cache, source, &kinds, &mut pending, &ids)
+        {
+            self.persist(&bucket_key, cache).await?;
+        }
         if let Some(guard) = RepostGuard::from_root(&self.config().root) {
             let stale = stale_pending(&guard, &pending, kept, now);
             if !stale.is_empty() {
-                Self::record_seen(cache, source, &kinds, &stale, &keep);
+                Self::record_seen(cache, source, &kinds, &stale, keep);
                 crate::warn!(
                     "Channel",
                     "{}{}: {} of {} entries of {} look new at once (changed links or ids?); {} older than {} h recorded as seen, not posted (Settings.RepostGuard)",
@@ -1853,6 +1924,8 @@ impl App {
                 let delivered = delivered?;
                 if delivered == Sent::Yes {
                     self.observe_sent(channel, source, target, identity, entry);
+                    self.posted
+                        .note(&channel.cache_key, target.kind(), source, identity, &title);
                 }
                 if delivered == Sent::Unconfirmed {
                     targets.mark_unreachable(target);
@@ -1860,28 +1933,7 @@ impl App {
                 }
                 match delivered {
                     Sent::Yes | Sent::Unconfirmed if !identity.is_empty() => {
-                        let name = format!("{source}::{}", target.kind());
-                        let existing = cache
-                            .get(&name)
-                            .and_then(Value::as_array)
-                            .cloned()
-                            .unwrap_or_default();
-                        let mut ids = vec![json!(identity)];
-                        if let Some(alias) = aliases.get(identity.as_str())
-                            && !existing.iter().any(|v| v.as_str() == Some(alias))
-                        {
-                            ids.push(json!(alias));
-                        }
-                        if !existing.iter().any(|v| v.as_str() == Some(identity)) {
-                            cache.insert(
-                                name,
-                                Value::Array(crate::state::push_cache_keeping(
-                                    &existing,
-                                    &ids,
-                                    CACHE_LIMIT,
-                                    &keep,
-                                )),
-                            );
+                        if Self::count_as_sent(cache, source, target, identity, &ids) {
                             self.persist(&bucket_key, cache).await?;
                         }
                     }

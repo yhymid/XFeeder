@@ -54,6 +54,12 @@ section below as its description.
   the price of your country, the regular one and the end: "ELDEN RING −35%: 161,85 zł". Where Steam
   hides the percent in the EU because the game was as cheap in the last 30 days, the post says so.
   Category `Sale`; without `#sales` nothing changes.
+- **An entry in two feeds of a channel is posted once** (`Settings.OncePerChannel`, on by default;
+  `false` = once per feed, as before). A site's feed and its section's, Pepper's "hot" and one of its
+  groups, Hacker News and hnrss, a planet and the blogs it collects: the history is kept per feed, so
+  each posted its copy. Also the commits of two branches, once one is merged into the other. Now the
+  second copy counts as sent when address and title are the same, also after a restart (Discord).
+  Among 12,949 entries of 532 saved feeds 293 were in two of them, all with the same title.
 - **A site that changes its addresses no longer gets its feed posted again** (`Settings.MovedEntries`,
   on by default; `false` = as before). An entry is known by its link, so https, a new domain, other
   permalinks or one corrected slug made old entries look new (Mesa's 494 releases on 25.11.2026).

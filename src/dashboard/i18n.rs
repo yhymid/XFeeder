@@ -247,6 +247,10 @@ const EXACT: &[(&str, &str)] = &[
         "Pomijaj stare wpisy, które dochodzą, gdy feed się wydłuży",
     ),
     (
+        "Post an entry once when two feeds of a channel have it",
+        "Wysyłaj wpis raz, gdy mają go dwa feedy jednego kanału",
+    ),
+    (
         "Note each post before it goes out, so that a crash cannot repeat it",
         "Zapisuj każdy post, zanim wyjdzie, żeby awaria nie mogła go powtórzyć",
     ),

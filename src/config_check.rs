@@ -226,6 +226,7 @@ const SETTINGS: &[&str] = &[
     "RetryUnconfirmed",
     "RepostGuard",
     "MovedEntries",
+    "OncePerChannel",
     "SkipOldEntries",
     "SkipUnchangedBody",
     "SkipUnchangedTelemetry",

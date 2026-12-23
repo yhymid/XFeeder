@@ -3,7 +3,7 @@
 //! limits, `public-only` SSRF policy and cooperative cancellation.
 
 use std::net::{IpAddr, SocketAddr};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -38,7 +38,7 @@ const PROFILE_HEADERS: [&str; 3] = ["user-agent", "accept", "accept-language"];
 /// of 290 sites on 23.12.2026 eleven answered only the own name (Bleeping
 /// Computer, Schneier, OMG! Ubuntu and every other blog on WordPress.com, the
 /// osu! changelog) and one only the browser's (AMD's driver pages).
-static OWN_NAME_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static OWN_NAME_ON: AtomicBool = AtomicBool::new(true);
 
 pub fn set_own_name(root: &Value) {
     let on =
@@ -268,6 +268,8 @@ fn permanent_target(chain: &[(u16, String)]) -> Option<Box<str>> {
 /// be public. For URLs that come from feed content rather than the config
 /// (a feed a page advertises, images): a hostile page could otherwise make
 /// the bot read internal services and post them (feed review F10, P0/P1).
+/// Such requests go out directly, to the very address that was checked, also
+/// with a `Proxy`, unless `Proxy.Content` sends them through it.
 pub async fn public<F: std::future::Future>(future: F) -> F::Output {
     FORCED_PUBLIC.scope(true, future).await
 }
@@ -292,14 +294,30 @@ fn public_redirects() -> reqwest::redirect::Policy {
     })
 }
 
+/// The way a request leaves this machine.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Way {
+    /// As the config says: through the proxy, if there is one.
+    Open,
+    /// Directly, to public addresses only.
+    Public,
+    /// An address from feed content through the proxy (`Proxy.Content`). The
+    /// proxy looks the name up by itself, so it is looked up here first, and
+    /// each redirect is checked before it is followed ([`ask_checked`]).
+    Checked,
+}
+
 // ------------------------------------------------------------ net state --
 
 pub struct Net {
     config: Mutex<NetworkConfig>,
     signature: Mutex<String>,
     proxy: Mutex<Option<String>>,
+    /// `Proxy.Content`.
+    proxy_content: AtomicBool,
     client: Mutex<Option<(String, reqwest::Client)>>,
     public_client: Mutex<Option<(String, reqwest::Client)>>,
+    content_client: Mutex<Option<(String, reqwest::Client)>>,
     http_gate: Mutex<Option<Arc<Semaphore>>>,
     scrapling_gate: Mutex<Option<Arc<Semaphore>>>,
     shutdown: CancellationToken,
@@ -325,8 +343,10 @@ impl Net {
             config: Mutex::new(NetworkConfig::default()),
             signature: Mutex::new(String::new()),
             proxy: Mutex::new(None),
+            proxy_content: AtomicBool::new(false),
             client: Mutex::new(None),
             public_client: Mutex::new(None),
+            content_client: Mutex::new(None),
             http_gate: Mutex::new(None),
             scrapling_gate: Mutex::new(None),
             shutdown: CancellationToken::new(),
@@ -375,7 +395,8 @@ fn gate(limit: Option<u64>) -> Option<Arc<Semaphore>> {
 }
 
 impl Net {
-    pub fn configure(&self, config: &NetworkConfig, proxy: Option<String>) {
+    pub fn configure(&self, config: &NetworkConfig, proxy: Option<String>, content: bool) {
+        self.proxy_content.store(content, Ordering::Relaxed);
         let signature = serde_json::to_string(config).unwrap_or_default();
         {
             let mut current = self.signature.lock().expect("lock");
@@ -401,34 +422,55 @@ impl Net {
         self.config.lock().expect("lock").clone()
     }
 
+    fn way(&self) -> Way {
+        if self.config().public_only() {
+            Way::Public
+        } else if !forced_public() {
+            Way::Open
+        } else if self.proxy_content.load(Ordering::Relaxed)
+            && self.proxy.lock().expect("lock").is_some()
+        {
+            Way::Checked
+        } else {
+            Way::Public
+        }
+    }
+
     pub fn begin_shutdown(&self) {
         self.shutdown.cancel();
     }
 
-    fn client(&self) -> Result<reqwest::Client, HttpError> {
-        match self.client_with(tls()) {
+    /// The client for this request, and the way it is made for.
+    fn client(&self) -> Result<(reqwest::Client, Way), HttpError> {
+        let way = self.way();
+        let client = match self.client_with(tls(), way) {
             // Not a setup this reqwest takes: its own, with fewer sessions.
             Err(HttpError::Network {
                 code: "ERR_CLIENT", ..
-            }) => self.client_with(None),
-            result => result,
-        }
+            }) => self.client_with(None, way)?,
+            result => result?,
+        };
+        Ok((client, way))
     }
 
-    fn client_with(&self, tls: Option<rustls::ClientConfig>) -> Result<reqwest::Client, HttpError> {
+    fn client_with(
+        &self,
+        tls: Option<rustls::ClientConfig>,
+        way: Way,
+    ) -> Result<reqwest::Client, HttpError> {
         let config = self.config();
-        let public = config.public_only() || forced_public();
-        let proxy = if public {
-            None
-        } else {
-            self.proxy.lock().expect("lock").clone()
+        let proxy = match way {
+            Way::Public => None,
+            Way::Open | Way::Checked => self.proxy.lock().expect("lock").clone(),
         };
-        let key = format!("{proxy:?}|{public}|{}", config.setup_timeout_ms);
-        let mut cache = if public {
-            self.public_client.lock().expect("lock")
-        } else {
-            self.client.lock().expect("lock")
-        };
+        let key = format!("{proxy:?}|{}", config.setup_timeout_ms);
+        let mut cache = match way {
+            Way::Open => &self.client,
+            Way::Public => &self.public_client,
+            Way::Checked => &self.content_client,
+        }
+        .lock()
+        .expect("lock");
         if let Some((cached, client)) = cache.as_ref()
             && *cached == key
         {
@@ -436,18 +478,18 @@ impl Net {
         }
         let mut builder = reqwest::Client::builder()
             .user_agent(UA)
-            .redirect(if public {
-                public_redirects()
-            } else {
+            .redirect(match way {
+                Way::Public => public_redirects(),
+                Way::Checked => reqwest::redirect::Policy::none(),
                 // `Policy::limited(21)`, noting each redirect.
-                reqwest::redirect::Policy::custom(|attempt| {
+                Way::Open => reqwest::redirect::Policy::custom(|attempt| {
                     note_redirect(&attempt);
                     if attempt.previous().len() > 21 {
                         attempt.error("too many redirects")
                     } else {
                         attempt.follow()
                     }
-                })
+                }),
             })
             .pool_idle_timeout(Duration::from_secs(30));
         // The silence allowed in a download (`idleTimeoutMs`) is kept in
@@ -459,7 +501,7 @@ impl Net {
         if config.setup_timeout_ms > 0 {
             builder = builder.connect_timeout(Duration::from_millis(config.setup_timeout_ms));
         }
-        if public {
+        if way == Way::Public {
             builder = builder.no_proxy().dns_resolver(Arc::new(PublicResolver));
         } else if let Some(url) = &proxy {
             let proxy = reqwest::Proxy::all(url)
@@ -663,13 +705,86 @@ impl reqwest::dns::Resolve for PublicResolver {
         Box::pin(async move {
             let addrs: Vec<SocketAddr> =
                 tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
-            if addrs.is_empty() || addrs.iter().any(|a| !is_public_ip(a.ip())) {
-                return Err("DNS resolved to an internal, mixed or non-public address".into());
+            if !all_public(&addrs) {
+                return Err(NOT_PUBLIC.into());
             }
             let iter: reqwest::dns::Addrs = Box::new(addrs.into_iter());
             Ok(iter)
         })
     }
+}
+
+const NOT_PUBLIC: &str = "DNS resolved to an internal, mixed or non-public address";
+
+fn all_public(addrs: &[SocketAddr]) -> bool {
+    !addrs.is_empty() && addrs.iter().all(|a| is_public_ip(a.ip()))
+}
+
+/// `url`, checked as [`validate_public_url`] does and by this machine's DNS.
+async fn check_public(url: &url::Url) -> Result<(), HttpError> {
+    validate_public_url(url)?;
+    let Some(url::Host::Domain(name)) = url.host() else {
+        return Ok(());
+    };
+    let port = url.port_or_known_default().unwrap_or(443);
+    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((name, port))
+        .await
+        .map_err(|e| HttpError::Network {
+            code: "ENOTFOUND",
+            message: format!("this machine's DNS does not know the name ({e})"),
+        })?
+        .collect();
+    if all_public(&addrs) {
+        Ok(())
+    } else {
+        Err(HttpError::Blocked(NOT_PUBLIC.into()))
+    }
+}
+
+/// Where a redirect answer leads.
+fn redirected(response: &reqwest::Response, from: &url::Url) -> Option<url::Url> {
+    if !matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+        return None;
+    }
+    let to = response.headers().get(reqwest::header::LOCATION)?;
+    from.join(to.to_str().ok()?).ok()
+}
+
+/// GET through the proxy for an address from feed content
+/// ([`Way::Checked`]): it and every redirect (at most 10) checked before
+/// they are asked for.
+async fn ask_checked(
+    client: &reqwest::Client,
+    url: &url::Url,
+    mut headers: HeaderMap,
+    timeout_ms: Option<u64>,
+) -> Result<reqwest::Response, HttpError> {
+    let mut url = url.clone();
+    for _ in 0..=10 {
+        check_public(&url).await?;
+        let mut request = client.get(url.clone()).headers(headers.clone());
+        if let Some(timeout) = timeout_ms {
+            request = request.timeout(Duration::from_millis(timeout));
+        }
+        let response = request.send().await.map_err(|e| classify(&e))?;
+        let Some(next) = redirected(&response, &url) else {
+            return Ok(response);
+        };
+        let _ = REDIRECTS.try_with(|chain| {
+            chain
+                .borrow_mut()
+                .push((response.status().as_u16(), next.to_string()));
+        });
+        if next.host_str() != url.host_str() {
+            headers.remove(reqwest::header::COOKIE);
+            headers.remove(reqwest::header::AUTHORIZATION);
+        }
+        url = next;
+    }
+    Err(HttpError::Network {
+        code: "ERR_NETWORK",
+        message: "too many redirects".into(),
+    })
 }
 
 // ------------------------------------------------------------- requests --
@@ -833,19 +948,26 @@ async fn once_inner(
     let config = net.config();
     let _permit = net.acquire(false, get.cancel).await?;
     let permitted = Instant::now();
-    let client = net.client()?;
-    let mut request = client.get(url.clone()).headers(header_map(&get.headers));
-    if let Some(timeout) = get.timeout_ms {
-        request = request.timeout(Duration::from_millis(timeout));
-    }
+    let (client, way) = net.client()?;
+    let headers = header_map(&get.headers);
+    let ask = async {
+        if way == Way::Checked {
+            return ask_checked(&client, url, headers, get.timeout_ms).await;
+        }
+        let mut request = client.get(url.clone()).headers(headers);
+        if let Some(timeout) = get.timeout_ms {
+            request = request.timeout(Duration::from_millis(timeout));
+        }
+        request.send().await.map_err(|e| classify(&e))
+    };
     let setup = Duration::from_millis(if config.setup_timeout_ms == 0 {
         86_400_000
     } else {
         config.setup_timeout_ms
     });
     let send = REDIRECTS.scope(std::cell::RefCell::new(Vec::new()), async {
-        let sent = match tokio::time::timeout(setup, request.send()).await {
-            Ok(result) => result.map_err(|e| classify(&e)),
+        let sent = match tokio::time::timeout(setup, ask).await {
+            Ok(result) => result,
             Err(_) => Err(HttpError::Timeout(format!(
                 "setup timeout of {}ms exceeded",
                 config.setup_timeout_ms
@@ -1252,7 +1374,7 @@ async fn post_inner(
     let config = net.config();
     let _permit = net.acquire(false, cancel).await?;
     let permitted = Instant::now();
-    let client = net.client()?;
+    let (client, _) = net.client()?;
     let body = serde_json::to_vec(payload).unwrap_or_default();
     net.record(0, body.len() as u64);
     let mut request = client
@@ -1310,7 +1432,11 @@ mod tests {
     fn reqwest_takes_our_tls_setup() {
         let tls = super::tls().expect("a TLS setup");
         assert_eq!(tls.alpn_protocols, [b"h2".to_vec(), b"http/1.1".to_vec()]);
-        assert!(super::net().client_with(Some(tls)).is_ok());
+        assert!(
+            super::net()
+                .client_with(Some(tls), super::Way::Open)
+                .is_ok()
+        );
     }
 
     /// A server that answers by the User-Agent; the requests it saw.
@@ -1364,8 +1490,9 @@ mod tests {
         http.configure(
             &NetworkConfig::default(),
             Some(proxy.trim_end_matches("/feed.xml").into()),
+            false,
         );
-        let client = http.client_with(None).unwrap();
+        let client = http.client_with(None, super::Way::Open).unwrap();
         for url in [service.clone(), service.replace("127.0.0.1", "localhost")] {
             assert_eq!(client.get(url).send().await.unwrap().status(), 200);
         }
@@ -1374,6 +1501,91 @@ mod tests {
         let answer = client.get("http://example.com/feed").send().await.unwrap();
         assert_eq!(answer.status(), 405);
         assert_eq!(through_proxy.lock().unwrap().len(), 1);
+    }
+
+    /// A proxy that answers for every server: `/a` leads to `/b`, `/in` to
+    /// this machine, `/loop` to itself; the addresses it was asked for.
+    async fn answering_proxy() -> (String, Arc<Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = vec![0u8; 8192];
+                let n = socket.read(&mut request).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&request[..n]).into_owned();
+                let asked = request.split(' ').nth(1).unwrap_or("").to_string();
+                let cookie = request.to_ascii_lowercase().contains("cookie: secret");
+                let to = match asked.rsplit('/').next().unwrap_or("") {
+                    "a" => Some("http://1.0.0.1/b"),
+                    "in" => Some("http://127.0.0.1/admin"),
+                    "loop" => Some("/loop"),
+                    _ => None,
+                };
+                log.lock()
+                    .unwrap()
+                    .push(format!("{asked}{}", if cookie { " +cookie" } else { "" }));
+                let head = to.map_or_else(
+                    || "200 OK".to_string(),
+                    |to| format!("301 Moved\r\nLocation: {to}"),
+                );
+                let reply = format!(
+                    "HTTP/1.1 {head}\r\nContent-Length: 4\r\nConnection: close\r\n\r\n<a/>"
+                );
+                let _ = socket.write_all(reply.as_bytes()).await;
+            }
+        });
+        (url, seen)
+    }
+
+    /// `Proxy.Content`: the address and each redirect are checked before the
+    /// proxy is asked for them.
+    #[tokio::test]
+    async fn content_goes_through_the_proxy_only_to_public_addresses() {
+        let (proxy, seen) = answering_proxy().await;
+        let http: &'static super::Net = Box::leak(Box::new(super::Net::new()));
+        http.configure(&NetworkConfig::default(), Some(proxy.clone()), true);
+        assert_eq!(http.way(), super::Way::Open);
+        let ask = async |address: &str| {
+            let address = url::Url::parse(address).unwrap();
+            let headers = super::header_map(&[("cookie".into(), "secret".into())]);
+            super::public(async {
+                let (client, way) = http.client().unwrap();
+                assert_eq!(way, super::Way::Checked);
+                super::ask_checked(&client, &address, headers, Some(5_000)).await
+            })
+            .await
+            .map(|response| response.status().as_u16())
+        };
+        assert_eq!(ask("http://1.1.1.1/a").await.unwrap(), 200);
+        // Cookies stay with their server.
+        assert_eq!(
+            *seen.lock().unwrap(),
+            ["http://1.1.1.1/a +cookie", "http://1.0.0.1/b"]
+        );
+        seen.lock().unwrap().clear();
+        for inside in [
+            "http://1.1.1.1/in",
+            "http://192.168.1.1/x",
+            "http://nas.local/x",
+            "http://localhost/x",
+        ] {
+            assert!(
+                matches!(ask(inside).await, Err(HttpError::Blocked(_))),
+                "{inside}"
+            );
+        }
+        assert_eq!(*seen.lock().unwrap(), ["http://1.1.1.1/in +cookie"]);
+        assert!(ask("http://1.1.1.1/loop").await.is_err());
+        // Without `Proxy.Content`: directly, as with no proxy at all.
+        http.configure(&NetworkConfig::default(), Some(proxy), false);
+        assert_eq!(
+            super::public(async { http.way() }).await,
+            super::Way::Public
+        );
     }
 
     #[tokio::test]

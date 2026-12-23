@@ -381,6 +381,11 @@ section below as its description.
   (`https://www.leagueoflegends.com/en-us/news/tags/patch-notes/`), read from the page data
   because Riot has no RSS. Cards that are YouTube videos (TFT lists them among the patch
   notes) get the category `Video`, so `Filters` can keep only the articles.
+- `Proxy.Content` (off by default): article pages (`FullText`, `OgImage`), image checks and the
+  feed that a page names go through the proxy too. They were always asked directly, although the
+  documentation spoke of all requests: a machine that hides behind a proxy showed its address to
+  every site an entry leads to, and where only the proxy gets out they did not work. Each name is
+  looked up on this machine first, redirects too, and only public addresses are asked for.
 
 ### Changed
 

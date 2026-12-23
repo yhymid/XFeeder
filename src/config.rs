@@ -686,6 +686,11 @@ impl Config {
             })
             .filter(|url| !url.is_empty())
     }
+    /// `Proxy.Content`: `true` sends requests for addresses that come from
+    /// feed content through the proxy too (`Net::content_through_proxy`).
+    pub fn proxy_content(&self) -> bool {
+        js::get(js::get(&self.root, "Proxy"), "Content") == &Value::Bool(true)
+    }
     pub fn max_concurrent_channels(&self) -> usize {
         js::get(self.settings(), "MaxConcurrentChannels")
             .as_u64()

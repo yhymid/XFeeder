@@ -1445,11 +1445,7 @@ async fn post_rerender(server: &Server, req: &Req<'_>) -> Response {
     }
     let channel = config::load(&server.paths.config).ok().and_then(|config| {
         // The proxy and the post text length are the worker's.
-        crate::http::net().configure(&config.network, config.proxy());
-        crate::deliver::set_post_text(&config.root);
-        crate::deliver::set_drop_broken(&config.root);
-        crate::http::set_own_name(&config.root);
-        crate::text::set_tidy(&config.root);
+        crate::app::apply_settings(&config);
         let mut channels = config.channels.into_iter();
         channels.find(|channel| crate::rerender::owns(channel, &post))
     });

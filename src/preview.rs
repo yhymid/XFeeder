@@ -118,10 +118,7 @@ fn profile_path(name: &str) -> PathBuf {
 fn load_config(path: Option<&Path>) -> Result<(config::Config, PathBuf), String> {
     let path = path.map_or_else(|| PathBuf::from("./config.json"), Path::to_path_buf);
     if path.exists() {
-        let config = config::load(&path)?;
-        crate::deliver::set_post_text(&config.root);
-        crate::parsers::set_html_fallback(&config.root);
-        return Ok((config, path));
+        return Ok((config::load(&path)?, path));
     }
     let empty = config::from_value(&json!({}), &config::Env::new())?;
     Ok((empty, path))
@@ -438,9 +435,7 @@ pub async fn run(args: Vec<String>) -> ExitCode {
     // Quiet first: the network setup logs the proxy, and with --json the
     // standard output must hold only the JSON.
     crate::diag::set_verbose(false);
-    crate::http::net().configure(&config.network, config.proxy());
-    crate::http::set_own_name(&config.root);
-    crate::text::set_tidy(&config.root);
+    crate::app::apply_settings(&config);
     // An empty, never-saved history: each fetch is a full first download.
     let scratch = std::env::temp_dir().join(format!("xfeeder-preview-{}", std::process::id()));
     let state = match StateStore::open(&scratch.join("cache.json"), false) {

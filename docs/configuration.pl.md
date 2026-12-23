@@ -810,11 +810,12 @@ poszedłby dwa razy.
 
 | Parametr  | Domyślnie | Co robi |
 |-----------|-----------|---------|
-| `Enabled` | `false`   | Kieruje wszystkie zapytania HTTP XFeedera przez proxy. |
+| `Enabled` | `false`   | Kieruje zapytania HTTP XFeedera przez proxy: feedy, posty na Discorda, Telegrama i webhooki. |
 | `Url`     | –         | Adres proxy HTTP: `http://host:port` albo `https://host:port`, także z `user:hasło@`. SOCKS nie jest obsługiwany. Usługi na tej samej maszynie (`localhost`, `127.0.0.0/8`, `::1`) są pytane bezpośrednio. |
+| `Content` | `false`   | Adresy z treści feedów są pytane bezpośrednio z tej maszyny: strony artykułów (`FullText`, `OgImage`), sprawdzanie obrazków i feed, który wskazuje strona. Dzięki temu pytany jest dokładnie ten adres, który sprawdzono jako publiczny. `true` wysyła przez proxy także je: dla maszyny, która nie ma pokazywać swojego adresu albo której adres strony odrzucają. Proxy samo zamienia nazwy na adresy, więc XFeeder najpierw sprawdza każdą nazwę tutaj, przekierowania też, i pyta tylko o publiczne; maszyna musi mieć działający DNS. |
 
 ```json
-"Proxy": { "Enabled": true, "Url": "http://127.0.0.1:8080" }
+"Proxy": { "Enabled": true, "Url": "http://127.0.0.1:8080", "Content": true }
 ```
 
 Przeglądarka Scraplinga ma osobne ustawienie: `proxy` w opcjach Scraplinga.
@@ -837,7 +838,7 @@ spoza zakresu to **błąd** configu, który zgłosi `--check-config`.
 | `idleTimeoutMs` | `15000` | 0–… | Ile może trwać cisza w trakcie pobierania. |
 | `requestDeadlineMs` | 120000 | 1–… | Twardy limit czasu całego zapytania, razem z ponowieniami. |
 | `shutdownGraceMs` | `5000` | 0–60000 | Ile czasu przy zamykaniu dać trwającym zadaniom. |
-| `outboundPolicy` | `unrestricted` | `unrestricted`, `public-only` | `public-only` blokuje adresy prywatne i lokalne (np. `127.0.0.1`, `192.168.…`) oraz wyłącza Scrapling; przekierowania działają tylko na adresy publiczne (najwyżej 10). Niezależnie od tego ustawienia adresy pochodzące z treści feedów (feed wskazany przez stronę, sprawdzanie obrazków) zawsze są tylko publiczne i bez przeglądarki. |
+| `outboundPolicy` | `unrestricted` | `unrestricted`, `public-only` | `public-only` blokuje adresy prywatne i lokalne (np. `127.0.0.1`, `192.168.…`) oraz wyłącza Scrapling; przekierowania działają tylko na adresy publiczne (najwyżej 10). Niezależnie od tego ustawienia adresy pochodzące z treści feedów (feed wskazany przez stronę, strony artykułów, sprawdzanie obrazków) zawsze są tylko publiczne i bez przeglądarki. |
 | `maxResponseBytes` | 16777216 (16 MiB) | 1–268435456 | Maksymalny rozmiar odpowiedzi po rozpakowaniu. |
 
 ```json

@@ -255,6 +255,18 @@ pub struct ChannelResult {
     pub next_due_ms: Option<u64>,
 }
 
+/// The settings read far from the config (requests, post texts, parsers),
+/// the same for the worker, `preview`, `rerender` and the dashboard.
+pub fn apply_settings(config: &Config) {
+    net().configure(&config.network, config.proxy(), config.proxy_content());
+    crate::http::set_own_name(&config.root);
+    crate::deliver::set_post_text(&config.root);
+    crate::deliver::set_pacing(&config.root);
+    crate::deliver::set_drop_broken(&config.root);
+    crate::text::set_tidy(&config.root);
+    crate::parsers::set_html_fallback(&config.root);
+}
+
 impl App {
     pub fn new(
         config_path: &Path,
@@ -309,15 +321,9 @@ impl App {
     }
 
     fn apply(&self, config: &Config, quiet: bool) {
-        net().configure(&config.network, config.proxy());
+        apply_settings(config);
         crate::diag::set_expert(self.debug_expert || config.debug_expert());
         crate::diag::set_verbose(config.logs() || self.debug_expert);
-        crate::deliver::set_post_text(&config.root);
-        crate::deliver::set_pacing(&config.root);
-        crate::deliver::set_drop_broken(&config.root);
-        crate::http::set_own_name(&config.root);
-        crate::text::set_tidy(&config.root);
-        crate::parsers::set_html_fallback(&config.root);
         if quiet {
             return;
         }

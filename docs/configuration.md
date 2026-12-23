@@ -809,11 +809,12 @@ channel: history is kept per feed URL, so the same commit would be posted twice.
 
 | Setting   | Default   | What it does |
 |-----------|-----------|--------------|
-| `Enabled` | `false`   | Routes all of XFeeder's HTTP requests through a proxy. |
+| `Enabled` | `false`   | Routes XFeeder's HTTP requests through a proxy: feeds, posts to Discord, Telegram and the webhooks. |
 | `Url`     | –         | HTTP proxy address: `http://host:port` or `https://host:port`, also with `user:password@`. SOCKS is not supported. Services on the same machine (`localhost`, `127.0.0.0/8`, `::1`) are asked directly. |
+| `Content` | `false`   | Addresses that come from feed content are asked directly, from this machine: article pages (`FullText`, `OgImage`), image checks and the feed that a page names. That way the address that was checked to be public is the one that gets asked. `true` sends them through the proxy too, for a machine that must not show its own address or whose address the sites refuse. The proxy looks the names up itself, so XFeeder first looks each one up here, redirects too, and asks only for public ones; the machine needs a working DNS. |
 
 ```json
-"Proxy": { "Enabled": true, "Url": "http://127.0.0.1:8080" }
+"Proxy": { "Enabled": true, "Url": "http://127.0.0.1:8080", "Content": true }
 ```
 
 The Scrapling browser has its own setting: `proxy` in the Scrapling options.
@@ -836,7 +837,7 @@ value is a config **error**, reported by `--check-config`.
 | `idleTimeoutMs` | `15000` | 0–… | How long silence may last during a download. |
 | `requestDeadlineMs` | 120000 | 1–… | A hard time limit for a whole request, retries included. |
 | `shutdownGraceMs` | `5000` | 0–60000 | How much time running tasks get when shutting down. |
-| `outboundPolicy` | `unrestricted` | `unrestricted`, `public-only` | `public-only` blocks private and local addresses (e.g. `127.0.0.1`, `192.168.…`) and disables Scrapling; redirects are followed only to public addresses (at most 10). Whatever is set here, addresses that come from feed content (a feed a page advertises, image checks) are always public-only, without the browser. |
+| `outboundPolicy` | `unrestricted` | `unrestricted`, `public-only` | `public-only` blocks private and local addresses (e.g. `127.0.0.1`, `192.168.…`) and disables Scrapling; redirects are followed only to public addresses (at most 10). Whatever is set here, addresses that come from feed content (a feed a page advertises, article pages, image checks) are always public-only, without the browser. |
 | `maxResponseBytes` | 16777216 (16 MiB) | 1–268435456 | Maximum response size after decompression. |
 
 ```json

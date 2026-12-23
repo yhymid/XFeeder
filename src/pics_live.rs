@@ -1,7 +1,6 @@
-//! Live mode for `steampics://` (`Settings.SteamPics.Live`, build feature
-//! `live-pics`).
+//! Live mode for `steampics://` (`Settings.SteamPics.Live`).
 //!
-//! An anonymous Steam connection (steam-vent) asks every ~10 s which apps
+//! An anonymous connection to Steam (`steam_net`) asks every ~10 s which apps
 //! changed since the last change number (`PICSChangesSince`). When one of
 //! the configured apps changed, it wakes the normal SteamCMD run at once
 //! instead of waiting for `MinIntervalMinutes`. Nothing else changes: the
@@ -18,44 +17,12 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use steam_vent::{Connection, ConnectionTrait, ServerList};
-use steam_vent_proto_steam::steammessages_clientserver_appinfo::{
-    CMsgClientPICSChangesSinceRequest, CMsgClientPICSChangesSinceResponse,
-};
 use tokio_util::sync::CancellationToken;
 
+use crate::steam_net::Steam;
+
 const POLL: Duration = Duration::from_secs(10);
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_BACKOFF_SECS: u64 = 60;
-
-async fn since(
-    connection: &Connection,
-    n: u32,
-) -> Result<CMsgClientPICSChangesSinceResponse, String> {
-    let job = connection.job(CMsgClientPICSChangesSinceRequest {
-        since_change_number: Some(n),
-        send_app_info_changes: Some(true),
-        send_package_info_changes: Some(false),
-        ..Default::default()
-    });
-    match tokio::time::timeout(REQUEST_TIMEOUT, job).await {
-        Ok(Ok(response)) => Ok(response),
-        Ok(Err(error)) => Err(format!("{error:?}")),
-        Err(_) => Err("no answer within 15 s".into()),
-    }
-}
-
-async fn connect() -> Result<Connection, String> {
-    let list = tokio::time::timeout(CONNECT_TIMEOUT, ServerList::discover())
-        .await
-        .map_err(|_| "server list: no answer within 30 s".to_string())?
-        .map_err(|e| format!("server list: {e:?}"))?;
-    tokio::time::timeout(CONNECT_TIMEOUT, Connection::anonymous(&list))
-        .await
-        .map_err(|_| "logon: no answer within 30 s".to_string())?
-        .map_err(|e| format!("logon: {e:?}"))
-}
 
 /// ±50 % jitter so several instances do not reconnect in step.
 fn jitter(base: Duration) -> Duration {
@@ -96,19 +63,11 @@ async fn pause(duration: Duration, stop: &CancellationToken) -> bool {
 pub async fn run(stop: CancellationToken) {
     let mut attempt: u32 = 0;
     let mut progress = Progress::default();
-    let mut warned = false;
     loop {
         if stop.is_cancelled() {
             return;
         }
         let (enabled, _) = crate::steam_pics::live_settings();
-        if crate::steam_pics::live_requested() && !enabled && !warned {
-            warned = true;
-            crate::warn!(
-                "SteamLive",
-                "Settings.SteamPics.Live is on, but this build has no live mode (build with --features live-pics)"
-            );
-        }
         if !enabled || crate::steam_pics::tracked().is_empty() {
             if !pause(POLL, &stop).await {
                 return;
@@ -116,7 +75,7 @@ pub async fn run(stop: CancellationToken) {
             continue;
         }
         let started = Instant::now();
-        match connect().await {
+        match Steam::connect(&stop).await {
             Err(error) => {
                 crate::warn!("SteamLive", "cannot connect to Steam: {error}");
                 crate::steam_pics::set_live_status(|s| {
@@ -128,7 +87,7 @@ pub async fn run(stop: CancellationToken) {
                     json!({ "error": error, "uptimeS": 0 }),
                 );
             }
-            Ok(connection) => {
+            Ok(mut steam) => {
                 crate::info!(
                     "SteamLive",
                     "connected to Steam (anonymous); asking for changes every ~10 s"
@@ -140,9 +99,12 @@ pub async fn run(stop: CancellationToken) {
                 });
                 crate::diag::expert(
                     "pics_live.connected",
-                    json!({ "cell": connection.cell_id(), "logonMs": started.elapsed().as_millis() as u64 }),
+                    json!({ "logonMs": started.elapsed().as_millis() as u64 }),
                 );
-                let end = poll(&connection, &mut progress, &stop).await;
+                let end = tokio::select! {
+                    end = poll(&mut steam, &mut progress) => end,
+                    () = stop.cancelled() => End::Stopped,
+                };
                 let uptime = started.elapsed().as_secs();
                 if uptime > 300 {
                     attempt = 0;
@@ -190,18 +152,17 @@ pub async fn run(stop: CancellationToken) {
     }
 }
 
-/// Polls one connection until it fails, live mode is turned off or `stop`.
-async fn poll(connection: &Connection, progress: &mut Progress, stop: &CancellationToken) -> End {
+/// Polls one connection until it fails or live mode is turned off.
+async fn poll(steam: &mut Steam, progress: &mut Progress) -> End {
     if progress.n == 0 {
-        progress.n = match since(connection, 0).await {
-            Ok(r) => r.current_change_number(),
+        progress.n = match steam.changes(0, false).await {
+            Ok(changes) => changes.now,
             Err(error) => return End::Lost(error),
         };
     }
-    let mut failures = 0;
     loop {
-        if !pause(poll_pause(), stop).await {
-            return End::Stopped;
+        if let Err(error) = steam.rest(poll_pause()).await {
+            return End::Lost(error);
         }
         let (enabled, min_gap) = crate::steam_pics::live_settings();
         if !enabled {
@@ -210,23 +171,13 @@ async fn poll(connection: &Connection, progress: &mut Progress, stop: &Cancellat
         }
         let n = progress.n;
         let started = Instant::now();
-        let response = match since(connection, n).await {
-            Ok(r) => {
-                failures = 0;
-                r
-            }
-            Err(error) => {
-                failures += 1;
-                // A closed connection fails at once; a lost one times out.
-                if failures >= 2 || error.contains("Closed") || error.contains("AlreadyClosed") {
-                    return End::Lost(error);
-                }
-                continue;
-            }
+        let changes = match steam.changes(n, false).await {
+            Ok(changes) => changes,
+            Err(error) => return End::Lost(error),
         };
         let tracked = crate::steam_pics::tracked();
-        let current = response.current_change_number();
-        let full = response.force_full_update() || response.force_full_app_update() || current < n;
+        let current = changes.now;
+        let full = changes.any_app || current < n;
         if full {
             crate::info!(
                 "SteamLive",
@@ -235,17 +186,12 @@ async fn poll(connection: &Connection, progress: &mut Progress, stop: &Cancellat
             crate::diag::expert("pics_live.gap", json!({ "n": n, "current": current }));
             progress.waiting.extend(tracked.iter().copied());
         } else {
-            progress.waiting.extend(
-                response
-                    .app_changes
-                    .iter()
-                    .map(|a| a.appid())
-                    .filter(|id| tracked.contains(id)),
-            );
+            let changed = changes.apps.keys().filter(|id| tracked.contains(id));
+            progress.waiting.extend(changed);
         }
         crate::diag::expert(
             "pics_live.poll",
-            json!({ "latencyMs": started.elapsed().as_millis() as u64, "appChanges": response.app_changes.len(),
+            json!({ "latencyMs": started.elapsed().as_millis() as u64, "appChanges": changes.apps.len(),
                     "waiting": progress.waiting.len(), "n": n, "current": current }),
         );
         progress.n = if full { current } else { current.max(n) };

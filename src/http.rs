@@ -501,6 +501,23 @@ impl Net {
         {
             return Ok(client.clone());
         }
+        let client = self
+            .builder(tls, way)?
+            .build()
+            .map_err(|e| HttpError::Network {
+                code: "ERR_CLIENT",
+                message: e.to_string(),
+            })?;
+        *cache = Some((key, client.clone()));
+        Ok(client)
+    }
+
+    fn builder(
+        &self,
+        tls: Option<rustls::ClientConfig>,
+        way: Way,
+    ) -> Result<reqwest::ClientBuilder, HttpError> {
+        let config = self.config();
         let mut builder = reqwest::Client::builder()
             .user_agent(UA)
             .redirect(match way {
@@ -528,7 +545,7 @@ impl Net {
         }
         if way == Way::Public {
             builder = builder.no_proxy().dns_resolver(Arc::new(PublicResolver));
-        } else if let Some(url) = &proxy {
+        } else if let Some(url) = &*self.proxy.lock().expect("lock") {
             let proxy = reqwest::Proxy::all(url)
                 .map_err(|e| HttpError::Network {
                     code: "ERR_PROXY",
@@ -541,15 +558,11 @@ impl Net {
         } else {
             builder = builder.no_proxy();
         }
-        let client = builder.build().map_err(|e| HttpError::Network {
-            code: "ERR_CLIENT",
-            message: e.to_string(),
-        })?;
-        *cache = Some((key, client.clone()));
-        Ok(client)
+        Ok(builder)
     }
 
-    fn record(&self, download: u64, upload: u64) {
+    /// Adds to the traffic the dashboard shows.
+    pub fn record(&self, download: u64, upload: u64) {
         self.downloaded.fetch_add(download, Ordering::Relaxed);
         self.uploaded.fetch_add(upload, Ordering::Relaxed);
         let second = self.started.elapsed().as_secs();
@@ -810,6 +823,75 @@ async fn ask_checked(
         code: "ERR_NETWORK",
         message: "too many redirects".into(),
     })
+}
+
+// ------------------------------------------------------------ WebSocket --
+
+/// Base64, for the handshake below.
+fn base64(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for three in bytes.chunks(3) {
+        let bits = three
+            .iter()
+            .chain(std::iter::repeat(&0))
+            .take(3)
+            .fold(0usize, |bits, byte| bits << 8 | usize::from(*byte));
+        for digit in 0..4 {
+            out.push(if digit <= three.len() {
+                char::from(DIGITS[bits >> (18 - 6 * digit) & 63])
+            } else {
+                '='
+            });
+        }
+    }
+    out
+}
+
+/// What a server answers to a WebSocket key (RFC 6455, 4.2.2).
+fn websocket_accept(key: &str) -> String {
+    use sha1::Digest;
+    base64(&sha1::Sha1::digest(format!(
+        "{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+    )))
+}
+
+/// The open connection of a WebSocket at `url` (`https://…`), after the
+/// handshake. It goes through the proxy when there is one, and says who
+/// asks.
+pub async fn websocket(url: &str) -> Result<reqwest::Upgraded, HttpError> {
+    let failed = |message: String| HttpError::Network {
+        code: "ERR_NETWORK",
+        message,
+    };
+    let url = parse_url(url)?;
+    // Not over HTTP/2, which upgrades nothing.
+    let tls = tls().map(|mut tls| {
+        tls.alpn_protocols = vec![b"http/1.1".to_vec()];
+        tls
+    });
+    let client = net()
+        .builder(tls, net().way())?
+        .http1_only()
+        .build()
+        .map_err(|e| failed(e.to_string()))?;
+    let key = base64(&rand::random::<[u8; 16]>());
+    let response = client
+        .get(url)
+        .header("user-agent", OWN_UA)
+        .header("connection", "Upgrade")
+        .header("upgrade", "websocket")
+        .header("sec-websocket-version", "13")
+        .header("sec-websocket-key", &key)
+        .send()
+        .await
+        .map_err(|e| classify(&e))?;
+    let status = response.status().as_u16();
+    let accepts = response.headers().get("sec-websocket-accept");
+    if status != 101 || accepts.is_none_or(|a| a.as_bytes() != websocket_accept(&key).as_bytes()) {
+        return Err(failed(format!("no WebSocket there (HTTP {status})")));
+    }
+    response.upgrade().await.map_err(|e| classify(&e))
 }
 
 // ------------------------------------------------------------- requests --
@@ -1572,6 +1654,48 @@ pub(crate) mod tests {
     }
 
     /// The address of a server that has nothing (404).
+    #[tokio::test]
+    async fn websocket_handshakes() {
+        // The example of RFC 6455, 1.3.
+        assert_eq!(base64(b"the sample nonce"), "dGhlIHNhbXBsZSBub25jZQ==");
+        assert_eq!(
+            websocket_accept("dGhlIHNhbXBsZSBub25jZQ=="),
+            "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+        );
+        assert_eq!(base64(b"ab"), "YWI=");
+        assert_eq!(base64(b"abc"), "YWJj");
+
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/socket/", listener.local_addr().unwrap());
+        let server = async {
+            for good in [true, false] {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut asked = Vec::new();
+                while !asked.ends_with(b"\r\n\r\n") {
+                    asked.push(stream.read_u8().await.unwrap());
+                }
+                let asked = String::from_utf8(asked).unwrap().to_ascii_lowercase();
+                assert!(asked.starts_with("get /socket/ http/1.1\r\n"), "{asked}");
+                assert!(asked.contains("\r\nupgrade: websocket\r\n"), "{asked}");
+                assert!(asked.contains("\r\nuser-agent: xfeeder/"), "{asked}");
+                let answer = if good {
+                    "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: wrong\r\n\r\n"
+                } else {
+                    "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"
+                };
+                stream.write_all(answer.as_bytes()).await.unwrap();
+            }
+        };
+        let client = async {
+            let error = websocket(&url).await.unwrap_err().to_string();
+            assert!(error.contains("no WebSocket there (HTTP 101)"), "{error}");
+            let error = websocket(&url).await.unwrap_err().to_string();
+            assert!(error.contains("no WebSocket there (HTTP 403)"), "{error}");
+        };
+        tokio::join!(server, client);
+    }
+
     pub(crate) async fn answers_not_found() -> String {
         asks_the_name(|_| 404).await.0
     }

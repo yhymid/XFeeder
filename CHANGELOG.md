@@ -7,6 +7,14 @@ section below as its description.
 
 ### Added
 
+- **Steam's live mode is in every build** (`Settings.SteamPics.Live`, still off by default). It asks
+  Steam every ~10 s which games changed and needed a build of its own, with a library for all of
+  Steam's network. XFeeder now has a connection of its own to Steam (`src/steam_net.rs`: a WebSocket
+  through the usual HTTP client, so also through the `Proxy`, and the four of Steam's messages that
+  it takes), made after SteamKit, which SteamDB uses. 95 of the 337 packages in `Cargo.lock` are
+  gone with the library, among them the two with known defects, and no new one came. Tried on Steam:
+  signed in after 0.7-1.1 s, each question answered after 0.2 s. `--features live-pics` still builds
+  and changes nothing.
 - **Videos play in the post** (`Settings.PostVideos`, on by default; `false` = the still, as before).
   Discord's gallery takes a video by its address, so an entry whose main thing is one has it where
   its still was: videos of Bluesky and Mastodon, a `<video>` in an entry without a picture of its
@@ -299,10 +307,8 @@ section below as its description.
   async, delivery, running as a service, HTTP and TLS, dates, the text of an article, hostile
   input, dependencies, testing, new Rust versions and what feeds do in 2026.
 - CI checks the dependencies for known vulnerabilities and yanked versions (cargo-deny, RustSec
-  database; `deny.toml`) when they change and every Monday. The standard build passes. The
-  optional `live-pics` build does not and is left out: its steam-vent 0.5 needs protobuf 3.5.1
-  (RUSTSEC-2024-0437, a crafted message can crash the program) and rsa (RUSTSEC-2023-0071).
-  `cargo update` leaves out versions younger than a week (`.cargo/config.toml`, Cargo 1.100).
+  database; `deny.toml`) when they change and every Monday. `cargo update` leaves out versions
+  younger than a week (`.cargo/config.toml`, Cargo 1.100).
 - More ways to write a date are read (`src/dates.rs`), in feeds, JSON and `Settings.HtmlLists`: a
   one-digit hour (`6 Dec 2026 9:05:00 GMT`), no zone, `2:30 pm`, `Sept`, the year last
   (`Wed Dec 16 14:30:00 +0000 2026`), `GMT+1` and 20 more zone names, `16.12.2026 14:30`,

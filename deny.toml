@@ -1,10 +1,5 @@
 # What `cargo deny check advisories sources` looks at
-# (.github/workflows/advisories.yml): the dependencies of the standard build.
-#
-# Not the optional `live-pics` feature: its steam-vent 0.5 needs rsa (timing
-# of private keys, RUSTSEC-2023-0071; only public ones are used here) and
-# protobuf 3.5.1 (a crafted message can crash the program,
-# RUSTSEC-2024-0437), and no later 0.5 release changes that.
+# (.github/workflows/advisories.yml): every dependency of the program.
 
 [advisories]
 yanked = "deny"

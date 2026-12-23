@@ -56,7 +56,6 @@ mod osu;
 mod overwatch;
 mod pages;
 mod parsers;
-#[cfg(feature = "live-pics")]
 mod pics_live;
 mod ping;
 mod plaync;
@@ -80,6 +79,7 @@ mod solver;
 mod state;
 mod steam_events;
 mod steam_merge;
+mod steam_net;
 mod steam_pics;
 mod stopper;
 mod subject;
@@ -542,7 +542,6 @@ async fn run_worker(options: Options) -> ExitCode {
         })
     };
 
-    #[cfg(feature = "live-pics")]
     if queue {
         tokio::spawn(pics_live::run(app.stop.clone()));
     }

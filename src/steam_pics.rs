@@ -201,7 +201,7 @@ fn login_password(value: Option<&Value>) -> Option<String> {
 
 // ---------------------------------------------------------------- live mode
 
-/// What live mode (`pics_live`, feature `live-pics`) needs from the config,
+/// What live mode (`pics_live`) needs from the config,
 /// refreshed on every `steampics://` check.
 static LIVE: LazyLock<std::sync::Mutex<(bool, Duration, BTreeSet<u32>)>> =
     LazyLock::new(|| std::sync::Mutex::new((false, Duration::from_secs(60), BTreeSet::new())));
@@ -210,28 +210,19 @@ static WOKEN: LazyLock<std::sync::Mutex<BTreeSet<u32>>> = LazyLock::new(Default:
 static FORCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static WAKE: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
-/// `Live` (on only in builds with the `live-pics` feature) and `LiveMinSeconds`.
-#[cfg_attr(not(feature = "live-pics"), allow(dead_code))]
+/// `Live` and `LiveMinSeconds`.
 pub fn live_settings() -> (bool, Duration) {
     let live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
-    (live.0 && cfg!(feature = "live-pics"), live.1)
-}
-
-/// `Live` is on in the config, whatever this build supports.
-#[cfg_attr(not(feature = "live-pics"), allow(dead_code))]
-pub fn live_requested() -> bool {
-    LIVE.lock().unwrap_or_else(|e| e.into_inner()).0
+    (live.0, live.1)
 }
 
 /// The configured `steampics://` apps.
-#[cfg_attr(not(feature = "live-pics"), allow(dead_code))]
 pub fn tracked() -> BTreeSet<u32> {
     LIVE.lock().unwrap_or_else(|e| e.into_inner()).2.clone()
 }
 
 /// Live mode saw these apps change: run SteamCMD at the next check and let the
 /// scheduler check their channels now.
-#[cfg_attr(not(feature = "live-pics"), allow(dead_code))]
 pub fn wake(apps: &[u32]) {
     WOKEN
         .lock()
@@ -250,7 +241,6 @@ pub fn take_woken() -> BTreeSet<u32> {
 static LIVE_STATUS: LazyLock<std::sync::Mutex<Value>> =
     LazyLock::new(|| std::sync::Mutex::new(Value::Null));
 
-#[cfg_attr(not(feature = "live-pics"), allow(dead_code))]
 pub fn set_live_status(update: impl FnOnce(&mut Map<String, Value>)) {
     let mut status = LIVE_STATUS.lock().unwrap_or_else(|e| e.into_inner());
     if !status.is_object() {

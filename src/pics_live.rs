@@ -190,6 +190,10 @@ async fn look<S: Stream>(
     progress: &mut Progress,
     watch: &Watch,
 ) -> Result<(), String> {
+    steam_pics::look_for_offers(steam, watch).await?;
+    if watch.apps.is_empty() {
+        return Ok(());
+    }
     let n = progress.n;
     let started = Instant::now();
     let changes = steam.changes(n, false).await?;
@@ -347,6 +351,51 @@ mod tests {
         steam_pics::flush().await;
         assert_eq!(saved()["apps"]["730"]["flat"][build], "3");
         assert_eq!(saved()["apps"]["570"]["flat"][build], "2");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_giveaway_wakes_its_channel() {
+        let _alone = ONE_AT_A_TIME.lock().await;
+        let world = Arc::new(Mutex::new(World::default()));
+        world.lock().unwrap().now = 50_000;
+        crate::steam_net::tests::listen(&world).await;
+        let store = crate::http::tests::answers(crate::steam_free::tests::store()).await;
+        *crate::steam_free::tests::STORE.lock().unwrap() = Some(store);
+        let dir = std::env::temp_dir().join(format!("xf-live-free-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = json!({
+            "Settings": { "SteamPics": { "Direct": true, "Live": true } },
+            "channels12": [{ "RSS": ["steampics://free"] }],
+        });
+        let cancel = CancellationToken::new();
+        let check = || steam_pics::fetch(&root, &dir, "steampics://free", true, &cancel);
+        assert!(check().await.items.is_empty());
+        let watch = watched().expect("live without any app");
+
+        let mut steam = steam_of(&world).await;
+        let mut progress = Progress::default();
+        look(&mut steam, &mut progress, &watch).await.unwrap();
+        assert!(steam_pics::take_woken().is_empty());
+        let package = steam_pics::tests::giveaway(844_890);
+        {
+            let mut world = world.lock().unwrap();
+            world.now += 1;
+            let number = world.now;
+            world.packages.insert(1_919_031, (number, package));
+        }
+        look(&mut steam, &mut progress, &watch).await.unwrap();
+        let free = steam_pics::number("steampics://free").unwrap();
+        assert_eq!(steam_pics::take_woken(), [free].into());
+        let asked = std::mem::take(&mut world.lock().unwrap().asked);
+        assert_eq!(check().await.items.len(), 1);
+        assert!(world.lock().unwrap().asked.is_empty(), "not asked again");
+        assert!(
+            asked.iter().all(|question| !question.starts_with("info")
+                && (question.contains("package") || question == "changes since 0")),
+            "no app is asked about: {asked:?}"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 }

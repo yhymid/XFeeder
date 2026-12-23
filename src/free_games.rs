@@ -627,13 +627,6 @@ fn steam(json: &Value, now: i64, least: Option<i64>) -> Vec<Value> {
             {
                 return None;
             }
-            let appid = get(item, "appid")
-                .as_i64()
-                .or_else(|| get(item, "id").as_i64())?;
-            let name = text(get(item, "name"));
-            if name.is_empty() {
-                return None;
-            }
             // Free-to-keep promotions carry their end in `free_to_keep_ends`
             // (checked 2026-12-16; `active_discounts` was absent); an older
             // answer had it only in `active_discounts`.
@@ -648,28 +641,62 @@ fn steam(json: &Value, now: i64, least: Option<i64>) -> Vec<Value> {
                         .filter_map(|d| get(d, "discount_end_date").as_i64())
                         .max()
                 });
-            let link = steam_link(item, appid);
-            let image = steam_image(item);
-            let normal = text(get(option, "formatted_original_price"));
-            Some(entry(
-                format!("steam:{appid}:{}", until.unwrap_or(0)),
-                name,
-                link,
-                &text(path(item, &["basic_info", "short_description"])),
-                image,
-                Value::Null,
-                json!({ "status": "Free now", "starts": Value::Null,
-                        "until": until.map_or(Value::Null, iso),
-                        "price": (!normal.is_empty()).then_some(normal) }),
-                // Steam's app type 4 is DLC (the two free items on
-                // 2026-12-16 were both DLC).
-                with_dlc(
-                    vec!["Free now".into(), "Steam".into()],
-                    get(item, "type").as_i64() == Some(4),
-                ),
-            ))
+            steam_giveaway(item, None, until)
         })
         .collect()
+}
+
+/// A game to keep for nothing, from `starts` (`None` = already) to `until`.
+fn steam_giveaway(item: &Value, starts: Option<i64>, until: Option<i64>) -> Option<Value> {
+    let appid = get(item, "appid")
+        .as_i64()
+        .or_else(|| get(item, "id").as_i64())?;
+    let name = text(get(item, "name"));
+    if name.is_empty() {
+        return None;
+    }
+    let status = if starts.is_some() {
+        "Upcoming"
+    } else {
+        "Free now"
+    };
+    let option = get(item, "best_purchase_option");
+    // Where the store does not show the offer yet, the game has only a price.
+    let paid = |name| cents(get(option, name)).is_some_and(|price| price > 0);
+    let normal = text(match () {
+        () if paid("original_price_in_cents") => get(option, "formatted_original_price"),
+        () if paid("final_price_in_cents") => get(option, "formatted_final_price"),
+        () => &Value::Null,
+    });
+    Some(entry(
+        format!("steam:{appid}:{}", until.unwrap_or(0)),
+        name,
+        steam_link(item, appid),
+        &text(path(item, &["basic_info", "short_description"])),
+        steam_image(item),
+        Value::Null,
+        json!({ "status": status, "starts": starts.map_or(Value::Null, iso),
+                "until": until.map_or(Value::Null, iso),
+                "price": (!normal.is_empty()).then_some(normal) }),
+        // Steam's app type 4 is DLC (the two free items on
+        // 2026-12-16 were both DLC).
+        with_dlc(
+            vec![status.into(), "Steam".into()],
+            get(item, "type").as_i64() == Some(4),
+        ),
+    ))
+}
+
+/// An offer known from Steam's packages (`steam_free`) as the entry the
+/// store's own answer makes. The store may not show it yet.
+pub fn offered(item: &Value, keep: bool, starts: i64, ends: i64, now: i64) -> Option<Value> {
+    if keep {
+        return steam_giveaway(item, (starts > now).then_some(starts), Some(ends));
+    }
+    let mut item = item.clone();
+    let words = get(get(&item, "free_weekend"), "text").clone();
+    item["free_weekend"] = json!({ "start_time": starts, "end_time": ends, "text": words });
+    steam_free_weekend(&item, now)
 }
 
 // --- GOG ------------------------------------------------------------------

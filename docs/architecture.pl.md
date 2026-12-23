@@ -62,6 +62,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `steam_merge.rs` | Jeden post na aktualizację gry: ogłoszenie Steam i build SteamDB edytują wspólny post (`Settings.SteamMerge`). |
 | `mojang.rs` | Notki o zmianach Minecraft Java i Bedrock z plików JSON launchera; każdy wpis ma własny identyfikator. |
 | `steam_events.rs` | JSON wydarzeń sklepu Steam jako feed; łatki odróżnione od newsów po typie wydarzenia. |
+| `steam_free.rs` | `steampics://free`: rozdawnictwa i darmowe weekendy wszystkich gier, z pakietów Steama. |
 | `steam_net.rs` | Połączenie z samym Steamem (WebSocket, anonimowe): co się zmieniło od danego numeru zmiany, informacje o grach i pakietach. |
 | `steam_pics.rs` | `steampics://APPID`: buildy, gałęzie i numery zmian od samego Steama albo ze SteamCMD (`Settings.SteamPics`). |
 | `preview.rs`, `rerender.rs` | `xfeeder preview` (co daje feed, czasy, benchmarki) i `xfeeder rerender` (przebudowa wysłanych postów). |

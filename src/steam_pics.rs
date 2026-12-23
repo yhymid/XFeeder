@@ -70,6 +70,7 @@ use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
 use crate::js;
+use crate::steam_free::{self, Offer};
 use crate::steam_net::{Steam, Stream};
 
 pub const SCHEME: &str = "steampics://";
@@ -96,8 +97,16 @@ pub fn appid(url: &str) -> Option<u32> {
 }
 
 pub fn is_url(url: &str) -> bool {
-    appid(url).is_some()
+    number(url).is_some()
 }
+
+/// What live mode calls this source: its app, or [`FREE`].
+pub fn number(url: &str) -> Option<u32> {
+    appid(url).or_else(|| steam_free::country(url).map(|_| FREE))
+}
+
+/// `steampics://free`.
+const FREE: u32 = 0;
 
 // ---------------------------------------------------------------- settings
 
@@ -240,6 +249,8 @@ pub struct Watch {
     base: PathBuf,
     persist: bool,
     pub apps: BTreeSet<u32>,
+    /// The countries of the `steampics://free` sources.
+    free: BTreeSet<String>,
 }
 
 static WATCH: LazyLock<std::sync::Mutex<Option<Arc<Watch>>>> = LazyLock::new(Default::default);
@@ -250,18 +261,35 @@ static WAKE: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
 impl Watch {
     fn new(root: &Value, base: &Path, persist: bool) -> Self {
-        let mut apps = BTreeSet::new();
-        configured(root, &mut apps);
-        Self {
+        let mut watch = Self {
             cfg: settings(root),
             base: base.to_path_buf(),
             persist,
-            apps,
+            apps: BTreeSet::new(),
+            free: BTreeSet::new(),
+        };
+        watch.collect(root);
+        watch
+    }
+
+    /// Every `steampics://` source in the config.
+    fn collect(&mut self, root: &Value) {
+        match root {
+            Value::String(text) => {
+                if let Some(id) = appid(text.trim()) {
+                    self.apps.insert(id);
+                } else if let Some(country) = steam_free::country(text) {
+                    self.free.insert(country);
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|v| self.collect(v)),
+            Value::Object(map) => map.values().for_each(|v| self.collect(v)),
+            _ => {}
         }
     }
 
     pub fn live(&self) -> bool {
-        self.cfg.live && !self.apps.is_empty()
+        self.cfg.live && !(self.apps.is_empty() && self.free.is_empty())
     }
 
     /// `LiveMinSeconds`.
@@ -323,20 +351,6 @@ fn live_status() -> Value {
 /// Resolves when live mode wakes something.
 pub async fn woken() {
     WAKE.notified().await;
-}
-
-/// Every `steampics://` AppID in the config, in order of first appearance.
-fn configured(root: &Value, out: &mut BTreeSet<u32>) {
-    match root {
-        Value::String(text) => {
-            if let Some(id) = appid(text.trim()) {
-                out.insert(id);
-            }
-        }
-        Value::Array(items) => items.iter().for_each(|v| configured(v, out)),
-        Value::Object(map) => map.values().for_each(|v| configured(v, out)),
-        _ => {}
-    }
 }
 
 // ------------------------------------------------------------------ parser
@@ -949,6 +963,11 @@ struct Runner {
     /// `login` (the last two SteamCMD's).
     mode: String,
     login_blocked_until: Option<Instant>,
+    /// `steampics://free`: the change number up to which the packages were
+    /// looked through, the entries for each country, and when that was.
+    free_since: u32,
+    free: Map<String, Value>,
+    free_checked: Option<Instant>,
 }
 
 static RUNNER: LazyLock<Mutex<Runner>> = LazyLock::new(|| Mutex::new(Runner::default()));
@@ -974,6 +993,12 @@ impl Runner {
             Some(Value::Object(map)) => map.clone(),
             _ => Map::new(),
         };
+        self.free = match data.get("free") {
+            Some(Value::Object(map)) => map.clone(),
+            _ => Map::new(),
+        };
+        self.free_since = data["freeSince"].as_u64().unwrap_or(0) as u32;
+        self.free_checked = None;
         self.path = Some(path.to_path_buf());
         self.last_run = None;
         self.covered.clear();
@@ -1007,9 +1032,12 @@ impl Runner {
                 .filter(|s| *s > 0),
             "live": live_status(),
         });
-        let body =
-            serde_json::to_vec(&json!({ "version": 1, "status": status, "apps": self.apps }))
-                .map_err(std::io::Error::other)?;
+        let mut state = json!({ "version": 1, "status": status, "apps": self.apps });
+        if self.free_since > 0 {
+            state["freeSince"] = json!(self.free_since);
+            state["free"] = json!(self.free);
+        }
+        let body = serde_json::to_vec(&state).map_err(std::io::Error::other)?;
         crate::state::write_atomic(path, &body, 0o600)
     }
 
@@ -1542,7 +1570,7 @@ pub async fn read_live<S: Stream>(
 ) -> Result<(), String> {
     let started = Instant::now();
     let answer = ask(steam, apps).await?;
-    let mut runner = runner_beside(steam).await?;
+    let mut runner = steam.beside(RUNNER.lock()).await?;
     runner.load(&state_path(&watch.base));
     runner.mode = "steam".into();
     let changed = runner.take(answer, watch, started);
@@ -1586,28 +1614,152 @@ pub async fn flush() {
 /// Live mode knows that nothing changed: the last answer is as good as a new
 /// one, so none is asked for.
 pub async fn still_current<S: Stream>(steam: &mut Steam<S>, watch: &Watch) -> Result<(), String> {
-    let mut runner = runner_beside(steam).await?;
+    let mut runner = steam.beside(RUNNER.lock()).await?;
     runner.last_run = Some(Instant::now());
     save_sometimes(&mut runner, watch);
     Ok(())
 }
 
-/// [`RUNNER`], keeping the connection while somebody else has it.
-async fn runner_beside<S: Stream>(
+// ----------------------------------------------------- giveaways, weekends
+
+/// How far back the first question goes: about ten hours. Steam remembers
+/// what changed in 25,000 to 30,000 changes.
+const LOOK_BACK: u32 = 20_000;
+
+/// Looks through the packages that changed since the last time: the entries
+/// for each country, and the change number now.
+async fn offers<S: Stream>(
     steam: &mut Steam<S>,
-) -> Result<tokio::sync::MutexGuard<'static, Runner>, String> {
-    let lock = RUNNER.lock();
-    tokio::pin!(lock);
-    loop {
-        tokio::select! {
-            runner = &mut lock => return Ok(runner),
-            rest = steam.rest(Duration::from_secs(60)) => rest?,
+    since: u32,
+    countries: &BTreeSet<String>,
+    cancel: &CancellationToken,
+) -> Result<(u32, Vec<(String, Vec<Value>)>), String> {
+    let since = if since == 0 {
+        let now = steam.changes(0, true).await?.now;
+        now.saturating_sub(LOOK_BACK)
+    } else {
+        since
+    };
+    let changes = steam.changes(since, true).await?;
+    if changes.any_package {
+        crate::warn!(
+            "SteamPics",
+            "Steam does not know any more which packages changed since {since} (now {}): giveaways and free weekends that began meanwhile are not found",
+            changes.now
+        );
+    }
+    let packages: Vec<_> = changes.packages.keys().map(|id| (*id, 0)).collect();
+    let info = steam.info(&[], &packages).await?;
+    let now = chrono::Utc::now().timestamp();
+    let found: Vec<Offer> = info
+        .packages
+        .iter()
+        .filter_map(|package| Offer::read(&package.content, now))
+        .collect();
+    let mut out = Vec::new();
+    for country in countries.iter().filter(|_| !found.is_empty()) {
+        let entries = steam_free::entries(&found, country, now, cancel);
+        out.push((country.clone(), steam.beside(entries).await??));
+    }
+    Ok((changes.now, out))
+}
+
+impl Runner {
+    /// Whether something is new.
+    fn take_offers(&mut self, now: u32, found: Vec<(String, Vec<Value>)>) -> bool {
+        self.free_since = now;
+        self.free_checked = Some(Instant::now());
+        let mut new = false;
+        for (country, entries) in found {
+            let slot = self.free.entry(country).or_insert_with(|| json!([]));
+            let Some(known) = slot.as_array_mut() else {
+                continue;
+            };
+            for entry in entries {
+                // Its text or price may have changed.
+                if let Some(same) = known.iter_mut().find(|e| e["guid"] == entry["guid"]) {
+                    *same = entry;
+                } else {
+                    known.push(entry);
+                    new = true;
+                }
+            }
+            if known.len() > EVENTS_KEPT {
+                known.drain(..known.len() - EVENTS_KEPT);
+            }
         }
+        self.unsaved |= new;
+        new
     }
 }
 
-/// Entries of one `steampics://APPID` URL. Asks about every configured AppID
-/// when the last answer is older than `MinIntervalMinutes`.
+/// Live mode's connection looks for giveaways and free weekends.
+pub async fn look_for_offers<S: Stream>(steam: &mut Steam<S>, watch: &Watch) -> Result<(), String> {
+    if watch.free.is_empty() {
+        return Ok(());
+    }
+    let mut runner = steam.beside(RUNNER.lock()).await?;
+    runner.load(&state_path(&watch.base));
+    let since = runner.free_since;
+    drop(runner);
+    let (now, found) = offers(steam, since, &watch.free, &CancellationToken::new()).await?;
+    let mut runner = steam.beside(RUNNER.lock()).await?;
+    let new = runner.take_offers(now, found);
+    save_sometimes(&mut runner, watch);
+    drop(runner);
+    if new {
+        check_now(&[FREE].into());
+    }
+    Ok(())
+}
+
+/// The entries of `steampics://free`. Asks Steam when nobody did for
+/// `MinIntervalMinutes`.
+async fn fetch_offers(watch: &Watch, country: &str, cancel: &CancellationToken) -> Fetched {
+    let mut runner = RUNNER.lock().await;
+    runner.load(&state_path(&watch.base));
+    let mut failure = None;
+    if runner
+        .free_checked
+        .is_none_or(|at| at.elapsed() >= watch.cfg.min_interval)
+    {
+        let answer = async {
+            let mut steam = Steam::connect(cancel).await?;
+            offers(&mut steam, runner.free_since, &watch.free, cancel).await
+        };
+        let answer = tokio::select! {
+            answer = answer => answer,
+            () = cancel.cancelled() => {
+                return Fetched { items: Vec::new(), failure: None, cancelled: true };
+            }
+        };
+        match answer {
+            Ok((now, found)) => {
+                runner.take_offers(now, found);
+                if watch.persist {
+                    runner.save_or_warn();
+                }
+            }
+            Err(error) => {
+                let error = format!("cannot ask Steam: {error}");
+                crate::warn!("SteamPics", "{error}");
+                failure = Some(error);
+            }
+        }
+    }
+    let items = match runner.free.get(country) {
+        Some(Value::Array(entries)) => entries.iter().rev().cloned().collect(),
+        _ => Vec::new(),
+    };
+    Fetched {
+        items,
+        failure,
+        cancelled: false,
+    }
+}
+
+/// Entries of one `steampics://` URL. For an app every configured one is
+/// asked about when the last answer is older than `MinIntervalMinutes`.
 pub async fn fetch(
     root: &Value,
     base: &Path,
@@ -1615,6 +1767,11 @@ pub async fn fetch(
     persist: bool,
     cancel: &CancellationToken,
 ) -> Fetched {
+    let watch = Arc::new(Watch::new(root, base, persist));
+    *WATCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(watch.clone());
+    if let Some(country) = steam_free::country(url) {
+        return fetch_offers(&watch, &country, cancel).await;
+    }
     let Some(id) = appid(url) else {
         return Fetched {
             items: Vec::new(),
@@ -1622,8 +1779,6 @@ pub async fn fetch(
             cancelled: false,
         };
     };
-    let watch = Arc::new(Watch::new(root, base, persist));
-    *WATCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(watch.clone());
     let cfg = &watch.cfg;
     let mut runner = RUNNER.lock().await;
     runner.load(&state_path(base));
@@ -2062,6 +2217,90 @@ pub(crate) mod tests {
         assert_eq!(second.items.len(), 2);
         assert_eq!(second.items[0]["steamPics"]["buildid"], "6");
         assert_eq!(second.items[0]["steamPics"]["previous"], "5");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A package that is free to keep from now on for a day.
+    pub(crate) fn giveaway(app: u32) -> Vec<u8> {
+        let now = chrono::Utc::now().timestamp() as i32;
+        let mut out = b"\x01\0\0\0\x00\x31\0\x00extended\0\x02freepromotion\0\x01\0\0\0".to_vec();
+        for (name, value) in [("starttime", now - 60), ("expirytime", now + 86_400)] {
+            out.push(2);
+            out.extend_from_slice(name.as_bytes());
+            out.push(0);
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out.extend_from_slice(b"\x08\x00appids\0\x020\0");
+        out.extend_from_slice(&app.to_le_bytes());
+        out.extend_from_slice(b"\x08\x08\x08");
+        out
+    }
+
+    #[tokio::test]
+    async fn giveaways_come_from_the_packages() {
+        let _alone = ONE_AT_A_TIME.lock().await;
+        let (world, dir) = steam("free").await;
+        let store = crate::http::tests::answers(crate::steam_free::tests::store()).await;
+        *crate::steam_free::tests::STORE.lock().unwrap() = Some(store);
+        world.lock().unwrap().now = 50_000;
+        let package = |id: u32, content: Vec<u8>| {
+            let mut world = world.lock().unwrap();
+            world.now += 1;
+            let now = world.now;
+            world.packages.insert(id, (now, content));
+        };
+        package(12, b"\x01\0\0\0".to_vec());
+        let root = json!({
+            "Settings": { "SteamPics": { "Direct": true } },
+            "channels12": [{ "RSS": ["steampics://free?cc=pl"] }],
+        });
+        let cancel = CancellationToken::new();
+        let asked = || std::mem::take(&mut world.lock().unwrap().asked);
+        let url = "steampics://free?cc=pl";
+        let none = fetch(&root, &dir, url, true, &cancel).await;
+        assert!(none.items.is_empty() && none.failure.is_none());
+        assert_eq!(
+            asked(),
+            [
+                "changes since 0 (packages)",
+                "changes since 30001 (packages)",
+                "package 12"
+            ],
+            "the last hours"
+        );
+        package(1_919_031, giveaway(844_890));
+        fetch(&root, &dir, url, true, &cancel).await;
+        assert!(asked().is_empty(), "not again before MinIntervalMinutes");
+        RUNNER.lock().await.free_checked = None;
+        let one = fetch(&root, &dir, url, true, &cancel).await;
+        assert_eq!(one.items.len(), 1);
+        assert_eq!(one.items[0]["offer"]["status"], "Free now");
+        assert_eq!(
+            asked(),
+            ["changes since 50001 (packages)", "package 1919031"]
+        );
+
+        // After a restart it goes on where it was.
+        let elsewhere = std::env::temp_dir();
+        RUNNER.lock().await.load(&elsewhere.join("nothing.json"));
+        package(1_919_031, giveaway(844_890));
+        let again = fetch(&root, &dir, url, true, &cancel).await;
+        assert_eq!(
+            asked(),
+            ["changes since 50002 (packages)", "package 1919031"]
+        );
+        assert_eq!(again.items.len(), 1, "still the same offer");
+
+        // The store does not answer: the packages are looked at again.
+        *crate::steam_free::tests::STORE.lock().unwrap() = Some("http://127.0.0.1:1/".into());
+        package(1_919_032, giveaway(1_938_090));
+        RUNNER.lock().await.free_checked = None;
+        let failed = fetch(&root, &dir, url, true, &cancel).await;
+        assert!(failed.failure.unwrap().contains("Steam's store"));
+        assert_eq!(failed.items.len(), 1);
+        asked();
+        fetch(&root, &dir, url, true, &cancel).await;
+        assert_eq!(asked()[0], "changes since 50003 (packages)");
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -2506,12 +2745,18 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn collects_configured_appids() {
-        let mut out = BTreeSet::new();
-        configured(
-            &json!({ "channels12": [{ "RSS": ["steampics://730", "https://x/", " steampics://550 "] }] }),
-            &mut out,
+    fn collects_the_configured_sources() {
+        let watch = Watch::new(
+            &json!({ "channels12": [{ "RSS": ["steampics://730", "https://x/", " steampics://550 ",
+                "steampics://free?cc=pl", "steampics://FREE", "steampics://none"] }] }),
+            Path::new("."),
+            false,
         );
-        assert_eq!(out.into_iter().collect::<Vec<_>>(), [550, 730]);
+        assert_eq!(watch.apps, [550, 730].into());
+        assert_eq!(watch.free, ["".into(), "PL".into()].into());
+        assert!(!watch.live(), "off by default");
+        assert_eq!(number("steampics://free?cc=pl"), Some(FREE));
+        assert_eq!(number("steampics://730"), Some(730));
+        assert!(!is_url("steampics://none"));
     }
 }

@@ -7,6 +7,14 @@ section below as its description.
 
 ### Added
 
+- **Every free weekend and giveaway on Steam** (`steampics://free`, `src/steam_free.rs`). A free
+  weekend was found only for games in a list (`IStoreBrowseService`), giveaways by the store's list.
+  To Steam both are packages with a start and an end, which SteamDB reads, too, and which change
+  when their time comes. XFeeder now asks Steam which packages changed and gets the game's name,
+  picture and usual price from the store. The entries are those of the store's own lists, so a
+  channel with both posts an offer once; `?cc=pl` leaves out what that country does not get. In the
+  packages of September to December 2026 there were about 25 giveaways and 35 free weekends. Tried
+  on Steam with the four giveaways of 23.12.2026: same games, ends and prices as in the store.
 - **Steam builds without SteamCMD** (`Settings.SteamPics.Direct`). `steampics://` sources needed
   SteamCMD, a 300 MB program of which one run for ten games takes about 9 s, and in Docker the
   `full` image. Now XFeeder asks Steam itself, over the connection live mode has, as SteamDB
@@ -20,7 +28,7 @@ section below as its description.
 - **Steam's live mode is in every build** (`Settings.SteamPics.Live`, still off by default). It asks
   Steam every ~10 s which games changed and needed a build of its own, with a library for all of
   Steam's network. XFeeder now has a connection of its own to Steam (`src/steam_net.rs`: a WebSocket
-  through the usual HTTP client, so also through the `Proxy`, and the four of Steam's messages that
+  through the usual HTTP client, so also through the `Proxy`, and the few of Steam's messages that
   it takes), made after SteamKit, which SteamDB uses. 95 of the 337 packages in `Cargo.lock` are
   gone with the library, among them the two with known defects, and no new one came. Tried on Steam:
   signed in after 0.7-1.1 s, each question answered after 0.2 s. `--features live-pics` still builds

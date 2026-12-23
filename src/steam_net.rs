@@ -592,16 +592,20 @@ impl<S: Stream> Steam<S> {
         }
     }
 
+    /// Waits for something else and keeps the connection meanwhile.
+    pub async fn beside<T>(&mut self, other: impl Future<Output = T>) -> Result<T, String> {
+        tokio::pin!(other);
+        loop {
+            tokio::select! {
+                done = &mut other => return Ok(done),
+                packet = self.next() => packet?,
+            };
+        }
+    }
+
     /// Keeps the connection for this long.
     pub async fn rest(&mut self, time: Duration) -> Result<(), String> {
-        let until = Instant::now() + time;
-        loop {
-            match tokio::time::timeout_at(until, self.next()).await {
-                Ok(Ok(_)) => {}
-                Ok(Err(error)) => return Err(error),
-                Err(_) => return Ok(()),
-            }
-        }
+        self.beside(tokio::time::sleep(time)).await
     }
 
     /// The answer to a question, in as many parts as Steam sends it.
@@ -635,12 +639,12 @@ impl<S: Stream> Steam<S> {
             .unwrap_or_else(|_| Err("Steam did not answer within 30 s".into()))
     }
 
-    /// What changed since change number `since`; since 0: nothing but the
-    /// newest number.
+    /// Which apps, or packages, changed since change number `since`; since 0:
+    /// nothing but the newest number.
     pub async fn changes(&mut self, since: u32, packages: bool) -> Result<Changes, String> {
         let question = Message::default()
             .number(1, since.into())
-            .number(2, 1)
+            .number(2, (!packages).into())
             .number(3, packages.into());
         let mut out = Changes::default();
         for part in self.ask(kind::CHANGES, &question).await? {
@@ -877,6 +881,7 @@ pub(crate) mod tests {
         pub remembers: u32,
         /// Each app's change number and info.
         pub apps: BTreeMap<u32, (u32, String)>,
+        pub packages: BTreeMap<u32, (u32, Vec<u8>)>,
         /// The questions that came: what changed since, info of.
         pub asked: Vec<String>,
     }
@@ -897,14 +902,23 @@ pub(crate) mod tests {
                     let since = body.id(1);
                     self.asked.push(format!("changes since {since}"));
                     out = out.number(1, self.now.into()).number(2, since.into());
-                    if since < self.remembers {
-                        return Some(out.number(6, 1));
+                    let packages = body.number(3) == Some(1);
+                    if packages {
+                        self.asked.last_mut().unwrap().push_str(" (packages)");
                     }
-                    for (id, (change, _)) in self.apps.iter().filter(|(_, a)| a.0 > since) {
+                    if since < self.remembers {
+                        return Some(out.number(if packages { 7 } else { 6 }, 1));
+                    }
+                    let changed: Vec<(u32, u32)> = if packages {
+                        self.packages.iter().map(|(id, (n, _))| (*id, *n)).collect()
+                    } else {
+                        self.apps.iter().map(|(id, (n, _))| (*id, *n)).collect()
+                    };
+                    for (id, change) in changed.into_iter().filter(|(_, n)| *n > since) {
                         let one = Message::default()
-                            .number(1, (*id).into())
-                            .number(2, (*change).into());
-                        out = out.bytes(5, &one.0);
+                            .number(1, id.into())
+                            .number(2, change.into());
+                        out = out.bytes(if packages { 4 } else { 5 }, &one.0);
                     }
                 }
                 kind::INFO => {
@@ -912,7 +926,18 @@ pub(crate) mod tests {
                         .parts(2)
                         .map(|app| Fields::read(app).unwrap().id(1))
                         .collect();
-                    self.asked.push(format!("info of {ids:?}"));
+                    for id in body.parts(1).map(|p| Fields::read(p).unwrap().id(1)) {
+                        self.asked.push(format!("package {id}"));
+                        let (change, content) = &self.packages[&id];
+                        let one = Message::default()
+                            .number(1, id.into())
+                            .number(2, (*change).into())
+                            .bytes(5, content);
+                        out = out.bytes(3, &one.0);
+                    }
+                    if !ids.is_empty() {
+                        self.asked.push(format!("info of {ids:?}"));
+                    }
                     for id in ids {
                         out = match self.apps.get(&id) {
                             None => out.number(2, id.into()),
@@ -1088,7 +1113,7 @@ pub(crate) mod tests {
             assert_eq!(head.number(2), Some(77));
             let body = Fields::read(&asked.body).unwrap();
             assert_eq!(body.number(1), Some(42));
-            assert_eq!((body.number(2), body.number(3)), (Some(1), Some(1)));
+            assert_eq!((body.number(2), body.number(3)), (Some(0), Some(1)));
             let change = |id, number| Message::default().number(1, id).number(2, number).0;
             let changes = Message::default()
                 .number(1, 50)

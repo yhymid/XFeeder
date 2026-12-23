@@ -2962,7 +2962,7 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
                 let hit = channel
                     .feeds
                     .iter()
-                    .filter_map(|f| crate::steam_pics::appid(f))
+                    .filter_map(|f| crate::steam_pics::number(f))
                     .any(|id| woken.contains(&id));
                 if hit && channel.enabled {
                     rewake.insert(channel.cache_key.clone());

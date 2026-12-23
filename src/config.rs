@@ -1229,7 +1229,25 @@ pub fn validate_channels(channels: &[Channel]) -> Vec<String> {
     let mut seen: HashMap<&str, String> = HashMap::new();
     for channel in channels {
         let label = channel.label();
-        if !channel.has_webhook() && !channel.has_telegram() && !channel.has_hooks() {
+        let no_target = !channel.has_webhook() && !channel.has_telegram() && !channel.has_hooks();
+        // `"news": { "RSS": […], "Webhook": "…" }` next to the groups, or a
+        // group written as one channel: its keys were read as channels.
+        if no_target
+            && channel
+                .name
+                .as_deref()
+                .is_some_and(|name| name == "Webhook" || FEED_FIELDS.contains(&name))
+        {
+            let text = format!(
+                "[Config] \"{}\" is one channel, not a group of channels, and sends nothing: put it into a group, \"channels\": {{ \"news\": {{ … }} }}.",
+                channel.source_key
+            );
+            if !warnings.contains(&text) {
+                warnings.push(text);
+            }
+            continue;
+        }
+        if no_target {
             warnings.push(format!(
                 "[Config] {label}: missing delivery target (Webhook, Slack, Mattermost, JsonWebhook or complete Telegram config)."
             ));
@@ -1286,24 +1304,35 @@ pub fn validate_channels(channels: &[Channel]) -> Vec<String> {
     warnings
 }
 
+fn unsupported(label: &str) -> String {
+    format!(
+        "Unsupported configuration section \"{label}\" is not executed. Supported delivery destinations: Discord, Telegram, Slack, Mattermost, JsonWebhook."
+    )
+}
+
 pub fn unsupported_sections(root: &Value, channels: &[Channel]) -> Vec<String> {
     let mut warnings: Vec<String> = Vec::new();
-    let mut report = |label: String| {
-        let text = format!(
-            "Unsupported configuration section \"{label}\" is not executed. Supported delivery destinations: Discord, Telegram, Slack, Mattermost, JsonWebhook."
-        );
-        if !warnings.contains(&text) {
-            warnings.push(text);
-        }
-    };
     for (key, value) in root.as_object().into_iter().flatten() {
         if !RESERVED_ROOT.contains(&key.as_str())
             && !is_channel_group(key, value)
             && value.is_object()
         {
-            report(key.clone());
+            // A channel next to the groups instead of in one.
+            warnings.push(if looks_like_channel(value) {
+                format!(
+                    "Unsupported configuration section \"{key}\" is not executed: a channel belongs in a channel group, \"channels\": {{ \"{key}\": {{ … }} }}."
+                )
+            } else {
+                unsupported(key)
+            });
         }
     }
+    let mut report = |label: String| {
+        let text = unsupported(&label);
+        if !warnings.contains(&text) {
+            warnings.push(text);
+        }
+    };
     let mut inspect = |raw: &Value, label: &str| {
         for (key, value) in raw.as_object().into_iter().flatten() {
             if !SUPPORTED_KEYS.contains(&key.as_str())
@@ -1320,6 +1349,22 @@ pub fn unsupported_sections(root: &Value, channels: &[Channel]) -> Vec<String> {
         inspect(&channel.raw, &channel.label());
     }
     warnings
+}
+
+/// What `--check-config` says about a config that loads.
+pub fn check(path: &Path, config: &Config) -> Vec<String> {
+    let raw = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or(Value::Null);
+    let (mut problems, warnings, _) = validate(&raw, &env_for(path));
+    problems.extend(warnings);
+    if config.channels.is_empty() {
+        problems.push(
+            "There is no channel: the worker has nothing to check. A channel stands in a group whose name starts with \"channels\".".into(),
+        );
+    }
+    problems
 }
 
 /// Full validation for `--check-config` and the dashboard (errors, warnings).
@@ -1474,6 +1519,44 @@ mod tests {
             unsupported_sections(&root, &channels),
             vec!["Unsupported configuration section \"Games.Matrix\" is not executed. Supported delivery destinations: Discord, Telegram, Slack, Mattermost, JsonWebhook.".to_string()]
         );
+    }
+
+    /// `--check-config` said "0 channels, no warnings" about these.
+    #[test]
+    fn check_config_names_what_is_not_executed() {
+        let dir = std::env::temp_dir().join(format!("xfeeder-check-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        let check_text = |text: &Value| {
+            std::fs::write(&path, text.to_string()).unwrap();
+            check(&path, &load(&path).unwrap())
+        };
+        let channel = json!({ "RSS": ["https://a.example/feed"], "Webhook": "https://discord.com/api/webhooks/1/x" });
+        for group in ["news", "channels"] {
+            let problems = check_text(&json!({ group: channel }));
+            assert_eq!(problems.len(), 1, "{problems:?}");
+            assert!(problems[0].contains("one channel, not a group"));
+        }
+        let mut wide = channel.clone();
+        wide["FullText"] = json!(true);
+        let problems = check_text(&json!({ "news": wide }));
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(
+            problems[0].contains("\"channels\": { \"news\": { … } }"),
+            "{problems:?}"
+        );
+        assert!(problems[1].starts_with("There is no channel"));
+        let problems = check_text(
+            &json!({ "channels": { "news": channel }, "Webhooks": { "a": {} },
+            "Settings": { "FirstRunSend": 1.5 } }),
+        );
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(
+            problems[0].contains("FirstRunSend") && problems[1].contains("\"Webhooks\""),
+            "{problems:?}"
+        );
+        assert!(check_text(&json!({ "channels": { "news": channel } })).is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

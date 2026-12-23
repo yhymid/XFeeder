@@ -782,6 +782,12 @@ section below as its description.
 
 ### Fixed
 
+- **`--check-config` says what the worker will not execute.** It answered `"channels": 0,
+  "warnings": []` to a config whose channel stands next to the groups instead of in one; the
+  worker itself and the dashboard did warn. It now lists the same problems as the dashboard, and
+  says that there is no channel. A channel written where a group belongs
+  (`"news": { "RSS": […], "Webhook": "…" }`) is named as that, instead of "RSS: missing delivery
+  target" and "Webhook: missing delivery target".
 - **With `Proxy` on, services on this machine were asked through the proxy** and could not be
   reached: a `JsonWebhook` to n8n or Home Assistant, a Mattermost or an RSSHub next to the worker.
   `localhost`, `127.0.0.0/8` and `::1` are now asked directly.

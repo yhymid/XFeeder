@@ -1000,7 +1000,7 @@ xfeeder --version | --help
 
 | Option | What it does |
 |--------|--------------|
-| `--check-config` | Loads and checks the config, prints the number of channels and the warnings, exits. |
+| `--check-config` | Loads and checks the config, prints the number of channels and every problem the dashboard would show (sections that are not executed, settings that do nothing), exits. |
 | `--dry-run` | Fetches everything and shows what it would send; sends and saves nothing. |
 | `--once` | One round of all channels, then exit. **Really sends**, unless combined with `--dry-run`. |
 | `--debug-expert` | Detailed technical events in the log (secrets hidden). |

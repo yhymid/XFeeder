@@ -1000,7 +1000,7 @@ xfeeder --version | --help
 
 | Opcja | Co robi |
 |-------|---------|
-| `--check-config` | Wczytuje i sprawdza config, wypisuje liczbę kanałów i ostrzeżenia, kończy. |
+| `--check-config` | Wczytuje i sprawdza config, wypisuje liczbę kanałów i wszystkie problemy, które pokazałby panel (sekcje, które się nie wykonają, ustawienia, które nic nie robią), kończy. |
 | `--dry-run` | Pobiera wszystko i pokazuje, co by wysłał; nic nie wysyła i nie zapisuje. |
 | `--once` | Jeden obieg wszystkich kanałów i koniec. **Wysyła naprawdę**, chyba że razem z `--dry-run`. |
 | `--debug-expert` | Szczegółowe zdarzenia techniczne w logu (sekrety są ukryte). |

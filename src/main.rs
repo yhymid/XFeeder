@@ -301,13 +301,17 @@ async fn run_worker(options: Options) -> ExitCode {
     if options.check {
         return match config::load(&options.config) {
             Ok(config) => {
-                println!("{}", serde_json::to_string_pretty(&json!({
-                    "channels": config.channels.len(),
-                    "warnings": config::validate_channels(&config.channels).iter().map(|w| diag::sanitize_text(w)).collect::<Vec<_>>(),
-                    "dryRun": options.dry_run,
-                    "configPath": options.config,
-                    "cachePath": options.cache,
-                })).unwrap_or_default());
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "channels": config.channels.len(),
+                        "warnings": config::check(&options.config, &config),
+                        "dryRun": options.dry_run,
+                        "configPath": options.config,
+                        "cachePath": options.cache,
+                    }))
+                    .unwrap_or_default()
+                );
                 ExitCode::SUCCESS
             }
             Err(error) => {

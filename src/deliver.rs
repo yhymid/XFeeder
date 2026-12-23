@@ -643,7 +643,7 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
     let link_text = link.as_str().unwrap_or("");
     #[allow(clippy::needless_late_init)]
     let label;
-    if truthy(link) && (link_text.contains("youtube.com") || link_text.contains("youtu.be")) {
+    if link_text.contains("youtu") && crate::parsers::on_youtube(link_text) {
         c.text(format!(
             "📺 {}",
             js::to_string(js::or(&[title, &json!("New video")]))
@@ -657,10 +657,7 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
         c.media(vec![(thumb, js::or(&[title, &json!("Thumbnail")]).clone())]);
         c.button("Open on YouTube", link);
         label = format!("YouTube: {}", js::to_string(title));
-    } else if get(entry, "categories")
-        .as_array()
-        .is_some_and(|c| c.contains(&json!("discord")))
-    {
+    } else if truthy(get(entry, "discordData")) {
         let username = js::or(&[get(entry, "author"), &json!("User")]).clone();
         let timestamp = if truthy(get(entry, "isoDate")) {
             discord_time(&js::to_string(get(entry, "isoDate")))
@@ -3092,6 +3089,38 @@ mod tests {
         assert_eq!(label, "Minecraft 26.4 Pre-Release 1");
         assert!(!text.contains("\"style\":5"), "no link button: {text}");
         assert!(text.contains("launchercontent.mojang.com/v2/images/a.jpg"));
+    }
+
+    /// A layout goes by where an entry comes from, not by a word in it.
+    #[test]
+    fn an_article_about_discord_or_youtube_is_an_article() {
+        // hacks.mozilla.org, 23.12.2026: `discord` is one of its categories.
+        let article = json!({ "title": "Llamafile’s progress", "link": "https://hacks.mozilla.org/2024/04/llamafiles-progress/",
+            "author": "Stephen Hood", "categories": ["Firefox", "discord"], "contentSnippet": "It has been a while.",
+            "isoDate": "2024-04-25T15:34:47.000Z" });
+        let shown = webhook_payload(&article).0.to_string();
+        assert!(shown.contains("📰 **Llamafile’s progress**"), "{shown}");
+        assert!(!shown.contains("New message"), "{shown}");
+
+        let message = discord_entry(
+            &json!({ "id": "3", "channel_id": "2", "content": "Hello", "author": { "username": "ann" }, "timestamp": "2026-12-23T10:00:00+00:00" }),
+            &json!({ "GuildID": "1" }),
+        );
+        let shown = webhook_payload(&message).0.to_string();
+        assert!(shown.contains("💬 New message from **ann**"), "{shown}");
+
+        let about = json!({ "title": "What happened to youtube.com", "link": "https://a.example/youtube.com-was-down", "contentSnippet": "It was down." });
+        let shown = webhook_payload(&about).0.to_string();
+        assert!(shown.contains("It was down."), "{shown}");
+        for link in [
+            "https://youtu.be/abcdefghijk",
+            "https://m.youtube.com/watch?v=abcdefghijk",
+        ] {
+            let shown = webhook_payload(&json!({ "title": "V", "link": link }))
+                .0
+                .to_string();
+            assert!(shown.contains("📺 V"), "{shown}");
+        }
     }
 
     #[test]

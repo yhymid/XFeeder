@@ -1087,6 +1087,9 @@ section below as its description.
 - Every post of Slashdot had Twitter's icon as its picture: the first one in the text belongs to a
   share button. Pictures in a link to a share button, "Get it on Flathub" and the like, a site's
   favicon and avatars are not taken from a text any more.
+- An article with the category `discord` (Mozilla Hacks has them) was posted as "New message from
+  **Ann**", without its title. Only messages of a Discord source are posted so now. Neither does
+  "youtube.com" somewhere in an article's address make it a video any more.
 - An Atom feed with "youtu" anywhere in its address (The Verge's `/rss/youtube/index.xml`, a blog's
   `/tag/youtube/feed/atom/`, `r/youtube`) was read as one of YouTube's: its entries had no text, no
   picture and no categories, and where an entry has several links, the address of the feed for a

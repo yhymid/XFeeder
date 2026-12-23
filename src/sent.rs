@@ -306,6 +306,7 @@ pub(crate) mod tests {
         let discord = [
             "attachments",
             "content",
+            "discordData",
             "embedThumbnail",
             "referenced",
             "timestamp",

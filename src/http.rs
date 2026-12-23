@@ -843,17 +843,21 @@ fn header_map(headers: &[(String, String)]) -> HeaderMap {
 }
 
 fn classify(error: &reqwest::Error) -> HttpError {
-    let message = sanitize_text(&error.to_string());
-    let chain = {
-        let mut text = String::new();
-        let mut source: Option<&dyn std::error::Error> = Some(error);
-        while let Some(e) = source {
-            text.push_str(&e.to_string().to_ascii_lowercase());
-            text.push(' ');
-            source = e.source();
-        }
-        text
-    };
+    let mut message = error.to_string();
+    let mut chain = message.to_ascii_lowercase();
+    let mut cause = String::new();
+    let mut source = std::error::Error::source(error);
+    while let Some(e) = source {
+        cause = e.to_string();
+        chain.push(' ');
+        chain.push_str(&cause.to_ascii_lowercase());
+        source = e.source();
+    }
+    // reqwest says what it was doing, the last cause what went wrong.
+    if !message.contains(&cause) {
+        message = format!("{message}: {cause}");
+    }
+    let message = sanitize_text(&message);
     if error.is_timeout() || chain.contains("timed out") {
         HttpError::Timeout(format!("timeout exceeded: {message}"))
     } else if chain.contains("non-public") {

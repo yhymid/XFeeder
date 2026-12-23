@@ -1017,6 +1017,8 @@ section below as its description.
   `[expand type=details]`) and now and then a whole post, and turns the address inside of a `[url=…]`
   into a link of its own. 77 of 2,035 posts of 205 games. A backslash, which Steam writes twice, is
   one again, in the events JSON too: `C:\Program Files (x86)\Steam`.
+- A request that failed says why: "error following redirect for url (…): too many redirects", "error
+  sending request for url (…): connection closed before message completed". The cause was left out.
 - Small things in post texts: a table's own colons ("**Version:**: 7.4", kernel.org), HTML in an
   author's name ("Adam Harvey &#38; Walter Pearce"), and two headings with nothing under them
   before the "…" of a cut text.

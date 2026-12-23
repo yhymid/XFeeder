@@ -1168,7 +1168,23 @@ section below as its description.
     Komputer Świat had none. Not where the page says that the article is paid;
   - a picture's `<noscript>` copy stood in the post as raw `<img …>`.
 
-  A page takes 3.1 ms of CPU instead of 2.7.
+  A page takes 3.1 ms of CPU instead of 2.7. And on 236 pages of as many other sites, where 58
+  texts of both sets changed:
+  - what stands around the title is left out: labels above it ("Hardware", "New"), the date, the
+    author and the reading time under it ("Published on 2026-12-21, 5320 words, 20 minutes to
+    read"), also as a list or a heading. The dates of several versions in one article stay;
+  - what a site says in all its articles ("If you enjoyed this article, check out …"), from the
+    second one that is read on: the paragraphs of its last two pages are remembered as hashes;
+  - lists under "Related stories", "Czytaj także" and the like, requests to follow the site on
+    social networks or in Google News, and what stands in the place of an article for subscribers;
+  - section headings that are `<h1>` were missing;
+  - an article without paragraphs is read all the same (FINAL FANTASY XIV's Lodestone gave the
+    trademarks at the page's foot instead, DistroWatch nothing), and so is a question on Hacker
+    News; comments are never taken for the article (kottke.org), nor is a footer with a script in
+    it (rustfoundation.org had no text);
+  - a page longer than the 1 MB that is read ended within a word (PC Gamer's "Steam a").
+
+  0.3 ms more per page.
 - A line that is only bold is a heading in the post also when something else formats it:
   `<strong><span>…</span></strong>`, `<b><u>…</u></b>`, `<strong class="x">`, a break or an invisible
   character at its end (discord.com's blog, Import AI, MIT's Download, The Funcom sale notes).

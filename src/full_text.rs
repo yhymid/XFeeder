@@ -12,6 +12,7 @@
 //! Answers are remembered for an hour (at most 300 pages), so a retry or a
 //! second channel does not fetch the page again.
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -44,10 +45,33 @@ const CONTAINERS: [&str; 8] = [
 ];
 /// The kept parts of an article. Lists are kept whole: the post text reads
 /// their numbers and nesting (`text::html_to_rich`).
-const PARTS: &str = "h2, h3, h4, p, ul, ol, blockquote, pre";
+const PARTS: &str = "h1, h2, h3, h4, p, ul, ol, blockquote, pre";
 
 type Remembered = (Option<(String, String)>, Instant);
 static PAGES: LazyLock<Mutex<HashMap<String, Remembered>>> = LazyLock::new(Default::default);
+
+/// The last pages of a site and what their paragraphs say, all as hashes.
+type Others = Vec<(u64, Vec<u64>)>;
+/// By site, while the worker runs.
+static SITES: LazyLock<Mutex<HashMap<String, Others>>> = LazyLock::new(Default::default);
+const MAX_SITES: usize = 300;
+
+/// The article of a page of the feed, without what the site's others say.
+fn read(html: &str, address: &str) -> Option<String> {
+    let site = url::Url::parse(address).ok()?.host_str()?.to_string();
+    let known = |sites: &mut HashMap<String, Others>| {
+        if sites.len() >= MAX_SITES && !sites.contains_key(&site) {
+            sites.clear();
+        }
+        std::mem::take(sites.entry(site.clone()).or_default())
+    };
+    // Taken out while the page is read, which may take a while.
+    let mut others = known(&mut SITES.lock().unwrap_or_else(|e| e.into_inner()));
+    let found = article(html, address, &mut others);
+    let mut sites = SITES.lock().unwrap_or_else(|e| e.into_inner());
+    sites.insert(site, others);
+    found
+}
 
 /// Whether the channel asks for it (`FullText: true`, also from
 /// `ChannelDefaults`).
@@ -106,6 +130,25 @@ fn is_part(tag: &str) -> bool {
     matches!(tag, "p" | "li" | "blockquote" | "pre")
 }
 
+/// Names of the place for comments.
+const COMMENTS: [&str; 9] = [
+    "comments",
+    "comments-area",
+    "comments-section",
+    "comment-section",
+    "comment-list",
+    "commentlist",
+    "comment-respond",
+    "respond",
+    "disqus_thread",
+];
+
+fn holds_comments(block: ElementRef) -> bool {
+    let names = [block.value().attr("class"), block.value().attr("id")];
+    let mut names = names.into_iter().flatten().flat_map(str::split_whitespace);
+    names.any(|name| COMMENTS.iter().any(|c| c.eq_ignore_ascii_case(name)))
+}
+
 /// The element that holds the article.
 fn container<'a>(page: &'a Html, url: &Place) -> Option<ElementRef<'a>> {
     // A forum topic is its first post, not the longest answer.
@@ -125,10 +168,16 @@ fn container<'a>(page: &'a Html, url: &Place) -> Option<ElementRef<'a>> {
             .filter_map(ElementRef::wrap)
             .find(|a| !matches!(a.value().name(), "blockquote" | "li" | "ul" | "ol"));
         if let Some(block) = block {
-            *scores.entry(block.id()).or_insert(0usize) += chars(&paragraph);
+            *scores.entry(block.id()).or_insert(0usize) += prose(paragraph);
         }
     }
-    let block = scores.into_iter().max_by_key(|(_, score)| *score);
+    let mut scores: Vec<_> = scores.into_iter().collect();
+    scores.sort_by_key(|(_, score)| std::cmp::Reverse(*score));
+    let block = scores.into_iter().find(|(id, _)| {
+        let block = page.tree.get(*id).into_iter();
+        let around = block.flat_map(|b| std::iter::once(b).chain(b.ancestors()));
+        !around.filter_map(ElementRef::wrap).any(holds_comments)
+    });
     // Next to it an `<article>` with little text is a teaser of another one.
     let enough = MIN_TEXT.max(block.map_or(0, |(_, score)| score / 2));
     for css in CONTAINERS {
@@ -154,6 +203,59 @@ fn container<'a>(page: &'a Html, url: &Place) -> Option<ElementRef<'a>> {
         .and_then(|(id, _)| page.tree.get(id).and_then(ElementRef::wrap))
         .map(|block| whole(block, url))
         .filter(|block| prose(*block) >= MIN_TEXT)
+}
+
+/// The text of an article without paragraphs: lines in a block, parted by
+/// `<br>` (FINAL FANTASY XIV's Lodestone, DistroWatch). In the page's only
+/// `<article>`, or else a long one outside of menus and forms; a question on
+/// Hacker News.
+fn lines_in_a_block(page: &Html, found: bool) -> Option<ElementRef<'_>> {
+    const INLINE: [&str; 17] = [
+        "a", "abbr", "b", "br", "code", "em", "font", "i", "mark", "s", "small", "span", "strong",
+        "sub", "sup", "time", "u",
+    ];
+    let question = page.select(&selector("table.fatitem .toptext")).next();
+    if question.is_some() {
+        return question;
+    }
+    let tag = selector("article");
+    let mut articles = page.select(&tag);
+    let article = articles.next().filter(|_| articles.next().is_none());
+    let (root, least) = match article.filter(|article| prose(*article) < MIN_TEXT) {
+        // What was found stands elsewhere: the page's foot.
+        Some(article) => (*article, MIN_TEXT),
+        None if found => return None,
+        None => (page.tree.root(), MIN_TEXT * 2),
+    };
+    let mut lengths = HashMap::new();
+    for node in root.descendants() {
+        let Node::Text(text) = node.value() else {
+            continue;
+        };
+        let length = text.trim().chars().count();
+        let mut around = node.ancestors().filter_map(ElementRef::wrap);
+        let mut linked = false;
+        let block = around.find(|e| {
+            linked |= e.value().name() == "a";
+            !INLINE.contains(&e.value().name())
+        });
+        if let Some(block) = block.filter(|_| length > 0 && !linked)
+            && matches!(
+                block.value().name(),
+                "div" | "td" | "section" | "article" | "main" | "center"
+            )
+        {
+            *lengths.entry(block.id()).or_insert(0usize) += length;
+        }
+    }
+    let (id, _) = lengths
+        .into_iter()
+        .filter(|(_, length)| *length >= least)
+        .max_by_key(|(_, length)| *length)?;
+    let block = page.tree.get(id).and_then(ElementRef::wrap)?;
+    let chrome = |e: ElementRef| CHROME.split(',').any(|tag| tag.trim() == e.value().name());
+    let mut around = block.ancestors().filter_map(ElementRef::wrap);
+    (!around.any(chrome)).then_some(block)
 }
 
 /// Whether a block presents another article: it has a heading that links to
@@ -298,7 +400,7 @@ fn links(element: ElementRef, page: &Place) -> (usize, Vec<Leads>) {
 }
 
 /// Whose picture stands above the article.
-const CREDITS: [&str; 12] = [
+const CREDITS: [&str; 13] = [
     "lead image:",
     "featured image:",
     "header image:",
@@ -309,22 +411,102 @@ const CREDITS: [&str; 12] = [
     "fot. ",
     "fot.:",
     "zdjęcie główne:",
+    "obrazek wyróżniający:",
     "zdjęcie otwierające:",
     "bildquelle:",
 ];
 
+/// A paragraph that is only this: a label of an advertisement or a button.
+const LABELS: [&str; 14] = [
+    "reklama",
+    "advertisement",
+    "anzeige",
+    "publicité",
+    "publicidad",
+    "share",
+    "share this",
+    "share this article",
+    "udostępnij",
+    "podziel się",
+    "follow us",
+    "obserwuj nas",
+    "stay up to date",
+    "bądź na bieżąco",
+];
+
+/// What a page says instead of an article that it does not show.
+const WALL: [&str; 16] = [
+    "log in with the form",
+    "log in to read",
+    "log in to continue",
+    "sign in to read",
+    "sign in to continue",
+    "access to restricted content",
+    "subscribe to read",
+    "subscribe to continue",
+    "subscribe to keep reading",
+    "this post is for paid subscribers",
+    "this content is for subscribers",
+    "zaloguj się, aby",
+    "zaloguj się aby",
+    "wykup dostęp",
+    "kup dostęp",
+    "masz już subskrypcję",
+];
+
+/// Whether every link of `part` leads to an account on a social network or
+/// to the site's place in Google News.
+fn only_accounts(part: ElementRef) -> bool {
+    const NETWORKS: [&str; 17] = [
+        "facebook.com",
+        "twitter.com",
+        "x.com",
+        "instagram.com",
+        "threads.net",
+        "threads.com",
+        "bsky.app",
+        "linkedin.com",
+        "youtube.com",
+        "tiktok.com",
+        "reddit.com",
+        "discord.gg",
+        "discord.com",
+        "t.me",
+        "whatsapp.com",
+        "news.google.com",
+        "google.com",
+    ];
+    let anchors = selector("a[href]");
+    let mut links = part.select(&anchors).take(30).peekable();
+    links.peek().is_some()
+        && links.all(|link| {
+            let Ok(url) = url::Url::parse(link.value().attr("href").unwrap_or("").trim()) else {
+                return false;
+            };
+            let host = url.host_str().unwrap_or("");
+            let host = host.strip_prefix("www.").unwrap_or(host);
+            match host {
+                "youtube.com" => !url.path().starts_with("/watch"),
+                "google.com" => url.path().starts_with("/preferences"),
+                // Mastodon servers have any name.
+                _ => NETWORKS.contains(&host) || url.path().starts_with("/@"),
+            }
+        })
+}
+
 /// Whether a part belongs to the page, not to the article: a list of links
 /// around the site (a menu, tags, "read also"), into the page itself (a table
 /// of contents) or of share buttons; a paragraph of such links; the title as
-/// a link to this page; a label of an advertisement; a request to subscribe;
-/// the credits of a picture.
+/// a link to this page; a label of an advertisement; a request to subscribe
+/// or to follow; the credits of a picture; what stands in the place of an
+/// article for subscribers.
 fn is_chrome(part: ElementRef, page: &Place) -> bool {
     /// What a list item or a "Read also:" may say besides its link.
     const LABEL: usize = 25;
     let around = |targets: &[Leads]| !targets.is_empty() && !targets.contains(&Leads::Out);
     match part.value().name() {
         // The title of this article (`deliver` shows it).
-        "h2" | "h3" | "h4" => {
+        "h1" | "h2" | "h3" | "h4" => {
             let (rest, targets) = links(part, page);
             rest == 0 && !targets.is_empty() && targets.iter().all(|t| *t == Leads::Here)
         }
@@ -344,20 +526,28 @@ fn is_chrome(part: ElementRef, page: &Place) -> bool {
             let (rest, targets) = links(part, page);
             let text: String = part.text().collect();
             let text = text.trim().to_lowercase();
-            let short = text.chars().count() <= 160;
-            if short && CREDITS.iter().any(|label| text.starts_with(label)) {
+            let length = text.chars().count();
+            let short = length <= 160;
+            if short && CREDITS.iter().any(|label| text.starts_with(label))
+                || length <= 320 && WALL.iter().any(|said| text.contains(said))
+            {
                 return true;
             }
             if targets.is_empty() {
-                let label = text.trim_matches([':', '.', '-', '–', '—', ' ']);
-                return [
-                    "reklama",
-                    "advertisement",
-                    "anzeige",
-                    "publicité",
-                    "publicidad",
-                ]
-                .contains(&label);
+                let label = text.trim_matches([':', '.', '-', '–', '—', '!', ' ']);
+                return LABELS.contains(&label);
+            }
+            const FOLLOW: [&str; 7] = [
+                "follow",
+                "join our",
+                "join us",
+                "obserwuj",
+                "polub",
+                "dołącz do",
+                "google news",
+            ];
+            if length <= 320 && FOLLOW.iter().any(|ask| text.contains(ask)) && only_accounts(part) {
+                return true;
             }
             let asks = [
                 "subscribe",
@@ -411,13 +601,6 @@ fn named_chrome<'a>(root: ElementRef<'a>) -> Vec<ElementRef<'a>> {
     });
     const HIDDEN: &str = "[hidden], [aria-hidden=\"true\"], [role=\"tooltip\"], [role=\"dialog\"], \
                           [role=\"navigation\"], [role=\"complementary\"]";
-    const COMMENTS: [&str; 5] = [
-        "comments",
-        "comments-area",
-        "comment-list",
-        "commentlist",
-        "disqus_thread",
-    ];
     let length = prose(root);
     let mut seen = HashSet::new();
     let (mut found, mut total) = (Vec::new(), 0);
@@ -544,7 +727,15 @@ fn article_body(page: &Html) -> Option<String> {
 
 /// The article of a page as simple HTML (headings, paragraphs, lists,
 /// quotes, code with their links), or `None` when there is none.
+#[cfg(test)]
 pub fn extract(html: &str, page_url: &str) -> Option<String> {
+    article(html, page_url, &mut Vec::new())
+}
+
+/// `extract`, without the paragraphs that another article of the site has,
+/// too ("If you enjoyed this article, check out …"). This page's own are
+/// added to those.
+pub fn article(html: &str, page_url: &str, others: &mut Others) -> Option<String> {
     let mut end = html.len().min(MAX_PAGE);
     while !html.is_char_boundary(end) {
         end -= 1;
@@ -560,12 +751,20 @@ pub fn extract(html: &str, page_url: &str) -> Option<String> {
         base: crate::find_feed::base_of(page_url, html)?,
     };
     let page = Html::parse_document(html);
-    let Some(root) = container(&page, &place) else {
+    let tidy = crate::text::tidy();
+    let root = container(&page, &place);
+    if tidy && let Some(block) = lines_in_a_block(&page, root.is_some()) {
+        let html = format!("<p>{}</p>", inner_html(block));
+        return Some(crate::text::absolute_hrefs(&html, &place.base).into_owned());
+    }
+    let Some(root) = root else {
         return article_body(&page);
     };
     let parts = selector(PARTS);
     let mut skipped: HashSet<_> = root.select(&selector(CHROME)).map(|e| e.id()).collect();
-    let tidy = crate::text::tidy();
+    let title = page_title(&page);
+    // How many pieces stand above the title, and the part that came last.
+    let (mut above, mut last) = (0, None);
     if tidy {
         skipped.extend(named_chrome(root).iter().map(|block| block.id()));
     }
@@ -579,9 +778,20 @@ pub fn extract(html: &str, page_url: &str) -> Option<String> {
         if part.ancestors().any(|a| kept.contains(&a.id())) || chars(&part) == 0 {
             continue;
         }
-        kept.insert(part.id());
         let tag = part.value().name();
         let heading = tag.starts_with('h');
+        // The title, which the post has already. Another `<h1>` is a heading
+        // of the text, when there is text before it.
+        if tag == "h1" {
+            let is_title = says_title(part, &title);
+            if is_title && above == 0 {
+                above = pieces.len();
+            }
+            if !tidy || is_title || pieces.iter().all(|piece| piece.kind == Kind::Heading) {
+                continue;
+            }
+        }
+        kept.insert(part.id());
         // Looking at links costs a walk; no article has this many parts.
         looked_at += 1;
         let look = tidy && looked_at <= 2_000;
@@ -614,11 +824,33 @@ pub fn extract(html: &str, page_url: &str) -> Option<String> {
             .filter(|s| tag == "ol" && s.trim().parse::<u32>().is_ok())
             .map(|s| format!(" start=\"{}\"", s.trim()))
             .unwrap_or_default();
+        let tag = if tag == "h1" { "h2" } else { tag };
         let html = format!("<{tag}{start}>{}</{tag}>", inner_html(part));
+        // The same once more, for another width of the screen.
+        if tidy && pieces.last().is_some_and(|before| before.html == html) {
+            continue;
+        }
+        last = Some(part.id());
         pieces.push(Piece { kind, html });
     }
     if tidy {
+        // A page longer than what is read ends within a sentence.
+        if html.len() + 16 > MAX_PAGE && pieces.len() > 1 {
+            let mut node = page.tree.root();
+            while let Some(child) = node.last_child() {
+                node = child;
+            }
+            if node.ancestors().any(|a| Some(a.id()) == last) {
+                pieces.pop();
+            }
+        }
+        let length = |pieces: &[Piece]| -> usize { pieces.iter().map(|p| p.html.len()).sum() };
+        if length(&pieces[..above]) * 4 <= length(&pieces) {
+            pieces.drain(..above);
+        }
+        without_head(&mut pieces);
         without_tail(&mut pieces);
+        without_the_sites(&mut pieces, page_url, others);
     }
     let out: String = pieces.into_iter().map(|piece| piece.html).collect();
     // Pages that show the rest of the article with JavaScript.
@@ -633,6 +865,34 @@ pub fn extract(html: &str, page_url: &str) -> Option<String> {
         return None;
     }
     Some(crate::text::absolute_hrefs(&out, &place.base).into_owned())
+}
+
+/// The words of the page's title, as search engines and link previews get it.
+fn page_title(page: &Html) -> Vec<String> {
+    let (shown, named) = (
+        selector("title"),
+        selector(r#"meta[property="og:title"][content]"#),
+    );
+    let shown = page
+        .select(&shown)
+        .next()
+        .map(|title| title.text().collect());
+    let named = page.select(&named).next();
+    let named = named.and_then(|meta| meta.attr("content").map(str::to_string));
+    let titles = [shown, named].into_iter().flatten();
+    titles
+        .map(|title: String| crate::once::words(&title))
+        .collect()
+}
+
+/// Whether a heading is the page's title, which often has the site's name
+/// too.
+fn says_title(heading: ElementRef, titles: &[String]) -> bool {
+    let words = crate::once::words(&heading.text().collect::<String>());
+    let holds = |a: &str, b: &str| !b.is_empty() && format!(" {a} ").contains(&format!(" {b} "));
+    titles
+        .iter()
+        .any(|title| holds(title, &words) || holds(&words, title))
 }
 
 /// The longest text under the title of another article in a list of them.
@@ -652,10 +912,245 @@ struct Piece {
     html: String,
 }
 
+impl Piece {
+    fn text(&self) -> String {
+        crate::text::strip_html(&self.html)
+    }
+}
+
+/// Whether a line only says when the article is from, who wrote it or how
+/// long it takes to read: "Published on 2026-12-21, 5320 words, 20 minutes to
+/// read", "przez Radek Kosarzycki", "22 December 2026 · 2 min".
+fn is_byline(line: &str) -> bool {
+    static LENGTH: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)[,·•|]?\s*\b\d{1,3}(?:[., ]?\d{3})*\s?(?:words|słów|min(?:utes?|\.)?(?:\s(?:to\s)?read)?|min(?:ut[ay]?|\.)?\sczytania)\b\.?",
+        )
+        .expect("static")
+    });
+    static LABEL: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"(?ix)^(?:
+                (?:last\s)?(?:published|posted|updated|modified|written|edited|added)(?:\s(?:on|at|by))?
+                | release\sdate | date | by | authors? | (?:words|text|graphics|photos?|illustrations?)\sby
+                | przez | autor(?:ka|zy)? | opublikowan[oey] | dodan[oey] | zaktualizowan[oey]
+                | aktualizacja | data(?:\spublikacji)? | czas\sczytania | reading\stime
+            )(?:\s*:\s*|\s+|$)",
+        )
+        .expect("static")
+    });
+    let line = js::collapse_ws(line);
+    let line = line.trim_matches([' ', '•', '|', '·', '-', '–', '—']);
+    if line.is_empty() || line.chars().count() > 120 {
+        return false;
+    }
+    let timed = LENGTH.replace_all(line, "");
+    let mut rest = timed.trim();
+    let mut labelled = rest.len() < line.len();
+    while let Some(label) = LABEL.find(rest) {
+        labelled = true;
+        rest = rest[label.end()..].trim_start();
+    }
+    let is_date = |text: &str| {
+        text.contains(|c: char| c.is_ascii_digit())
+            && crate::text::parse_date_str(text.trim_end_matches(" r.")).is_some()
+    };
+    // Up to ten words that end no sentence: names.
+    let names = |text: &str, most: usize| {
+        !text.ends_with(['.', '!', '?', ':', ',', ';', '…', '"', '”'])
+            && !text.contains(|c: char| c.is_ascii_digit())
+            && text.starts_with(char::is_uppercase)
+            && text.split(' ').count() <= most
+    };
+    // The day of the article and of its last change, with nothing between.
+    let half = rest.len() / 2;
+    let twice = rest.len().is_multiple_of(2)
+        && rest.is_char_boundary(half)
+        && rest[..half] == rest[half..]
+        && is_date(&rest[..half]);
+    if rest.is_empty() || is_date(rest) || twice {
+        return labelled || !rest.is_empty();
+    }
+    if labelled && names(rest, 10) {
+        return true;
+    }
+    let mut parts = rest
+        .split(['|', '·', '•', '—', '–'])
+        .flat_map(|part| part.split(" by "))
+        .flat_map(|part| part.split(" przez "))
+        .map(str::trim);
+    let (mut dates, mut others) = (0, 0);
+    parts.all(|part| {
+        let date = is_date(part);
+        dates += usize::from(date);
+        others += usize::from(!date);
+        date || part.is_empty() || names(part, 4)
+    }) && dates > 0
+        && others <= 2
+}
+
+/// Leaves out what stands between an article's title and its text: labels of
+/// one to three words ("Hardware", "New", "Graphics by"), the date and the
+/// author, which a post shows below.
+fn without_head(pieces: &mut Vec<Piece>) {
+    let texts: Vec<String> = pieces.iter().take(8).map(Piece::text).collect();
+    let byline = |at: usize| {
+        let mut lines = texts.get(at).into_iter().flat_map(|text| text.lines());
+        lines.next().is_some_and(is_byline) && lines.all(|l| l.trim().is_empty() || is_byline(l))
+    };
+    let label = |text: &str| {
+        (2..=30).contains(&text.chars().count())
+            && text.split_whitespace().count() <= 3
+            && !text.ends_with(['.', '!', '?', ':', ',', ';', '…', '”', '"'])
+            // Languages without spaces between words.
+            && text.chars().all(|c| c < '\u{2E80}')
+    };
+    // One date is the article's; several are those of the versions in it.
+    let is_date = |piece: &Piece| {
+        let text = piece.text();
+        text.len() <= 60 && crate::text::parse_date_str(text.trim()).is_some()
+    };
+    let one_date = || pieces.iter().take(60).filter(|p| is_date(p)).count() <= 1;
+    let mut gone = Vec::with_capacity(texts.len());
+    for (at, text) in texts.iter().enumerate() {
+        let first = gone.iter().all(|gone| *gone);
+        gone.push(match pieces[at].kind {
+            // The date may stand under a first sentence.
+            Kind::Text(short) => {
+                byline(at) && (first || one_date()) || first && short && label(text.trim())
+            }
+            // A date as a heading may be that of the first notes of a list.
+            _ => {
+                first
+                    && byline(at)
+                    && (byline(at + 1) || crate::text::parse_date_str(text.trim()).is_none())
+            }
+        });
+    }
+    if gone.iter().all(|gone| *gone) {
+        return;
+    }
+    let mut gone = gone.into_iter();
+    pieces.retain(|_| !gone.next().unwrap_or(false));
+}
+
+/// Paragraphs shorter than this may well come again in another article.
+const SENTENCE: usize = 40;
+/// Pages of a site that are remembered.
+const LAST_PAGES: usize = 2;
+
+fn without_the_sites(pieces: &mut Vec<Piece>, page: &str, others: &mut Others) {
+    let hash = |parts: &[&str]| {
+        let mut hash = DefaultHasher::new();
+        parts.hash(&mut hash);
+        hash.finish()
+    };
+    // With where its links lead, which may be another page every time.
+    let paragraph = |piece: &Piece| {
+        let text = piece.text();
+        let links = piece.html.split("href=\"").skip(1);
+        let links = links.filter_map(|rest| rest.split('"').next());
+        let parts: Vec<&str> = std::iter::once(text.as_str()).chain(links).collect();
+        (piece.html.starts_with("<p")
+            && text.chars().count() >= SENTENCE
+            && !crate::refrain::on_advertising(&text))
+        .then(|| hash(&parts))
+    };
+    let said: Vec<u64> = pieces.iter().filter_map(paragraph).collect();
+    let page = hash(&[page]);
+    others.retain(|(other, _)| *other != page);
+    // With most of it in common it is this article at another address.
+    let same = |theirs: &[u64]| said.iter().filter(|p| theirs.contains(p)).count() * 2 > said.len();
+    let known: HashSet<u64> = others
+        .iter()
+        .filter(|(_, theirs)| !same(theirs))
+        .flat_map(|(_, theirs)| theirs.iter().copied())
+        .collect();
+    if !known.is_empty() {
+        pieces.retain(|piece| paragraph(piece).is_none_or(|hash| !known.contains(&hash)));
+    }
+    others.push((page, said));
+    if others.len() > LAST_PAGES {
+        others.remove(0);
+    }
+}
+
+/// What stands over a list of other articles, as `once::words`.
+const OTHERS: [&str; 54] = [
+    "related",
+    "related articles",
+    "related content",
+    "related posts",
+    "related reading",
+    "related stories",
+    "read more",
+    "read next",
+    "more news",
+    "more stories",
+    "more to read",
+    "recommended",
+    "recommended reading",
+    "you may also like",
+    "you might also like",
+    "latest articles",
+    "latest news",
+    "latest posts",
+    "most popular",
+    "most read",
+    "popular articles",
+    "trending",
+    "czytaj także",
+    "czytaj też",
+    "czytaj również",
+    "czytaj więcej",
+    "przeczytaj także",
+    "przeczytaj też",
+    "przeczytaj również",
+    "zobacz także",
+    "zobacz też",
+    "zobacz również",
+    "podobne artykuły",
+    "podobne wpisy",
+    "polecamy",
+    "polecane",
+    "polecane artykuły",
+    "powiązane",
+    "powiązane artykuły",
+    "powiązane wpisy",
+    "najnowsze",
+    "najnowsze artykuły",
+    "najnowsze wpisy",
+    "najpopularniejsze",
+    "ostatnie wpisy",
+    "ähnliche artikel",
+    "das könnte dich auch interessieren",
+    "das könnte sie auch interessieren",
+    "lesen sie auch",
+    "mehr zum thema",
+    "articles similaires",
+    "lire aussi",
+    "à lire aussi",
+    "artículos relacionados",
+];
+
 /// Leaves out what stands after an article: headings with nothing under
 /// them, and a list of other articles (titles that link to them, each with a
-/// short text or none).
+/// short text or none; whatever stands under "Related stories").
 fn without_tail(pieces: &mut Vec<Piece>) {
+    let others = pieces.iter().rposition(|piece| {
+        piece.kind != Kind::Text(false)
+            && piece.html.len() <= 200
+            && OTHERS.contains(&crate::once::words(&piece.text()).as_str())
+    });
+    if let Some(at) = others {
+        let length = |pieces: &[Piece]| -> usize { pieces.iter().map(|p| p.html.len()).sum() };
+        let (article, after) = pieces.split_at(at);
+        if after.iter().all(|piece| piece.kind != Kind::Text(false))
+            && length(after) * 2 <= length(article)
+        {
+            pieces.truncate(at);
+        }
+    }
     let headings = |pieces: &mut Vec<Piece>| {
         while pieces
             .pop_if(|last| !matches!(last.kind, Kind::Text(_)))
@@ -706,7 +1201,7 @@ async fn lookup(link: &str, cancel: &CancellationToken) -> Option<(String, Strin
                 t.starts_with("text/html") || t.starts_with("application/xhtml")
             });
             let text = ((200..300).contains(&page.status) && html)
-                .then(|| extract(&page.body, page.address(link)))
+                .then(|| read(&page.body, page.address(link)))
                 .flatten()
                 .map(|article| {
                     (
@@ -838,11 +1333,160 @@ mod tests {
              • See [W](https://example.com/w)\nTWO [deep link](https://example.com/deep)"
         );
         // A page whose every block has such a name: the names mean nothing.
-        let styled = format!(
-            r#"<html><body><article>{}</article></body></html>"#,
-            format!(r#"<div class="article-meta"><p>{}</p></div>"#, long("w")).repeat(8)
-        );
+        let blocks: String = (0..8)
+            .map(|n| {
+                format!(
+                    r#"<div class="article-meta"><p>{n} {}</p></div>"#,
+                    long("w")
+                )
+            })
+            .collect();
+        let styled = format!("<html><body><article>{blocks}</article></body></html>");
         assert!(extract(&styled, "https://example.com/post/1").is_some());
+    }
+
+    /// The article of `body` on a page with this title, as text.
+    fn text_of(title: &str, body: &str) -> String {
+        let html = format!(
+            "<html><head><title>{title} - Example</title></head><body>{body}</body></html>"
+        );
+        let article = extract(&html, "https://example.com/post/1").unwrap_or_default();
+        crate::parsers::rich(&article).replace(long("one").trim(), "ONE")
+    }
+
+    #[test]
+    fn what_stands_above_the_text() {
+        let one = long("one").repeat(3);
+        let text = |above: &str| {
+            let body = format!("<article>{above}<p>{one}</p></article>");
+            text_of("A new sail", &body).replace(" ONE", "")
+        };
+        for above in [
+            // Labels above the title and under it.
+            "<p>Hardware</p><p>New</p><h1>A new sail</h1>",
+            "<h1>A new sail</h1><p>Author</p><p>Graphics by</p><p>Udostępnij</p>",
+            // When and by whom, in words, lists and headings.
+            "<p>Published on 2026-12-21, 5320 words, 20 minutes to read</p>",
+            "<p>22 December 2026 · 2 min</p>",
+            "<p>9:00 AM CST on December 23, 2026</p>",
+            "<p>Tuesday, 22 December 2026 | <a href='/a'>Eike Hein</a></p>",
+            "<p>Release date: Dec. 8, 2026</p>",
+            "<ul><li>przez <a href='/r'>Radek Kosarzycki</a></li>\
+             <li><time>23 grudnia 2026</time><time>23 grudnia 2026</time></li></ul>",
+            "<h2>Posted on November 2, 2026 by Bevy Contributors</h2>",
+            "<h2>November 16, 2026</h2><p>By Parth Sareen and Zain Hasan (Together AI)</p>",
+            // Accounts, credits and a wall.
+            "<p>If you haven't yet, follow us on <a href='https://x.com/a'>X</a> or \
+             <a href='https://mastodon.world/@a'>Mastodon</a> to know when we post.</p>",
+            "<p>Obrazek wyróżniający: <a href='https://commons.example/1'>Rob Simmons</a></p>",
+            "<p>If you are a subscriber, please log in with the form below to read this.</p>",
+        ] {
+            assert_eq!(text(above), "ONE", "{above}");
+        }
+        for (above, shown) in [
+            ("<p>Hello,</p>", "Hello,\nONE"),
+            (
+                "<p>By 2030 it will be over.</p>",
+                "By 2030 it will be over.\nONE",
+            ),
+            (
+                "<p>A first sentence.</p><p>Posted 2026-12-11</p>",
+                "A first sentence.\nONE",
+            ),
+            // The dates of the versions in a list of them.
+            (
+                "<h2>0.8.3</h2><p>Dec 17, 2026</p><p>New.</p><h2>0.8.2</h2><p>Dec 14, 2026</p>",
+                "**0.8.3**\nDec 17, 2026\nNew.\n\n**0.8.2**\nDec 14, 2026\nONE",
+            ),
+            (
+                "<h2>December 18, 2026</h2><ul><li>Fixed</li></ul>",
+                "**December 18, 2026**\n• Fixed\nONE",
+            ),
+            // A paragraph made twice, for two widths of the screen.
+            (
+                "<p class='a'>It sails.</p><p class='b'>It sails.</p>",
+                "It sails.\nONE",
+            ),
+            // Another h1 is a heading of the text.
+            (
+                "<h1>A new sail</h1><p>It sails.</p><h1>Speed</h1>",
+                "It sails.\n\n**Speed**\nONE",
+            ),
+        ] {
+            assert_eq!(text(above), shown, "{above}");
+        }
+    }
+
+    #[test]
+    fn what_stands_after_the_text() {
+        let one = long("one").repeat(3);
+        let body = format!(
+            "<article><p>{one}</p><h2>Related Stories</h2><h3>Why lizards bask</h3><p>It is warm.</p>\
+             <h3>What snails eat</h3><p>Leaves.</p></article>"
+        );
+        assert_eq!(text_of("T", &body).replace(" ONE", ""), "ONE");
+        // The same words over a part of the article.
+        let body = format!("<article><p>{one}</p><h2>Recommended</h2><p>{one}</p></article>");
+        assert!(text_of("T", &body).contains("**Recommended**"));
+        // A page longer than what is read, cut within a sentence.
+        let body = format!(
+            "<style>{}</style><article><p>{one}</p><p>Steam used to feel vibrant. Now</p></article>",
+            "x".repeat(MAX_PAGE - one.len() - 134)
+        );
+        assert_eq!(text_of("T", &body).replace(" ONE", ""), "ONE");
+    }
+
+    #[test]
+    fn a_page_without_paragraphs() {
+        let line = "A line of the news that is long enough to be read as one. ".repeat(6);
+        let foot = "<div><p>All trademarks are the property of their owners.</p></div>".repeat(9);
+        let block = format!("<div class='wrapper'>{line}<br><br>See <a href='/x'>x</a>.</div>");
+        let text = text_of("T", &format!("<article>{block}{block}</article>{foot}"));
+        assert!(
+            text.starts_with("A line") && !text.contains("trademarks"),
+            "{text}"
+        );
+        assert!(text.contains("See [x](https://example.com/x)."), "{text}");
+        // Without an `<article>` only a long one, and none in a menu.
+        assert_eq!(text_of("T", &block), "");
+        let long = format!("<div>{}</div>", line.repeat(2));
+        assert!(text_of("T", &long).starts_with("A line"));
+        assert_eq!(text_of("T", &format!("<footer>{long}</footer>")), "");
+        // The comments are not the article.
+        let comments = format!("<div id='comment-section'><div><p>{line}{line}</p></div></div>");
+        assert_eq!(
+            text_of("T", &format!("<div><p>Short.</p></div>{comments}")),
+            ""
+        );
+        let question = "<table class='fatitem'><tr><td><div class='toptext'>Why?<p>Tell me.</p></div></td></tr></table>";
+        assert_eq!(text_of("T", question), "Why?\nTell me.");
+    }
+
+    #[test]
+    fn what_every_article_of_a_site_says() {
+        let page = |own: &str, link: &str| {
+            format!(
+                "<article><p>{}</p><p>If you enjoyed this article, check out <a href='/all'>the rest</a> of them!</p>\
+                 <p>As always, the whole list is <a href='{link}'>in the release</a> of this version.</p>\
+                 <p>Artykuł zawiera linki afiliacyjne, za które możemy dostać prowizję.</p></article>",
+                long(own).repeat(3)
+            )
+        };
+        let mut others = Vec::new();
+        let first = article(&page("one", "/v1"), "https://example.com/1", &mut others).unwrap();
+        assert!(first.contains("enjoyed"), "nothing is known yet");
+        let second = article(&page("two", "/v2"), "https://example.com/2", &mut others).unwrap();
+        assert!(!second.contains("enjoyed"));
+        assert!(second.contains("/v2") && second.contains("afiliacyjne"));
+        // The same article at another address, and once more.
+        for url in [
+            "https://example.com/2?utm_source=x",
+            "https://example.com/2",
+        ] {
+            let again = article(&page("two", "/v2"), url, &mut others).unwrap();
+            assert!(again.contains("two two") && again.contains("/v2"), "{url}");
+        }
+        assert_eq!(others.len(), LAST_PAGES);
     }
 
     #[test]

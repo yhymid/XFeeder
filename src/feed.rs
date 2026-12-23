@@ -1616,7 +1616,9 @@ impl Pipeline<'_> {
                     Some(("RSSHUB_NOT_SET".to_string(), false)),
                 ));
             }
-            None => crate::free_games::sale_page(url).unwrap_or_else(|| url.to_string()),
+            None => crate::free_games::sale_page(url)
+                .or_else(|| crate::steam_lists::chart_page(url))
+                .unwrap_or_else(|| url.to_string()),
         };
         // The feed that this page led to at an earlier check.
         let finds = crate::find_feed::enabled(&self.config.root);
@@ -2033,6 +2035,8 @@ impl Pipeline<'_> {
             read.filter(|read| crate::registries::is_api(read) || crate::workshop::is_page(read));
         let own = if crate::free_games::is_api(url) {
             Some("parseFreeGames")
+        } else if crate::steam_lists::is_api(url) {
+            Some("parseSteamLists")
         } else if crate::riot::is_page(url) {
             Some("parseRiot")
         } else if crate::blizzard::is_api(url) {
@@ -2115,6 +2119,9 @@ impl Pipeline<'_> {
                 crate::telegram_channel::answered(b)
             })),
             Some("parseFreeGames") => Some((crate::free_games::parse, crate::free_games::answered)),
+            Some("parseSteamLists") => {
+                Some((crate::steam_lists::parse, crate::steam_lists::answered))
+            }
             Some("parseRegistry") => Some((crate::registries::parse, crate::registries::answered)),
             Some("parseWorkshop") => {
                 Some((crate::workshop::parse, |_, b| crate::workshop::answered(b)))

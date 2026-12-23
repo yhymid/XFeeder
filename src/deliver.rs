@@ -913,11 +913,9 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
             ));
             c.buttons(&[("Open", link), ("SteamDB", get(merged, "link"))]);
         } else if truthy(get(get(entry, "offer"), "status"))
-            // An upcoming offer cannot be claimed yet, a free weekend and a
-            // discounted game at all.
-            && get(get(entry, "offer"), "status").as_str().is_none_or(|status| {
-                !matches!(status, "Upcoming" | "Free weekend") && !on_sale(status)
-            })
+            // An upcoming offer cannot be claimed yet, a free weekend, a
+            // discounted game and Steam's news (`steam_lists`) at all.
+            && get(get(entry, "offer"), "status").as_str().is_none_or(|status| status == "Free now")
         {
             c.button("Claim", link);
         } else {
@@ -2115,7 +2113,7 @@ fn telegram_time(value: &Value) -> String {
 
 /// The `offer` of a discount (`free_games.rs`), not of a free game.
 fn on_sale(status: &str) -> bool {
-    status.starts_with("Sale")
+    status.starts_with("Sale") || status.ends_with("deal") || status == "On sale now"
 }
 
 /// The "Free until …" line of a free game (`offer`, see `free_games.rs`):
@@ -2137,7 +2135,11 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
     let (icon, when) = if status == "Upcoming" {
         ("⏳", time("starts").map(|t| format!("from {t}")))
     } else {
-        let icon = if on_sale(status) { "🏷️" } else { "🎁" };
+        let icon = match status {
+            _ if on_sale(status) => "🏷️",
+            "Free now" | "Free weekend" => "🎁",
+            _ => "📣",
+        };
         (icon, time("until").map(|t| format!("until {t}")))
     };
     let price = short("price").map(|p| {

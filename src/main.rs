@@ -80,6 +80,7 @@ mod state;
 mod steam_changes;
 mod steam_events;
 mod steam_free;
+mod steam_lists;
 mod steam_merge;
 mod steam_net;
 mod steam_pics;

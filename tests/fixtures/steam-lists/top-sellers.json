@@ -1,0 +1,363 @@
+{
+ "response": {
+  "start_date": 1797292800,
+  "ranks": [
+   {
+    "rank": 1,
+    "appid": 730,
+    "item": {
+     "item_type": 0,
+     "id": 730,
+     "success": 1,
+     "visible": true,
+     "name": "Counter-Strike 2",
+     "store_url_path": "app/730/CounterStrike_2",
+     "appid": 730,
+     "type": 0,
+     "is_free": true
+    },
+    "last_week_rank": 1,
+    "consecutive_weeks": 750
+   },
+   {
+    "rank": 2,
+    "appid": 2694490,
+    "item": {
+     "item_type": 0,
+     "id": 2694490,
+     "success": 1,
+     "visible": true,
+     "name": "Path of Exile 2",
+     "store_url_path": "app/2694490/Path_of_Exile_2",
+     "appid": 2694490,
+     "type": 0,
+     "is_free": true
+    },
+    "last_week_rank": 2,
+    "consecutive_weeks": 7
+   },
+   {
+    "rank": 3,
+    "appid": 4080220,
+    "item": {
+     "item_type": 0,
+     "id": 4080220,
+     "success": 1,
+     "visible": true,
+     "name": "EA SPORTS FC™ 27",
+     "store_url_path": "app/4080220/EA_SPORTS_FC_27",
+     "appid": 4080220,
+     "type": 0,
+     "best_purchase_option": {
+      "packageid": 1430460,
+      "purchase_option_name": "EA SPORTS FC™ 27",
+      "final_price_in_cents": "11996",
+      "original_price_in_cents": "29990",
+      "formatted_final_price": "119,96 zł",
+      "formatted_original_price": "299,90 zł",
+      "discount_pct": 60,
+      "active_discounts": [
+       {
+        "discount_amount": "17994",
+        "discount_description": "#discount_desc_preset_special",
+        "discount_end_date": 1799085600
+       }
+      ],
+      "user_can_purchase_as_gift": true,
+      "hide_discount_pct_for_compliance": true,
+      "included_game_count": 1,
+      "lowest_recent_price_in_cents": "14995",
+      "must_purchase_as_set": false,
+      "package_group": "default",
+      "price_cannot_be_displayed_as_discount": false,
+      "formatted_lowest_recent_price": "149,95 zł"
+     }
+    },
+    "last_week_rank": 5,
+    "consecutive_weeks": 22
+   },
+   {
+    "rank": 4,
+    "appid": 3393110,
+    "item": {
+     "item_type": 0,
+     "id": 3393110,
+     "success": 1,
+     "visible": true,
+     "name": "AION 2",
+     "store_url_path": "app/3393110/AION_2",
+     "appid": 3393110,
+     "type": 0,
+     "is_free": true
+    },
+    "last_week_rank": 16,
+    "consecutive_weeks": 16
+   },
+   {
+    "rank": 5,
+    "appid": 4262460,
+    "item": {
+     "item_type": 0,
+     "id": 4262460,
+     "success": 1,
+     "visible": true,
+     "name": "ROB RUN",
+     "store_url_path": "app/4262460/ROB_RUN",
+     "appid": 4262460,
+     "type": 0,
+     "is_free": true,
+     "is_early_access": true
+    },
+    "last_week_rank": 3,
+    "consecutive_weeks": 7
+   },
+   {
+    "rank": 6,
+    "appid": 227300,
+    "item": {
+     "item_type": 0,
+     "id": 227300,
+     "success": 1,
+     "visible": true,
+     "name": "Euro Truck Simulator 2",
+     "store_url_path": "app/227300/Euro_Truck_Simulator_2",
+     "appid": 227300,
+     "type": 0,
+     "best_purchase_option": {
+      "packageid": 19007,
+      "purchase_option_name": "Euro Truck Simulator 2",
+      "final_price_in_cents": "1999",
+      "original_price_in_cents": "1999",
+      "formatted_final_price": "19,99 zł",
+      "formatted_original_price": "19,99 zł",
+      "discount_pct": 0,
+      "active_discounts": [
+       {
+        "discount_amount": "6000",
+        "discount_description": "#discount_desc_preset_special",
+        "discount_end_date": 1799085600
+       }
+      ],
+      "user_can_purchase_as_gift": true,
+      "hide_discount_pct_for_compliance": true,
+      "included_game_count": 1,
+      "lowest_recent_price_in_cents": "1999",
+      "must_purchase_as_set": false,
+      "package_group": "default",
+      "price_cannot_be_displayed_as_discount": true,
+      "formatted_lowest_recent_price": "19,99 zł"
+     }
+    },
+    "last_week_rank": 18,
+    "consecutive_weeks": 664
+   },
+   {
+    "rank": 7,
+    "appid": 236390,
+    "item": {
+     "item_type": 0,
+     "id": 236390,
+     "success": 1,
+     "visible": true,
+     "name": "War Thunder",
+     "store_url_path": "app/236390/War_Thunder",
+     "appid": 236390,
+     "type": 0,
+     "is_free": true
+    },
+    "last_week_rank": 23,
+    "consecutive_weeks": 264
+   },
+   {
+    "rank": 8,
+    "appid": 5246700,
+    "item": {
+     "item_type": 0,
+     "id": 5246700,
+     "success": 1,
+     "visible": true,
+     "name": "Defilade",
+     "store_url_path": "app/5246700/Defilade",
+     "appid": 5246700,
+     "type": 0,
+     "is_early_access": true,
+     "best_purchase_option": {
+      "packageid": 1814646,
+      "purchase_option_name": "Defilade",
+      "final_price_in_cents": "7698",
+      "formatted_final_price": "76,98 zł",
+      "user_can_purchase_as_gift": true,
+      "hide_discount_pct_for_compliance": false,
+      "included_game_count": 1,
+      "must_purchase_as_set": false,
+      "package_group": "default",
+      "price_cannot_be_displayed_as_discount": false
+     }
+    },
+    "consecutive_weeks": 1,
+    "first_top100": true
+   },
+   {
+    "rank": 9,
+    "appid": 534380,
+    "item": {
+     "item_type": 0,
+     "id": 534380,
+     "success": 1,
+     "visible": true,
+     "name": "Dying Light 2 Stay Human: Reloaded Edition",
+     "store_url_path": "app/534380/Dying_Light_2_Stay_Human_Reloaded_Edition",
+     "appid": 534380,
+     "type": 0,
+     "best_purchase_option": {
+      "packageid": 129576,
+      "purchase_option_name": "Dying Light 2: Reloaded Edition",
+      "final_price_in_cents": "1999",
+      "original_price_in_cents": "19999",
+      "formatted_final_price": "19,99 zł",
+      "formatted_original_price": "199,99 zł",
+      "discount_pct": 90,
+      "active_discounts": [
+       {
+        "discount_amount": "18000",
+        "discount_description": "#discount_desc_preset_special",
+        "discount_end_date": 1799085600
+       }
+      ],
+      "user_can_purchase_as_gift": true,
+      "hide_discount_pct_for_compliance": false,
+      "included_game_count": 1,
+      "lowest_recent_price_in_cents": "1999",
+      "must_purchase_as_set": false,
+      "package_group": "default",
+      "price_cannot_be_displayed_as_discount": false,
+      "formatted_lowest_recent_price": "19,99 zł"
+     }
+    },
+    "last_week_rank": 8,
+    "consecutive_weeks": 2
+   },
+   {
+    "rank": 10,
+    "appid": 1091500,
+    "item": {
+     "item_type": 0,
+     "id": 1091500,
+     "success": 1,
+     "visible": true,
+     "name": "Cyberpunk 2077",
+     "store_url_path": "app/1091500/Cyberpunk_2077",
+     "appid": 1091500,
+     "type": 0,
+     "best_purchase_option": {
+      "packageid": 367653,
+      "purchase_option_name": "Cyberpunk 2077",
+      "final_price_in_cents": "5970",
+      "original_price_in_cents": "5970",
+      "formatted_final_price": "59,70 zł",
+      "formatted_original_price": "59,70 zł",
+      "discount_pct": 0,
+      "active_discounts": [
+       {
+        "discount_amount": "13930",
+        "discount_description": "#discount_desc_preset_special",
+        "discount_end_date": 1799085600
+       }
+      ],
+      "user_can_purchase_as_gift": true,
+      "hide_discount_pct_for_compliance": true,
+      "included_game_count": 1,
+      "lowest_recent_price_in_cents": "5970",
+      "must_purchase_as_set": false,
+      "package_group": "default",
+      "price_cannot_be_displayed_as_discount": true,
+      "formatted_lowest_recent_price": "59,70 zł"
+     }
+    },
+    "last_week_rank": 11,
+    "consecutive_weeks": 18
+   },
+   {
+    "rank": 11,
+    "appid": 1245620,
+    "item": {
+     "item_type": 0,
+     "id": 1245620,
+     "success": 1,
+     "visible": true,
+     "name": "ELDEN RING",
+     "store_url_path": "app/1245620/ELDEN_RING",
+     "appid": 1245620,
+     "type": 0,
+     "best_purchase_option": {
+      "packageid": 440408,
+      "purchase_option_name": "ELDEN RING",
+      "final_price_in_cents": "16185",
+      "original_price_in_cents": "24900",
+      "formatted_final_price": "161,85 zł",
+      "formatted_original_price": "249,00 zł",
+      "discount_pct": 35,
+      "active_discounts": [
+       {
+        "discount_amount": "8715",
+        "discount_description": "#discount_desc_preset_special",
+        "discount_end_date": 1799085600
+       }
+      ],
+      "user_can_purchase_as_gift": true,
+      "hide_discount_pct_for_compliance": false,
+      "included_game_count": 1,
+      "lowest_recent_price_in_cents": "16185",
+      "must_purchase_as_set": false,
+      "package_group": "default",
+      "price_cannot_be_displayed_as_discount": false,
+      "formatted_lowest_recent_price": "161,85 zł"
+     }
+    },
+    "last_week_rank": 151,
+    "consecutive_weeks": 1
+   },
+   {
+    "rank": 12,
+    "appid": 4435490,
+    "item": {
+     "item_type": 0,
+     "id": 4435490,
+     "success": 1,
+     "visible": true,
+     "name": "Call of Duty®: Modern Warfare® 4",
+     "store_url_path": "app/4435490/Call_of_Duty_Modern_Warfare_4",
+     "appid": 4435490,
+     "type": 0,
+     "best_purchase_option": {
+      "packageid": 1743482,
+      "purchase_option_name": "Call of Duty®: Modern Warfare® 4",
+      "final_price_in_cents": "20930",
+      "original_price_in_cents": "29900",
+      "formatted_final_price": "209,30 zł",
+      "formatted_original_price": "299,00 zł",
+      "discount_pct": 30,
+      "active_discounts": [
+       {
+        "discount_amount": "8970",
+        "discount_description": "#discount_desc_preset_special",
+        "discount_end_date": 1799085600
+       }
+      ],
+      "user_can_purchase_as_gift": true,
+      "hide_discount_pct_for_compliance": true,
+      "included_game_count": 0,
+      "lowest_recent_price_in_cents": "25415",
+      "must_purchase_as_set": false,
+      "package_group": "default",
+      "price_cannot_be_displayed_as_discount": false,
+      "formatted_lowest_recent_price": "254,15 zł"
+     }
+    },
+    "last_week_rank": 44,
+    "consecutive_weeks": 13
+   }
+  ],
+  "next_page_start": 12
+ }
+}

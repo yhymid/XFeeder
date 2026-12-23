@@ -7,6 +7,13 @@ section below as its description.
 
 ### Added
 
+- **What Steam shows its players, the week's best sellers, versions of Valve's games** (three new
+  sources without a key or an account, `src/steam_lists.rs`, found in SteamDB's lists of Steam's
+  API). The messages of the window that Steam's client opens at its start, with their pictures in the
+  reader's language; the ten best sellers of the week in a country or the world, from the page of
+  the store's chart, one post a week with prices, discounts and movements; and the version that the
+  servers of Deadlock, Dota 2, TF2, CS2 or L4D2 ask for, which goes up when an update is out, also
+  for a game whose builds Steam hides. Tried on Steam and on Discord on 23.12.2026.
 - **The deals on the front page of Steam's store** (`IStoreMarketingService/GetItemsToFeature` with
   `#sales`): the daily deals and the best-selling discounts that Valve shows there, as the same
   entries as other sales, each game once. Tried on Steam: ten discounts. The daily deals were empty

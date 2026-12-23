@@ -2529,7 +2529,10 @@ pub async fn send_telegram_digest(
     }
     telegram_call(config, "sendMessage", &payload, cancel)
         .await
-        .map_err(|(error, _, _)| error)
+        .map_err(|(error, status, _)| match error {
+            SendError::Failed(why) if matches!(status, 400 | 413) => SendError::Refused(why),
+            error => error,
+        })
 }
 
 // ----------------------------------------------------------- Discord source --

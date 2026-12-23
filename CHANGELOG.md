@@ -144,7 +144,9 @@ section below as its description.
   long list in several messages of at most 3800 / 4096 units) instead of a post for each. Every
   confirmed digest message records its entries in their feeds' history in one write before the
   next message; whatever it did not take (a single entry, Slack, Mattermost and JSON webhooks, a
-  message that failed, entries past 50) then goes the usual way. Tested end to end against a
+  message that was refused, entries past 50) then goes the usual way. While Discord or Telegram
+  is down or asks to wait, the digest stays due for up to five more checks instead of becoming a
+  row of single posts in the morning. Tested end to end against a
   local feed and webhook: 3 new entries in 2 feeds became 1 post, the next checks posted
   nothing, and 1 new entry after a quiet night got its usual post.
 - YouTube page addresses as feeds (`src/youtube.rs`): `/channel/UC…` is its feed, its tabs

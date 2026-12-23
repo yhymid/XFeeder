@@ -188,7 +188,7 @@ pub struct App {
     feed_due: Mutex<HashMap<String, u64>>,
     /// Channels held by their quiet hours: their next run is the first after
     /// the window (`QuietHours.Digest`).
-    digest_due: Mutex<std::collections::HashSet<String>>,
+    digest_due: Mutex<HashMap<String, DigestDue>>,
     /// A dry run records nothing, so the entries a simulated digest listed
     /// (channel, source, identity, target) are left out of that run's usual
     /// delivery.
@@ -256,6 +256,19 @@ fn digest_order(entries: &mut [Digested]) {
     });
 }
 
+/// A digest to send (`App::digest_due`).
+#[derive(Clone, Default)]
+struct DigestDue {
+    /// How often it could not be sent.
+    tries: u8,
+    /// The targets that wait for it (none named: every one).
+    targets: Vec<Target>,
+}
+
+/// How often a digest that could not be sent is tried again before its
+/// entries are posted one by one.
+const DIGEST_TRIES: u8 = 5;
+
 /// The most entries one digest lists; the rest are posted as usual.
 const DIGEST_MAX: usize = 50;
 
@@ -317,7 +330,7 @@ impl App {
             loaded_from: Mutex::new(None),
             first_seen: Mutex::new(HashMap::new()),
             feed_due: Mutex::new(HashMap::new()),
-            digest_due: Mutex::new(std::collections::HashSet::new()),
+            digest_due: Mutex::new(HashMap::new()),
             dry_digested: Mutex::new(std::collections::HashSet::new()),
             settled: Mutex::new(HashMap::new()),
             history_writes: AtomicU64::new(0),
@@ -1748,21 +1761,26 @@ impl App {
     /// for each Discord and Telegram target that has at least two of them
     /// to send. Every confirmed message records its entries as sent, all
     /// feeds in one history write, before the next message. Other targets,
-    /// and the entries of a message that failed, are left to the usual
-    /// delivery. Returns whether a message failed.
+    /// and the entries of a message that was refused, are left to the usual
+    /// delivery. Returns whether a message failed, and the targets to try
+    /// again at the next check: they cannot be reached now, which says
+    /// nothing against the message.
     async fn send_digest(
         &self,
         channel: &Channel,
         bucket_key: &str,
         targets: &Targets,
         gathered: &Gathered,
-    ) -> Result<bool, Stop> {
+        due: &DigestDue,
+    ) -> Result<(bool, Vec<Target>), Stop> {
         let label = channel.label();
         let digested = &gathered.entries;
         let mut failed = false;
+        let mut again = Vec::new();
         for target in targets.list() {
             if !matches!(target, Target::Webhook | Target::Telegram)
                 || targets.is_unreachable(target)
+                || !(due.targets.is_empty() || due.targets.contains(&target))
             {
                 continue;
             }
@@ -1908,36 +1926,44 @@ impl App {
                         );
                     }
                     Err(SendError::Cancelled) => return Err(Stop::Cancelled),
-                    Err(SendError::Later(message)) => {
-                        self.report_later(&label, &message);
+                    result => {
+                        failed = true;
+                        let error = result.err();
+                        let tried = due.tries >= DIGEST_TRIES;
+                        match &error {
+                            Some(SendError::Later(message)) => self.report_later(&label, message),
+                            Some(SendError::Unreachable(message)) => crate::error!(
+                                "Channel",
+                                "{label}: {} destination unreachable ({}); skipping its remaining entries this run.",
+                                target.kind(),
+                                sanitize_text(message)
+                            ),
+                            Some(SendError::Failed(_) | SendError::Unconfirmed(_)) if !tried => {
+                                crate::error!(
+                                    "Channel",
+                                    "{label}: digest to {} failed; it is tried again at the next check",
+                                    target.kind()
+                                );
+                            }
+                            _ => {
+                                crate::error!(
+                                    "Channel",
+                                    "{label}: digest to {} failed; its entries are posted one by one",
+                                    target.kind()
+                                );
+                                break;
+                            }
+                        }
                         targets.mark_unreachable(target);
-                        failed = true;
-                        break;
-                    }
-                    Err(SendError::Unreachable(message)) => {
-                        crate::error!(
-                            "Channel",
-                            "{label}: {} destination unreachable ({}); skipping its remaining entries this run.",
-                            target.kind(),
-                            sanitize_text(&message)
-                        );
-                        targets.mark_unreachable(target);
-                        failed = true;
-                        break;
-                    }
-                    _ => {
-                        crate::error!(
-                            "Channel",
-                            "{label}: digest to {} failed; its entries are posted one by one",
-                            target.kind()
-                        );
-                        failed = true;
+                        if !tried {
+                            again.push(target);
+                        }
                         break;
                     }
                 }
             }
         }
-        Ok(failed)
+        Ok((failed, again))
     }
 
     pub async fn run_channel(&self, channel: &Channel) -> Result<ChannelResult, Stop> {
@@ -2038,12 +2064,12 @@ impl App {
         // the new entries of every feed first, sends them as one digest, and
         // then delivers as usual what the digest did not take (one entry, the
         // other targets, a digest that failed).
-        let digest = channel.quiet.is_some_and(|q| q.digest())
-            && self
-                .digest_due
-                .lock()
-                .expect("lock")
-                .remove(&channel.cache_key);
+        let digest = self
+            .digest_due
+            .lock()
+            .expect("lock")
+            .remove(&channel.cache_key)
+            .filter(|_| channel.quiet.is_some_and(|q| q.digest()));
         let mut digested = Gathered::default();
         let mut gathered: Vec<(String, Vec<Value>)> = Vec::new();
         let (mut read, mut unread) = (false, false);
@@ -2075,7 +2101,7 @@ impl App {
                 .expect("lock")
                 .get(&feed_key)
                 .filter(|s| {
-                    !digest
+                    digest.is_none()
                         && !crate::diagnostics::enabled()
                         && s.config == config.fingerprint
                         && s.bucket == bucket_key
@@ -2154,7 +2180,7 @@ impl App {
                 self.follow_feed(channel, &bucket_key, url, source, &outcome.items)
                     .await?;
             }
-            if digest {
+            if digest.is_some() {
                 self.process(
                     channel,
                     &mut self.source_history(&bucket_key, source)?,
@@ -2200,23 +2226,29 @@ impl App {
                 None => settled.remove(&feed_key),
             };
         }
-        if digest && unread && !read {
-            // No feed could be read (the network was down when the window
-            // ended; saved entries are replayed): the digest waits for the
-            // next check.
-            self.digest_due
-                .lock()
-                .expect("lock")
-                .insert(channel.cache_key.clone());
-        }
-        if digest {
+        if let Some(due) = digest {
             digest_order(&mut digested.entries);
             digested.entries.truncate(DIGEST_MAX);
-            if self
-                .send_digest(channel, &bucket_key, &targets, &digested)
-                .await?
-            {
+            let (failed, again) = self
+                .send_digest(channel, &bucket_key, &targets, &digested, &due)
+                .await?;
+            if failed {
                 failure.get_or_insert_with(|| "Digest delivery failed".into());
+            }
+            // No feed could be read (the network was down when the window
+            // ended; saved entries are replayed), or nothing could be sent:
+            // the digest waits for the next check.
+            let next = if unread && !read {
+                Some(due)
+            } else {
+                (!again.is_empty()).then(|| DigestDue {
+                    tries: due.tries + 1,
+                    targets: again,
+                })
+            };
+            if let Some(next) = next {
+                let mut waiting = self.digest_due.lock().expect("lock");
+                waiting.insert(channel.cache_key.clone(), next);
             }
             for (source, items) in gathered {
                 if self
@@ -2532,7 +2564,8 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
         }
         for quiet in hold_quiet(channels, &mut schedules, &active, chrono::Utc::now()) {
             if quiet.digest {
-                app.digest_due.lock().expect("lock").insert(quiet.key);
+                let mut due = app.digest_due.lock().expect("lock");
+                due.insert(quiet.key, DigestDue::default());
             }
             if let Some(until) = quiet.until {
                 crate::info!(
@@ -3415,12 +3448,26 @@ mod tests {
                         ("application/rss+xml", body)
                     } else {
                         let body = text.split("\r\n\r\n").nth(1).unwrap_or("");
-                        posts
-                            .lock()
-                            .unwrap()
-                            .push(serde_json::from_str(body).unwrap_or(Value::Null));
+                        let so_far = {
+                            let mut posts = posts.lock().unwrap();
+                            posts.push(serde_json::from_str(body).unwrap_or(Value::Null));
+                            posts.len()
+                        };
                         // Taken, but never answered.
                         if path.contains("/silent") {
+                            return;
+                        }
+                        // The first n posts fail, or every digest is refused.
+                        let webhook = path.split('?').next().unwrap_or("");
+                        let busy = webhook
+                            .split_once("/busy-")
+                            .is_some_and(|(_, n)| so_far <= n.parse().unwrap_or(0));
+                        let refused = webhook.ends_with("/picky") && body.contains("Quiet hours");
+                        if busy || refused {
+                            let status = if busy { "503 Busy" } else { "400 Bad Request" };
+                            let _ = socket
+                                .write_all(format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes())
+                                .await;
                             return;
                         }
                         (
@@ -3627,7 +3674,7 @@ mod tests {
         app.digest_due
             .lock()
             .unwrap()
-            .insert(channel.cache_key.clone());
+            .insert(channel.cache_key.clone(), DigestDue::default());
         runtime.block_on(app.run_channel(&channel)).unwrap();
         let sent = posts.lock().unwrap().clone();
         assert_eq!(sent.len(), 1, "{sent:?}");
@@ -3648,7 +3695,7 @@ mod tests {
         app.digest_due
             .lock()
             .unwrap()
-            .insert(channel.cache_key.clone());
+            .insert(channel.cache_key.clone(), DigestDue::default());
         runtime.block_on(app.run_channel(&channel)).unwrap();
         assert_eq!(posts.lock().unwrap().len(), 1);
         // One new entry after a quiet night: the usual post.
@@ -3659,7 +3706,7 @@ mod tests {
         app.digest_due
             .lock()
             .unwrap()
-            .insert(channel.cache_key.clone());
+            .insert(channel.cache_key.clone(), DigestDue::default());
         runtime.block_on(app.run_channel(&channel)).unwrap();
         let sent = posts.lock().unwrap().clone();
         assert_eq!(sent.len(), 2);
@@ -3673,7 +3720,7 @@ mod tests {
         app.digest_due
             .lock()
             .unwrap()
-            .insert(channel.cache_key.clone());
+            .insert(channel.cache_key.clone(), DigestDue::default());
         runtime.block_on(app.run_channel(&channel)).unwrap();
         assert_eq!(posts.lock().unwrap().len(), 2);
         *feeds.lock().unwrap() = saved;
@@ -3688,6 +3735,77 @@ mod tests {
         assert!(sent[2].to_string().contains("Quiet hours: 2 new posts"));
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A digest that cannot be sent waits for the next check; one that is
+    /// refused becomes the usual posts.
+    #[test]
+    fn a_digest_waits_for_discord() {
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let old = ("a1", "Thu, 17 Dec 2026 10:00:00 GMT");
+        let night = [
+            ("a3", "Fri, 18 Dec 2026 03:00:00 GMT"),
+            ("a2", "Fri, 18 Dec 2026 01:00:00 GMT"),
+            old,
+        ];
+        // The path of the webhook, and what is asked of it at each check:
+        // a digest (`D`) or the post of an entry.
+        let cases: [(&str, &[&str]); 3] = [
+            ("busy-2", &["D", "D", "D", ""]),
+            ("busy-99", &["D", "D", "D", "D", "D", "D 2 3", "2 3"]),
+            ("picky", &["D 2 3", ""]),
+        ];
+        for (number, (webhook, checks)) in cases.into_iter().enumerate() {
+            let dir = std::env::temp_dir()
+                .join(format!("xfeeder-test-busy-{number}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let feeds = Arc::new(Mutex::new(vec![rss(&[old])]));
+            let posts = Arc::new(Mutex::new(Vec::new()));
+            let site = runtime.block_on(digest_site(feeds.clone(), posts.clone()));
+            let config = dir.join("config.json");
+            let raw = json!({ "channels": [{
+                "Webhook": format!("{site}/api/webhooks/{number}/{webhook}"),
+                "RSS": [format!("{site}/feed/0")],
+                "QuietHours": { "From": "23:00", "To": "07:00", "Digest": true },
+            }] });
+            std::fs::write(&config, raw.to_string()).unwrap();
+            let app = App::new(&config, &dir.join("cache.json"), false, false).unwrap();
+            let channel = app.config().channels[0].clone();
+            runtime.block_on(app.run_channel(&channel)).unwrap();
+            assert!(posts.lock().unwrap().is_empty());
+            feeds.lock().unwrap()[0] = rss(&night);
+            let key = channel.cache_key.clone();
+            let mut due = app.digest_due.lock().unwrap();
+            due.insert(key, DigestDue::default());
+            drop(due);
+            let mut asked = 0;
+            for (check, expected) in checks.iter().enumerate() {
+                runtime.block_on(app.run_channel(&channel)).unwrap();
+                let all = posts.lock().unwrap().clone();
+                let sent: Vec<&str> = all[asked..]
+                    .iter()
+                    .map(|post| {
+                        let post = post.to_string();
+                        ["Quiet hours", "Post a2", "Post a3"]
+                            .iter()
+                            .position(|text| post.contains(text))
+                            .map_or("?", |at| ["D", "2", "3"][at])
+                    })
+                    .collect();
+                asked = all.len();
+                assert_eq!(&sent.join(" "), expected, "{webhook}, check {check}");
+            }
+            drop(app);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]

@@ -187,6 +187,9 @@ section below as its description.
   - captions of pictures that do not stand there in a post ("Booster 23 during its catch. (Credit:
     …)", 2,230 of them in 57 of the feeds). One under a quote or a table, one that sells something
     and the captions of a post that has little else stay;
+  - menus, buttons and drawings: the table of contents before every article of android.com.pl, the
+    navigation of NASA's blogs, "Wrap text", "Copy to clipboard" (fly.io), "Pokaż wideo", the
+    letters of a diagram one by one. A button in a sentence and one with a link stay;
   - a last line of tags ("Tags: [music](…) · [TV](…)"), a button's "×" in a list, and
     `<figure><img src="…` as text, where a feed escaped it twice (Cursor's changelog);
   - what a site says in all its posts: "Welcome to Import AI, a newsletter about AI research. …",

@@ -753,6 +753,62 @@ pub(crate) fn without_cut_tag(html: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// Menus, buttons and drawings are no text: a button says "Copy to
+/// clipboard", the letters of a diagram come one by one. A button in a
+/// sentence stays, and one that is or holds a link. `None`: there are none.
+fn without_controls(html: &str) -> Option<String> {
+    static TAG: OnceLock<Regex> = OnceLock::new();
+    let tag = re(&TAG, r"(?i)<(/?)(nav|button|select|svg)(?:\s[^>]*)?>");
+    let mut out = String::new();
+    let mut last = 0;
+    // The element that is open: its name, start and how many of the name.
+    let mut open: Option<(&str, usize, usize)> = None;
+    for found in tag.captures_iter(html) {
+        let whole = found.get(0).expect("the whole match");
+        let name = found.get(2).map_or("", |name| name.as_str());
+        let closes = found.get(1).is_some_and(|slash| !slash.is_empty());
+        if !closes && whole.as_str().ends_with("/>") {
+            continue;
+        }
+        let Some((outer, start, depth)) = &mut open else {
+            if !closes {
+                open = Some((name, whole.start(), 1));
+            }
+            continue;
+        };
+        if !outer.eq_ignore_ascii_case(name) {
+            continue;
+        }
+        if !closes {
+            *depth += 1;
+            continue;
+        }
+        *depth -= 1;
+        if *depth > 0 {
+            continue;
+        }
+        let start = *start;
+        // In a sentence or a link, or with a link in it.
+        let before = html[..start].trim_end();
+        let tag_before = before.rfind('<').map_or("", |at| &before[at..]);
+        let said = name.eq_ignore_ascii_case("button")
+            && (!(before.is_empty() || before.ends_with('>'))
+                || tag_before.starts_with("<a ")
+                || html[start..whole.start()].contains("<a "));
+        if !said {
+            out.push_str(&html[last..start]);
+            out.push(' ');
+            last = whole.end();
+        }
+        open = None;
+    }
+    if last == 0 {
+        return None;
+    }
+    out.push_str(&html[last..]);
+    Some(out)
+}
+
 fn rich_from(input: &str, tidy: bool) -> String {
     static HEADING: OnceLock<Regex> = OnceLock::new();
     static BOLD_LINE: OnceLock<Regex> = OnceLock::new();
@@ -772,6 +828,10 @@ fn rich_from(input: &str, tidy: bool) -> String {
     let input = match tidy {
         true => without_cut_tag(cleaned.as_ref()),
         false => cleaned.as_ref().into(),
+    };
+    let input = match tidy.then(|| without_controls(&input)).flatten() {
+        Some(rest) => rest.into(),
+        None => input,
     };
     let input = input.as_ref();
     // Code keeps its lines and indent and is not escaped: each `<pre>` is
@@ -4322,6 +4382,50 @@ pub(crate) mod tests {
             }
             assert!(seen > 300, "{pattern}: {seen}");
         }
+    }
+
+    #[test]
+    fn menus_buttons_and_drawings_are_no_text() {
+        let text = |html: &str| rich_from(html, true);
+        assert_eq!(
+            text(
+                "<div><button type=\"button\"><span>Curiosity Navigation</span></button>\
+                 <NAV><ul><li><button>Home</button><ul><li><a href=\"https://a.example/1\">\
+                 Mission</a></li></ul></li></ul></nav></div><p>The rover drove on.</p>"
+            ),
+            "The rover drove on."
+        );
+        assert_eq!(
+            text(
+                "<p>Before.</p><svg viewBox=\"0 0 1 1\"><title>S</title><g><svg><text>t</text>\
+                 </svg><text>o</text></g></svg><p>After <svg/>it.</p>"
+            ),
+            "Before.\nAfter it."
+        );
+        // Part of a sentence, and links.
+        for (html, kept) in [
+            (
+                "<p>Drive it with the <button>obvious loop</button>. Done.</p>",
+                "Drive it with the obvious loop. Done.",
+            ),
+            (
+                "<p><a href=\"https://a.example/x.zip\"><button>Download</button></a></p>",
+                "[Download](https://a.example/x.zip)",
+            ),
+            (
+                "<button><a href=\"https://a.example/x.zip\">Download</a></button>",
+                "[Download](https://a.example/x.zip)",
+            ),
+            // Never closed.
+            ("<p>One.</p><nav><p>Two.</p>", "One.\nTwo."),
+            (
+                "<p>The &lt;nav&gt; element &lt;/nav&gt;</p>",
+                "The <nav> element \\</nav>",
+            ),
+        ] {
+            assert_eq!(text(html), kept, "{html}");
+        }
+        assert!(rich_from("<p>One.</p><button>Copy</button>", false).contains("Copy"));
     }
 
     #[test]

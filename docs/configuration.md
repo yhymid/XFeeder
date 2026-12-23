@@ -1002,7 +1002,7 @@ xfeeder --version | --help
 |--------|--------------|
 | `--check-config` | Loads and checks the config, prints the number of channels and every problem the dashboard would show (sections that are not executed, settings that do nothing), exits. |
 | `--dry-run` | Fetches everything and shows what it would send; sends and saves nothing. |
-| `--once` | One round of all channels, then exit. **Really sends**, unless combined with `--dry-run`. |
+| `--once` | One round of all channels, `Settings.MaxConcurrentChannels` at a time, then exit. **Really sends**, unless combined with `--dry-run`. |
 | `--debug-expert` | Detailed technical events in the log (secrets hidden). |
 | `--config`, `--cache` | Another location of `config.json` and `cache.json` (default: the current folder). |
 | `preview <URL>` | Shows what XFeeder reads from a feed (title, author, date, image, link, text) and how long the download, parsing and image check take. Sends and saves nothing; uses Scrapling, the solver and the proxy from `config.json`. `--bench 10` measures 10 times (min/median/p95/max), `--profile news` checks all feeds of a profile, `--json` gives output for scripts. |

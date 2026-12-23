@@ -1002,7 +1002,7 @@ xfeeder --version | --help
 |-------|---------|
 | `--check-config` | Wczytuje i sprawdza config, wypisuje liczbę kanałów i wszystkie problemy, które pokazałby panel (sekcje, które się nie wykonają, ustawienia, które nic nie robią), kończy. |
 | `--dry-run` | Pobiera wszystko i pokazuje, co by wysłał; nic nie wysyła i nie zapisuje. |
-| `--once` | Jeden obieg wszystkich kanałów i koniec. **Wysyła naprawdę**, chyba że razem z `--dry-run`. |
+| `--once` | Jeden obieg wszystkich kanałów, po `Settings.MaxConcurrentChannels` naraz, i koniec. **Wysyła naprawdę**, chyba że razem z `--dry-run`. |
 | `--debug-expert` | Szczegółowe zdarzenia techniczne w logu (sekrety są ukryte). |
 | `--config`, `--cache` | Inne położenie `config.json` i `cache.json` (domyślnie bieżący folder). |
 | `preview <URL>` | Pokazuje, co XFeeder odczyta z feedu (tytuł, autor, data, obrazek, link, tekst) i ile trwa pobranie, parsowanie i sprawdzenie obrazka. Nic nie wysyła i nie zapisuje; używa Scraplinga, solvera i proxy z `config.json`. `--bench 10` mierzy 10 razy (min/mediana/p95/max), `--profile news` sprawdza wszystkie feedy profilu, `--json` daje wynik dla skryptów. |

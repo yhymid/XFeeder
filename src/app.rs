@@ -1839,7 +1839,8 @@ impl App {
         })
     }
 
-    pub async fn run_once(&self) -> Result<(usize, usize), Stop> {
+    /// Every channel once, as many at a time as `MaxConcurrentChannels` says.
+    pub async fn run_once(self: &Arc<Self>) -> Result<(usize, usize), Stop> {
         self.refresh(false);
         let config = self.config();
         if config.channels.is_empty() {
@@ -1849,25 +1850,38 @@ impl App {
             );
             return Ok((0, 0));
         }
+        let limit = config.max_concurrent_channels().clamp(1, 8);
+        let mut waiting = config.channels.iter();
+        let mut running = tokio::task::JoinSet::new();
         let mut checked = 0;
-        for channel in &config.channels {
-            if self.stopping() {
-                break;
+        let mut stop = None;
+        loop {
+            while running.len() < limit && stop.is_none() && !self.stopping() {
+                let Some(channel) = waiting.next().cloned() else {
+                    break;
+                };
+                crate::info!(
+                    "Scheduler",
+                    "Checking channel {} ({}/{})",
+                    channel.label(),
+                    channel.index + 1,
+                    config.channels.len()
+                );
+                let app = self.clone();
+                running.spawn(async move { app.run_channel(&channel).await.map(|_| ()) });
             }
-            crate::info!(
-                "Scheduler",
-                "Checking channel {} ({}/{})",
-                channel.label(),
-                channel.index + 1,
-                config.channels.len()
-            );
-            match self.run_channel(channel).await {
-                Ok(_) => checked += 1,
-                Err(Stop::Cancelled) => break,
-                Err(error) => return Err(error),
+            // (A panic ends the program: there is no other join error.)
+            match running.join_next().await {
+                Some(Ok(Ok(()))) => checked += 1,
+                Some(Ok(Err(error))) => stop = stop.or(Some(error)),
+                Some(Err(_)) => {}
+                None => break,
             }
         }
-        Ok((checked, config.channels.len()))
+        match stop {
+            Some(error) if !matches!(error, Stop::Cancelled) => Err(error),
+            _ => Ok((checked, config.channels.len())),
+        }
     }
 
     pub async fn flush(&self) {
@@ -3121,6 +3135,64 @@ mod tests {
                 assert_eq!(result.failure.is_some(), failed, "retry {retry}");
             }
             drop(app);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn one_shot_checks_as_many_channels_at_once_as_the_config_says() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        for (setting, expected) in [(json!(null), 1), (json!(3), 3)] {
+            // A site that takes 100 ms for a feed and counts how many wait.
+            let open = Arc::new(AtomicUsize::new(0));
+            let most = Arc::new(AtomicUsize::new(0));
+            let listener = runtime
+                .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+                .unwrap();
+            let site = format!("http://{}", listener.local_addr().unwrap());
+            let (now, max) = (open.clone(), most.clone());
+            runtime.spawn(async move {
+                while let Ok((mut socket, _)) = listener.accept().await {
+                    let (now, max) = (now.clone(), max.clone());
+                    tokio::spawn(async move {
+                        let _ = socket.read(&mut [0; 4096]).await;
+                        max.fetch_max(now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                        now.fetch_sub(1, Ordering::SeqCst);
+                        let feed = rss(&[("a1", "Thu, 17 Dec 2026 10:00:00 GMT")]);
+                        let reply = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{feed}",
+                            feed.len()
+                        );
+                        let _ = socket.write_all(reply.as_bytes()).await;
+                    });
+                }
+            });
+            let dir = std::env::temp_dir().join(format!(
+                "xfeeder-test-once-{expected}-{}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let (config, cache) = (dir.join("config.json"), dir.join("cache.json"));
+            let channels: Vec<_> = (0..7)
+                .map(|n| json!({ "Webhook": format!("{site}/api/webhooks/{n}/x"), "RSS": [format!("{site}/{n}")] }))
+                .collect();
+            let raw =
+                json!({ "Settings": { "MaxConcurrentChannels": setting }, "channels": channels });
+            std::fs::write(&config, raw.to_string()).unwrap();
+            let app = Arc::new(App::new(&config, &cache, false, false).unwrap());
+            assert_eq!(runtime.block_on(app.run_once()).unwrap(), (7, 7));
+            assert_eq!(most.load(Ordering::SeqCst), expected);
             let _ = std::fs::remove_dir_all(&dir);
         }
     }

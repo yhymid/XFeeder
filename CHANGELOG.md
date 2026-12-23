@@ -372,6 +372,9 @@ section below as its description.
 
 ### Changed
 
+- `--once` checks as many channels at a time as `Settings.MaxConcurrentChannels` says; it went
+  one by one whatever the setting. With the default (1) nothing changes. For cron jobs: 321
+  channels with a feed each, two posts a feed, took 476 s one by one and 75 s with 6.
 - Writing the state files costs a fraction of the CPU, same bytes. `cache.json` is written after
   every send and went through the JSON serializer id by id; now an id with nothing to escape is
   copied whole. `cache.feeds.json` was parsed again as a whole for every write (its entries are

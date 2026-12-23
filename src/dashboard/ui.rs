@@ -16,9 +16,9 @@ use axum::response::Response;
 use serde_json::{Map, Value, json};
 
 use super::{
-    Server, VERSION, config_check, network_runtime, public_metrics, read_activity, read_json,
-    read_text, replace_secret, reserved_secret, revision, runtime_channels, secret_status,
-    structured_activity, validation, worker_ready, write_private,
+    Server, VERSION, config_check, network_runtime, new_warnings, public_metrics, read_activity,
+    read_json, read_text, replace_secret, reserved_secret, revision, runtime_channels,
+    secret_status, structured_activity, validation, worker_ready, write_private,
 };
 use crate::config;
 use crate::diag::sanitize_text;
@@ -430,9 +430,9 @@ fn strings(value: &Value) -> Vec<String> {
     }
 }
 
-impl Server {
-    fn problems(&self, next: &Value) -> Problems {
-        let result = validation(next, &self.paths.env);
+impl Problems {
+    /// What `validation` found.
+    fn of(result: &Value) -> Self {
         let mut errors = strings(&result["errors"]);
         if result["runtimeSupported"] == json!(false) {
             errors.extend(result["issues"].as_array().into_iter().flatten().map(|i| {
@@ -443,15 +443,31 @@ impl Server {
                 )
             }));
         }
-        Problems {
+        Self {
             errors,
             warnings: strings(&result["warnings"]),
+        }
+    }
+}
+
+impl Server {
+    fn problems(&self, next: &Value) -> Problems {
+        Problems::of(&validation(next, &self.paths.env))
+    }
+
+    /// The same of a config that is to be saved, the warnings only as far as
+    /// `original` does not have them already.
+    fn new_problems(&self, next: &Value, original: &str) -> Problems {
+        let result = validation(next, &self.paths.env);
+        Problems {
+            warnings: strings(&json!(new_warnings(&result, original, &self.paths.env))),
+            ..Problems::of(&result)
         }
     }
 
     /// Validate and write; `Err` carries what to show the user.
     fn store(&self, next: &Value, original: &str, accept: bool) -> Result<(), Problems> {
-        let problems = self.problems(next);
+        let problems = self.new_problems(next, original);
         if !problems.errors.is_empty() || (!problems.warnings.is_empty() && !accept) {
             return Err(problems);
         }
@@ -1613,7 +1629,8 @@ async fn overview(server: &Server, req: &Req<'_>) -> Response {
     };
     let activity = structured_activity(&server.paths.config, 2000);
     let summary = &activity["summary"];
-    let problems = server.problems(&config);
+    let mut problems = server.problems(&config);
+    problems.warnings.extend(config_check::repeated(&text));
     let cache = read_json(&server.paths.cache);
     let cached: usize = cache
         .as_object()
@@ -5325,7 +5342,8 @@ fn advanced_save(server: &Server, req: &Req) -> Response {
             );
         }
     };
-    let problems = server.problems(&next);
+    let mut problems = server.new_problems(&next, &current);
+    problems.warnings.extend(config_check::repeated(&posted));
     if !problems.errors.is_empty() || (!problems.warnings.is_empty() && !req.checked("accept")) {
         return advanced(
             server,

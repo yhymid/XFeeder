@@ -1251,7 +1251,7 @@ pub fn validate_channels(channels: &[Channel]) -> Vec<String> {
                 .is_some_and(|name| name == "Webhook" || FEED_FIELDS.contains(&name))
         {
             let text = format!(
-                "[Config] \"{}\" is one channel, not a group of channels, and sends nothing: put it into a group, \"channels\": {{ \"news\": {{ … }} }}.",
+                "\"{}\" is one channel, not a group of channels, and sends nothing: put it into a group, \"channels\": {{ \"news\": {{ … }} }}.",
                 channel.source_key
             );
             if !warnings.contains(&text) {
@@ -1261,19 +1261,17 @@ pub fn validate_channels(channels: &[Channel]) -> Vec<String> {
         }
         if no_target {
             warnings.push(format!(
-                "[Config] {label}: missing delivery target (Webhook, Slack, Mattermost, JsonWebhook or complete Telegram config)."
+                "{label}: missing delivery target (Webhook, Slack, Mattermost, JsonWebhook or complete Telegram config)."
             ));
         }
         if channel.feeds.is_empty() && channel.discord.is_none() {
-            warnings.push(format!(
-                "[Config] {label}: missing feed sources or Discord source."
-            ));
+            warnings.push(format!("{label}: missing feed sources or Discord source."));
         }
         if let Some(problem) = crate::quiet::QuietHours::problem(&channel.raw) {
-            warnings.push(format!("[Config] {label}: {problem}"));
+            warnings.push(format!("{label}: {problem}"));
         }
         if let Some(problem) = crate::template::problem(&channel.raw) {
-            warnings.push(format!("[Config] {label}: {problem}"));
+            warnings.push(format!("{label}: {problem}"));
         }
         if let Some(discord) = &channel.discord {
             let has_ids = match js::get(discord, "ChannelIDs") {
@@ -1282,14 +1280,14 @@ pub fn validate_channels(channels: &[Channel]) -> Vec<String> {
             };
             if !has_ids {
                 warnings.push(format!(
-                    "[Config] {label}: Discord source is enabled but ChannelIDs are missing."
+                    "{label}: Discord source is enabled but ChannelIDs are missing."
                 ));
             }
             if js::to_string_or_empty(js::get(discord, "Token"))
                 .trim()
                 .is_empty()
             {
-                warnings.push(format!("[Config] {label}: Discord source is enabled but Token is missing (global Auth also counts)."));
+                warnings.push(format!("{label}: Discord source is enabled but Token is missing (global Auth also counts)."));
             }
         }
         if let Some(tg) = &channel.telegram
@@ -1297,17 +1295,17 @@ pub fn validate_channels(channels: &[Channel]) -> Vec<String> {
             && !tg.is_target()
         {
             warnings.push(format!(
-                "[Config] {label}: Telegram is enabled but BotToken or ChatID is missing."
+                "{label}: Telegram is enabled but BotToken or ChatID is missing."
             ));
         }
         for problem in crate::filter::Filter::parse(js::get(&channel.raw, "Filters")).1 {
-            warnings.push(format!("[Config] {label}: {problem}"));
+            warnings.push(format!("{label}: {problem}"));
         }
         for problem in crate::ping::Ping::parse(js::get(&channel.raw, "Ping")).1 {
-            warnings.push(format!("[Config] {label}: {problem}"));
+            warnings.push(format!("{label}: {problem}"));
         }
         match seen.get(channel.cache_key.as_str()) {
-            Some(other) => warnings.push(format!("[Config] {label}: cache key collision with {other}. Set explicit ID/CacheKey for one of them.")),
+            Some(other) => warnings.push(format!("{label}: cache key collision with {other}. Set explicit ID/CacheKey for one of them.")),
             None => {
                 seen.insert(&channel.cache_key, label);
             }
@@ -1363,13 +1361,12 @@ pub fn unsupported_sections(root: &Value, channels: &[Channel]) -> Vec<String> {
     warnings
 }
 
-/// What `--check-config` says about a config that loads.
+/// What `--check-config` and the log say about a config that loads.
 pub fn check(path: &Path, config: &Config) -> Vec<String> {
-    let raw = config_check::read_text(path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or(Value::Null);
+    let text = config_check::read_text(path).unwrap_or_default();
+    let raw = serde_json::from_str(&text).unwrap_or(Value::Null);
     let (mut problems, warnings, _) = validate(&raw, &env_for(path));
+    problems.extend(config_check::repeated(&text));
     problems.extend(warnings);
     if config.channels.is_empty() {
         problems.push(
@@ -1456,6 +1453,7 @@ pub fn validate(raw: &Value, env: &Env) -> (Vec<String>, Vec<String>, Vec<Issue>
     warnings.extend(validate_channels(&channels));
     warnings.extend(crate::http::profile_problems(&resolved));
     warnings.extend(crate::html_list::problems(&resolved));
+    warnings.extend(config_check::problems(&shape, &channels, env));
     let clean = |list: Vec<String>| {
         list.iter()
             .map(|text| crate::diag::sanitize_text(text))

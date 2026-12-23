@@ -332,7 +332,7 @@ Wartość, która w całości ma postać `"${NAZWA}"`, jest zastępowana zmienn�
 | Zapis w configu                         | Wynik                                      |
 |-----------------------------------------|--------------------------------------------|
 | `"Webhook": "${DISCORD_WEBHOOK}"`       | wartość z `.env`                           |
-| `"Webhook": "https://…/${TOKEN}"`       | **nie działa**: zamiana tylko całej wartości |
+| `"Webhook": "https://…/${TOKEN}"`       | **nie działa**: zamiana tylko całej wartości; `--check-config` to zgłosi |
 | `"${BRAK}"` (brak zmiennej)             | pusty tekst; `--check-config` to zgłosi    |
 
 Zasady:
@@ -1056,6 +1056,12 @@ Przed uruchomieniem:
 | `missing feed sources or Discord source` | Kanał nie ma `RSS`/`Feeds`/… ani `Discord`. |
 | `Telegram is enabled but BotToken or ChatID is missing` | Uzupełnij oba pola albo ustaw `Telegram.Enabled: false`. |
 | `cache key collision` | Dwa kanały w grupie-liście są identyczne. Nadaj jednemu `ID` albo użyj grupy z nazwami. |
+| `… is there twice; only the last one counts` | Dwa kanały (albo ustawienia) mają w jednym miejscu tę samą nazwę, zwykle po skopiowaniu. JSON zachowuje ostatni; pierwszy nie jest wykonywany. Zmień nazwę jednemu. |
+| `… is read nowhere: did you mean …?` | Literówka albo inna wielkość liter w nazwie ustawienia (`"webhook"`, `"TimeCheker"`). Nazwy, które niczego nie przypominają, są pomijane: mogą to być Twoje notatki. |
+| `… is read nowhere: it belongs in …` | Ustawienie kanału w `Settings` albo obok grup, albo odwrotnie. |
+| `write false without quotes` | `"false"` w cudzysłowach to tekst i większość przełączników bierze go za włączony. |
+| `${…} is not set in .env or the environment` | Wartość zostaje pusta: literówka w jednym z dwóch miejsc albo brak linii w `.env`. |
+| `is not an address` / `not the whole address of a Discord webhook` | Brakuje `https://` albo adres nie został skopiowany do końca. |
 | `Invalid JSON in …` | Nie da się odczytać `config.json`; komunikat mówi, gdzie i co zrobić. Działający worker zostaje przy ostatnim dobrym configu i mówi o tym raz. |
 | `Unsupported configuration section` | Nieznana sekcja (np. literówka w nazwie albo stary `Matrix`). Nic z niej nie zostanie wykonane. |
 | Nowy kanał nic nie wysłał | Tak ma być: pierwsze sprawdzenie tylko zapamiętuje wpisy. Ustaw `FirstRunSend`, jeśli chcesz od razu kilka ostatnich. |

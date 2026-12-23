@@ -264,6 +264,22 @@ fn validation(config: &Value, env_path: &Path) -> Value {
     })
 }
 
+/// The warnings of a config that is to be saved (`validation`) but for those
+/// that the one on the disk (`original`) has as well: nobody has to agree to
+/// them again at every save.
+fn new_warnings(result: &Value, original: &str, env_path: &Path) -> Vec<Value> {
+    let warnings = result["warnings"].as_array().cloned().unwrap_or_default();
+    if warnings.is_empty() {
+        return warnings;
+    }
+    let known = serde_json::from_str::<Value>(original)
+        .map(|config| validation(&config, env_path)["warnings"].take())
+        .unwrap_or_default();
+    let known = known.as_array().map_or(&[][..], Vec::as_slice);
+    let new = warnings.into_iter().filter(|text| !known.contains(text));
+    new.collect()
+}
+
 fn env_refs(config: &Value) -> Vec<String> {
     let mut refs = HashSet::new();
     config::collect_env_refs(config, &mut refs);
@@ -1083,7 +1099,8 @@ impl Server {
                     result["error"] = json!("Configuration validation failed.");
                     return reply(StatusCode::BAD_REQUEST, &result, &[]);
                 }
-                if result["warnings"].as_array().is_some_and(|w| !w.is_empty()) && !accept_warnings
+                if !accept_warnings
+                    && !new_warnings(&result, &config_text, &self.paths.env).is_empty()
                 {
                     result["error"] = json!("Review configuration warnings before saving.");
                     return reply(StatusCode::UNPROCESSABLE_ENTITY, &result, &[]);
@@ -1362,7 +1379,7 @@ impl Server {
                     &[],
                 ));
             }
-            if result["warnings"].as_array().is_some_and(|w| !w.is_empty()) && !accept_warnings {
+            if !accept_warnings && !new_warnings(&result, text, &self.paths.env).is_empty() {
                 return Err(reply(
                     StatusCode::UNPROCESSABLE_ENTITY,
                     &json!({ "error": "Review configuration warnings before saving.", "warningCount": result["warnings"].as_array().map_or(0, Vec::len) }),
@@ -1899,6 +1916,52 @@ mod tests {
         assert!(problems.contains("b.example") && !problems.contains("a.example"));
         // Failing when it was taken out of the config: no problem any more.
         assert!(!problems.contains("gone.example"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A warning the config already has does not stop every save; a new one
+    /// does, until it is accepted.
+    #[tokio::test]
+    async fn only_new_warnings_stop_a_save() {
+        let dir = std::env::temp_dir().join(format!("xfeeder-dash-warn-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        std::fs::write(
+            &path,
+            "\u{feff}{\"Settings\":{\"Log\":true},\"channels\":{\"a\":{\"RSS\":[\"https://a.example/feed\"],\"Webhook\":\"https://discord.com/api/webhooks/1/x\"},\"b\":{},\"b\":{\"RSS\":[\"https://b.example/feed\"],\"Webhook\":\"${NOT_SET_ANYWHERE}\"}}}",
+        )
+        .unwrap();
+        let server = test_server(&dir, "");
+        let origin = [("origin", "http://127.0.0.1:3000")];
+        let (_, _, page) = call(&server, Method::GET, "/", "", &[]).await;
+        for text in [
+            "channels.b.Webhook: ${NOT_SET_ANYWHERE} is not set",
+            "Settings.Log is read nowhere: did you mean Logs?",
+            "channels.b is there twice; only the last one counts.",
+        ] {
+            assert!(page.contains(text), "{text}");
+        }
+        let save = async |webhook: &str, more: &str| {
+            let rev = revision(&read_text(&path));
+            let feed = "https%3A%2F%2Fa.example%2Ffeed";
+            let form = format!(
+                "rev={rev}&orig_group=channels&orig_key=a&group=channels&name=a&webhook={webhook}&thread=&sources={feed}&time_checker=&request_send=&first_run_send=&include=&exclude=&fields=&max_age=&extra={more}"
+            );
+            let (status, _, body) =
+                call(&server, Method::POST, "/channels/save", &form, &origin).await;
+            (status, body)
+        };
+        let hook = "https%3A%2F%2Fdiscord.com%2Fapi%2Fwebhooks%2F2%2Fy";
+        let (status, body) = save(hook, "").await;
+        assert_eq!(status, StatusCode::SEE_OTHER, "{body}");
+        assert!(read_text(&path).contains("webhooks/2/y"));
+        let (status, body) = save("discord.com%2Fapi%2Fwebhooks%2F2%2Fy", "").await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(
+            body.contains("a: Webhook is not an address") && !body.contains("NOT_SET_ANYWHERE")
+        );
+        let (status, _) = save("discord.com%2Fapi%2Fwebhooks%2F2%2Fy", "&accept=on").await;
+        assert_eq!(status, StatusCode::SEE_OTHER);
         std::fs::remove_dir_all(&dir).ok();
     }
 

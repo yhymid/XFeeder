@@ -183,6 +183,8 @@ pub struct App {
     /// resolved and serialized the whole config each time to compare digests
     /// (1.9 M instructions per load for 106 feeds, 2.7 % of a steady worker).
     loaded_from: Mutex<Option<ConfigFiles>>,
+    /// What the log said about the config last (`config::check`).
+    problems: Mutex<Vec<String>>,
     /// Diagnostics: when each entry (source + identity) was first fetched.
     first_seen: Mutex<HashMap<String, i64>>,
     /// `AdaptivePolling`: when each feed (channel key + URL) is due again.
@@ -349,6 +351,7 @@ impl App {
             bucket_keys: Mutex::new(HashMap::new()),
             checking: Mutex::new(HashMap::new()),
             loaded_from: Mutex::new(None),
+            problems: Mutex::new(Vec::new()),
             first_seen: Mutex::new(HashMap::new()),
             feed_due: Mutex::new(HashMap::new()),
             digest_due: Mutex::new(HashMap::new()),
@@ -375,14 +378,18 @@ impl App {
         crate::diag::set_verbose(config.logs() || self.debug_expert);
     }
 
+    /// Say what the config has that does nothing, each thing once.
+    fn report_problems(&self, config: &Config) {
+        let found = config::check(&self.config_path, config);
+        let known = std::mem::replace(&mut *self.problems.lock().expect("lock"), found.clone());
+        for problem in found.iter().filter(|text| !known.contains(text)) {
+            crate::warn!("Config", "{problem}");
+        }
+    }
+
     fn introduce(&self, config: &Config) {
         crate::info!("App", "Channels to process: {}", config.channels.len());
-        for warning in config::unsupported_sections(&config.root, &config.channels)
-            .into_iter()
-            .chain(config::validate_channels(&config.channels))
-        {
-            crate::warn!("Config", "{}", sanitize_text(&warning));
-        }
+        self.report_problems(config);
         for channel in &config.channels {
             let targets: Vec<&str> = [
                 channel.has_webhook().then_some("webhook"),
@@ -439,6 +446,7 @@ impl App {
                     next.channels.len(),
                     next.channels.iter().map(|c| c.feeds.len()).sum::<usize>()
                 );
+                self.report_problems(&next);
                 self.settled.lock().expect("lock").clear();
                 expert(
                     "config.loaded",

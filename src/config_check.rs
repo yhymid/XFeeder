@@ -1,5 +1,14 @@
-//! What `config.json` and `.env` are read with, and errors in words that say
-//! what to do.
+//! Slips in `config.json` that load without an error and then do nothing, and
+//! errors in words that say what to do. For the log, `--check-config` and the
+//! dashboard; nothing here changes what the config means.
+
+use std::collections::HashSet;
+
+use serde::de::{DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
+use serde_json::Value;
+
+use crate::config::{self, Channel, Env};
+use crate::js;
 
 // ------------------------------------------------------------------ text --
 
@@ -71,11 +80,470 @@ pub fn json_problem(text: &str, error: &serde_json::Error) -> String {
     }
 }
 
+/// Names that stand twice in one object: only the last one counts, so a
+/// channel copied under the same name takes the first one's place.
+pub fn repeated(text: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut input = serde_json::Deserializer::from_str(text);
+    let _ = Names {
+        path: "",
+        found: &mut found,
+    }
+    .deserialize(&mut input);
+    found
+}
+
+struct Names<'a> {
+    path: &'a str,
+    found: &'a mut Vec<String>,
+}
+
+impl<'de> DeserializeSeed<'de> for Names<'_> {
+    type Value = ();
+
+    fn deserialize<D: Deserializer<'de>>(self, input: D) -> Result<(), D::Error> {
+        input.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for Names<'_> {
+    type Value = ();
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a JSON value")
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        let mut names = HashSet::new();
+        while let Some(name) = map.next_key::<String>()? {
+            let path = if self.path.is_empty() {
+                name.clone()
+            } else {
+                format!("{}.{name}", self.path)
+            };
+            map.next_value_seed(Names {
+                path: &path,
+                found: self.found,
+            })?;
+            if !names.insert(name) {
+                let text = format!("{path} is there twice; only the last one counts.");
+                if !self.found.contains(&text) {
+                    self.found.push(text);
+                }
+            }
+        }
+        Ok(())
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut list: A) -> Result<(), A::Error> {
+        let mut at = 0;
+        loop {
+            let path = format!("{}[{at}]", self.path);
+            let names = Names {
+                path: &path,
+                found: self.found,
+            };
+            if list.next_element_seed(names)?.is_none() {
+                return Ok(());
+            }
+            at += 1;
+        }
+    }
+    fn visit_unit<E>(self) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_bool<E>(self, _: bool) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_i64<E>(self, _: i64) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_u64<E>(self, _: u64) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_f64<E>(self, _: f64) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_str<E>(self, _: &str) -> Result<(), E> {
+        Ok(())
+    }
+}
+
+// ----------------------------------------------------------------- names --
+
+/// What a channel (and `ChannelDefaults`) can have, as the configuration
+/// docs list it (a test compares the two).
+const CHANNEL: &[&str] = &[
+    "RSS",
+    "Feeds",
+    "URLs",
+    "Sources",
+    "Webhook",
+    "Thread",
+    "Slack",
+    "Mattermost",
+    "JsonWebhook",
+    "Telegram",
+    "Discord",
+    "TimeChecker",
+    "RequestSend",
+    "FirstRunSend",
+    "Filters",
+    "Ping",
+    "QuietHours",
+    "Template",
+    "Silent",
+    "OgImage",
+    "FullText",
+    "ImageProxy",
+    "ImageProxyHosts",
+    "AdaptivePolling",
+    "Label",
+    "ID",
+    "Key",
+    "CacheKey",
+];
+
+const SETTINGS: &[&str] = &[
+    "Logs",
+    "DebugExpert",
+    "Diagnostics",
+    "MaxConcurrentChannels",
+    "FirstRunSend",
+    "AdaptivePolling",
+    "PostText",
+    "ImageProxy",
+    "ImageProxyHosts",
+    "RssHub",
+    "RequestHeaders",
+    "HonestUserAgent",
+    "FindFeeds",
+    "HtmlFallback",
+    "HtmlLists",
+    "DropBrokenImages",
+    "TidyPosts",
+    "DiscordPacing",
+    "SendJournal",
+    "RetryUnconfirmed",
+    "RepostGuard",
+    "MovedEntries",
+    "SkipOldEntries",
+    "SkipUnchangedBody",
+    "SkipUnchangedTelemetry",
+    "QuickRecovery",
+    "DisableAfterFailures",
+    "SteamMerge",
+    "SteamPics",
+    "CompactHistory",
+    "PackedLoad",
+    "CompactFeeds",
+    "FeedsSaveMinutes",
+];
+
+const TELEGRAM: &[&str] = &[
+    "Enabled",
+    "BotToken",
+    "ChatID",
+    "MessageThreadID",
+    "SendPhoto",
+    "MediaGroups",
+    "LongPosts",
+    "DisableWebPagePreview",
+    "TimeoutMs",
+];
+
+const FILTERS: &[&str] = &[
+    "Include",
+    "Exclude",
+    "Fields",
+    "CaseSensitive",
+    "MaxAgeHours",
+];
+
+const PING: &[&str] = &[
+    "Users",
+    "Roles",
+    "Everyone",
+    "Here",
+    "Include",
+    "Feeds",
+    "Fields",
+    "CaseSensitive",
+    "Text",
+];
+
+const QUIET: &[&str] = &["From", "To", "UtcOffset", "Digest", "Silent"];
+
+const PROXY: &[&str] = &["Enabled", "Url", "Content"];
+
+const SOLVER: &[&str] = &[
+    "Enabled",
+    "Url",
+    "Auto",
+    "Feeds",
+    "OnStatus",
+    "MaxTimeoutMs",
+];
+
+/// How many letters are added, left out, changed or swapped.
+fn slips(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut rows = vec![vec![0; b.len() + 1]; a.len() + 1];
+    for i in 0..=a.len() {
+        for j in 0..=b.len() {
+            rows[i][j] = if i == 0 || j == 0 {
+                i + j
+            } else {
+                let changed = rows[i - 1][j - 1] + usize::from(a[i - 1] != b[j - 1]);
+                let swapped = i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1];
+                let swapped = if swapped {
+                    rows[i - 2][j - 2] + 1
+                } else {
+                    changed
+                };
+                changed
+                    .min(swapped)
+                    .min(rows[i - 1][j] + 1)
+                    .min(rows[i][j - 1] + 1)
+            };
+        }
+    }
+    rows[a.len()][b.len()]
+}
+
+/// The name that was meant by `written`, if it is only a slip away: another
+/// case, or one letter in short names and two in longer ones.
+fn meant(written: &str, names: &[&'static str]) -> Option<&'static str> {
+    let same = names.iter().find(|name| name.eq_ignore_ascii_case(written));
+    same.copied().or_else(|| {
+        let most = match written.chars().count() {
+            0..=2 => return None,
+            3..=6 => 1,
+            _ => 2,
+        };
+        let distance = |name: &str| slips(&written.to_lowercase(), &name.to_lowercase());
+        let names = names.iter().filter(|name| name.len() > 2);
+        let (least, name) = names.map(|name| (distance(name), *name)).min()?;
+        (least <= most).then_some(name)
+    })
+}
+
+/// Names in `object` that nothing reads, when it is clear what was meant, and
+/// `true` or `false` in quotes. Any other name may be somebody's note.
+fn names(object: &Value, path: &str, known: &[&'static str], out: &mut Vec<String>) {
+    for (name, value) in object.as_object().into_iter().flatten() {
+        if !known.contains(&name.as_str()) {
+            if let Some(meant) = meant(name, known) {
+                // Both there: the slip is what is left of an edit.
+                if js::get(object, meant).is_null() {
+                    out.push(format!(
+                        "{path}.{name} is read nowhere: did you mean {meant}?"
+                    ));
+                }
+            } else {
+                let place = if CHANNEL.contains(&name.as_str()) {
+                    "a channel or ChannelDefaults"
+                } else if SETTINGS.contains(&name.as_str()) {
+                    "Settings"
+                } else {
+                    continue;
+                };
+                out.push(format!(
+                    "{path}.{name} is read nowhere: it belongs in {place}."
+                ));
+            }
+            continue;
+        }
+        if let Some(word) = value.as_str().map(str::trim)
+            && (word.eq_ignore_ascii_case("false") || word.eq_ignore_ascii_case("true"))
+        {
+            out.push(format!(
+                "{path}.{name}: write {} without quotes.",
+                word.to_lowercase()
+            ));
+        }
+    }
+}
+
+// ------------------------------------------------------------- the check --
+
+/// `${NAME}` that stands for nothing.
+fn variables(value: &Value, path: &str, env: &Env, out: &mut Vec<String>) {
+    match value {
+        Value::String(text) => {
+            let text = text.trim();
+            if let Some(name) = config::env_reference(text) {
+                if !env.contains_key(name) {
+                    out.push(format!(
+                        "{path}: ${{{name}}} is not set in .env or the environment."
+                    ));
+                }
+            } else if let Some(name) = text
+                .strip_prefix('$')
+                .filter(|name| env.contains_key(*name))
+            {
+                out.push(format!(
+                    "{path}: ${name} is read as text: write ${{{name}}}."
+                ));
+            } else {
+                let mut names = HashSet::new();
+                config::collect_env_refs(value, &mut names);
+                let mut names: Vec<_> = names.iter().collect();
+                names.sort();
+                if let Some(name) = names.first() {
+                    out.push(format!(
+                        "{path}: ${{{name}}} is not replaced inside a longer text: put the whole value into .env."
+                    ));
+                }
+            }
+        }
+        Value::Array(items) => {
+            for (at, item) in items.iter().enumerate() {
+                variables(item, &format!("{path}[{at}]"), env, out);
+            }
+        }
+        Value::Object(map) => {
+            for (name, item) in map {
+                let path = if path.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{path}.{name}")
+                };
+                variables(item, &path, env, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn is_address(text: &str) -> bool {
+    url::Url::parse(text).is_ok_and(|url| {
+        matches!(url.scheme(), "http" | "https") && url.host_str().is_some_and(|h| !h.is_empty())
+    })
+}
+
+/// `https://discord.com/api/webhooks/<id>/<token>`, also of the test versions
+/// and with a version (`/api/v10/…`).
+fn is_discord_webhook(text: &str) -> bool {
+    let Ok(url) = url::Url::parse(text) else {
+        return false;
+    };
+    let parts: Vec<&str> = url.path().trim_matches('/').split('/').collect();
+    let parts = match parts.as_slice() {
+        ["api", version, rest @ ..] if version.starts_with('v') => rest,
+        ["api", rest @ ..] => rest,
+        _ => return false,
+    };
+    matches!(parts, ["webhooks", id, token]
+        if id.bytes().all(|b| b.is_ascii_digit()) && !id.is_empty() && !token.is_empty())
+}
+
+fn addresses(channel: &Channel, out: &mut Vec<String>) {
+    let label = channel.label();
+    let raw = |name| js::get(&channel.raw, name);
+    let webhook = channel.webhook.as_str();
+    let discord = url::Url::parse(webhook).ok().and_then(|url| {
+        let host = url.host_str()?.to_lowercase();
+        let of = |name: &str| host == name || host.ends_with(&format!(".{name}"));
+        Some(of("discord.com") || of("discordapp.com"))
+    });
+    if !webhook.is_empty() && !is_address(webhook) {
+        out.push(format!(
+            "{label}: Webhook is not an address (discord.com/api/webhooks/…)."
+        ));
+    } else if discord == Some(true) && !is_discord_webhook(webhook) {
+        out.push(format!(
+            "{label}: Webhook is not the whole address of a Discord webhook (discord.com/api/webhooks/number/token)."
+        ));
+    }
+    for name in ["Slack", "Mattermost", "JsonWebhook"] {
+        let value = match raw(name) {
+            object @ Value::Object(_) => js::get(object, "Webhook"),
+            value => value,
+        };
+        if let Some(text) = value.as_str().map(str::trim)
+            && !text.is_empty()
+            && !is_address(text)
+        {
+            out.push(format!("{label}: {name} is not an address (https…)."));
+        }
+    }
+    for feed in &channel.feeds {
+        let own = feed.starts_with("steampics://") || crate::rsshub::is_url(feed);
+        if own || is_address(feed) {
+            continue;
+        }
+        let with_scheme = format!("https://{feed}");
+        let host = feed.split('/').next().unwrap_or("");
+        out.push(if host.contains('.') && is_address(&with_scheme) {
+            format!("{label}: \"{feed}\" is not an address: write \"{with_scheme}\".")
+        } else {
+            format!("{label}: \"{feed}\" is not an address of a feed.")
+        });
+    }
+}
+
+/// Everything here for a config that loads. `shape` as it is written (its
+/// variables not replaced), `channels` with them.
+pub fn problems(shape: &Value, channels: &[Channel], env: &Env) -> Vec<String> {
+    let mut out = Vec::new();
+    variables(shape, "", env, &mut out);
+    for channel in channels {
+        addresses(channel, &mut out);
+    }
+    for (name, value) in shape.as_object().into_iter().flatten() {
+        if value.is_object() {
+            continue;
+        }
+        let place = if CHANNEL.contains(&name.as_str()) && name != "Telegram" {
+            "a channel or ChannelDefaults"
+        } else if SETTINGS.contains(&name.as_str()) {
+            "Settings"
+        } else {
+            continue;
+        };
+        out.push(format!("{name} is read nowhere: it belongs in {place}."));
+    }
+    names(js::get(shape, "Settings"), "Settings", SETTINGS, &mut out);
+    names(js::get(shape, "Telegram"), "Telegram", TELEGRAM, &mut out);
+    names(js::get(shape, "Proxy"), "Proxy", PROXY, &mut out);
+    names(js::get(shape, "Solver"), "Solver", SOLVER, &mut out);
+    let mut channel = |raw: &Value, path: &str| {
+        names(raw, path, CHANNEL, &mut out);
+        for (name, known) in [
+            ("Telegram", TELEGRAM),
+            ("Filters", FILTERS),
+            ("Ping", PING),
+            ("QuietHours", QUIET),
+        ] {
+            names(
+                js::get(raw, name),
+                &format!("{path}.{name}"),
+                known,
+                &mut out,
+            );
+        }
+    };
+    for name in ["ChannelDefaults", "DefaultChannel"] {
+        channel(js::get(shape, name), name);
+    }
+    // A group whose channels nobody recognises (`"rss"`, `"webhook"`) too.
+    let groups = shape.as_object().into_iter().flatten();
+    for (group, value) in groups.filter(|(name, value)| {
+        config::is_channel_group(name, value) || name.to_lowercase().starts_with("channels")
+    }) {
+        for (at, item) in value.as_array().into_iter().flatten().enumerate() {
+            channel(item, &format!("{group}[{at}]"));
+        }
+        for (name, item) in value.as_object().into_iter().flatten() {
+            channel(item, &format!("{group}.{name}"));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config;
-    use serde_json::Value;
+    use serde_json::json;
 
     fn problem(text: &str) -> String {
         let error = serde_json::from_str::<Value>(text).unwrap_err();
@@ -154,5 +622,188 @@ mod tests {
         let mut found: Vec<_> = env.iter().map(|(k, v)| format!("{k}={v}")).collect();
         found.sort();
         assert_eq!(found, ["A=1", "B=2", "C=3", "export=5"]);
+    }
+
+    #[test]
+    fn a_name_that_stands_twice() {
+        let text = r#"{ "channels": { "a": { "RSS": [], "RSS": [] }, "b": {}, "a": {} },
+            "list": [{ "x": 1 }, { "x": { "y": 1, "y": 2, "y": 3 }, "x": 2 }] }"#;
+        assert_eq!(
+            repeated(text),
+            [
+                "channels.a.RSS is there twice; only the last one counts.",
+                "channels.a is there twice; only the last one counts.",
+                "list[1].x.y is there twice; only the last one counts.",
+                "list[1].x is there twice; only the last one counts.",
+            ]
+        );
+        assert!(repeated(r#"{ "a": { "x": 1 }, "b": { "x": 1 } }"#).is_empty());
+        assert!(repeated("{").is_empty() && repeated("").is_empty());
+    }
+
+    fn found(config: &Value, env: &[(&str, &str)]) -> Vec<String> {
+        let env: Env = (env.iter())
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        let channels = config::collect_channels(&config::resolve_env(config, &env));
+        problems(config, &channels, &env)
+    }
+
+    #[test]
+    fn slips_that_would_do_nothing() {
+        let hook = "https://discord.com/api/webhooks/1/x";
+        let config = json!({
+            "TimeChecker": 5,
+            "FindFeeds": false,
+            "note": "mine",
+            "Settings": { "Logs": "true", "DropBrokenImage": false, "TimeChecker": 3, "logs": 1,
+                          "PostText": 500, "SomethingElse": 1, "_Logs": 1 },
+            "Telegram": { "BotToken": "${BOT}", "ChatId": 1, "Enabled": "false" },
+            "ChannelDefaults": { "RequestSent": 3, "PostText": 5 },
+            "channels": {
+                "a": { "RSS": ["example.com/feed", "https://b.example/rss", "rsshub://x/y", "steampics://730", "just words"],
+                       "webhook": hook, "Webhook": "$HOOK", "Filters": { "exclude": ["x"] } },
+                "b": { "RSS": ["https://a.example"], "Webhook": "${HOOK}", "Slack": { "Webhook": "slack" },
+                       "Comment": "x", "QuietHours": { "From": "23:00", "to": "7:00" } },
+            },
+            "channels2": [
+                { "RSS": ["https://a.example"], "Webhok": hook, "Webhook": "discord.com/api/webhooks/1/x" },
+                { "RSS": ["https://a.example"], "Webhook": "https://discord.com/channels/1/2", "ping": {} },
+                { "RSS": ["https://a.example"], "Webhook": "https://ptb.discord.com/api/v10/webhooks/1/x?wait=true" },
+                { "RSS": ["https://a.example"], "Webhook": "https://relay.example/x", "Webhok": 1, "JsonWebhook": "${NONE}" },
+                { "RSS": ["https://a.example"], "Webhook": "https://discord.com/api/webhooks/1/${TOKEN}" },
+            ],
+        });
+        let list = found(&config, &[("HOOK", hook), ("TOKEN", "t")]);
+        assert_eq!(
+            list,
+            [
+                "Telegram.BotToken: ${BOT} is not set in .env or the environment.",
+                "channels.a.Webhook: $HOOK is read as text: write ${HOOK}.",
+                "channels2[3].JsonWebhook: ${NONE} is not set in .env or the environment.",
+                "channels2[4].Webhook: ${TOKEN} is not replaced inside a longer text: put the whole value into .env.",
+                "a: Webhook is not an address (discord.com/api/webhooks/…).",
+                "a: \"example.com/feed\" is not an address: write \"https://example.com/feed\".",
+                "a: \"just words\" is not an address of a feed.",
+                "b: Slack is not an address (https…).",
+                "channels2#3: Webhook is not an address (discord.com/api/webhooks/…).",
+                "channels2#4: Webhook is not the whole address of a Discord webhook (discord.com/api/webhooks/number/token).",
+                "TimeChecker is read nowhere: it belongs in a channel or ChannelDefaults.",
+                "FindFeeds is read nowhere: it belongs in Settings.",
+                "Settings.Logs: write true without quotes.",
+                "Settings.DropBrokenImage is read nowhere: did you mean DropBrokenImages?",
+                "Settings.TimeChecker is read nowhere: it belongs in a channel or ChannelDefaults.",
+                "Telegram.ChatId is read nowhere: did you mean ChatID?",
+                "Telegram.Enabled: write false without quotes.",
+                "ChannelDefaults.RequestSent is read nowhere: did you mean RequestSend?",
+                "ChannelDefaults.PostText is read nowhere: it belongs in Settings.",
+                "channels.a.Filters.exclude is read nowhere: did you mean Exclude?",
+                "channels.b.QuietHours.to is read nowhere: did you mean To?",
+                "channels2[1].ping is read nowhere: did you mean Ping?",
+            ],
+            "{list:#?}"
+        );
+    }
+
+    #[test]
+    fn names_in_the_wrong_case() {
+        let config =
+            json!({ "channels": { "a": { "rss": ["https://a.example"], "webhook": "x" } } });
+        assert_eq!(
+            found(&config, &[]),
+            [
+                "channels.a.rss is read nowhere: did you mean RSS?",
+                "channels.a.webhook is read nowhere: did you mean Webhook?",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_example_has_only_its_placeholders() {
+        let config: Value = serde_json::from_str(include_str!("../config.json.example")).unwrap();
+        let env = config::parse_dotenv(include_str!("../.env.example"));
+        let with = |webhook: &'static str| {
+            let value = |name: &str| {
+                if name.contains("WEBHOOK") {
+                    webhook
+                } else {
+                    ""
+                }
+            };
+            let env: Vec<_> = env.keys().map(|k| (k.as_str(), value(k))).collect();
+            found(&config, &env)
+        };
+        assert_eq!(with("https://discord.com/api/webhooks/1/x"), [""; 0]);
+        let list = with("https://discord.com/api/webhooks/ID/TOKEN");
+        assert!(!list.is_empty());
+        for text in list {
+            assert!(text.contains("not the whole address"), "{text}");
+        }
+    }
+
+    /// Every setting the docs list is known here, and the other way round.
+    #[test]
+    fn the_names_are_those_of_the_docs() {
+        for docs in [
+            include_str!("../docs/configuration.md"),
+            include_str!("../docs/configuration.pl.md"),
+        ] {
+            let listed = |section: &str| -> Vec<&str> {
+                let mut inside = false;
+                let mut names = Vec::new();
+                for line in docs.lines() {
+                    if line.starts_with('#') {
+                        inside = line.trim_start_matches('#').trim().starts_with(section);
+                    } else if inside && line.starts_with("| `") {
+                        let first = line.trim_start_matches("| ").split(" | ").next().unwrap();
+                        names.extend(first.split('`').skip(1).step_by(2));
+                    }
+                }
+                names
+            };
+            for (section, known, elsewhere) in [
+                ("2.2 ", CHANNEL, &["ImageProxyHosts"][..]),
+                ("4. ", SETTINGS, &[][..]),
+                ("5. ", TELEGRAM, &[][..]),
+                ("2.3 ", FILTERS, &[][..]),
+                ("2.4 ", PING, &["Fields", "CaseSensitive"][..]),
+                ("7. ", PROXY, &[][..]),
+                ("10. ", SOLVER, &[][..]),
+            ] {
+                let names = listed(section);
+                assert!(!names.is_empty(), "{section}");
+                for name in &names {
+                    assert!(known.contains(name), "{section}{name} is not known here");
+                }
+                for name in known {
+                    assert!(
+                        names.contains(name) || elsewhere.contains(name),
+                        "{section}{name} is not in the docs"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn slips_are_counted() {
+        for (a, b, expected) in [
+            ("webhook", "webhook", 0),
+            ("webhok", "webhook", 1),
+            ("wehbook", "webhook", 1),
+            ("timecheker", "timechecker", 1),
+            ("", "abc", 3),
+            ("kot", "pies", 4),
+        ] {
+            assert_eq!(slips(a, b), expected, "{a} {b}");
+        }
+        assert_eq!(meant("Tread", CHANNEL), Some("Thread"));
+        assert_eq!(meant("URL", CHANNEL), Some("URLs"));
+        assert_eq!(meant("Log", SETTINGS), Some("Logs"));
+        assert_eq!(meant("id", CHANNEL), Some("ID"));
+        assert_eq!(meant("ID2", CHANNEL), None);
+        assert_eq!(meant("Name", CHANNEL), None);
+        assert_eq!(meant("Notes", CHANNEL), None);
+        assert_eq!(meant("Color", CHANNEL), None);
     }
 }

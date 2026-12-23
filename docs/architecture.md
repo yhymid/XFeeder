@@ -25,6 +25,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 |---|---|
 | `main.rs` | CLI, Tokio runtime, signal handling, worker/dashboard entry points. |
 | `config.rs` | `.env` parsing, `${VAR}` resolution, 2.x and schema-v2 configs, channel collection and validation, network settings, cache-key fingerprints (current and 2.x legacy). |
+| `config_check.rs` | Reading `config.json` and `.env` as people save them, advice for broken JSON, and slips that load and do nothing (typos in names, unset variables, repeated channels). |
 | `app.rs` | Channel runner (pending detection, per-destination buckets, burst limit, 500 ms send pacing, persist after every confirmed send) and the round-robin scheduler (30 s tick, per-channel interval, failure backoff, optional concurrency, graceful shutdown). |
 | `feed.rs` | Feed pipeline: conditional download, fallbacks, parser chain, saved-snapshot replay on failure, per-feed circuit breaker. |
 | `histories.rs` | Which bucket of `cache.json` belongs to which channel, also after a hand edit that changed its key: channels renamed, moved, merged, split. |

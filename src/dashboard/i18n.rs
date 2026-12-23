@@ -1237,6 +1237,126 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
                 json_problem(&c[1])
             )
         }),
+        rule(
+            r"^(.+): \$\{(\w+)\} is not set in \.env or the environment\.$",
+            |c| format!("{}: ${{{}}} nie ma w .env ani w środowisku.", &c[1], &c[2]),
+        ),
+        rule(r"^(.+): \$(\w+) is read as text: write \$\{\w+\}\.$", |c| {
+            let (path, name) = (&c[1], &c[2]);
+            format!("{path}: ${name} jest czytane jako tekst: napisz ${{{name}}}.")
+        }),
+        rule(
+            r"^(.+): \$\{(\w+)\} is not replaced inside a longer text: put the whole value into \.env\.$",
+            |c| {
+                format!(
+                    "{}: ${{{}}} nie jest podstawiane wewnątrz dłuższego tekstu: wpisz całą wartość do .env.",
+                    &c[1], &c[2]
+                )
+            },
+        ),
+        rule(r"^(.+): (\w+) is not an address \((.+)\)\.$", |c| {
+            format!("{}: {} to nie jest adres ({}).", &c[1], &c[2], &c[3])
+        }),
+        rule(
+            r"^(.+): Webhook is not the whole address of a Discord webhook \(.+\)\.$",
+            |c| {
+                format!(
+                    "{}: Webhook to nie jest cały adres webhooka Discorda (discord.com/api/webhooks/numer/token).",
+                    &c[1]
+                )
+            },
+        ),
+        rule(
+            "^(.+): \"(.+)\" is not an address: write \"(.+)\"\\.$",
+            |c| {
+                format!(
+                    "{}: „{}” to nie jest adres: napisz „{}”.",
+                    &c[1], &c[2], &c[3]
+                )
+            },
+        ),
+        rule("^(.+): \"(.+)\" is not an address of a feed\\.$", |c| {
+            format!("{}: „{}” to nie jest adres feedu.", &c[1], &c[2])
+        }),
+        rule(r"^(.+) is read nowhere: did you mean (\w+)\?$", |c| {
+            format!("Nic nie czyta {}: chodziło o {}?", &c[1], &c[2])
+        }),
+        rule(r"^(.+) is read nowhere: it belongs in (.+)\.$", |c| {
+            let place = match &c[2] {
+                "Settings" => "w Settings",
+                _ => "w kanale albo w ChannelDefaults",
+            };
+            format!("Nic nie czyta {}: jego miejsce jest {place}.", &c[1])
+        }),
+        rule(r"^(.+): write (true|false) without quotes\.$", |c| {
+            format!("{}: napisz {} bez cudzysłowów.", &c[1], &c[2])
+        }),
+        rule(r"^(.+) is there twice; only the last one counts\.$", |c| {
+            format!("{} jest tam dwa razy; liczy się tylko ostatnie.", &c[1])
+        }),
+        rule(
+            "^Unsupported configuration section \"(.+)\" is not executed\\. Supported delivery destinations: (.+)\\.$",
+            |c| {
+                format!(
+                    "Nieobsługiwana sekcja „{}” nie jest wykonywana. Obsługiwane cele: {}.",
+                    &c[1], &c[2]
+                )
+            },
+        ),
+        rule(
+            "^Unsupported configuration section \"(.+)\" is not executed: a channel belongs in a channel group, (.+)$",
+            |c| {
+                format!(
+                    "Nieobsługiwana sekcja „{}” nie jest wykonywana: miejsce kanału jest w grupie kanałów, {}",
+                    &c[1], &c[2]
+                )
+            },
+        ),
+        rule(
+            r"^(.+): missing delivery target \((.+) or complete Telegram config\)\.$",
+            |c| {
+                format!(
+                    "{}: brak celu wysyłki ({} albo pełna konfiguracja Telegrama).",
+                    &c[1], &c[2]
+                )
+            },
+        ),
+        rule(r"^(.+): missing feed sources or Discord source\.$", |c| {
+            format!("{}: brak feedów i źródła z Discorda.", &c[1])
+        }),
+        rule(
+            r"^(.+): Telegram is enabled but BotToken or ChatID is missing\.$",
+            |c| {
+                format!(
+                    "{}: Telegram jest włączony, ale brakuje BotToken albo ChatID.",
+                    &c[1]
+                )
+            },
+        ),
+        rule(
+            r"^(.+): cache key collision with (.+)\. Set explicit ID/CacheKey for one of them\.$",
+            |c| {
+                format!(
+                    "{}: ten sam klucz historii co {}. Ustaw jednemu z nich ID albo CacheKey.",
+                    &c[1], &c[2]
+                )
+            },
+        ),
+        rule(
+            r"^(?:(.+): )?(Default check interval|Default maximum entries|Check interval|Maximum entries) must be a positive whole number\.$",
+            |c| {
+                let what = match &c[2] {
+                    "Default check interval" => "Domyślna częstotliwość sprawdzania",
+                    "Default maximum entries" => "Domyślna liczba wpisów",
+                    "Check interval" => "Częstotliwość sprawdzania",
+                    _ => "Liczba wpisów",
+                };
+                let label = c
+                    .get(1)
+                    .map_or(String::new(), |l| format!("{}: ", l.as_str()));
+                format!("{label}{what} musi być liczbą całkowitą większą od zera.")
+            },
+        ),
         rule(r"^Invalid JSON: (.*)$", |c| {
             format!("Niepoprawny JSON: {}", json_problem(&c[1]))
         }),
@@ -1664,9 +1784,37 @@ pub(super) fn to_polish(html: &str) -> String {
 mod tests {
     use super::*;
 
-    /// The advice for broken JSON has its Polish text.
+    /// Every problem of a config has its Polish text.
     #[test]
-    fn broken_json_is_explained_in_polish() {
+    fn problems_of_a_config_are_translated() {
+        for text in [
+            "a.Webhook: ${HOOK} is not set in .env or the environment.",
+            "a.Webhook: $HOOK is read as text: write ${HOOK}.",
+            "a.Webhook: ${HOOK} is not replaced inside a longer text: put the whole value into .env.",
+            "a: Webhook is not an address (discord.com/api/webhooks/…).",
+            "a: Webhook is not the whole address of a Discord webhook (discord.com/api/webhooks/number/token).",
+            "a: \"x.pl/feed\" is not an address: write \"https://x.pl/feed\".",
+            "a: \"x\" is not an address of a feed.",
+            "Settings.Log is read nowhere: did you mean Logs?",
+            "Logs is read nowhere: it belongs in Settings.",
+            "Settings.RSS is read nowhere: it belongs in a channel or ChannelDefaults.",
+            "Settings.Logs: write true without quotes.",
+            "channels.a is there twice; only the last one counts.",
+            "Unsupported configuration section \"x\" is not executed. Supported delivery destinations: Discord, Telegram.",
+            "Unsupported configuration section \"x\" is not executed: a channel belongs in a channel group, \"channels\": { \"x\": { … } }.",
+            "a: missing delivery target (Webhook, Slack, Mattermost, JsonWebhook or complete Telegram config).",
+            "a: missing feed sources or Discord source.",
+            "a: Telegram is enabled but BotToken or ChatID is missing.",
+            "a: cache key collision with b. Set explicit ID/CacheKey for one of them.",
+            "a: Check interval must be a positive whole number.",
+            "Default maximum entries must be a positive whole number.",
+        ] {
+            assert!(translate_text(text).is_some(), "{text}");
+        }
+        assert_eq!(
+            translate_text("a.Webhook: $HOOK is read as text: write ${HOOK}.").as_deref(),
+            Some("a.Webhook: $HOOK jest czytane jako tekst: napisz ${HOOK}.")
+        );
         for (text, expected) in [
             (
                 "{ \"a\": [1,] }",

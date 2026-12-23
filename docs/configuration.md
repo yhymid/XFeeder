@@ -332,7 +332,7 @@ A value that is entirely `"${NAME}"` is replaced with the variable `NAME`:
 | In the config                           | Result                                     |
 |-----------------------------------------|--------------------------------------------|
 | `"Webhook": "${DISCORD_WEBHOOK}"`       | the value from `.env`                      |
-| `"Webhook": "https://…/${TOKEN}"`       | **does not work**: only a whole value is replaced |
+| `"Webhook": "https://…/${TOKEN}"`       | **does not work**: only a whole value is replaced; `--check-config` reports it |
 | `"${MISSING}"` (no such variable)       | empty text; `--check-config` reports it    |
 
 Rules:
@@ -1055,6 +1055,12 @@ Before starting:
 | `missing feed sources or Discord source` | The channel has no `RSS`/`Feeds`/… and no `Discord`. |
 | `Telegram is enabled but BotToken or ChatID is missing` | Fill in both fields or set `Telegram.Enabled: false`. |
 | `cache key collision` | Two channels in a list group are identical. Give one of them an `ID`, or use a named group. |
+| `… is there twice; only the last one counts` | Two channels (or settings) have the same name in one place, usually after copying one. JSON keeps the last; the first is not executed. Rename one. |
+| `… is read nowhere: did you mean …?` | A typo or another case in the name of a setting (`"webhook"`, `"TimeCheker"`). Names that resemble nothing are left alone: they can be your notes. |
+| `… is read nowhere: it belongs in …` | A setting of a channel in `Settings` or next to the groups, or the other way round. |
+| `write false without quotes` | `"false"` in quotes is a text, and most switches take it for on. |
+| `${…} is not set in .env or the environment` | The value stays empty: a typo in one of the two places, or the line is missing in `.env`. |
+| `is not an address` / `not the whole address of a Discord webhook` | `https://` is missing, or the address was not copied to its end. |
 | `Invalid JSON in …` | `config.json` cannot be read; the message says where and what to do. A running worker keeps the last config that could be read and says it once. |
 | `Unsupported configuration section` | An unknown section (e.g. a typo in the name or the old `Matrix`). Nothing in it is executed. |
 | A new channel sent nothing | That is intended: the first check only remembers entries. Set `FirstRunSend` if you want the last few right away. |

@@ -25,6 +25,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 |---|---|
 | `main.rs` | CLI, środowisko Tokio, obsługa sygnałów, uruchamianie workera i dashboardu. |
 | `config.rs` | Odczyt `.env`, podstawianie `${VAR}`, configi 2.x i schema v2, zbieranie i sprawdzanie kanałów, ustawienia sieci, odciski kluczy cache (obecne i ze starszego 2.x). |
+| `config_check.rs` | Odczyt `config.json` i `.env` tak, jak ludzie je zapisują, porady przy zepsutym JSON-ie i pomyłki, które się wczytują i nic nie robią (literówki w nazwach, brak zmiennych, powtórzone kanały). |
 | `app.rs` | Obsługa kanału (wykrywanie nowych wpisów, osobne kubełki na cel, limit serii, 500 ms odstępu między wysyłkami, zapis po każdej potwierdzonej wysyłce) i harmonogram round-robin (takt 30 s, interwał na kanał, wydłużanie po błędach, opcjonalna równoległość, łagodne zamykanie). |
 | `feed.rs` | Potok feedu: pobieranie warunkowe, ścieżki zapasowe, łańcuch parserów, odtworzenie zapisanego stanu po błędzie, bezpiecznik na feed. |
 | `histories.rs` | Który kubełek `cache.json` należy do którego kanału, także po ręcznej edycji, która zmieniła jego klucz: zmiana nazwy, przestawienie, połączenie, podział kanałów. |

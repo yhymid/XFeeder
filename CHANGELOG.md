@@ -24,6 +24,19 @@ section below as its description.
     (several lists of seclists.org), and the dashboard lists the page among the feeds with
     problems. Pages with their own parser, `HtmlLists` or `HtmlFallback` are never searched.
   `xfeeder preview` and the feed's page in the dashboard show which feed is read.
+- **The config is checked for slips** that load without an error and then do nothing, in the log at
+  the start and after a change, by `--check-config` and on the dashboard's overview (there also in
+  Polish):
+  - a channel that stands twice under one name, usually after copying it: JSON keeps the last, and
+    the first one's feeds went silent;
+  - `"webhook"`, `"TimeCheker"`, `Settings.TimeChecker`: a name nobody reads, with the one that was
+    meant or the place where it belongs. Names that resemble nothing are left alone, they can be
+    notes;
+  - `"DropBrokenImages": "false"`: a text, which counts as on;
+  - `${HOOK}` that is not in `.env`, `$HOOK`, and `${TOKEN}` inside a longer text;
+  - a webhook without `https://` or without its token, a feed's address without `https://`.
+
+  A save in the dashboard stops only at warnings the config did not have before.
 - **Public Telegram channels as a source**: `https://t.me/durov` in `RSS`, no account, no bot. The
   page Telegram shows to a browser is read (120 KB, about 4 ms): the newest 20 posts with their
   text, pictures (albums too), video thumbnails, link cards, files and polls. The first line that

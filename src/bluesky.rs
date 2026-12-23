@@ -26,6 +26,7 @@ use serde_json::{Value, json};
 
 use crate::js::{self, get, path};
 use crate::parsers::Body;
+use crate::text::headline;
 
 const METHODS: [&str; 3] = [
     "app.bsky.feed.getAuthorFeed",
@@ -250,20 +251,6 @@ fn external(embed: &Value) -> Option<&Value> {
     }
 }
 
-fn first_line(text: &str, max: usize) -> Option<String> {
-    let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
-    let cut = js::prefix16(line, max);
-    Some(if cut.len() == line.len() {
-        line.to_string()
-    } else {
-        let cut = cut
-            .rfind(char::is_whitespace)
-            .filter(|&i| i > cut.len() / 2)
-            .map_or(cut, |i| &cut[..i]);
-        format!("{}…", js::trim_end(cut))
-    })
-}
-
 fn entry(item: &Value) -> Option<(String, Value)> {
     let post = get(item, "post");
     let uri = js::trimmed_str(get(post, "uri"))?;
@@ -315,7 +302,7 @@ fn entry(item: &Value) -> Option<(String, Value)> {
             let said = if hidden(quoted_author) {
                 String::new()
             } else {
-                first_line(
+                headline(
                     &js::to_string_or_empty(path(quote, &["value", "text"])),
                     200,
                 )
@@ -367,7 +354,7 @@ fn entry(item: &Value) -> Option<(String, Value)> {
     };
     // The repost shows in the author line; the title stays the text's first
     // line, which the post then does not repeat.
-    let title = first_line(&text, 120).unwrap_or_else(|| format!("Post by {who}"));
+    let title = headline(&text, 120).unwrap_or_else(|| format!("Post by {who}"));
     let identity = if repost {
         match js::trimmed_str(get(reason, "uri")) {
             Some(repost_uri) => format!("bluesky:{repost_uri}"),

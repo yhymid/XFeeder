@@ -1093,6 +1093,10 @@ section below as its description.
 - Every post of Slashdot had Twitter's icon as its picture: the first one in the text belongs to a
   share button. Pictures in a link to a share button, "Get it on Flathub" and the like, a site's
   favicon and avatars are not taken from a text any more.
+- **Posts of Mastodon and micro.blog are not all called "No title" any more**: a post without a title
+  has its first line that says something as its heading (not only hashtags, an address or a date),
+  as Bluesky's and Telegram's have, and the text does not repeat it. One without text is
+  "mastodon.social: picture". Its identity stays (link or guid).
 - A heading that the text says again is there once: posts whose title is only the start of the text,
   cut off ("As an em-dash (and parenthetical and footnoting and…", 43 of 60 of kottke.org) are the
   text alone, and a title that the text repeats with links in it has those links.

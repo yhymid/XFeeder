@@ -185,25 +185,8 @@ fn with_text(mut entry: Value, raw: &str, feed_url: &str) -> Value {
 /// ([`crate::wrapped`]), and for GitHub join a sentence over two lines ("…,
 /// gated\nby GPU generation").
 fn tidy_text(text: &str, title: &str, rejoin: bool) -> String {
-    let plain = |s: &str| {
-        s.trim()
-            .trim_matches('*')
-            .trim()
-            .replace('\\', "")
-            .to_lowercase()
-    };
     let short: Vec<String> = text.lines().map(short_mentions).collect();
-    let mut lines: Vec<&str> = short.iter().map(String::as_str).collect();
-    if lines
-        .first()
-        .is_some_and(|l| !title.is_empty() && plain(l) == plain(title))
-    {
-        lines.remove(0);
-        while lines.first().is_some_and(|l| l.trim().is_empty()) {
-            lines.remove(0);
-        }
-    }
-    let mut text = lines.join("\n");
+    let mut text = without_heading(&short.join("\n"), title);
     if crate::text::tidy()
         && let Some(flowing) = crate::wrapped::flowing(&text)
     {
@@ -1031,7 +1014,60 @@ pub fn finish(url: &str, mut items: Vec<Value>) -> Vec<Value> {
     }
     mark_shared_links(&mut items);
     mark_same_link_and_guid(&mut items);
+    if crate::text::tidy() {
+        items.iter_mut().for_each(name_untitled);
+    }
     items
+}
+
+/// A post without a title (Mastodon, micro.blog) is called by its first
+/// line, which its text then does not repeat. Not one that is known by its
+/// title and text alone.
+fn name_untitled(item: &mut Value) {
+    let known = truthy(get(item, "link")) || truthy(get(item, "guid"));
+    if !known || get(item, "title") != "No title" {
+        return;
+    }
+    let said = js::to_string_or_empty(get(item, "contentSnippet"));
+    let title = crate::text::headline(&said, 120).unwrap_or_else(|| {
+        let what = match (item.get("video"), truthy(get(item, "enclosure"))) {
+            (Some(_), _) => "video",
+            (None, true) => "picture",
+            (None, false) => "post",
+        };
+        let site = js::trimmed_str(get(item, "link"))
+            .and_then(|link| url::Url::parse(link).ok())
+            .and_then(|link| link.host_str().map(str::to_string));
+        let who = js::trimmed_str(get(item, "author")).map(str::to_string);
+        match who.or(site) {
+            Some(who) => format!("{}: {what}", who.trim_start_matches("www.")),
+            None => what.to_string(),
+        }
+    });
+    let text = js::to_string_or_empty(get(item, "contentText"));
+    item["contentSnippet"] = json!(without_title(&said, &title));
+    if !text.is_empty() {
+        item["contentText"] = json!(without_heading(&text, &title));
+    }
+    item["title"] = json!(title);
+}
+
+/// A text without its first line, when that is the title.
+fn without_heading(text: &str, title: &str) -> String {
+    let plain = |s: &str| {
+        s.trim()
+            .trim_matches('*')
+            .trim()
+            .replace('\\', "")
+            .to_lowercase()
+    };
+    match text.split_once('\n') {
+        Some((first, rest)) if !title.is_empty() && plain(first) == plain(title) => {
+            rest.trim_start_matches(['\n', ' ']).to_string()
+        }
+        None if !title.is_empty() && plain(text) == plain(title) => String::new(),
+        _ => text.to_string(),
+    }
 }
 
 fn tidy_edges(map: &mut serde_json::Map<String, Value>) {
@@ -4311,6 +4347,66 @@ mod tests {
         ] {
             assert!(crate::text::is_shown_format(shown), "{shown}");
         }
+    }
+
+    #[test]
+    fn posts_without_a_title() {
+        let read = |url: &str, item: &str| {
+            let xml = format!(
+                "<rss version=\"2.0\" xmlns:media=\"http://search.yahoo.com/mrss/\"><channel><title>Mastodon</title><item>{item}</item></channel></rss>"
+            );
+            finish(url, parse_xml(url, &Body::new(xml))).remove(0)
+        };
+        let url = "https://mastodon.example/@godot.rss";
+        let post = |text: &str| {
+            format!(
+                "<guid isPermaLink=\"true\">https://mastodon.example/@godot/115555555555555555</guid><link>https://mastodon.example/@godot/115555555555555555</link><pubDate>Wed, 23 Dec 2026 18:41:40 +0000</pubDate><description>{}</description>",
+                text.replace('<', "&lt;").replace('>', "&gt;")
+            )
+        };
+        let gift = post("<p>One last gift! 🎁</p><p>Multi-node snapping, <br>and more.</p>");
+        let item = read(url, &gift);
+        assert_eq!(item["title"], "One last gift! 🎁");
+        assert_eq!(item["contentText"], "Multi-node snapping,\nand more.");
+        assert_eq!(item["contentSnippet"], "Multi-node snapping,\nand more.");
+        // Again: the same.
+        assert_eq!(finish(url, vec![item.clone()]), [item]);
+        // A long first line: the title is its start, the text has all of it.
+        let long = "Mastodon is getting a commitment from Lou Reynolds to improve portability starting early next year, repeatable for everyone.";
+        let item = read(url, &post(&format!("<p>{long}</p>")));
+        assert_eq!(
+            item["title"],
+            "Mastodon is getting a commitment from Lou Reynolds to improve portability starting early next year, repeatable for…"
+        );
+        assert_eq!(item["contentText"], long);
+        // Nothing but a picture or a video.
+        let media = |kind: &str| {
+            format!(
+                r#"{}<media:content url="https://files.example/1" type="{kind}"/>"#,
+                post("")
+            )
+        };
+        assert_eq!(
+            read(url, &media("image/png"))["title"],
+            "mastodon.example: picture"
+        );
+        assert_eq!(
+            read(url, &media("video/mp4"))["title"],
+            "mastodon.example: video"
+        );
+        // Known by title and text alone: its title is part of what it is.
+        let bare = read(
+            "https://a.example/rss",
+            "<link></link><description>Text</description>",
+        );
+        assert_ne!(bare["title"], "No title", "the feed's address is its link");
+        let nameless = finish(
+            "https://a.example/json",
+            vec![
+                json!({ "title": "No title", "link": null, "guid": null, "contentSnippet": "Text" }),
+            ],
+        );
+        assert_eq!(nameless[0]["title"], "No title");
     }
 
     #[test]

@@ -2945,6 +2945,41 @@ pub fn normalize_link(input: &str) -> String {
     url.to_string()
 }
 
+/// What a post without a title is called: its first line that says something,
+/// not only hashtags, an address or a date, cut at a word.
+pub fn headline(text: &str, max: usize) -> Option<String> {
+    static DATE: OnceLock<Regex> = OnceLock::new();
+    let date = re(
+        &DATE,
+        r"(?i)^(?:[a-z]{3,9}\.? [0-9]{1,2}|[0-9]{1,2} [a-z]{3,9}\.?),?(?: [0-9]{4})?,?(?: [-–])? ?[0-9]{1,2}:[0-9]{2}(?: ?[ap]m)?(?: [a-z]{2,4})?$",
+    );
+    let lines = || text.lines().map(str::trim).filter(|line| !line.is_empty());
+    let says = |line: &&str| {
+        !date.is_match(line)
+            && !line
+                .split_whitespace()
+                .all(|word| word.starts_with('#') || word.contains("://"))
+    };
+    let line = lines().find(says).or_else(|| lines().next())?;
+    // Too long with an address in it: the text has that.
+    let words = || line.split_whitespace().filter(|word| !word.contains("://"));
+    let without = match js::len16(line) > max && words().count() > 2 {
+        true => words().collect::<Vec<_>>().join(" "),
+        false => line.to_string(),
+    };
+    let line = without.as_str();
+    let cut = js::prefix16(line, max);
+    Some(if cut.len() == line.len() {
+        line.to_string()
+    } else {
+        let cut = cut
+            .rfind(char::is_whitespace)
+            .filter(|&i| i > cut.len() / 2)
+            .map_or(cut, |i| &cut[..i]);
+        format!("{}…", js::trim_end(cut))
+    })
+}
+
 /// Whether a title is only the start of the text, cut off ("As an em-dash
 /// (and parenthetical and footnoting and..."): the text says all of it.
 pub fn is_cut_start(title: &str, text: &str) -> bool {
@@ -3321,7 +3356,26 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn titles_that_are_the_start_of_a_text() {
+    fn what_a_post_without_a_title_is_called() {
+        let title = |text: &str| headline(text, 120).unwrap();
+        assert_eq!(title("Dec 11, 02:28 UTC\nScheduled"), "Scheduled");
+        assert_eq!(title("#a #b\n\nText"), "Text");
+        assert_eq!(title("https://a.example/1\nLook at this"), "Look at this");
+        assert_eq!(title("#only"), "#only");
+        assert_eq!(title("May 5 is the day"), "May 5 is the day");
+        assert_eq!(headline(" \n", 120), None);
+        let long = "word ".repeat(40);
+        assert_eq!(title(&long), format!("{}…", "word ".repeat(24).trim_end()));
+        let address = format!("https://a.example/{}", "x".repeat(100));
+        assert_eq!(
+            title(&format!("The statement: {address}")),
+            format!("The statement: {}…", &address[..105])
+        );
+        assert_eq!(
+            title(&format!("Here is the statement: {address} (PDF)")),
+            "Here is the statement: (PDF)"
+        );
+
         // Kottke, a newsletter, and titles that are not the start of a text.
         for (title, text, start) in [
             (

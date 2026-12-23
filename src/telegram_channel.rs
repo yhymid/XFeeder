@@ -156,30 +156,6 @@ fn escape(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// The first line that says something: not only hashtags or a date.
-fn first_line(text: &str, max: usize) -> Option<String> {
-    static DATE: OnceLock<Regex> = OnceLock::new();
-    let date = re(
-        &DATE,
-        r"(?i)^(?:[a-z]{3,9}\.? [0-9]{1,2}|[0-9]{1,2} [a-z]{3,9}\.?),?(?: [0-9]{4})?,?(?: [-–])? ?[0-9]{1,2}:[0-9]{2}(?: ?[ap]m)?(?: [a-z]{2,4})?$",
-    );
-    let lines = || text.lines().map(str::trim).filter(|line| !line.is_empty());
-    let says = |line: &&str| {
-        !date.is_match(line) && !line.split_whitespace().all(|word| word.starts_with('#'))
-    };
-    let line = lines().find(says).or_else(|| lines().next())?;
-    let cut = js::prefix16(line, max);
-    Some(if cut.len() == line.len() {
-        line.to_string()
-    } else {
-        let cut = cut
-            .rfind(char::is_whitespace)
-            .filter(|&i| i > cut.len() / 2)
-            .map_or(cut, |i| &cut[..i]);
-        format!("{}…", js::trim_end(cut))
-    })
-}
-
 fn entry(message: ElementRef) -> Option<Value> {
     if message.value().classes().any(|c| c == "service_message") {
         return None;
@@ -197,7 +173,7 @@ fn entry(message: ElementRef) -> Option<Value> {
         .map(|text| cleaned(&text.inner_html()))
         .unwrap_or_default();
     let said = crate::text::html_to_text(&html);
-    let mut title = first_line(&said, 120);
+    let mut title = crate::text::headline(&said, 120);
 
     let card = find(message, "a.tgme_widget_message_link_preview[href]")
         .into_iter()
@@ -521,16 +497,6 @@ mod tests {
         assert_eq!(items[1]["categories"], json!(["Reply"]));
         assert!(!items[1]["contentText"].as_str().unwrap().contains("big"));
         assert_eq!(items[0]["contentText"], format!("Look at this\n{link}"));
-    }
-
-    #[test]
-    fn the_first_line_that_says_something() {
-        let title = |text: &str| first_line(text, 120).unwrap();
-        assert_eq!(title("Dec 11, 02:28 UTC\nScheduled"), "Scheduled");
-        assert_eq!(title("#a #b\n\nText"), "Text");
-        assert_eq!(title("#only"), "#only");
-        assert_eq!(title("May 5 is the day"), "May 5 is the day");
-        assert_eq!(first_line(" \n", 120), None);
     }
 
     #[test]

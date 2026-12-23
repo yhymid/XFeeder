@@ -132,6 +132,12 @@ section below as its description.
   ("instant-gaming.com/…/21801-kup-castlevania…"), the link stays whole. A post that is only a
   picture says what its author wrote there for the mouse: xkcd's second joke.
 
+  Lists and tables that made a post two screens high: six or more items in a row of at most 40
+  characters share a line ("Deadpool · Venom · Morbius"; sentences keep theirs), and a table of up
+  to eight short columns has a line per row. Those with more than four were a list with every cell
+  on a line of its own: Intel's driver table 70 lines, now 15. 84 of 11,970 saved posts changed and
+  take a fifth less room on a phone, the longest 36 rows instead of 66.
+
   Of 13,309 entries in 529 saved feeds 2,918 texts of 144 sites changed, and no identity.
 - Larger pictures from more sites, asked for before a post goes out as for the others: Pepper,
   hotukdeals and mydealz 150 -> 1024 px, WP.pl's dobreprogramy and benchmark.pl 308 -> 1280,

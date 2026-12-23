@@ -838,7 +838,7 @@ fn rich_from(input: &str, tidy: bool) -> String {
         };
         format!("{LINK_OPEN}{text}{LINK_MID}{href}{LINK_CLOSE}")
     });
-    let html = render_tables(&html);
+    let html = render_tables(&html, tidy);
     let text = html_to_text(&html);
     // An empty line before a heading that follows text sets sections apart.
     let mut out: Vec<String> = Vec::new();
@@ -1216,9 +1216,10 @@ fn bold_lines(bold: &Regex, html: &str) -> Option<String> {
 /// - one cell: its text; one column: one line (a bullet each if several);
 /// - two columns without a header row: `**key**: value`;
 /// - a header row over a header column (a matrix): `**row** — H1: v1 · H2: v2`;
-/// - up to four short columns: `**H1 · H2**` then `v1 · v2` per row;
+/// - up to eight short columns (four without `TidyPosts`): `**H1 · H2**` then
+///   `v1 · v2` per row;
 /// - else one bullet per row with its fields below.
-fn render_tables(html: &str) -> String {
+fn render_tables(html: &str, tidy: bool) -> String {
     let mut html = html.to_string();
     for _ in 0..64 {
         let lower = html.to_ascii_lowercase();
@@ -1235,7 +1236,7 @@ fn render_tables(html: &str) -> String {
             // Kept as before: each cell becomes its own block.
             format!("<div>{inner}</div>")
         } else {
-            render_table(inner)
+            render_table(inner, tidy)
         };
         html.replace_range(start..close, &rendered);
     }
@@ -1269,7 +1270,7 @@ fn layout_table(inner: &str) -> bool {
         })
 }
 
-fn render_table(inner: &str) -> String {
+fn render_table(inner: &str, tidy: bool) -> String {
     static ROW: OnceLock<Regex> = OnceLock::new();
     static CELL: OnceLock<Regex> = OnceLock::new();
     static BOLD: OnceLock<Regex> = OnceLock::new();
@@ -1334,7 +1335,7 @@ fn render_table(inner: &str) -> String {
             rows.remove(0);
         }
     }
-    let body = render_rows(&rows, cols, &b, &esc);
+    let body = render_rows(&rows, cols, tidy, &b, &esc);
     match title {
         Some(title) => format!("{title}{body}"),
         None => body,
@@ -1360,6 +1361,7 @@ fn visible_len(text: &str) -> usize {
 fn render_rows(
     rows: &[Vec<(String, bool)>],
     cols: usize,
+    tidy: bool,
     b: &dyn Fn(&str) -> String,
     esc: &dyn Fn(&str) -> String,
 ) -> String {
@@ -1446,7 +1448,8 @@ fn render_rows(
                 .collect(),
         );
     }
-    let short = cols <= 4 && rows.iter().all(|r| visible_len(&joined(r)) <= 100);
+    let most = if tidy { 8 } else { 4 };
+    let short = cols <= most && rows.iter().all(|r| visible_len(&joined(r)) <= 100);
     if short {
         let mut lines = Vec::new();
         if header_row {
@@ -1995,12 +1998,110 @@ fn cut_end(text: &str, max: usize) -> String {
     out
 }
 
+/// The line as it is shown: links without their addresses.
+fn without_addresses(line: &str) -> std::borrow::Cow<'_, str> {
+    static LINK: OnceLock<Regex> = OnceLock::new();
+    re(&LINK, r"\[([^\[\]]*)\]\([^()\s]*\)").replace_all(line, "$1")
+}
+
+/// A line of a list: its indent with the marker, and its text. A hyphen
+/// before a number is a minus.
+fn list_item(line: &str) -> Option<(&str, &str)> {
+    let body = line.trim_start_matches([' ', '\u{2003}']);
+    let marker = body.chars().next().filter(|c| "•◦▪■-–".contains(*c))?;
+    let at = line.len() - body.len() + marker.len_utf8();
+    let text = &line[at..];
+    let spaced = text.starts_with(' ');
+    let text = text.trim();
+    let first = text.chars().next()?;
+    (spaced || !"-–".contains(marker) || first.is_alphabetic()).then_some((&line[..at], text))
+}
+
+/// Lists of names and other few words on one line, "Deadpool · Venom ·
+/// Morbius": with a line for each, the 27 heroes and skins of a game made a
+/// post two screens high. Sentences and items with a list of their own keep
+/// their lines.
+pub fn compact_lists(text: &str) -> std::borrow::Cow<'_, str> {
+    const ITEMS: usize = 6;
+    const CHARS: usize = 40;
+    if !tidy() {
+        return text.into();
+    }
+    let mut code = false;
+    let lines: Vec<(&str, Option<(&str, &str)>)> = text
+        .split('\n')
+        .map(|line| {
+            code ^= line.trim_start().starts_with("```");
+            (line, list_item(line).filter(|_| !code))
+        })
+        .collect();
+    let short = |at: usize| -> Option<(&str, &str)> {
+        let (mark, text) = lines[at].1?;
+        let below = lines.get(at + 1).and_then(|(_, item)| *item);
+        let heads_a_list = below.is_some_and(|(under, _)| under.len() > mark.len());
+        let fits = !heads_a_list
+            && !text.ends_with(':')
+            && !text.contains(" · ")
+            && without_addresses(text).chars().count() <= CHARS;
+        fits.then_some((mark, text))
+    };
+    let mut out = String::new();
+    let mut at = 0;
+    let mut kept = 0;
+    while at < lines.len() {
+        let mut items: Vec<&str> = Vec::new();
+        let mark = short(at).map(|(mark, _)| mark);
+        while let Some((mine, text)) = (at + items.len() < lines.len())
+            .then(|| short(at + items.len()))
+            .flatten()
+            && Some(mine) == mark
+        {
+            items.push(text);
+        }
+        let sentences = items.iter().filter(|i| i.ends_with(['.', '!', '?']));
+        if let Some(mark) = mark
+            && items.len() >= ITEMS
+            && sentences.count() * 3 <= items.len()
+        {
+            for (line, _) in &lines[kept..at] {
+                out.push_str(line);
+                out.push('\n');
+            }
+            let items_len = items.len();
+            let items = items.iter().map(|item| item.trim_end_matches([',', ';']));
+            let items: Vec<&str> = items.collect();
+            out.push_str(&format!("{mark} {}\n", items.join(" · ")));
+            at += items_len;
+            kept = at;
+        } else {
+            at += items.len().max(1);
+        }
+    }
+    if out.is_empty() {
+        return text.into();
+    }
+    for (line, _) in &lines[kept..] {
+        out.push_str(line);
+        out.push('\n');
+    }
+    out.pop();
+    out.into()
+}
+
 fn cut_raw(text: &str, max: usize) -> String {
     let cut = js::prefix16(text, max.saturating_sub(2));
     // The cut already ends a word or a line.
     let next = text[cut.len()..].chars().next();
     if next == Some('\n') {
         return format!("{}\n…", cut.trim_end());
+    }
+    // Within a list on one line (`compact_lists`): after its last whole item.
+    let line = cut.rfind('\n').map_or(0, |i| i + 1);
+    if tidy()
+        && list_item(&cut[line..]).is_some()
+        && let Some(at) = cut[line..].rfind(" · ")
+    {
+        return format!("{} · …", &cut[..line + at]);
     }
     if let Some(i) = cut.rfind('\n').filter(|&i| i > cut.len() / 2) {
         return format!("{}\n…", cut[..i].trim_end());
@@ -2687,6 +2788,13 @@ pub(crate) mod tests {
             ),
             "One.\nTwo."
         );
+        // Up to eight short columns, four without TidyPosts.
+        let table = "<table><tr><th>Name</th><th>Date</th><th>LD</th><th>m</th><th>v</th></tr><tr><td>2026 AU</td><td>08.01</td><td>0,66</td><td>8</td><td>9</td></tr></table>";
+        assert_eq!(
+            html_to_rich(table),
+            "**Name · Date · LD · m · v**\n2026 AU · 08.01 · 0,66 · 8 · 9"
+        );
+        assert!(rich_from(table, false).starts_with("• Name: 2026 AU\n"));
         // Long rows: one bullet per row, fields below.
         let long = "x".repeat(120);
         assert_eq!(
@@ -3231,6 +3339,54 @@ pub(crate) mod tests {
         assert_eq!(
             cut_text("one two three four five six", 15),
             "one two three…"
+        );
+    }
+
+    #[test]
+    fn lists_of_a_few_words_share_a_line() {
+        let e = '\u{2003}';
+        let list = |mark: &str, items: &[&str]| -> String {
+            items.iter().map(|i| format!("{mark}{i}\n")).collect()
+        };
+        let names = ["Deadpool", "Venom", "Morbius", "Storm", "Magik", "Hulk"];
+        assert_eq!(
+            compact_lists(&format!("Heroes:\n{}The end.", list("-", &names))),
+            "Heroes:\n- Deadpool · Venom · Morbius · Storm · Magik · Hulk\nThe end."
+        );
+        // The languages under an item, with commas; the item stays.
+        let sub = list(
+            &format!("{e}◦ "),
+            &[
+                "German,", "French,", "Italian,", "Polish,", "Czech,", "and Thai",
+            ],
+        );
+        assert_eq!(
+            compact_lists(&format!("• One\n• New languages\n{sub}• Two")),
+            format!(
+                "• One\n• New languages\n{e}◦ German · French · Italian · Polish · Czech · and Thai\n• Two"
+            )
+        );
+        for kept in [
+            // Too few, sentences, too long, numbers with a minus, code.
+            list("• ", &names[..5]),
+            list("• ", &["Fixed a crash."; 8]),
+            list("• ", &["Fixed an issue where the list was not shown"; 8]),
+            list("-", &["10% damage"; 8]),
+            format!("```\n{}```", list("- ", &names)),
+            // A list under each item.
+            list("• ", &["A\n\u{2003}◦ B"; 8]),
+        ] {
+            assert_eq!(compact_lists(&kept), kept);
+        }
+        // Cut after a whole item.
+        assert_eq!(
+            cut_text(&format!("Heroes:\n• {}", ["Deadpool"; 20].join(" · ")), 40),
+            "Heroes:\n• Deadpool · Deadpool · …"
+        );
+        let links = ["[Archive](https://science.nasa.gov/apod/archive/)"; 6];
+        assert_eq!(
+            compact_lists(list("• ", &links).trim_end()),
+            format!("• {}", links.join(" · "))
         );
     }
 

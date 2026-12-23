@@ -190,7 +190,7 @@ fn post_body(entry: &Value) -> String {
     let length = post_text_shown();
     match get(entry, "contentText").as_str() {
         Some(text) if length > 0 && !text.trim().is_empty() => {
-            crate::text::cut_text(text.trim(), length)
+            crate::text::cut_text(&crate::text::compact_lists(text.trim()), length)
         }
         // The snippet is plain text (Telegram uses it as is): escaped here.
         _ => crate::text::escape_markdown(&truncate(&json!(with_summary(entry)), 800)),
@@ -1832,7 +1832,7 @@ fn telegram_long(entry: &Value) -> Option<Vec<String>> {
     // links written out in the snippet).
     const SLACK: usize = 50;
     let text = js::trimmed_str(get(entry, "contentText"))?;
-    let blocks = rich_to_telegram(text);
+    let blocks = rich_to_telegram(&crate::text::compact_lists(text));
     let plain = blocks.iter().map(|b| shown_text(b)).collect::<Vec<_>>();
     let plain = plain.join("\n");
     let mut shown = len16(&with_summary(entry)).min(TELEGRAM_SNIPPET_MAX);

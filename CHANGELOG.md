@@ -20,6 +20,11 @@ section below as its description.
 
   An embedded YouTube or Vimeo player is now a line with a link to the video. Of 13,309 entries in
   529 saved feeds 1,719 texts from 114 sites changed, and no identity.
+- Larger pictures from more sites, asked for before a post goes out as for the others: Pepper,
+  hotukdeals and mydealz 150 -> 1024 px, WP.pl's dobreprogramy and benchmark.pl 308 -> 1280,
+  ITHardware 195 -> 925, Wikimedia 120 -> 960, Slickdeals 300 -> 600, Google 528 -> 1440, and
+  thumbnails `name-150x150.jpg` in any `/uploads/` or `/images/`. Checked in a real Discord post.
+- A post without a picture shows the still of the YouTube video in it (41 of those entries).
 - Dashboard: the channel form has fields for what needed JSON before, `Silent`, `OgImage` and
   `FullText` (on, off or as in `ChannelDefaults`) and the quiet hours with what happens in them;
   a value the fields cannot show stays in "Other settings" as it is. Settings has switches for
@@ -770,6 +775,10 @@ section below as its description.
   `&zdot;` and every other letter from U+0100 to U+0FFF a control character. Both now ask the HTML
   parser, which has the standard's table (all 2,125 names compared), each name once: 1.5 µs. The
   program is 36 KB smaller without the other table.
+- A relative picture address starts from the post's page, not from the feed (feeds.kottke.org, a
+  blog that moved); where the two differ both are tried before the post goes out. A line break
+  inside a picture's address is no part of it. An author's face (`github.com/name.png`,
+  `/avatar.jpeg`) is shown small, or not taken at all when it stands next to a byline.
 - **Posts Discord refused were tried again at every check and never arrived.** Tried on the real
   API on 22.12.2026, it answers 400 or 413 to the whole post when
   - the address of a picture or button has a space, a host without a dot or with `_`, a name

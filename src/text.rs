@@ -1714,13 +1714,29 @@ pub fn is_avatar(value: &Value) -> bool {
         return false;
     };
     let host = url.host_str().unwrap_or("").to_ascii_lowercase();
+    let path = url.path();
     host == "avatars.githubusercontent.com"
-        || (host.ends_with("gravatar.com") && url.path().starts_with("/avatar/"))
+        || (host.ends_with("gravatar.com") && path.starts_with("/avatar/"))
+        // `github.com/<name>.png` is the picture of an account.
+        || (host == "github.com"
+            && path
+                .strip_prefix('/')
+                .and_then(|file| file.strip_suffix(".png"))
+                .is_some_and(|name| !name.contains('/')))
+        // A blog's `/assets/avatar.jpeg`: its author, with every post.
+        || path
+            .rsplit('/')
+            .next()
+            .and_then(|file| file.split_once('.'))
+            .is_some_and(|(name, _)| name.eq_ignore_ascii_case("avatar"))
 }
 
 /// A larger version of a known small feed image, if the site offers one:
-/// GitHub/Gravatar avatars (30 px), YouTube `hqdefault` (480×360, letterboxed)
-/// and WordPress thumbnails (`name-224x224.jpg`).
+/// GitHub/Gravatar avatars (30 px), YouTube `hqdefault` (480×360,
+/// letterboxed), WordPress thumbnails (`name-224x224.jpg`) and the sizes some
+/// sites write into the address (tried on 23.12.2026): Pepper and its sister
+/// sites 150 → 1024 px, WP.pl 308 → 1280, ITHardware 195 → 925, Wikimedia
+/// 120 → 960, Slickdeals 300 → 600, Google 528 → 1440.
 pub fn upgrade_image(input: &str) -> Option<String> {
     static YT: OnceLock<Regex> = OnceLock::new();
     static WP: OnceLock<Regex> = OnceLock::new();
@@ -1732,10 +1748,23 @@ pub fn upgrade_image(input: &str) -> Option<String> {
             .filter(|(k, _)| k != "s" && k != "size")
             .map(|(k, v)| (k.into_owned(), v.into_owned()))
             .collect();
+        // A picture on the blog itself has one size.
+        let name = match host.as_str() {
+            "github.com" => "size",
+            "avatars.githubusercontent.com" => "s",
+            _ if host.ends_with("gravatar.com") => "s",
+            _ => return None,
+        };
         url.query_pairs_mut()
             .clear()
             .extend_pairs(pairs)
-            .append_pair("s", "460");
+            .append_pair(name, "460");
+    } else if let Some(path) = larger_path(&host, url.path()) {
+        // Wikimedia adds `?utm_source=…` to the pictures of its feeds.
+        if host.ends_with(".wikimedia.org") {
+            url.set_query(None);
+        }
+        url.set_path(&path);
     } else if host.ends_with("ytimg.com") {
         let caps = re(
             &YT,
@@ -1746,21 +1775,70 @@ pub fn upgrade_image(input: &str) -> Option<String> {
             "https://i.ytimg.com/vi/{}/maxresdefault.jpg",
             &caps[1]
         ));
-    } else if url.path().contains("/wp-content/uploads/") {
+    } else if ["/wp-content/uploads/", "/uploads/", "/images/"]
+        .iter()
+        .any(|folder| url.path().contains(folder))
+    {
         // `[0-9]`, not `\d`: a parsed URL's path is ASCII (and Unicode
         // `\d` cost 259 KB).
-        let path = re(
+        let size = re(
             &WP,
-            r"(?i)-[0-9]{2,4}x[0-9]{2,4}(\.(?:jpe?g|png|webp|gif))$",
-        )
-        .replace(url.path(), "$1")
-        .into_owned();
+            r"(?i)-([0-9]{2,4})x[0-9]{2,4}(\.(?:jpe?g|png|webp|gif))$",
+        );
+        let found = size.captures(url.path())?;
+        // Outside WordPress only a small one is worth a try: the name may
+        // be all there is.
+        let small = found[1].parse::<u32>().is_ok_and(|width| width < 700);
+        if !small && !url.path().contains("/wp-content/uploads/") {
+            return None;
+        }
+        let start = found.get(0).map_or(0, |m| m.start());
+        let path = format!("{}{}", &url.path()[..start], &found[2]);
         url.set_path(&path);
     } else {
         return None;
     }
     let upgraded = url.to_string();
     (upgraded != input).then_some(upgraded)
+}
+
+/// The path of a larger picture on a site that has its sizes in there.
+fn larger_path(host: &str, path: &str) -> Option<String> {
+    // `/threads/raw/…/re/150x150/qt/55/…`: pepper.pl, hotukdeals.com,
+    // mydealz.de, dealabs.com and the others of the group.
+    if path.starts_with("/threads/raw/") {
+        return path
+            .contains("/re/150x150/qt/55/")
+            .then(|| path.replacen("/re/150x150/qt/55/", "/re/1024x1024/qt/60/", 1));
+    }
+    let after = |start: &str| path.strip_prefix(start);
+    match host {
+        // `/308x/<the original's address>`
+        "i.wpimg.pl" => {
+            let (size, rest) = after("/")?.split_once('/')?;
+            let width: u32 = size.split('x').next()?.parse().ok()?;
+            (width < 700).then(|| format!("/1280x/{rest}"))
+        }
+        "ithardware.pl" => Some(format!("/artykuly/max/{}", after("/artykuly/min/")?)),
+        "static.slickdealscdn.com" => path
+            .contains("/300x300/")
+            .then(|| path.replacen("/300x300/", "/600x600/", 1)),
+        // `…=w528-h297-n-nu-rw-lo`
+        "lh3.googleusercontent.com" => {
+            let (picture, size) = path.rsplit_once("=w")?;
+            let width: u32 = size.split('-').next()?.parse().ok()?;
+            (width < 1000).then(|| format!("{picture}=w1440"))
+        }
+        // `/wikipedia/commons/thumb/1/1e/Name.jpg/120px-Name.jpg`; Wikimedia
+        // makes only some widths, 960 is one of them.
+        _ if host.ends_with(".wikimedia.org") && path.contains("/thumb/") => {
+            let (folder, file) = path.rsplit_once('/')?;
+            let (width, name) = file.split_once("px-")?;
+            let width: u32 = width.parse().ok()?;
+            (width < 960).then(|| format!("{folder}/960px-{name}"))
+        }
+        _ => None,
+    }
 }
 
 /// Text of an xml2js-like value (`a?.VALUE` for nodes with attributes).
@@ -1784,7 +1862,10 @@ pub fn first_image_in_html(html: &str) -> Option<String> {
         .find_iter(html)
         .find_map(|tag| {
             let tag = tag.as_str();
-            let url = decode_entities(src.captures(tag)?.get(1)?.as_str());
+            let mut url = decode_entities(src.captures(tag)?.get(1)?.as_str());
+            // Line breaks inside an address are none of it (URL standard).
+            url.retain(|c| !matches!(c, '\n' | '\r' | '\t'));
+            let url = url.trim().to_string();
             let lower = tag.to_ascii_lowercase();
             let small = size
                 .captures_iter(tag)
@@ -1792,9 +1873,27 @@ pub fn first_image_in_html(html: &str) -> Option<String> {
             let junk = small
                 || lower.contains("emoji")
                 || lower.contains("class=\"icon")
+                // The author's face next to the byline (Docusaurus blogs).
+                || lower.contains("class=\"avatar")
                 || url.starts_with("data:")
                 || !is_shown_format(&url);
             (!junk).then_some(url)
+        })
+}
+
+/// The still of the first video a post has in it, for a post without a
+/// picture of its own ([`upgrade_image`] asks for the large one).
+pub fn first_video_still(html: &str) -> Option<String> {
+    static IFRAME: OnceLock<Regex> = OnceLock::new();
+    if !html.contains("youtube") {
+        return None;
+    }
+    re(&IFRAME, r"(?i)<iframe\s[^>]*>")
+        .find_iter(html)
+        .find_map(|tag| {
+            let video = embedded_video(tag.as_str())?;
+            let id = video.strip_prefix("https://youtu.be/")?;
+            Some(format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"))
         })
 }
 
@@ -2536,6 +2635,18 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_video_in_a_post_has_a_still() {
+        let list = r#"<iframe src="https://www.youtube.com/embed/videoseries?list=PL1"></iframe>"#;
+        let video = r#"<iframe src="https://www.youtube-nocookie.com/embed/f_gvLhn_CQ4?rel=0">"#;
+        assert_eq!(
+            first_video_still(&format!("{list}<p>Text.</p>{video}")).as_deref(),
+            Some("https://i.ytimg.com/vi/f_gvLhn_CQ4/hqdefault.jpg")
+        );
+        assert_eq!(first_video_still(list), None);
+        assert_eq!(first_video_still("<p>youtube</p>"), None);
+    }
+
+    #[test]
     fn rich_links_cannot_leak_markers_or_spoof() {
         assert_eq!(
             html_to_rich("<a href=\"https://x.example/a\">first<br>second</a>"),
@@ -2634,6 +2745,14 @@ pub(crate) mod tests {
             first_image_in_html(r#"<p><img class="x" src="https://i/1.png"></p>"#).as_deref(),
             Some("https://i/1.png")
         );
+        // A line break in the address, the author's face before it.
+        assert_eq!(
+            first_image_in_html(
+                "<img class=\"avatar__photo\" src=\"https://i/me.png\"><img src=\"https://i/\n2.png \">"
+            )
+            .as_deref(),
+            Some("https://i/2.png")
+        );
     }
 
     #[test]
@@ -2665,6 +2784,52 @@ pub(crate) mod tests {
             Some("https://a.pl/wp-content/uploads/2026/01/x_miniaturka.jpg")
         );
         assert_eq!(upgrade_image("https://a.pl/wp-content/uploads/x.jpg"), None);
+        // Sizes in the address (each large one was loaded on 23.12.2026).
+        for (small, large) in [
+            (
+                "https://static.pepper.pl/threads/raw/3WN23/1420587_1/re/150x150/qt/55/1420587_1.jpg",
+                "https://static.pepper.pl/threads/raw/3WN23/1420587_1/re/1024x1024/qt/60/1420587_1.jpg",
+            ),
+            (
+                "https://i.wpimg.pl/308x/filerepo.grupawp.pl/api/v1/display/embed/0a62",
+                "https://i.wpimg.pl/1280x/filerepo.grupawp.pl/api/v1/display/embed/0a62",
+            ),
+            (
+                "https://ithardware.pl/artykuly/min/57520_1.jpg",
+                "https://ithardware.pl/artykuly/max/57520_1.jpg",
+            ),
+            (
+                "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1e/A%2C_B.jpg/120px-A%2C_B.jpg?utm_source=pl.wikipedia.org",
+                "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1e/A%2C_B.jpg/960px-A%2C_B.jpg",
+            ),
+            (
+                "https://static.slickdealscdn.com/attachment/3/1/300x300/22974918.thumb",
+                "https://static.slickdealscdn.com/attachment/3/1/600x600/22974918.thumb",
+            ),
+            (
+                "https://lh3.googleusercontent.com/ZhM8=w528-h297-n-nu-rw-lo",
+                "https://lh3.googleusercontent.com/ZhM8=w1440",
+            ),
+            (
+                "https://s.site.example/uploads/2026/08/a-150x150.png",
+                "https://s.site.example/uploads/2026/08/a.png",
+            ),
+            (
+                "https://github.com/someone.png?size=40",
+                "https://github.com/someone.png?size=460",
+            ),
+        ] {
+            assert_eq!(upgrade_image(small).as_deref(), Some(large));
+            assert_eq!(upgrade_image(large), None, "{large}");
+        }
+        for as_it_is in [
+            "https://i.wpimg.pl/1280x/x",
+            "https://site.example/images/card-1200x630.png",
+            "https://blog.example/assets/avatar.jpeg",
+            "https://upload.wikimedia.org/wikipedia/commons/1/1e/A.jpg",
+        ] {
+            assert_eq!(upgrade_image(as_it_is), None);
+        }
         assert_eq!(
             upgrade_image("https://i.ytimg.com/vi/GOUuN2Zivys/maxresdefault.jpg"),
             None
@@ -2674,6 +2839,12 @@ pub(crate) mod tests {
             "https://avatars.githubusercontent.com/u/1?s=30"
         )));
         assert!(!is_avatar(&json!("https://steamdb.info/patchnotes/1.png")));
+        assert!(is_avatar(&json!("https://blog.example/assets/avatar.jpeg")));
+        assert!(is_avatar(&json!("https://github.com/someone.png?size=40")));
+        assert!(!is_avatar(&json!("https://github.com/o/r/raw/x.png")));
+        assert!(!is_avatar(&json!(
+            "https://site.example/avatar-2-review.jpg"
+        )));
     }
 
     #[test]

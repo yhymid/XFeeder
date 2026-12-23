@@ -11,8 +11,8 @@ use sha1::{Digest, Sha1};
 
 use crate::js::{self, get, or, path, prefix16, truthy};
 use crate::text::{
-    first_image_in_html, html_to_text, node_text, now_iso, parse_date, resolve_url, strip_html,
-    upgrade_image,
+    first_image_in_html, first_video_still, html_to_text, node_text, now_iso, parse_date,
+    resolve_url, strip_html, upgrade_image,
 };
 use crate::xmltree::{self, as_list};
 
@@ -721,12 +721,25 @@ pub fn finish(url: &str, mut items: Vec<Value>) -> Vec<Value> {
             .and_then(Value::as_str)
             .map(str::to_string)
         {
-            let image = resolve_url(url, &image).unwrap_or(image);
-            if let Some(better) = upgrade_image(&image) {
-                map.insert("imageFallback".into(), json!(image));
-                map.insert("enclosure".into(), json!(better));
+            // A relative picture is on the post's site, seen from its page;
+            // the feed may come from another host (feeds.kottke.org, a
+            // blog that moved). Some feeds mean their own address: both
+            // are guesses then, checked before sending.
+            let by_page = resolve_url(&link, &image);
+            let by_feed = resolve_url(url, &image);
+            let guess = by_page.is_some() && by_feed.is_some() && by_page != by_feed;
+            if let (true, Some(page)) = (guess, &by_page) {
+                map.insert("enclosure".into(), json!(page));
+                map.insert("imageFallback".into(), json!(by_feed));
+                map.insert("imageFallbackCheck".into(), json!(true));
             } else {
-                map.insert("enclosure".into(), json!(image));
+                let image = by_page.or(by_feed).unwrap_or(image);
+                if let Some(better) = upgrade_image(&image) {
+                    map.insert("imageFallback".into(), json!(image));
+                    map.insert("enclosure".into(), json!(better));
+                } else {
+                    map.insert("enclosure".into(), json!(image));
+                }
             }
         } else if let Some(app) = &steam_app
             && !map.get("enclosure").is_some_and(truthy)
@@ -1175,6 +1188,7 @@ pub fn parse_atom(url: &str, body: &Body) -> Vec<Value> {
                 })
                 .or_else(|| first_image_in_html(&full))
                 .or_else(|| first_image_in_html(&description))
+                .or_else(|| first_video_still(&full))
                 .map_or(Value::Null, Value::String);
             let guid = or(&[get(e, "id"), &link, &json!(title.clone())]).clone();
             let categories = category_list(get(e, "category"));
@@ -1295,6 +1309,7 @@ pub fn parse_xml(url: &str, body: &Body) -> Vec<Value> {
             let image = item_image(e)
                 .or_else(plain_image)
                 .or_else(|| first_image_in_html(&raw))
+                .or_else(|| first_video_still(&raw))
                 .map_or(Value::Null, Value::String);
             let categories = category_list(get(e, "category"));
             let guid = or(&[path(e, &["guid", "VALUE"]), get(e, "guid"), &link]).clone();
@@ -2641,6 +2656,24 @@ mod tests {
             "Opis zmian.\nArtykuł Nowa wersja programu pochodzi z serwisu Site."
         );
         assert_eq!(items[0]["enclosure"], "https://site.example/a.jpg");
+    }
+
+    #[test]
+    fn a_relative_picture_is_looked_for_at_the_post_first() {
+        let item = |image: &str| {
+            let feed = format!(
+                r#"<rss version="2.0"><channel><item><title>T</title><link>https://site.example/26/12/post</link><description>&lt;img src="{image}"&gt; Text.</description></item></channel></rss>"#
+            );
+            let url = "https://feeds.example/main";
+            finish(url, parse_xml(url, &Body::new(feed))).remove(0)
+        };
+        let guess = item("/images/a.jpg");
+        assert_eq!(guess["enclosure"], "https://site.example/images/a.jpg");
+        assert_eq!(guess["imageFallback"], "https://feeds.example/images/a.jpg");
+        assert_eq!(guess["imageFallbackCheck"], true);
+        let sure = item("https://cdn.example/a.jpg");
+        assert_eq!(sure["enclosure"], "https://cdn.example/a.jpg");
+        assert!(sure.get("imageFallback").is_none());
     }
 
     /// RUSTSEC-2026-0650: before serde_json 1.0.157 a body with nested

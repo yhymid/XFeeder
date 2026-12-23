@@ -14,6 +14,7 @@ sent.json
 # Application state (default paths) and atomic write leftovers
 /cache.json
 *.feeds.json
+*.sending.json
 *.corrupt-*
 /http-meta.json
 /src/workshop/workshop-cache.json

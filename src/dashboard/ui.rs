@@ -50,7 +50,7 @@ const SWITCHES: [(&str, &str, &str); 3] = [
 
 /// Switches of the whole installation the settings page shows: key, field,
 /// default, label.
-const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 6] = [
+const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 7] = [
     (
         "TidyPosts",
         "tidy_posts",
@@ -80,6 +80,12 @@ const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 6] = [
         "own_name",
         true,
         "Where a site refuses the browser's name, ask once more as XFeeder",
+    ),
+    (
+        "SendJournal",
+        "send_journal",
+        true,
+        "Note each post before it goes out, so that a crash cannot repeat it",
     ),
     (
         "RetryUnconfirmed",

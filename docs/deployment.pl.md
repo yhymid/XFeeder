@@ -30,6 +30,7 @@ usługi (`chmod 600`). Wszystko inne XFeeder tworzy tam sam:
 | `.env` | Ty, dashboard | Adresy webhooków, tokeny i inne sekrety. |
 | `cache.json` | worker | Historia wysyłek: które wpisy każdy cel już dostał. **Rób kopię.** Bez niej każdy feed zaczyna od nowa: jego obecne wpisy są oznaczane jako widziane (poza najnowszymi `FirstRunSend`). |
 | `cache.feeds.json` | worker | Stan feedów: walidatory (ETag, Last-Modified), ostatnia kopia, kondycja. Można usunąć. |
+| `cache.sending.json` | worker | Post, który właśnie wychodzi (`Settings.SendJournal`); znika, gdy XFeeder kończy normalnie. Zostawiony przez awarię sprawia, że następny start nie wyśle tego wpisu ponownie. |
 | `sent.json` | worker | ID wiadomości i wpisy 2000 najnowszych postów na Discordzie, do edycji (`rerender`, `SteamMerge`). Bez adresów webhooków. |
 | `clearance.json` | worker | Zapisane ciasteczka Cloudflare (`Scrapling.ReuseClearance`). Usuń, żeby zapomnieć wszystkie. |
 | `config.json.*-runtime.json` | worker | Migawki telemetrii dla dashboardu, nadpisywane co 2 s, gdy się zmieniają, i co 4 s, gdy nie (`Settings.SkipUnchangedTelemetry`). |

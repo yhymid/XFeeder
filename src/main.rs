@@ -29,6 +29,7 @@ mod hoyoverse;
 mod html_list;
 mod http;
 mod image_proxy;
+mod in_flight;
 mod js;
 mod kuro;
 mod md_changelog;

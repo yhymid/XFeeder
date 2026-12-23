@@ -224,6 +224,10 @@ const EXACT: &[(&str, &str)] = &[
         "Znajdź feed strony internetowej i czytaj go bez pobierania strony",
     ),
     (
+        "Note each post before it goes out, so that a crash cannot repeat it",
+        "Zapisuj każdy post, zanim wyjdzie, żeby awaria nie mogła go powtórzyć",
+    ),
+    (
         "Look sooner whether a feed that was down for hours is back",
         "Sprawdzaj szybciej, czy feed po kilku godzinach awarii wrócił",
     ),

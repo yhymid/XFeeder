@@ -16,6 +16,7 @@ use crate::deliver::{self, SendError};
 use crate::diag::{expert, sanitize_text, sanitize_url};
 use crate::feed::{Circuit, Pipeline, Stop};
 use crate::http::net;
+use crate::in_flight::{Journal, Note, Post};
 use crate::state::{StateStore, UnsafeState, push_cache};
 use crate::text::entry_identity;
 
@@ -191,6 +192,10 @@ pub struct App {
     settled: Mutex<HashMap<String, Settled>>,
     /// Writes of the delivery history so far (`persist`).
     history_writes: AtomicU64,
+    /// Posts on their way (`Settings.SendJournal`).
+    journal: Arc<Journal>,
+    /// What an earlier run left in the journal is in the history.
+    left_settled: AtomicBool,
 }
 
 /// A feed whose entries are all in the history of every destination. While
@@ -310,6 +315,8 @@ impl App {
             dry_digested: Mutex::new(std::collections::HashSet::new()),
             settled: Mutex::new(HashMap::new()),
             history_writes: AtomicU64::new(0),
+            journal: Arc::new(Journal::new(cache_path)),
+            left_settled: AtomicBool::new(false),
         });
         let current = app.config();
         app.apply(&current, false);
@@ -406,6 +413,91 @@ impl App {
     /// as sent.
     fn retry_unconfirmed(&self) -> bool {
         crate::js::get(self.config().settings(), "RetryUnconfirmed") == &json!(true)
+    }
+
+    /// The note a post carries to its request (`in_flight`). `None`: a dry
+    /// run, `Settings.SendJournal: false`, or nothing to recognise it by.
+    /// `entries`: the feed, identity and guid alias of each entry it holds.
+    fn note(
+        &self,
+        bucket_key: &str,
+        label: &str,
+        target: Target,
+        title: &str,
+        entries: Vec<(&str, &str, Option<&String>)>,
+    ) -> Option<Arc<Note>> {
+        let off = crate::js::get(self.config().settings(), "SendJournal") == &json!(false);
+        if self.dry_run || off {
+            return None;
+        }
+        let entries: Vec<(String, Vec<String>)> = entries
+            .into_iter()
+            .filter(|(_, identity, _)| !identity.is_empty())
+            .map(|(source, identity, alias)| {
+                let ids = std::iter::once(identity.to_string()).chain(alias.cloned());
+                (format!("{source}::{}", target.kind()), ids.collect())
+            })
+            .collect();
+        (!entries.is_empty()).then(|| {
+            let post = Post {
+                channel: bucket_key.to_string(),
+                label: label.to_string(),
+                target: target.kind().to_string(),
+                title: crate::js::prefix16(title, 200).to_string(),
+                entries,
+            };
+            Note::new(self.journal.clone(), post)
+        })
+    }
+
+    /// Posts that were on their way when XFeeder last ended without saying
+    /// so (`in_flight`): kept as sent, like any post nobody confirmed.
+    async fn settle_left_posts(&self) -> Result<(), Stop> {
+        if self.dry_run {
+            return Ok(());
+        }
+        let kept = !self.retry_unconfirmed();
+        let left = self.journal.left();
+        if !left.is_empty() && !kept {
+            // They go out again, but not at every start of a program that
+            // cannot save what it sent (a full disk).
+            self.state.delivery.save().await?;
+        }
+        for post in left {
+            let mut added = Map::new();
+            for (name, ids) in &post.entries {
+                let mut known: Vec<Value> = self.state.delivery.read(|root| {
+                    root.get(&post.channel)
+                        .and_then(|channel| channel.get(name))
+                        .map(crate::state::unpacked)
+                        .and_then(|bucket| bucket.as_array().cloned())
+                        .unwrap_or_default()
+                });
+                let before = known.len();
+                for id in ids {
+                    if !known.iter().any(|v| v.as_str() == Some(id)) {
+                        known.push(json!(id));
+                    }
+                }
+                if known.len() > before {
+                    added.insert(name.clone(), Value::Array(known));
+                }
+            }
+            // The history has them: only the note was still there.
+            if added.is_empty() {
+                continue;
+            }
+            if let Some(target) = Target::ALL.iter().find(|t| t.kind() == post.target) {
+                let why = "XFeeder ended while it was being sent";
+                self.report_unconfirmed(&post.label, *target, &post.title, why, kept);
+            }
+            if kept {
+                self.persist(&post.channel, &added).await?;
+            }
+        }
+        self.journal.clear().await;
+        self.left_settled.store(true, Ordering::Relaxed);
+        Ok(())
     }
 
     /// Report a post nobody confirmed; `kept`: it counts as sent.
@@ -1285,17 +1377,28 @@ impl App {
                 {
                     continue;
                 }
-                let delivered = self
-                    .deliver(
-                        &channel.cache_key,
-                        identity,
-                        &label,
-                        source,
-                        target,
-                        targets,
-                        entry,
-                    )
-                    .await?;
+                let alias = aliases.get(identity.as_str());
+                let title = crate::js::to_string_or_empty(crate::js::get(entry, "title"));
+                let listed = vec![(source, identity.as_str(), alias)];
+                let note = self.note(&bucket_key, &label, target, &title, listed);
+                let delivery = self.deliver(
+                    &channel.cache_key,
+                    identity,
+                    &label,
+                    source,
+                    target,
+                    targets,
+                    entry,
+                );
+                let delivered = match &note {
+                    Some(note) => note.during(delivery).await,
+                    None => delivery.await,
+                };
+                let out = matches!(delivered, Ok(Sent::Yes | Sent::Unconfirmed));
+                if let Some(note) = note.as_ref().filter(|_| !out) {
+                    note.back().await;
+                }
+                let delivered = delivered?;
                 if delivered == Sent::Yes {
                     self.observe_sent(channel, source, target, identity, entry);
                 }
@@ -1336,6 +1439,9 @@ impl App {
                         targets.mark_unreachable(target);
                         failed = true;
                     }
+                }
+                if let Some(note) = note.filter(|_| out) {
+                    note.recorded().await;
                 }
                 // Webhook calls pace themselves (`Settings.DiscordPacing`).
                 let paced = target == Target::Webhook && crate::deliver::pacing();
@@ -1423,57 +1529,73 @@ impl App {
                 if index > 0 && !self.dry_run {
                     self.sleep(SEND_DELAY).await?;
                 }
-                let result = if self.dry_run {
-                    println!(
-                        "[Dry Run] {label}: digest of {} entries -> {}",
-                        members.len(),
-                        target.kind()
-                    );
-                    let mut listed = self.dry_digested.lock().expect("lock");
-                    for &i in members {
-                        listed.insert(format!(
-                            "{}\n{}\n{}\n{}",
-                            channel.cache_key,
-                            wanted[i].source,
-                            wanted[i].identity,
+                let title = format!("a digest of {} entries", members.len());
+                let listed = members
+                    .iter()
+                    .map(|&i| wanted[i])
+                    .map(|d| (d.source.as_str(), d.identity.as_str(), d.alias.as_ref()))
+                    .collect();
+                let note = self.note(bucket_key, &label, target, &title, listed);
+                let sending = async {
+                    if self.dry_run {
+                        println!(
+                            "[Dry Run] {label}: digest of {} entries -> {}",
+                            members.len(),
                             target.kind()
-                        ));
-                    }
-                    Ok(())
-                } else if target == Target::Webhook {
-                    let mention = targets.ping.as_ref().and_then(|p| {
-                        members
-                            .iter()
-                            .find_map(|&i| p.mention(&wanted[i].entry, &wanted[i].source))
-                    });
-                    deliver::send_webhook_digest(
-                        &targets.webhook,
-                        targets.thread.as_deref(),
-                        text,
-                        mention.as_ref(),
-                        targets.silent(),
-                        &self.cancel,
-                    )
-                    .await
-                } else {
-                    match &targets.telegram_now() {
-                        Some(telegram) => {
-                            deliver::send_telegram_digest(telegram, text, &self.cancel).await
+                        );
+                        let mut listed = self.dry_digested.lock().expect("lock");
+                        for &i in members {
+                            listed.insert(format!(
+                                "{}\n{}\n{}\n{}",
+                                channel.cache_key,
+                                wanted[i].source,
+                                wanted[i].identity,
+                                target.kind()
+                            ));
                         }
-                        None => Ok(()),
+                        Ok(())
+                    } else if target == Target::Webhook {
+                        let mention = targets.ping.as_ref().and_then(|p| {
+                            members
+                                .iter()
+                                .find_map(|&i| p.mention(&wanted[i].entry, &wanted[i].source))
+                        });
+                        deliver::send_webhook_digest(
+                            &targets.webhook,
+                            targets.thread.as_deref(),
+                            text,
+                            mention.as_ref(),
+                            targets.silent(),
+                            &self.cancel,
+                        )
+                        .await
+                    } else {
+                        match &targets.telegram_now() {
+                            Some(telegram) => {
+                                deliver::send_telegram_digest(telegram, text, &self.cancel).await
+                            }
+                            None => Ok(()),
+                        }
                     }
+                };
+                let result = match &note {
+                    Some(note) => note.during(sending).await,
+                    None => sending.await,
                 };
                 let unconfirmed = match &result {
                     Err(SendError::Unconfirmed(why)) => {
                         let kept = !self.retry_unconfirmed();
-                        let what = format!("a digest of {} entries", members.len());
-                        self.report_unconfirmed(&label, target, &what, why, kept);
+                        self.report_unconfirmed(&label, target, &title, why, kept);
                         kept
                     }
                     _ => false,
                 };
+                let out = unconfirmed || result.is_ok();
+                if let Some(note) = note.as_ref().filter(|_| !out) {
+                    note.back().await;
+                }
                 match result {
-                    _ if unconfirmed || result.is_ok() => {
+                    _ if out => {
                         // Each feed's history for this target, with the entries
                         // the message listed; written once for all of them.
                         let mut written = Map::new();
@@ -1510,6 +1632,9 @@ impl App {
                             }
                         }
                         self.persist(bucket_key, &written).await?;
+                        if let Some(note) = &note {
+                            note.recorded().await;
+                        }
                         if unconfirmed {
                             targets.mark_unreachable(target);
                             failed = true;
@@ -1848,6 +1973,7 @@ impl App {
     /// Every channel once, as many at a time as `MaxConcurrentChannels` says.
     pub async fn run_once(self: &Arc<Self>) -> Result<(usize, usize), Stop> {
         self.refresh(false);
+        self.settle_left_posts().await?;
         let config = self.config();
         if config.channels.is_empty() {
             crate::error!(
@@ -1891,6 +2017,10 @@ impl App {
     }
 
     pub async fn flush(&self) {
+        // What an earlier run left stays until it is in the history.
+        if self.left_settled.load(Ordering::Relaxed) {
+            self.journal.clear().await;
+        }
         if let Err(error) = self.state.flush().await {
             crate::error!("Shutdown", "Final state flush failed: {error}");
         }
@@ -2041,6 +2171,10 @@ fn reschedule(schedule: &mut Schedule, minutes: u64, failed: bool) {
 /// considered a single channel per tick, so with N channels a due channel
 /// could wait N × 30 s.
 pub async fn run_queue(app: Arc<App>, delay: Duration) {
+    if let Err(Stop::Unsafe(error)) = app.settle_left_posts().await {
+        crate::error!("Scheduler", "Persistent state is unsafe: {error}");
+        return;
+    }
     let mut schedules: HashMap<String, Schedule> = HashMap::new();
     let mut cursor = 0usize;
     let mut next_key: Option<String> = None;
@@ -3500,6 +3634,77 @@ mod tests {
         assert_eq!(moved, Some(json!(["https://a.example/1"])));
         assert!(gone, "the old bucket is moved, not copied");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A post was on its way when XFeeder ended: kept as sent, or posted
+    /// again with `RetryUnconfirmed`; the note goes once that is settled.
+    #[test]
+    fn a_post_left_on_its_way_is_settled_at_the_start() {
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let bucket = "https://a.example/feed::webhook";
+        for retry in [false, true] {
+            let dir = std::env::temp_dir()
+                .join(format!("xfeeder-test-left-{retry}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let (config, cache) = (dir.join("config.json"), dir.join("cache.json"));
+            let raw = json!({
+                "Settings": { "RetryUnconfirmed": retry },
+                "channels": [{
+                    "Webhook": "https://discord.com/api/webhooks/1/abc",
+                    "RSS": ["https://a.example/feed"],
+                }],
+            });
+            std::fs::write(&config, raw.to_string()).unwrap();
+            let left = |ids: &[&str]| {
+                let post = Post {
+                    channel: "channels:x".into(),
+                    label: "News".into(),
+                    target: "webhook".into(),
+                    title: "An entry".into(),
+                    entries: vec![(bucket.into(), ids.iter().map(|id| id.to_string()).collect())],
+                };
+                std::fs::write(dir.join("cache.sending.json"), json!([post]).to_string()).unwrap();
+            };
+            let history = |app: &App| {
+                app.state.delivery.read(|root| {
+                    root.get("channels:x")
+                        .and_then(|b| b.get(bucket))
+                        .map(crate::state::unpacked)
+                })
+            };
+            left(&["https://a.example/2", "guid-2"]);
+            let app = App::new(&config, &cache, false, false).unwrap();
+            app.state
+                .delivery
+                .with(|root| {
+                    root.insert(
+                        "channels:x".into(),
+                        json!({ bucket: ["https://a.example/1"] }),
+                    )
+                })
+                .unwrap();
+            // Not settled yet: ending now leaves the note for the next start.
+            runtime.block_on(app.flush());
+            assert!(dir.join("cache.sending.json").exists());
+            runtime.block_on(app.settle_left_posts()).unwrap();
+            let sent = if retry {
+                json!(["https://a.example/1"])
+            } else {
+                json!(["https://a.example/1", "https://a.example/2", "guid-2"])
+            };
+            assert_eq!(history(&app), Some(sent.clone()));
+            assert!(!dir.join("cache.sending.json").exists());
+            // One the history has already changes nothing.
+            left(&["https://a.example/1"]);
+            runtime.block_on(app.settle_left_posts()).unwrap();
+            assert_eq!(history(&app), Some(sent));
+            assert!(!dir.join("cache.sending.json").exists());
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]

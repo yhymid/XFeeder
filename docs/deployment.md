@@ -30,6 +30,7 @@ service user (`chmod 600`). Everything else is created there by XFeeder:
 | `.env` | you, dashboard | Webhook URLs, tokens and other secrets. |
 | `cache.json` | worker | Delivery history: which entries every destination already got. **Back it up.** Without it every feed starts over: its current entries are marked as seen (except the newest `FirstRunSend`). |
 | `cache.feeds.json` | worker | Feed state: validators (ETag, Last-Modified), last snapshot, health. Safe to delete. |
+| `cache.sending.json` | worker | The post on its way right now (`Settings.SendJournal`), gone when XFeeder ends normally. Left behind by a crash, it keeps the next start from posting that entry again. |
 | `sent.json` | worker | Message ids and entries of the newest 2000 Discord posts, for edits (`rerender`, `SteamMerge`). No webhook URLs. |
 | `clearance.json` | worker | Saved Cloudflare cookies (`Scrapling.ReuseClearance`). Delete it to forget all. |
 | `config.json.*-runtime.json` | worker | Telemetry snapshots for the dashboard, rewritten every 2 s when they change and every 4 s when they do not (`Settings.SkipUnchangedTelemetry`). |

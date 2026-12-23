@@ -1395,7 +1395,23 @@ async fn send_json(
     let started = Instant::now();
     let mut phases = None;
     let label = method.as_str().to_string();
-    let result = post_inner(method, &parsed, payload, timeout_ms, cancel, &mut phases).await;
+    // A post, not an edit, of the worker (`Settings.SendJournal`).
+    let note = (method == reqwest::Method::POST)
+        .then(crate::in_flight::current)
+        .flatten();
+    let call = Call {
+        method,
+        url: &parsed,
+        payload,
+        timeout_ms,
+        note: note.as_deref(),
+    };
+    let result = post_inner(call, cancel, &mut phases).await;
+    if let Some(note) = &note
+        && !matches!(result, Ok(_) | Err(HttpError::Unanswered(_)))
+    {
+        note.back().await;
+    }
     let permitted = phases.map_or(started, |(p, _)| p);
     record_timing(
         &label,
@@ -1408,11 +1424,16 @@ async fn send_json(
     result
 }
 
-async fn post_inner(
+struct Call<'a> {
     method: reqwest::Method,
-    parsed: &url::Url,
-    payload: &Value,
+    url: &'a url::Url,
+    payload: &'a Value,
     timeout_ms: Option<u64>,
+    note: Option<&'a crate::in_flight::Note>,
+}
+
+async fn post_inner(
+    call: Call<'_>,
     cancel: &CancellationToken,
     phases: &mut Option<(Instant, Instant)>,
 ) -> Result<Response, HttpError> {
@@ -1421,16 +1442,22 @@ async fn post_inner(
     let _permit = net.acquire(false, cancel).await?;
     let permitted = Instant::now();
     let (client, _) = net.client()?;
-    let body = serde_json::to_vec(payload).unwrap_or_default();
+    let body = serde_json::to_vec(call.payload).unwrap_or_default();
     net.record(0, body.len() as u64);
     let mut request = client
-        .request(method, parsed.clone())
+        .request(call.method, call.url.clone())
         .header("content-type", "application/json")
         .body(body);
-    let wait = timeout_ms.filter(|ms| *ms > 0).unwrap_or(ANSWER_TIMEOUT_MS);
+    let wait = call
+        .timeout_ms
+        .filter(|ms| *ms > 0)
+        .unwrap_or(ANSWER_TIMEOUT_MS);
     request = request.timeout(Duration::from_millis(wait));
     if cancel.is_cancelled() || net.shutdown.is_cancelled() {
         return Err(HttpError::Cancelled);
+    }
+    if let Some(note) = call.note {
+        note.out().await.map_err(HttpError::Blocked)?;
     }
     let unanswered = |why: &str| {
         Err(HttpError::Unanswered(format!(

@@ -819,6 +819,15 @@ section below as its description.
 
 ### Fixed
 
+- **A full disk no longer posts the same entry at every start, and a crash no longer repeats one**
+  (`Settings.SendJournal`, on by default; `false` = as before; also in 3.0 and 3.1). An entry
+  counts as sent once `cache.json` says so, which is written after the post. With a full disk that
+  failed, XFeeder stopped, systemd started it again five seconds later, and the entry went out
+  again, for as long as the disk was full. The same once after a `kill -9` or a power cut in the
+  middle of a post. What goes out is now noted first (`cache.sending.json`); a note left behind
+  counts like a post nobody confirmed (`RetryUnconfirmed`), and without a note nothing is posted.
+  Tested with a full 1.4 MB disk (four starts: 4 posts of one entry before, 1 now) and with 24
+  `kill -9` in the middle of posts (75 entries: none twice, none missing).
 - **A site's address in `RSS` could post entries twice** (also in 3.0 and 3.1). XFeeder follows
   such a page to the feed it names and keeps that feed's history; when the page itself then
   failed (a timeout, a 503), the saved entries were compared with the history of the page's own

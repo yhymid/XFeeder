@@ -881,6 +881,9 @@ write the API URL like any feed:
 | `https://api.github.com/repos/OWNER/REPO/branches` | new branches |
 | `https://api.github.com/repos/OWNER/REPO/tags` | new tags |
 
+What people wrote in Markdown looks in the post as on GitHub: headings, lists, tables, pictures,
+`#123` as a link.
+
 ```json
 "Auth": { "GitHubToken": "${GITHUB_TOKEN}" }
 ```

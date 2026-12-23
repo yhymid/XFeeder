@@ -7,6 +7,10 @@ section below as its description.
 
 ### Added
 
+- **Issues and releases of GitHub's API look as on GitHub** (`src/markdown.rs`): headings, nested
+  lists, check boxes, tables, quotes, code, links and pictures, `#123` and `:tada:`. They came as they
+  were written, with `\[text\](address)`. The picture of a post is one from the text, the author's
+  face only without one. `TidyPosts: false` = as before.
 - **What Steam shows its players, the week's best sellers, versions of Valve's games** (three new
   sources without a key or an account, `src/steam_lists.rs`, found in SteamDB's lists of Steam's
   API). The messages of the window that Steam's client opens at its start, with their pictures in the

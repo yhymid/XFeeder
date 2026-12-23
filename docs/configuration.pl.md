@@ -881,6 +881,9 @@ wpisujesz jak zwykły feed:
 | `https://api.github.com/repos/WŁAŚCICIEL/REPO/branches` | nowe gałęzie |
 | `https://api.github.com/repos/WŁAŚCICIEL/REPO/tags` | nowe tagi |
 
+To, co ktoś napisał w Markdownie, wygląda w poście jak na GitHubie: nagłówki, listy, tabele,
+obrazki, `#123` jako link.
+
 ```json
 "Auth": { "GitHubToken": "${GITHUB_TOKEN}" }
 ```

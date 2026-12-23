@@ -58,6 +58,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `adaptive.rs` | Opcjonalny interwał na feed liczony z dat wpisów (`Settings.AdaptivePolling`), nigdy dłuższy niż `TimeChecker`. |
 | `clearance.rs` | Tymczasowe, opcjonalne ponowne użycie ciasteczka Cloudflare z przeglądarki (`Scrapling.ReuseClearance`). |
 | `github_api.rs` | Listy z REST API GitHuba jako feedy; token tylko dla api.github.com. |
+| `markdown.rs` | Markdown GitHuba (issue, wydania, komentarze z API) jako HTML, dla wspólnej ścieżki tekstu wszystkich feedów. |
 | `sent.rs` | `sent.json`: ID wiadomości i wpisy postów z webhooków, do późniejszej edycji. |
 | `steam_merge.rs` | Jeden post na aktualizację gry: ogłoszenie Steam i build SteamDB edytują wspólny post (`Settings.SteamMerge`). |
 | `mojang.rs` | Notki o zmianach Minecraft Java i Bedrock z plików JSON launchera; każdy wpis ma własny identyfikator. |

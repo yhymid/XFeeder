@@ -58,6 +58,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `adaptive.rs` | Optional per-feed check interval from entry dates (`Settings.AdaptivePolling`), never longer than `TimeChecker`. |
 | `clearance.rs` | Temporary, optional reuse of a Cloudflare clearance cookie from the browser (`Scrapling.ReuseClearance`). |
 | `github_api.rs` | GitHub REST API list endpoints as feeds; token only for api.github.com. |
+| `markdown.rs` | GitHub's Markdown (issues, releases, comments of its API) as HTML, for the text path of every feed. |
 | `sent.rs` | `sent.json`: message ids and entries of webhook posts, for later edits. |
 | `steam_merge.rs` | One post per game update: a Steam announcement and its SteamDB build edit each other's post (`Settings.SteamMerge`). |
 | `mojang.rs` | Minecraft Java and Bedrock patch notes from the launcher's JSON files; each entry keeps its own id. |

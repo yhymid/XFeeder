@@ -139,7 +139,7 @@ pub(crate) fn rich(raw: &str) -> String {
     crate::text::cut_text(&text.join("\n"), 4000)
 }
 
-fn with_text(mut entry: Value, raw: &str, feed_url: &str) -> Value {
+pub(crate) fn with_text(mut entry: Value, raw: &str, feed_url: &str) -> Value {
     // Relative links in the text point from the entry's page (Gitea
     // `/owner/repo/…`, Godot, Roblox devforum: 139 links were lost).
     let base = url::Url::parse(feed_url)

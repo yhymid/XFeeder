@@ -122,6 +122,25 @@ fn commit(item: &Value, repo: &str, branch: Option<&str>) -> Option<Value> {
     }))
 }
 
+/// The text of an entry that somebody wrote in Markdown: `head`, then the
+/// body as it looks on GitHub. (`contentSnippet` keeps it as it was written.)
+fn written(mut entry: Value, head: &str, body: &str, repo: &str) -> Value {
+    if !crate::text::tidy() || body.trim().is_empty() {
+        return entry;
+    }
+    let link = s(&entry["link"]);
+    let mut html = String::new();
+    if !head.is_empty() {
+        html = format!("<p>{head}</p>");
+    }
+    html.push_str(&crate::markdown::html(body, repo));
+    // A picture in the text says more than the author's face.
+    if let Some(picture) = crate::text::first_image_in_html(&html) {
+        entry["enclosure"] = json!(picture);
+    }
+    crate::parsers::with_text(entry, &html, &link)
+}
+
 fn issue(item: &Value, repo: Option<&str>) -> Option<Value> {
     let link = s(get(item, "html_url"));
     if link.is_empty() {
@@ -139,12 +158,13 @@ fn issue(item: &Value, repo: Option<&str>) -> Option<Value> {
     let number = s(get(item, "number"));
     let user = s(js::path(item, &["user", "login"]));
     let body = s(get(item, "body"));
-    let mut text = format!("{icon} {kind} #{number} in {repo}");
+    let head = format!("{icon} {kind} #{number} in {repo}");
+    let mut text = head.clone();
     if !body.trim().is_empty() {
         text.push_str("\n\n");
         text.push_str(&body);
     }
-    Some(json!({
+    let entry = json!({
         "title": s(get(item, "title")),
         "link": link,
         "guid": link,
@@ -153,7 +173,8 @@ fn issue(item: &Value, repo: Option<&str>) -> Option<Value> {
         "author": user,
         "enclosure": js::path(item, &["user", "avatar_url"]),
         "categories": ["github", if is_pr { "pull" } else { "issue" }],
-    }))
+    });
+    Some(written(entry, &head, &body, &repo))
 }
 
 fn release(item: &Value, repo: &str) -> Option<Value> {
@@ -168,13 +189,14 @@ fn release(item: &Value, repo: &str) -> Option<Value> {
     } else {
         ""
     };
-    let mut text = format!("🚀 Release {tag}{pre} of {repo}");
+    let head = format!("🚀 Release {tag}{pre} of {repo}");
+    let mut text = head.clone();
     let body = s(get(item, "body"));
     if !body.trim().is_empty() {
         text.push_str("\n\n");
         text.push_str(&body);
     }
-    Some(json!({
+    let entry = json!({
         "title": if name.trim().is_empty() { tag.clone() } else { name },
         "link": link,
         "guid": link,
@@ -183,7 +205,8 @@ fn release(item: &Value, repo: &str) -> Option<Value> {
         "author": js::path(item, &["author", "login"]),
         "enclosure": js::path(item, &["author", "avatar_url"]),
         "categories": ["github", "release"],
-    }))
+    });
+    Some(written(entry, &head, &body, repo))
 }
 
 /// Branches and tags carry no date: they are new when first seen (the
@@ -321,6 +344,36 @@ mod tests {
                 &body(json!([{ "id": "1" }]))
             )
             .is_empty()
+        );
+    }
+
+    #[test]
+    fn markdown_looks_as_on_github() {
+        let issues = parse(
+            "https://api.github.com/repos/a/b/issues?state=all",
+            &body(
+                json!([{ "html_url": "https://github.com/a/b/issues/1", "number": 1, "title": "Broken", "body": "**It** is, see #2.", "user": { "login": "ann", "avatar_url": "https://avatars.githubusercontent.com/u/9?v=4" } }]),
+            ),
+        );
+        assert_eq!(
+            issues[0]["contentText"],
+            "🐞 Issue #1 in a/b\nIt is, see [#2](https://github.com/a/b/issues/2)."
+        );
+        // (As it was written, as before: other targets and filters.)
+        assert_eq!(
+            issues[0]["contentSnippet"],
+            "🐞 Issue #1 in a/b\n\n**It** is, see #2."
+        );
+        let releases = parse(
+            "https://api.github.com/repos/a/b/releases",
+            &body(
+                json!([{ "html_url": "https://github.com/a/b/releases/tag/v1", "tag_name": "v1", "name": "One", "body": "![shot](https://x.example/shot.png)\n* Fix by @ann in https://github.com/a/b/pull/3", "author": { "login": "ann", "avatar_url": "https://avatars.githubusercontent.com/u/9?v=4" } }]),
+            ),
+        );
+        assert_eq!(releases[0]["enclosure"], "https://x.example/shot.png");
+        assert_eq!(
+            releases[0]["contentText"],
+            "🚀 Release v1 of a/b\n• Fix by @ann in [#3](https://github.com/a/b/pull/3)"
         );
     }
 

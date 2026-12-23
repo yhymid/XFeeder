@@ -1080,8 +1080,8 @@ fn rich_from(input: &str, tidy: bool) -> String {
     };
     let mut linked = String::new();
     let mut last = 0;
-    for whole in tags
-        .link
+    // A player is a link by now.
+    for whole in (tags.link || tidy && tags.player)
         .then(|| anchor.find_iter(&html))
         .into_iter()
         .flatten()
@@ -1292,28 +1292,88 @@ fn is_break(tag: &str) -> bool {
 }
 
 /// Embedded YouTube and Vimeo players as a line with the video's address
-/// (`named_url` names it), and no text of `<video>`, `<audio>`, `<canvas>`
-/// and `<svg>`: it is for a browser without them ("Your browser does not
-/// support the video tag.") or the name of an icon.
+/// (`named_url` names it), a `<video>` or `<audio>` as a link to its file,
+/// and no text inside them, `<canvas>` and `<svg>`: it is for a browser
+/// without them ("Your browser does not support the video tag.") or the name
+/// of an icon.
 fn players(html: &str) -> std::borrow::Cow<'_, str> {
     static PLAYER: OnceLock<Regex> = OnceLock::new();
     let player = re(
         &PLAYER,
-        r"(?is)<iframe\s[^>]*>|<video(?-u:\b)[^>]*>.*?</video\s*>|<audio(?-u:\b)[^>]*>.*?</audio\s*>|<canvas(?-u:\b)[^>]*>.*?</canvas\s*>|<svg(?-u:\b)[^>]*>.*?</svg\s*>",
+        r"(?is)<iframe\s[^>]*>|<(?:video|audio)\s[^>]*/>|<video(?-u:\b)[^>]*>.*?</video\s*>|<audio(?-u:\b)[^>]*>.*?</audio\s*>|<canvas(?-u:\b)[^>]*>.*?</canvas\s*>|<svg(?-u:\b)[^>]*>.*?</svg\s*>",
     );
+    // One for the phone and one for the computer are one.
+    let mut files = std::collections::HashSet::new();
     replace_matches(player, html, |whole| {
         let (open, inner) = tag_parts(whole);
         if open[1..].to_ascii_lowercase().starts_with("iframe") {
             return embedded_video(open).map(|url| format!("<p>{url}</p>"));
         }
-        // `<video …/>` holds nothing: what follows it is the post's text.
-        // The same goes for one that is not closed before the next.
+        // One that is not closed before the next: what follows is the text.
         let name = &open[1..open[1..]
             .find(|c: char| !c.is_ascii_alphabetic())
             .map_or(open.len(), |i| i + 1)];
-        let again = format!("<{}", name.to_ascii_lowercase());
-        (!open.ends_with("/>") && !inner.to_ascii_lowercase().contains(&again))
-            .then(|| " ".to_string())
+        let name = name.to_ascii_lowercase();
+        if inner.to_ascii_lowercase().contains(&format!("<{name}")) {
+            return None;
+        }
+        let label = match name.as_str() {
+            "video" => "Video",
+            "audio" => "Audio",
+            _ => return Some(" ".to_string()),
+        };
+        let file = media_file(whole).filter(|file| files.insert(file.clone()));
+        Some(file.map_or(" ".to_string(), |file| {
+            let href = file.replace('&', "&amp;").replace(['"', '\''], "%22");
+            format!("<p><a href=\"{href}\">{label}</a></p>")
+        }))
+    })
+}
+
+/// The file a `<video>` or `<audio>` plays, when it is a web address: its
+/// own, else that of a `<source>`, an MP4 before the others.
+pub(crate) fn media_file(element: &str) -> Option<String> {
+    static SRC: OnceLock<Regex> = OnceLock::new();
+    let src = re(
+        &SRC,
+        r#"(?i)<(?:video|audio|source)(?-u:\b)[^>]*?\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))"#,
+    );
+    let mut files = src.captures_iter(element).filter_map(|found| {
+        let value = found.iter().skip(1).flatten().next()?;
+        let url = Url::parse(decode_entities(value.as_str()).trim()).ok()?;
+        let own = !found[0][..2].eq_ignore_ascii_case("<s");
+        matches!(url.scheme(), "http" | "https").then_some((own, url))
+    });
+    let (own, first) = files.next()?;
+    let mp4 = |url: &Url| url.path().to_ascii_lowercase().ends_with(".mp4");
+    let file = match own || mp4(&first) {
+        true => first,
+        false => files.map(|(_, url)| url).find(mp4).unwrap_or(first),
+    };
+    Some(file.to_string())
+}
+
+/// The addresses of players made absolute against `base`.
+pub fn absolute_media<'a>(html: &'a str, base: &Url) -> std::borrow::Cow<'a, str> {
+    static TAG: OnceLock<Regex> = OnceLock::new();
+    static ADDRESS: OnceLock<Regex> = OnceLock::new();
+    if !["<video", "<audio"].iter().any(|tag| html.contains(tag)) {
+        return html.into();
+    }
+    let tag = re(&TAG, r"(?i)<(?:video|audio|source)\s[^>]*>");
+    let address = re(&ADDRESS, r#"(?i)(\s(?:src|poster)\s*=\s*)(["'])([^"']*)"#);
+    replace_matches(tag, html, |tag| {
+        let whole = address.replace_all(tag, |found: &regex::Captures| {
+            let url = is_relative(&found[3])
+                .then(|| base.join(decode_entities(&found[3]).trim()).ok())
+                .flatten()
+                .filter(|url| matches!(url.scheme(), "http" | "https"));
+            url.map_or(found[0].to_string(), |url| {
+                let url = url.as_str().replace('&', "&amp;").replace('\'', "%27");
+                format!("{}{}{url}", &found[1], &found[2])
+            })
+        });
+        (whole != tag).then(|| whole.into_owned())
     })
 }
 
@@ -3649,6 +3709,61 @@ pub(crate) mod tests {
             let html = format!("{open}<p>Text.</p><video>No video.</video><p>End.</p>");
             assert!(rich_from(&html, true).starts_with("Text."), "{open}");
         }
+    }
+
+    #[test]
+    fn a_video_of_the_post_is_a_link() {
+        let rich = |html: &str| rich_from(html, true);
+        // Dolphin's blog, Counter-Strike 2, It's FOSS (Ghost), Factorio.
+        for (html, link) in [
+            (
+                r#"<video controls muted playsinline style="max-width: 100%;"><source src="https://a.example/1-h264.mp4" type="video/mp4">No video.</video>"#,
+                "[Video](https://a.example/1-h264.mp4)",
+            ),
+            (
+                r#"<video class="bb_video" poster="https://a.example/1.png" muted autoplay loop ><source src="https://a.example/1.webm" type="video/webm"><source src="https://a.example/1.mp4" type="video/mp4"></video>"#,
+                "[Video](https://a.example/1.mp4)",
+            ),
+            (
+                r#"<VIDEO SRC='https://a.example/1.webm?t=1&amp;x=(2)'></VIDEO>"#,
+                "[Video](https://a.example/1.webm?t=1&x=%282%29)",
+            ),
+            (
+                r#"<video src="https://a.example/1.mp4"/>"#,
+                "[Video](https://a.example/1.mp4)",
+            ),
+            (
+                "<audio controls src=https://a.example/1.mp3></audio>",
+                "[Audio](https://a.example/1.mp3)",
+            ),
+            ("<video controls></video>", ""),
+            (r#"<video src="blob:https://a.example/1"></video>"#, ""),
+            (
+                r#"<video poster="x"><img src="https://a.example/1.png"></video>"#,
+                "",
+            ),
+        ] {
+            let text = rich(&format!("<p>One.</p>{html}<p>Two.</p>"));
+            let lines: Vec<&str> = ["One.", link, "Two."]
+                .into_iter()
+                .filter(|line| !line.is_empty())
+                .collect();
+            assert_eq!(text, lines.join("\n"), "{html}");
+        }
+        // The same one for small screens again.
+        let twice = r#"<video src="https://a.example/1.mp4"></video>"#.repeat(2);
+        assert_eq!(rich(&twice), "[Video](https://a.example/1.mp4)");
+
+        let base = Url::parse("https://blog.example/2026/post/").unwrap();
+        assert_eq!(
+            absolute_media(
+                r#"<a href="x"></a><video poster='1.png' src="/v/1.mp4?a=1&amp;b=2"><source src="//cdn.example/1.webm"><source src="https://a.example/2.webm">"#,
+                &base
+            ),
+            r#"<a href="x"></a><video poster='https://blog.example/2026/post/1.png' src="https://blog.example/v/1.mp4?a=1&amp;b=2"><source src="https://cdn.example/1.webm"><source src="https://a.example/2.webm">"#
+        );
+        let picture = r#"<picture><source src="1.webp"></picture>"#;
+        assert_eq!(absolute_media(picture, &base), picture);
     }
 
     #[test]

@@ -146,8 +146,12 @@ fn with_text(mut entry: Value, raw: &str, feed_url: &str) -> Value {
             Some(link) => feed.join(link.trim()).unwrap_or(feed),
             None => feed,
         });
+    let media = match &base {
+        Some(base) => crate::text::absolute_media(raw, base),
+        None => std::borrow::Cow::Borrowed(raw),
+    };
     let raw = match &base {
-        Some(base) => crate::text::absolute_hrefs(raw, base),
+        Some(base) => crate::text::absolute_hrefs(&media, base),
         None => std::borrow::Cow::Borrowed(raw),
     };
     let raw = if crate::text::tidy() {

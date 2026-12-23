@@ -1087,6 +1087,9 @@ section below as its description.
 - Every post of Slashdot had Twitter's icon as its picture: the first one in the text belongs to a
   share button. Pictures in a link to a share button, "Get it on Flathub" and the like, a site's
   favicon and avatars are not taken from a text any more.
+- Videos and sounds in a post are a link in its place, "[Video](…)", as embedded YouTube players
+  are. Until now nothing was left of a `<video>`: "In early 1994, this was 3D graphics for the home."
+  (Dolphin) under a video nobody was told of. 170 of 11,970 saved entries in 25 feeds have them.
 - An article with the category `discord` (Mozilla Hacks has them) was posted as "New message from
   **Ann**", without its title. Only messages of a Discord source are posted so now. Neither does
   "youtube.com" somewhere in an article's address make it a video any more.

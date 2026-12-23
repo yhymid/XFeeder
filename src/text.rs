@@ -2636,7 +2636,16 @@ pub fn cut_text(text: &str, max: usize) -> String {
     };
     let out = cut_end(text, max);
     if !in_code(&out) {
-        return out;
+        let closed = |out: String| match tidy().then(|| without_open_marks(&out, text)).flatten() {
+            Some(closed) => closed,
+            None => out,
+        };
+        let shown = closed(out);
+        // The end of a spoiler takes two more.
+        return match js::len16(&shown) > max {
+            true => closed(cut_end(text, max.saturating_sub(2))),
+            false => shown,
+        };
     }
     // Cut inside a code block: without its end Discord shows three backticks
     // and the code as text.
@@ -2676,6 +2685,84 @@ fn cut_end(text: &str, max: usize) -> String {
         return format!("{}{rest}", &body[..body.len() - 1]);
     }
     out
+}
+
+/// A cut text without the marks of its last line that the cut left open: "in
+/// the [DAEVA LOO…" is the text of a link without its address, and the reader
+/// saw the bracket (15 of 4,582 cut posts of the saved feeds). `whole` is the
+/// text before the cut, where such a link has its address. A spoiler stays
+/// hidden: it gets its end. `None`: all marks have theirs.
+fn without_open_marks(text: &str, whole: &str) -> Option<String> {
+    static LINK: OnceLock<Regex> = OnceLock::new();
+    let link = re(&LINK, r"^\[(?:\\.|[^\[\]\\\n])+\]\(https?://");
+    let start = text.rfind('\n').map_or(0, |at| at + 1);
+    let line = &text[start..];
+    let bytes = line.as_bytes();
+    let mut open: Vec<(&str, usize)> = Vec::new();
+    let mut code: Option<usize> = None;
+    let mut at = 0;
+    while at < bytes.len() {
+        let pair = bytes.get(at + 1) == Some(&bytes[at]);
+        match bytes[at] {
+            b'\\' if code.is_none() => at += 1,
+            b'`' => {
+                code = match code {
+                    Some(_) => None,
+                    None => Some(at),
+                }
+            }
+            _ if code.is_some() => {}
+            b'[' if whole.get(start + at..).is_some_and(|t| link.is_match(t)) => {
+                open.push(("[", at));
+            }
+            b']' => {
+                let last = open.iter().rposition(|(mark, _)| *mark == "[");
+                if let Some(last) = last {
+                    open.remove(last);
+                }
+                // An address has marks of its own (`_`, `*`).
+                if bytes.get(at + 1) == Some(&b'(') {
+                    at += line[at..].find(')').unwrap_or(0);
+                }
+            }
+            mark @ (b'*' | b'~' | b'|') if pair => {
+                let mark = match mark {
+                    b'*' => "**",
+                    b'~' => "~~",
+                    _ => "||",
+                };
+                match open.iter().rposition(|(other, _)| *other == mark) {
+                    Some(last) => {
+                        open.remove(last);
+                    }
+                    None => open.push((mark, at)),
+                }
+                at += 1;
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    if let Some(at) = code {
+        open.push(("`", at));
+    }
+    if open.is_empty() {
+        return None;
+    }
+    open.sort_by_key(|(_, at)| *at);
+    let mut out = text[..start].to_string();
+    let mut last = 0;
+    let mut end = "";
+    for (mark, at) in open {
+        if mark == "||" {
+            end = mark;
+            continue;
+        }
+        out.push_str(&line[last..at]);
+        last = at + mark.len();
+    }
+    out.push_str(&line[last..]);
+    Some(out + end)
 }
 
 /// Whether the last line of a cut text only announces what was cut off: "This
@@ -3626,6 +3713,43 @@ pub(crate) mod tests {
         // A picture may be called an icon.
         let icon = r#"<img src="https://a.example/vr_headset_icon.png">"#;
         assert!(first(icon).is_some());
+    }
+
+    #[test]
+    fn a_cut_leaves_no_mark_open() {
+        let link = "[a long name of a page](https://a.example/a_b)";
+        for (text, max, shown) in [
+            (format!("See {link} for more"), 20, "See a long name…"),
+            // The link is whole.
+            (
+                format!("See {link} for more of it"),
+                62,
+                "See [a long name of a page](https://a.example/a_b) for more…",
+            ),
+            (
+                "Run `cargo install xfeeder` now".into(),
+                20,
+                "Run cargo install…",
+            ),
+            (
+                "Sold: **[~~239 zł~~ -> 111 zł](https://a.example/1)** today".into(),
+                28,
+                "Sold: ~~239 zł~~ -> 111…",
+            ),
+            // A spoiler stays hidden, and the text no longer than allowed.
+            ("Is ||the very last|| one".into(), 18, "Is ||the very…||"),
+            ("Is ||the very last|| one".into(), 15, "Is ||the…||"),
+            // What is escaped or only stands there stays.
+            (
+                "a \\[b\\] \\*\\* c [d] 2 * 3 and more".into(),
+                30,
+                "a \\[b\\] \\*\\* c [d] 2 * 3 and…",
+            ),
+            ("[Update: it is over now]".into(), 20, "[Update: it is…"),
+        ] {
+            assert_eq!(cut_text(&text, max), shown, "{text}");
+            assert!(js::len16(shown) <= max, "{text}");
+        }
     }
 
     #[test]

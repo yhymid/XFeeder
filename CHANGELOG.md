@@ -1148,6 +1148,9 @@ section below as its description.
 
 ### Fixed
 
+- **A shortened post no longer ends with the bracket of a link** ("in the [Prompting Claude…"), a
+  backtick or `**` whose other half was cut off: 13 of 4,583 shortened posts of the saved feeds. A
+  spoiler that is cut stays hidden. `TidyPosts: false` = as before.
 - **Links in Discord posts showed backslashes** ("j\_asava", "Starship \| Flight 16"). In the text of
   a link Discord takes no escapes, and a text with an address in it (`www.mesa3d.org`) makes no link
   at all, so the reader saw the brackets and the address. A sign that formats nothing now stands

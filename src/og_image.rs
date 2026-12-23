@@ -118,7 +118,7 @@ pub async fn lookup(link: &str, cancel: &CancellationToken) -> Option<String> {
                 t.starts_with("text/html") || t.starts_with("application/xhtml")
             });
             let image = ((200..300).contains(&page.status) && html)
-                .then(|| from_html(&page.body, link))
+                .then(|| from_html(&page.body, page.address(link)))
                 .flatten();
             (image, true)
         }

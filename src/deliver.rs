@@ -3262,7 +3262,7 @@ mod pacing_tests {
                 .map(|(k, v)| ((*k).to_string(), json!(v)))
                 .collect(),
             body: String::new(),
-            moved: None,
+            redirect: None,
         }
     }
 

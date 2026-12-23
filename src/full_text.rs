@@ -107,7 +107,7 @@ fn is_part(tag: &str) -> bool {
 }
 
 /// The element that holds the article.
-fn container<'a>(page: &'a Html, url: &url::Url) -> Option<ElementRef<'a>> {
+fn container<'a>(page: &'a Html, url: &Place) -> Option<ElementRef<'a>> {
     // A forum topic is its first post, not the longest answer.
     let forum = r#"meta[name="generator"][content^="Discourse"]"#;
     if page.select(&selector(forum)).next().is_some() {
@@ -158,7 +158,7 @@ fn container<'a>(page: &'a Html, url: &url::Url) -> Option<ElementRef<'a>> {
 
 /// Whether a block presents another article: it has a heading that links to
 /// it, or begins with a link.
-fn is_teaser(block: ElementRef, url: &url::Url) -> bool {
+fn is_teaser(block: ElementRef, url: &Place) -> bool {
     let home = |a: ElementRef| leads(a.value().attr("href").unwrap_or(""), url) == Leads::Home;
     let first = block
         .descendants()
@@ -177,7 +177,7 @@ fn is_teaser(block: ElementRef, url: &url::Url) -> bool {
 
 /// An article cut into blocks that stand next to one another (a page
 /// builder's sections): what holds them all.
-fn whole<'a>(block: ElementRef<'a>, url: &url::Url) -> ElementRef<'a> {
+fn whole<'a>(block: ElementRef<'a>, url: &Place) -> ElementRef<'a> {
     let kind = |e: &ElementRef| {
         let class = e.value().classes().next().map(str::to_string);
         (e.value().name().to_string(), class)
@@ -223,14 +223,21 @@ enum Leads {
     Out,
 }
 
-fn leads(href: &str, page: &url::Url) -> Leads {
+/// Where a page is, and where its relative links start (`<base href>`).
+struct Place {
+    page: url::Url,
+    base: url::Url,
+}
+
+fn leads(href: &str, at: &Place) -> Leads {
     let href = href.trim();
     if href.is_empty() || href == "#" || href.starts_with("javascript:") {
         return Leads::Share;
     }
-    let Ok(target) = page.join(href) else {
+    let Ok(target) = at.base.join(href) else {
         return Leads::Share;
     };
+    let page = &at.page;
     let host = |u: &url::Url| {
         u.host_str()
             .map(|h| h.trim_start_matches("www.").to_string())
@@ -266,7 +273,7 @@ fn leads(href: &str, page: &url::Url) -> Leads {
 
 /// How much `element` says besides its links, and where those lead (the
 /// first hundreds: a page nested on purpose would cost seconds).
-fn links(element: ElementRef, page: &url::Url) -> (usize, Vec<Leads>) {
+fn links(element: ElementRef, page: &Place) -> (usize, Vec<Leads>) {
     let anchors = selector("a[href]");
     let mut linked = 0;
     let mut targets = Vec::new();
@@ -281,7 +288,7 @@ fn links(element: ElementRef, page: &url::Url) -> (usize, Vec<Leads>) {
 /// around the site (a menu, tags, "read also"), into the page itself (a table
 /// of contents) or of share buttons; a paragraph of such links; the title as
 /// a link to this page; a label of an advertisement.
-fn is_chrome(part: ElementRef, page: &url::Url) -> bool {
+fn is_chrome(part: ElementRef, page: &Place) -> bool {
     /// What a list item or a "Read also:" may say besides its link.
     const LABEL: usize = 25;
     let around = |targets: &[Leads]| !targets.is_empty() && !targets.contains(&Leads::Out);
@@ -325,7 +332,7 @@ fn is_chrome(part: ElementRef, page: &url::Url) -> bool {
 
 /// Whether a heading only links to a page of the site: the title of another
 /// article, unless text follows it.
-fn is_title_link(heading: ElementRef, page: &url::Url) -> bool {
+fn is_title_link(heading: ElementRef, page: &Place) -> bool {
     let (rest, targets) = links(heading, page);
     rest == 0
         && !targets.is_empty()
@@ -490,9 +497,12 @@ pub fn extract(html: &str, page_url: &str) -> Option<String> {
     if crate::parsers::html_too_deep(html) {
         return None;
     }
-    let base = url::Url::parse(page_url).ok()?;
+    let place = Place {
+        page: url::Url::parse(page_url).ok()?,
+        base: crate::find_feed::base_of(page_url, html)?,
+    };
     let page = Html::parse_document(html);
-    let Some(root) = container(&page, &base) else {
+    let Some(root) = container(&page, &place) else {
         return article_body(&page);
     };
     let parts = selector(PARTS);
@@ -519,14 +529,14 @@ pub fn extract(html: &str, page_url: &str) -> Option<String> {
         let look = tidy && looked_at <= 2_000;
         if skipped.contains(&part.id())
             || part.ancestors().any(|a| skipped.contains(&a.id()))
-            || (look && is_chrome(part, &base))
+            || (look && is_chrome(part, &place))
         {
             left_out |= tidy && !heading;
             continue;
         }
         let kind = if !heading {
             Kind::Text(tag == "p" && chars(&part) <= TEASER)
-        } else if look && is_title_link(part, &base) {
+        } else if look && is_title_link(part, &place) {
             Kind::Title
         } else {
             Kind::Heading
@@ -564,7 +574,7 @@ pub fn extract(html: &str, page_url: &str) -> Option<String> {
     if out.chars().count() < MIN_TEXT {
         return None;
     }
-    Some(crate::text::absolute_hrefs(&out, &base).into_owned())
+    Some(crate::text::absolute_hrefs(&out, &place.base).into_owned())
 }
 
 /// The longest text under the title of another article in a list of them.
@@ -637,7 +647,7 @@ async fn lookup(link: &str, cancel: &CancellationToken) -> Option<(String, Strin
                 t.starts_with("text/html") || t.starts_with("application/xhtml")
             });
             let text = ((200..300).contains(&page.status) && html)
-                .then(|| extract(&page.body, link))
+                .then(|| extract(&page.body, page.address(link)))
                 .flatten()
                 .map(|article| {
                     (
@@ -788,6 +798,15 @@ mod tests {
         let article = extract(&html, url).unwrap();
         for word in ["a a", "bb bb", "ccc ccc"] {
             assert!(article.contains(word), "{word}");
+        }
+        // Relative links start from the page's own base.
+        let linked = format!("<p>{} <a href=\"x/y\">more</a></p>", long("linked"));
+        for (head, link) in [
+            ("", "https://example.com/post/x/y"),
+            ("<base href=\"/z/\">", "https://example.com/z/x/y"),
+        ] {
+            let html = format!("<html><head>{head}</head><body>{linked}</body></html>");
+            assert!(extract(&html, url).unwrap().contains(link), "{link}");
         }
         // Posts next to one another are not.
         let post = |n: u32, text: String| {

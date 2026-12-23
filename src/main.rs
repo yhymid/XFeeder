@@ -18,6 +18,7 @@ mod epic_news;
 mod essence;
 mod feed;
 mod filter;
+mod find_feed;
 mod free_games;
 mod full_text;
 mod gamepass;

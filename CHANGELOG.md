@@ -820,6 +820,13 @@ section below as its description.
 - **With `Proxy` on, services on this machine were asked through the proxy** and could not be
   reached: a `JsonWebhook` to n8n or Home Assistant, a Mattermost or an RSSHub next to the worker.
   `localhost`, `127.0.0.0/8` and `::1` are now asked directly.
+- Links on a page start from where the page is. When an entry's link was a redirect (FeedBurner,
+  go.theregister.com, a newsletter's tracker) the relative links and images of its article
+  (`FullText`, `OgImage`) were resolved against the redirecting address; and a feed named with a
+  relative address on a page that was itself redirected (`/blog` → `/blog/`) was looked for in
+  the wrong place: it is now asked for in both, the old one first, so a feed that was found
+  before keeps its address and with it its history. `<base href>` counts now too (3 of 97
+  article pages have one).
 - **`FullText` finds the article, and only the article.** Read on 97 real pages of 97 sites; 47
   texts changed:
   - an article cut into sections next to one another is taken whole (Discord's blog began in the

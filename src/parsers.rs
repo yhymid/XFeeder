@@ -2354,11 +2354,13 @@ fn html_head(html: &str) -> &str {
     &html[..end]
 }
 
-/// Feed advertised by an HTML page (`<link rel="alternate"
-/// type="application/rss+xml" href="…">`, also Atom and JSON Feed), resolved
-/// against the page URL. RSS is preferred over Atom over JSON Feed.
-pub fn discover_feed(page_url: &str, html: &str) -> Option<String> {
-    let base = url::Url::parse(page_url).ok()?;
+/// The feed an HTML page names in its head (`<link rel="alternate"
+/// type="application/rss+xml" href="…">`, also Atom and JSON Feed; RSS is
+/// preferred over Atom over JSON Feed). A relative address is resolved
+/// against the page `asked` for, as it always was: the feed's address is its
+/// history's key. When the page `ended` elsewhere (redirects) or has a
+/// `<base href>`, the address that gives comes second.
+pub fn discover_feed(asked: &str, ended: &str, html: &str) -> Vec<String> {
     // `<link rel="alternate">` lives in `<head>`.
     let head = html_head(html);
     let head = match head.to_ascii_lowercase().find("</head") {
@@ -2366,41 +2368,56 @@ pub fn discover_feed(page_url: &str, html: &str) -> Option<String> {
         None => head,
     };
     if html_too_deep(head) {
-        return None;
+        return Vec::new();
     }
     let doc = Html::parse_document(head);
-    let selector = scraper::Selector::parse("link[href][type]").ok()?;
-    let mut best: Option<(usize, String)> = None;
-    for link in doc.select(&selector) {
-        let rel = link.value().attr("rel").unwrap_or("").to_ascii_lowercase();
-        if !rel.split_whitespace().any(|r| r == "alternate") {
-            continue;
-        }
-        let kind = link
-            .value()
-            .attr("type")
-            .unwrap_or("")
-            .trim()
-            .to_ascii_lowercase();
-        let Some(rank) = [
-            "application/rss+xml",
-            "application/atom+xml",
-            "application/feed+json",
-        ]
-        .iter()
-        .position(|t| *t == kind) else {
-            continue;
-        };
-        let href = link.value().attr("href").unwrap_or("").trim();
-        let Ok(found) = base.join(href) else { continue };
-        if !matches!(found.scheme(), "http" | "https") || found.as_str() == page_url {
-            continue;
-        }
-        if best.as_ref().is_none_or(|(r, _)| rank < *r) {
-            best = Some((rank, found.to_string()));
-        }
-    }
-    best.map(|(_, url)| url)
+    let Ok(selector) = scraper::Selector::parse("link[href][type]") else {
+        return Vec::new();
+    };
+    let links: Vec<(usize, &str)> = doc
+        .select(&selector)
+        .filter_map(|link| {
+            let rel = link.value().attr("rel").unwrap_or("").to_ascii_lowercase();
+            if !rel.split_whitespace().any(|r| r == "alternate") {
+                return None;
+            }
+            let kind = link
+                .value()
+                .attr("type")
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            let rank = [
+                "application/rss+xml",
+                "application/atom+xml",
+                "application/feed+json",
+            ]
+            .iter()
+            .position(|t| *t == kind)?;
+            Some((rank, link.value().attr("href").unwrap_or("").trim()))
+        })
+        .collect();
+    let named = |base: &url::Url| {
+        links
+            .iter()
+            .filter_map(|(rank, href)| Some((*rank, base.join(href).ok()?)))
+            .filter(|(_, found)| {
+                matches!(found.scheme(), "http" | "https")
+                    && ![asked, ended].contains(&found.as_str())
+            })
+            .min_by_key(|(rank, _)| *rank)
+            .map(|(_, found)| found.to_string())
+    };
+    let mut feeds: Vec<String> = [
+        url::Url::parse(asked).ok(),
+        crate::find_feed::base_of(ended, html),
+    ]
+    .iter()
+    .flatten()
+    .filter_map(named)
+    .collect();
+    feeds.dedup();
+    feeds
 }
 
 /// A well-formed RSS/Atom/RDF document. When it has no entries it is an
@@ -3286,24 +3303,42 @@ mod tests {
             <link rel="Alternate Home" type="application/rss+xml" href="https://cdn.example.com/rss">
             <link rel="stylesheet" type="text/css" href="/s.css">
         </head><body></body></html>"#;
+        let named = |url: &str, html: &str| discover_feed(url, url, html);
         assert_eq!(
-            discover_feed("https://example.com/blog/", page).as_deref(),
-            Some("https://cdn.example.com/rss")
+            named("https://example.com/blog/", page),
+            ["https://cdn.example.com/rss"]
         );
         let atom = r#"<link rel="alternate" type="application/atom+xml" href="atom.xml">"#;
         assert_eq!(
-            discover_feed("https://example.com/blog/", atom).as_deref(),
-            Some("https://example.com/blog/atom.xml")
+            named("https://example.com/blog/", atom),
+            ["https://example.com/blog/atom.xml"]
         );
-        assert!(
-            discover_feed("https://e/", "<link rel=alternate type=text/html href=/x>").is_none()
-        );
-        assert!(
+        // The address it always had first; then from where the page is.
+        assert_eq!(
             discover_feed(
+                "https://example.com/blog",
+                "https://example.com/blog/",
+                atom
+            ),
+            [
+                "https://example.com/atom.xml",
+                "https://example.com/blog/atom.xml"
+            ]
+        );
+        assert_eq!(
+            named("https://example.com/", &format!("<base href='/c/'>{atom}")),
+            [
+                "https://example.com/atom.xml",
+                "https://example.com/c/atom.xml"
+            ]
+        );
+        assert!(named("https://e/", "<link rel=alternate type=text/html href=/x>").is_empty());
+        assert!(
+            named(
                 "https://e/f",
                 r#"<link rel="alternate" type="application/rss+xml" href="/f">"#
             )
-            .is_none()
+            .is_empty()
         );
     }
 
@@ -3474,7 +3509,7 @@ mod tests {
             200,
             &serde_json::Map::new()
         ));
-        assert!(discover_feed("https://a/", &page(200_000)).is_none());
+        assert!(discover_feed("https://a/", "https://a/", &page(200_000)).is_empty());
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
 

@@ -159,13 +159,26 @@ pub struct Response {
     /// Lower-cased header names.
     pub headers: Map<String, Value>,
     pub body: String,
-    /// Where the request ended when every redirect on the way was permanent
-    /// (301 or 308): the address to use instead of the one asked for.
-    /// (A boxed str keeps `HttpError::Status(Response)` small.)
-    pub moved: Option<Box<str>>,
+    /// Where the request ended, when it was redirected. (Boxed, so that
+    /// `HttpError::Status(Response)` stays small.)
+    pub redirect: Option<Box<Redirect>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Redirect {
+    pub to: String,
+    /// Every redirect on the way was permanent (301 or 308): the address to
+    /// use instead of the one asked for.
+    pub permanent: bool,
 }
 
 impl Response {
+    /// The address of the page itself, which its relative links start from:
+    /// the one `asked` for, or where that led.
+    pub fn address<'a>(&'a self, asked: &'a str) -> &'a str {
+        self.redirect.as_ref().map_or(asked, |r| &r.to)
+    }
+
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers.get(name).and_then(Value::as_str)
     }
@@ -256,11 +269,11 @@ fn note_redirect(attempt: &reqwest::redirect::Attempt) {
     });
 }
 
-/// The final address of a redirect chain made only of permanent redirects.
-fn permanent_target(chain: &[(u16, String)]) -> Option<Box<str>> {
-    (!chain.is_empty() && chain.iter().all(|(status, _)| matches!(status, 301 | 308)))
-        .then(|| chain.last().map(|(_, url)| url.as_str().into()))
-        .flatten()
+/// The end of a redirect chain.
+fn end_of(mut chain: Vec<(u16, String)>) -> Option<Box<Redirect>> {
+    let permanent = chain.iter().all(|(status, _)| matches!(status, 301 | 308));
+    let (_, to) = chain.pop()?;
+    Some(Box::new(Redirect { to, permanent }))
 }
 
 /// Runs `future` with every request limited to public addresses, whatever
@@ -974,16 +987,16 @@ async fn once_inner(
             ))),
         };
         let chain = REDIRECTS.with(|chain| chain.take());
-        sent.map(|response| (response, permanent_target(&chain)))
+        sent.map(|response| (response, end_of(chain)))
     });
-    let (response, moved) = tokio::select! {
+    let (response, redirect) = tokio::select! {
         r = send => r?,
         () = get.cancel.cancelled() => return Err(HttpError::Cancelled),
         () = net.shutdown.cancelled() => return Err(HttpError::Cancelled),
     };
     *phases = Some((permitted, Instant::now()));
     let mut response = read_body(response, &config, get.cancel).await?;
-    response.moved = moved;
+    response.redirect = redirect;
     Ok(response)
 }
 
@@ -1059,7 +1072,7 @@ async fn read_body(
         status,
         headers,
         body: text,
-        moved: None,
+        redirect: None,
     };
     if status == 304 || (200..300).contains(&status) {
         Ok(response)
@@ -1416,7 +1429,7 @@ async fn post_inner(
                 status,
                 headers: Map::new(),
                 body: String::new(),
-                moved: None,
+                redirect: None,
             })
         }
         result => result,
@@ -1805,13 +1818,18 @@ pub(crate) mod tests {
         };
         let moved = fetch("/old").await;
         assert_eq!(moved.body, "ok");
-        assert_eq!(
-            moved.moved.as_deref(),
-            Some(format!("http://{addr}/new").as_str())
-        );
+        let end = |permanent: bool| {
+            Some(Box::new(Redirect {
+                to: format!("http://{addr}/new"),
+                permanent,
+            }))
+        };
+        assert_eq!(moved.redirect, end(true));
         // A temporary hop anywhere: no move to report.
-        assert_eq!(fetch("/temp").await.moved, None);
-        assert_eq!(fetch("/mixed").await.moved, None);
-        assert_eq!(fetch("/new").await.moved, None);
+        assert_eq!(moved.address("x"), format!("http://{addr}/new"));
+        assert_eq!(fetch("/temp").await.redirect, end(false));
+        assert_eq!(fetch("/mixed").await.redirect, end(false));
+        let stayed = fetch("/new").await;
+        assert_eq!((stayed.address("x"), &stayed.redirect), ("x", &None));
     }
 }

@@ -62,6 +62,8 @@ struct Download {
     scrapling: bool,
     reason: Option<&'static str>,
     error: Option<String>,
+    /// Where the request ended, when it was redirected.
+    address: Option<String>,
 }
 
 impl Download {
@@ -721,9 +723,9 @@ impl Ctx<'_> {
         }
         let allow = !public_only && allow_scrapling;
         if let Ok(response) = &result
-            && let Some(target) = &response.moved
+            && let Some(end) = response.redirect.as_ref().filter(|end| end.permanent)
         {
-            moved_permanently(url, target);
+            moved_permanently(url, &end.to);
         }
         match result {
             Ok(response) => {
@@ -776,6 +778,7 @@ impl Ctx<'_> {
                 Ok(Download {
                     ok: true,
                     status: Some(response.status),
+                    address: response.redirect.map(|end| end.to),
                     headers: response.headers,
                     data: response.body,
                     checked: true,
@@ -1354,32 +1357,34 @@ impl Pipeline<'_> {
             .await?;
         // A web page instead of a feed: follow the feed it advertises.
         let mut unread_feed = false;
-        if dl.ok
-            && !dl.not_modified
-            && !dl.unchanged
-            && !looks_like_feed(&dl.data)
-            && let Some(found) = parsers::discover_feed(&fetch_url, &dl.data)
-                .or_else(|| crate::youtube::feed_in_page(&fetch_url, &dl.data))
-        {
-            // The address comes from the page, not the config: public
-            // addresses only, and no browser or solver fetching it for us.
-            let next = crate::http::public(ctx.download(&found, None, false)).await?;
-            if next.ok && looks_like_feed(&next.data) {
-                crate::info!(
-                    "Feed pipeline",
-                    "{} is a web page; using the feed it advertises: {} (put that URL in config.json to skip this step)",
-                    sanitize_url(url),
-                    sanitize_url(&found)
-                );
-                // A YouTube channel page is not fetched again while XFeeder runs.
-                crate::youtube::remember(&fetch_url, &found);
-                // Validators of the discovered feed must not be sent to the page.
-                dl = Download {
-                    headers: Map::new(),
-                    ..next
-                };
-                *discovered = Some(found);
-            } else {
+        if dl.ok && !dl.not_modified && !dl.unchanged && !looks_like_feed(&dl.data) {
+            let ended = dl.address.as_deref().unwrap_or(&fetch_url);
+            let mut named = parsers::discover_feed(&fetch_url, ended, &dl.data);
+            if named.is_empty() {
+                named.extend(crate::youtube::feed_in_page(&fetch_url, &dl.data));
+            }
+            for found in named {
+                // The address comes from the page, not the config: public
+                // addresses only, and no browser or solver fetching it for us.
+                let next = crate::http::public(ctx.download(&found, None, false)).await?;
+                if next.ok && looks_like_feed(&next.data) {
+                    crate::info!(
+                        "Feed pipeline",
+                        "{} is a web page; using the feed it advertises: {} (put that URL in config.json to skip this step)",
+                        sanitize_url(url),
+                        sanitize_url(&found)
+                    );
+                    // A YouTube channel page is not fetched again while XFeeder runs.
+                    crate::youtube::remember(&fetch_url, &found);
+                    // Validators of the discovered feed must not be sent to the page.
+                    dl = Download {
+                        headers: Map::new(),
+                        ..next
+                    };
+                    *discovered = Some(found);
+                    unread_feed = false;
+                    break;
+                }
                 // Tried again at every check, so the page's own entries are
                 // saved without the key that would skip it.
                 unread_feed = true;

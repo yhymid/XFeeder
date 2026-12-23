@@ -978,6 +978,8 @@ section below as its description.
   dead feed that was removed for being dead stayed on the overview. What is saved of a feed that is in
   no channel now goes after 30 days; its history in `cache.json` stays, so that nothing is posted
   again if it comes back.
+- A post cut inside a code block ends the block. Without its end Discord showed three backticks and
+  the code as plain text (Arch Linux's advisories, developer.chrome.com).
 - Small things in post texts: a table's own colons ("**Version:**: 7.4", kernel.org), HTML in an
   author's name ("Adam Harvey &#38; Walter Pearce"), and two headings with nothing under them
   before the "…" of a cut text.

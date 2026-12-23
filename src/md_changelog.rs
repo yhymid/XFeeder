@@ -320,16 +320,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                 .replace('&', "&amp;")
                 .replace('<', "&lt;")
                 .replace('>', "&gt;");
-            let mut text = crate::text::cut_text(&item.body, 4000);
-            if text
-                .lines()
-                .filter(|l| l.trim_start().starts_with("```"))
-                .count()
-                % 2
-                == 1
-            {
-                text.push_str("\n```");
-            }
+            let text = crate::text::cut_text(&item.body, 4000);
             json!({
                 "title": item.title,
                 "link": item.link,

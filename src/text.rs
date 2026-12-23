@@ -1943,9 +1943,34 @@ fn named_url(line: &str) -> Option<String> {
 /// Cut a post text at the end of a line (or a word) before `max` UTF-16
 /// units and show that it goes on.
 pub fn cut_text(text: &str, max: usize) -> String {
+    const FENCE: &str = "```";
     if js::len16(text) <= max {
         return text.to_string();
     }
+    let in_code = |cut: &str| {
+        let fences = cut.lines().filter(|l| l.trim_start().starts_with(FENCE));
+        fences.count() % 2 == 1
+    };
+    let out = cut_end(text, max);
+    if !in_code(&out) {
+        return out;
+    }
+    // Cut inside a code block: without its end Discord shows three backticks
+    // and the code as text.
+    let out = cut_end(text, max.saturating_sub(FENCE.len() + 1));
+    if !in_code(&out) {
+        return out;
+    }
+    match out.trim_end_matches(['…', '\n']).rsplit_once('\n') {
+        // Nothing of the code is left.
+        Some((before, last)) if last.trim_start().starts_with(FENCE) => {
+            format!("{}\n…", before.trim_end())
+        }
+        _ => format!("{out}\n{FENCE}"),
+    }
+}
+
+fn cut_end(text: &str, max: usize) -> String {
     let mut out = cut_raw(text, max);
     // A heading with nothing under it is not worth keeping before the "…"
     // (19 % of cut posts ended like that on 27.11), nor the one above it.
@@ -3207,6 +3232,25 @@ pub(crate) mod tests {
             cut_text("one two three four five six", 15),
             "one two three…"
         );
+    }
+
+    #[test]
+    fn a_cut_code_block_has_an_end() {
+        let code = "Run this:\n```\nfirst line\nsecond line\nthird line\n```\nand that is all.";
+        for max in 20..js::len16(code) {
+            let cut = cut_text(code, max);
+            assert!(js::len16(&cut) <= max, "{max}: {cut}");
+            assert_eq!(cut.matches("```").count() % 2, 0, "{max}: {cut}");
+            assert!(!cut.contains("```\n…\n```"), "{max}: {cut}");
+        }
+        assert_eq!(
+            cut_text(code, 45),
+            "Run this:\n```\nfirst line\nsecond line\n…\n```"
+        );
+        assert_eq!(cut_text(code, 24), "Run this:\n…");
+        // A block that is whole stays as it is.
+        let more = format!("{code}\n{}", "More text. ".repeat(20));
+        assert!(cut_text(&more, 120).starts_with(code));
     }
     use serde_json::json;
 

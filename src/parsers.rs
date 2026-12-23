@@ -130,13 +130,7 @@ pub(crate) fn rich(raw: &str) -> String {
     // a page of links and the shortening never applies (OpenClaw).
     let text = crate::text::html_to_rich(raw);
     let text: Vec<String> = text.lines().map(short_mentions).collect();
-    let text = crate::text::cut_text(&text.join("\n"), 4000);
-    // A cut inside a code block closes it.
-    if text.lines().filter(|l| l.trim() == "```").count() % 2 == 1 {
-        format!("{text}\n```")
-    } else {
-        text
-    }
+    crate::text::cut_text(&text.join("\n"), 4000)
 }
 
 fn with_text(mut entry: Value, raw: &str, feed_url: &str) -> Value {

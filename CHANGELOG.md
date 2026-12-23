@@ -25,6 +25,16 @@ section below as its description.
     problems. A search that a stop cut short or that got no answer at all is made up for at the
     next check. Pages with their own parser, `HtmlLists` or `HtmlFallback` are never searched.
   `xfeeder preview` and the feed's page in the dashboard show which feed is read.
+- **The page of a package, a Steam game or a tag leads to its own feed** (`src/pages.rs`, part of
+  `Settings.FindFeeds`). `https://pypi.org/project/ruff/` gave the new versions of all packages, the
+  feed PyPI names on every page; a game's store page, crates.io, Stack Overflow, Kickstarter or a
+  group of Pepper.pl gave nothing. Their feeds follow from the address, so the page is not asked for
+  at all: one request instead of two or more. PyPI, crates.io, RubyGems, NuGet, Packagist, Steam
+  (games and groups), GitHub releases, tags and commits, Stack Exchange, dev.to tags, arXiv lists,
+  the Pepper sites, Kickstarter, Filmweb, Royal Road, Webtoons, Letterboxd and MyAnimeList; Apple
+  Podcasts and SoundCloud pages have the feed's address in their data. All were checked on
+  23.12.2026. A page that led to another feed until now starts anew with its own: what the feed
+  lists then counts as seen.
 - **A channel can be paused**: `"Enabled": false`, or **Pause** on its page in the dashboard. Nothing is
   fetched or posted; "Check now" still checks it once. The history stays, so when it goes on it posts
   what its feeds still list and it has not posted yet. Until now a channel had to be taken out of the

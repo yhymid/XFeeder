@@ -34,6 +34,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `once.rs` | Wpis, który mają dwa feedy kanału, albo darmowa gra, którą podają dwa źródła (`free_games::giveaway`), jest wysyłany raz (`Settings.OncePerChannel`): który feed co wysłał, z pamięci, z `__xfeeder.posted` w `cache.json` (100 ostatnich postów, zapisywane z każdym postem) i z `sent.json`. |
 | `in_flight.rs` | Post w drodze (`Settings.SendJournal`): zapisany w `cache.sending.json` przed zapytaniem, rozliczany przy następnym starcie, gdy XFeeder skończył w trakcie. |
 | `find_feed.rs` | Gdzie może być feed strony internetowej (`Settings.FindFeeds`): feedy, które wskazuje, linki, które na feed wyglądają, blog serwisu, typowe adresy. Tylko czyta stronę; o adresy pyta `feed.rs`. |
+| `pages.rs` | Strony, których feed wynika z ich adresu (pakiet, gra na Steamie, tag), i takie, które mają go w swoich danych. |
 | `essence.rs` | Które części odpowiedzi decydują o jej wpisach (`Settings.SkipUnchangedBody`): czas wygenerowania, liczniki i host obrazków Steama nie wchodzą do klucza, po którym poznaje się odpowiedź bez nowości. |
 | `http.rs` | Wspólne klienty `reqwest`, ponawianie GET z `Retry-After`, ograniczanie pasma i liczby połączeń, opcjonalna polityka tylko adresów publicznych, liczniki bajtów i zapytań. |
 | `parsers.rs`, `xmltree.rs` | Parsery feedów (YouTube, Atom, XML/RSS, JSON, API, RSS przez regex, zapasowy HTML) i drzewo XML zgodne z xml2js; wykrywanie stron blokady i wyzwań. |

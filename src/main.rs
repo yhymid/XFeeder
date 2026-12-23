@@ -48,6 +48,7 @@ mod once;
 mod opml;
 mod osu;
 mod overwatch;
+mod pages;
 mod parsers;
 #[cfg(feature = "live-pics")]
 mod pics_live;

@@ -1131,7 +1131,9 @@ fn feed_page(server: &Server, req: &Req) -> Response {
             body,
             "<p>{} <a href=\"{2}\" rel=\"noreferrer\"><code>{2}</code></a> <small class=\"muted\">{1}</small></p>",
             esc("This is a web page; the feed read for it:"),
-            esc(if found["searched"] == json!(true) {
+            esc(if crate::feed::page_feed(url).as_deref() == Some(feed) {
+                "known from the page's address"
+            } else if found["searched"] == json!(true) {
                 "found by searching the page and the site"
             } else {
                 "named by the page"

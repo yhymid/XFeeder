@@ -1,0 +1,352 @@
+//! Pages whose feed follows from their own address (`Settings.FindFeeds`):
+//! a package, a game, a tag.
+//!
+//! These sites do not say on the page where its feed is, name another one
+//! there (PyPI: the new versions of every package), or refuse the page and
+//! answer for the feed (Kickstarter, Royal Road, Stack Overflow, crates.io).
+//! So the page is never asked for. Every feed here answered XFeeder on
+//! 2026-12-23, and no site's `robots.txt` shuts it out.
+use std::sync::LazyLock;
+
+use regex::Regex;
+use url::Url;
+
+/// Sites of the Pepper network, and what a group is called there.
+const PEPPER: [(&str, &str); 7] = [
+    ("pepper.pl", "grupa"),
+    ("mydealz.de", "gruppe"),
+    ("preisjaeger.at", "gruppe"),
+    ("dealabs.com", "groupe"),
+    ("hotukdeals.com", "tag"),
+    ("chollometro.com", "categorias"),
+    ("nl.pepper.com", "groep"),
+];
+
+/// Sites of the Stack Exchange network with a name of their own.
+const STACKS: [&str; 6] = [
+    "stackoverflow.com",
+    "serverfault.com",
+    "superuser.com",
+    "askubuntu.com",
+    "mathoverflow.net",
+    "stackapps.com",
+];
+
+/// First parts of Letterboxd addresses that are not a member's name.
+const LETTERBOXD: [&str; 16] = [
+    "about",
+    "activity",
+    "apps",
+    "contact",
+    "crew",
+    "film",
+    "films",
+    "invitations",
+    "journal",
+    "legal",
+    "lists",
+    "members",
+    "pro",
+    "search",
+    "settings",
+    "welcome",
+];
+
+fn number(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The feed of the page at `page`, when its address tells it.
+pub fn feed_url(page: &str) -> Option<String> {
+    let url = Url::parse(page).ok()?;
+    // `#sales` at the end of a store page asks for something else.
+    if !matches!(url.scheme(), "http" | "https") || url.fragment().is_some() {
+        return None;
+    }
+    let host = url.host_str()?.to_ascii_lowercase();
+    let site = host.strip_prefix("www.").unwrap_or(&host);
+    let parts: Vec<&str> = url.path_segments()?.filter(|s| !s.is_empty()).collect();
+    let query = |name: &str| {
+        let mut pairs = url.query_pairs();
+        pairs.find(|(key, _)| key == name).map(|(_, value)| value)
+    };
+    let feed = match (site, parts.as_slice()) {
+        ("pypi.org", ["project", name, ..]) => {
+            format!("https://pypi.org/rss/project/{name}/releases.xml")
+        }
+        ("crates.io", ["crates", name, ..]) => {
+            format!("https://static.crates.io/rss/crates/{name}.xml")
+        }
+        ("rubygems.org", ["gems", name, ..]) => {
+            format!("https://rubygems.org/gems/{name}/versions.atom")
+        }
+        ("nuget.org", ["packages", name, ..]) => {
+            format!("https://www.nuget.org/packages/{name}/atom.xml")
+        }
+        ("packagist.org", ["packages", vendor, name]) => {
+            format!("https://packagist.org/feeds/package.{vendor}/{name}.rss")
+        }
+        ("store.steampowered.com", ["app", id] | ["app", id, _] | ["news", "app", id, ..])
+        | ("steamcommunity.com", ["app" | "games", id] | ["app" | "games", id, "announcements"])
+            if number(id) =>
+        {
+            // The language of the posts, where there is a translation.
+            let language = query("l").map_or(String::new(), |l| format!("?l={l}"));
+            format!("https://store.steampowered.com/feeds/news/app/{id}/{language}")
+        }
+        ("store.steampowered.com", ["news"]) => {
+            "https://store.steampowered.com/feeds/news/".to_string()
+        }
+        (
+            "steamcommunity.com",
+            [kind @ ("games" | "groups"), name]
+            | [kind @ ("games" | "groups"), name, "announcements"],
+        ) => {
+            format!("https://steamcommunity.com/{kind}/{name}/rss/")
+        }
+        ("github.com", [owner, name, "releases", ..]) => {
+            format!("https://github.com/{owner}/{name}/releases.atom")
+        }
+        ("github.com", [owner, name, "tags"]) => {
+            format!("https://github.com/{owner}/{name}/tags.atom")
+        }
+        ("github.com", [owner, name, "commits", branch @ ..]) if !branch.is_empty() => {
+            let branch = branch.join("/");
+            let branch = branch.strip_suffix(".atom").unwrap_or(&branch);
+            format!("https://github.com/{owner}/{name}/commits/{branch}.atom")
+        }
+        ("dev.to", ["t", tag, ..]) => format!("https://dev.to/feed/tag/{tag}"),
+        ("arxiv.org", ["list", category, ..]) => format!("https://rss.arxiv.org/rss/{category}"),
+        (_, ["questions", "tagged", tag])
+            if stack(site) && !tag.contains('+') && !tag.contains("%20") =>
+        {
+            format!("https://{site}/feeds/tag/{tag}")
+        }
+        (_, ["questions", id, ..]) if stack(site) && number(id) => {
+            format!("https://{site}/feeds/question/{id}")
+        }
+        (_, [word, group]) if PEPPER.contains(&(site, word)) => {
+            format!("https://{host}/rss/{word}/{group}")
+        }
+        ("filmweb.pl", ["news"]) => "https://www.filmweb.pl/feed/news/latest".to_string(),
+        ("kickstarter.com", ["projects", owner, name, ..]) => {
+            format!("https://www.kickstarter.com/projects/{owner}/{name}/posts.atom")
+        }
+        ("royalroad.com", ["fiction", id, ..]) if number(id) => {
+            format!("https://www.royalroad.com/fiction/syndication/{id}")
+        }
+        ("webtoons.com", [language, genre, name, "list"]) => format!(
+            "https://www.webtoons.com/{language}/{genre}/{name}/rss?title_no={}",
+            query("title_no").filter(|id| number(id))?
+        ),
+        ("letterboxd.com", [member]) if !LETTERBOXD.contains(member) => {
+            format!("https://letterboxd.com/{member}/rss/")
+        }
+        ("myanimelist.net", ["profile", member]) => {
+            format!("https://myanimelist.net/rss.php?type=rw&u={member}")
+        }
+        _ => return None,
+    };
+    // Already the feed's address.
+    (feed != page).then_some(feed)
+}
+
+fn stack(site: &str) -> bool {
+    STACKS.contains(&site) || site.ends_with(".stackexchange.com")
+}
+
+/// The feed that the page itself has somewhere in its data, not as a link: a
+/// podcast at Apple, a musician at SoundCloud.
+pub fn feed_in_page(page: &str, html: &str) -> Option<String> {
+    static PODCAST: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#""feedUrl":"(https?://[^"\\]+)""#).expect("static regex"));
+    static MUSICIAN: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"soundcloud://users:(\d+)").expect("static regex"));
+    let url = Url::parse(page).ok()?;
+    match url.host_str()? {
+        "podcasts.apple.com" => Some(PODCAST.captures(html)?[1].to_string()),
+        "soundcloud.com" => Some(format!(
+            "https://feeds.soundcloud.com/users/soundcloud:users:{}/sounds.rss",
+            &MUSICIAN.captures(html)?[1]
+        )),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pages_and_their_feeds() {
+        for (page, feed) in [
+            (
+                "https://pypi.org/project/ruff/",
+                "https://pypi.org/rss/project/ruff/releases.xml",
+            ),
+            ("https://pypi.org/project/ruff/0.14.9/#history", ""),
+            (
+                "https://crates.io/crates/tokio",
+                "https://static.crates.io/rss/crates/tokio.xml",
+            ),
+            (
+                "https://crates.io/crates/tokio/versions",
+                "https://static.crates.io/rss/crates/tokio.xml",
+            ),
+            (
+                "https://rubygems.org/gems/rails",
+                "https://rubygems.org/gems/rails/versions.atom",
+            ),
+            (
+                "https://www.nuget.org/packages/Newtonsoft.Json",
+                "https://www.nuget.org/packages/Newtonsoft.Json/atom.xml",
+            ),
+            (
+                "https://www.nuget.org/packages/Newtonsoft.Json/atom.xml",
+                "",
+            ),
+            (
+                "https://packagist.org/packages/monolog/monolog",
+                "https://packagist.org/feeds/package.monolog/monolog.rss",
+            ),
+            (
+                "https://store.steampowered.com/app/730/CounterStrike_2/",
+                "https://store.steampowered.com/feeds/news/app/730/",
+            ),
+            (
+                "https://store.steampowered.com/app/730?l=polish&cc=pl",
+                "https://store.steampowered.com/feeds/news/app/730/?l=polish",
+            ),
+            // One game's discounts (`free_games`).
+            (
+                "https://store.steampowered.com/app/730/CounterStrike_2/#sales",
+                "",
+            ),
+            (
+                "https://store.steampowered.com/news/app/730/view/123",
+                "https://store.steampowered.com/feeds/news/app/730/",
+            ),
+            (
+                "https://store.steampowered.com/news/",
+                "https://store.steampowered.com/feeds/news/",
+            ),
+            ("https://store.steampowered.com/feeds/news/app/730/", ""),
+            (
+                "https://steamcommunity.com/games/730/announcements",
+                "https://store.steampowered.com/feeds/news/app/730/",
+            ),
+            (
+                "https://steamcommunity.com/app/730",
+                "https://store.steampowered.com/feeds/news/app/730/",
+            ),
+            ("https://steamcommunity.com/app/730/workshop/", ""),
+            (
+                "https://steamcommunity.com/games/CSGO/announcements/",
+                "https://steamcommunity.com/games/CSGO/rss/",
+            ),
+            (
+                "https://steamcommunity.com/groups/SteamClientBeta",
+                "https://steamcommunity.com/groups/SteamClientBeta/rss/",
+            ),
+            ("https://steamcommunity.com/groups/SteamClientBeta/rss/", ""),
+            (
+                "https://github.com/yhymid/XFeeder/releases/latest",
+                "https://github.com/yhymid/XFeeder/releases.atom",
+            ),
+            (
+                "https://github.com/yhymid/XFeeder/tags",
+                "https://github.com/yhymid/XFeeder/tags.atom",
+            ),
+            (
+                "https://github.com/yhymid/XFeeder/commits/Beta/",
+                "https://github.com/yhymid/XFeeder/commits/Beta.atom",
+            ),
+            ("https://github.com/yhymid/XFeeder/commits/Beta.atom", ""),
+            ("https://github.com/yhymid/XFeeder/commits", ""),
+            ("https://github.com/yhymid/XFeeder", ""),
+            ("https://github.com/yhymid/XFeeder/releases.atom", ""),
+            ("https://dev.to/t/rust", "https://dev.to/feed/tag/rust"),
+            (
+                "https://arxiv.org/list/cs.LG/recent",
+                "https://rss.arxiv.org/rss/cs.LG",
+            ),
+            (
+                "https://stackoverflow.com/questions/tagged/rust?tab=Newest",
+                "https://stackoverflow.com/feeds/tag/rust",
+            ),
+            ("https://stackoverflow.com/questions/tagged/rust+tokio", ""),
+            (
+                "https://unix.stackexchange.com/questions/1234/how-to",
+                "https://unix.stackexchange.com/feeds/question/1234",
+            ),
+            ("https://example.com/questions/1234/how-to", ""),
+            (
+                "https://www.pepper.pl/grupa/gry",
+                "https://www.pepper.pl/rss/grupa/gry",
+            ),
+            ("https://www.pepper.pl/rss/grupa/gry", ""),
+            ("https://www.pepper.pl/promocje/gra-1", ""),
+            (
+                "https://nl.pepper.com/groep/gaming",
+                "https://nl.pepper.com/rss/groep/gaming",
+            ),
+            (
+                "https://www.filmweb.pl/news",
+                "https://www.filmweb.pl/feed/news/latest",
+            ),
+            (
+                "https://www.kickstarter.com/projects/a/b/description",
+                "https://www.kickstarter.com/projects/a/b/posts.atom",
+            ),
+            (
+                "https://www.royalroad.com/fiction/21220/mother-of-learning",
+                "https://www.royalroad.com/fiction/syndication/21220",
+            ),
+            ("https://www.royalroad.com/fiction/syndication/21220", ""),
+            (
+                "https://www.webtoons.com/en/fantasy/tower-of-god/list?title_no=95",
+                "https://www.webtoons.com/en/fantasy/tower-of-god/rss?title_no=95",
+            ),
+            ("https://www.webtoons.com/en/fantasy/tower-of-god/list", ""),
+            (
+                "https://letterboxd.com/dave/",
+                "https://letterboxd.com/dave/rss/",
+            ),
+            ("https://letterboxd.com/films/", ""),
+            ("https://letterboxd.com/film/dune/", ""),
+            (
+                "https://myanimelist.net/profile/Xinil",
+                "https://myanimelist.net/rss.php?type=rw&u=Xinil",
+            ),
+            ("https://example.com/project/ruff/", ""),
+            ("steampics://730", ""),
+        ] {
+            assert_eq!(feed_url(page).unwrap_or_default(), feed, "{page}");
+            // What it leads to is a feed, not another page.
+            assert_eq!(feed_url(feed), None, "{feed}");
+        }
+    }
+
+    #[test]
+    fn feeds_in_a_pages_data() {
+        assert_eq!(
+            feed_in_page(
+                "https://podcasts.apple.com/us/podcast/darknet-diaries/id1296350485",
+                r#"{"data":{"feedUrl":"https://podcast.darknetdiaries.com","id":1}}"#
+            )
+            .as_deref(),
+            Some("https://podcast.darknetdiaries.com")
+        );
+        assert_eq!(
+            feed_in_page(
+                "https://soundcloud.com/noisestorm",
+                r#"<meta property="al:ios:url" content="soundcloud://users:2485074">"#
+            )
+            .as_deref(),
+            Some("https://feeds.soundcloud.com/users/soundcloud:users:2485074/sounds.rss")
+        );
+        let other = r#""feedUrl":"https://a.example/rss" soundcloud://users:1"#;
+        assert_eq!(feed_in_page("https://example.com/", other), None);
+        assert_eq!(feed_in_page("https://soundcloud.com/x", "<html>"), None);
+    }
+}

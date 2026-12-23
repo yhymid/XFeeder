@@ -965,8 +965,13 @@ fn quick_recovery(root: &Value) -> bool {
 }
 
 /// The address to read for a page whose own address tells it: a YouTube
-/// channel or playlist, a Telegram channel. Its history is kept under it.
+/// channel or playlist, a Telegram channel, a package (`pages`). Its history
+/// is kept under it.
 pub fn page_feed(url: &str) -> Option<String> {
+    channel_feed(url).or_else(|| crate::pages::feed_url(url))
+}
+
+fn channel_feed(url: &str) -> Option<String> {
     crate::youtube::feed_url(url).or_else(|| crate::telegram_channel::feed_url(url))
 }
 
@@ -1597,19 +1602,25 @@ impl Pipeline<'_> {
         // The feed that this page led to at an earlier check.
         let finds = crate::find_feed::enabled(&self.config.root);
         let named_page = crate::youtube::is_named_page(&fetch_url);
-        let earlier = finds
-            .then(|| self.state.found_feed(url))
-            .flatten()
-            .filter(|found| found.at > 0 && !(found.searched && self.reads_page(url)));
+        let known_page = (finds && !self.reads_page(url))
+            .then(|| crate::pages::feed_url(&fetch_url))
+            .flatten();
+        let found = finds.then(|| self.state.found_feed(url)).flatten();
+        // The page led to another feed before it was a known one.
+        let another = found.as_ref().map(|found| &found.url) != known_page.as_ref();
+        let earlier = found
+            .filter(|found| found.at > 0 && !(found.searched && self.reads_page(url)))
+            .filter(|_| known_page.is_none());
         let fresh = |found: &FoundFeed| {
             // A YouTube name does not come to mean another channel.
             named_page || now_ms().saturating_sub(found.at) < PAGE_AGAIN_MS
         };
         // The found feed that `dl` is the answer of.
         let mut via: Option<FoundFeed> = None;
-        // A YouTube channel or playlist page: its feed, kept in the history
-        // under the feed's own address, like a feed found on its page.
-        let fetch_url = match page_feed(&fetch_url) {
+        // A page whose address tells the feed: kept in the history under the
+        // feed's own address, like a feed found on its page.
+        let validators = known_page.is_none() || !another;
+        let fetch_url = match known_page.or_else(|| channel_feed(&fetch_url)) {
             Some(feed) if earlier.is_none() => {
                 *discovered = Some(feed.clone());
                 via = Some(FoundFeed {
@@ -1624,7 +1635,7 @@ impl Pipeline<'_> {
         // What is saved for a named YouTube page belongs to the feed it led
         // to. When the page itself is fetched (after a restart), it is asked
         // without them: a "not modified" would mean nothing.
-        let validator = (!crate::youtube::is_named_page(&fetch_url))
+        let validator = (validators && !crate::youtube::is_named_page(&fetch_url))
             .then(|| self.state.validator(url))
             .flatten();
         expert(
@@ -1675,7 +1686,11 @@ impl Pipeline<'_> {
             let ended = dl.address.as_deref().unwrap_or(&fetch_url);
             let mut named = parsers::discover_feed(&fetch_url, ended, &dl.data);
             if named.is_empty() {
-                named.extend(crate::youtube::feed_in_page(&fetch_url, &dl.data));
+                let known = || crate::pages::feed_in_page(&fetch_url, &dl.data);
+                named.extend(
+                    crate::youtube::feed_in_page(&fetch_url, &dl.data)
+                        .or_else(|| finds.then(known).flatten()),
+                );
             }
             for address in named {
                 let same = earlier.as_ref().filter(|found| found.url == address);

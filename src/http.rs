@@ -892,6 +892,20 @@ pub struct Get<'a> {
     pub first: Option<usize>,
 }
 
+/// How far a server's clock is ahead (ms), by its `Date`. That of an answer
+/// from a cache is as old as the answer (`Age`, in seconds), unless the cache
+/// puts its own there.
+fn clock_skew(date: &str, age: &str, now: i64) -> Option<i64> {
+    let date = chrono::DateTime::parse_from_rfc2822(date).ok()?;
+    let ahead = date.timestamp_millis() - now;
+    let aged = age.trim().parse::<u32>().map_or(0, i64::from) * 1000;
+    Some(if (ahead + aged).abs() < ahead.abs() {
+        ahead + aged
+    } else {
+        ahead
+    })
+}
+
 /// Diagnostics: one `http.timing` event per request with its phases.
 fn record_timing(
     method: &str,
@@ -910,10 +924,11 @@ fn record_timing(
         Err(e) => e.response(),
     };
     let header = |name: &str| response.and_then(|r| r.header(name)).unwrap_or("");
-    let skew = response
-        .and_then(|r| r.header("date"))
-        .and_then(|d| chrono::DateTime::parse_from_rfc2822(d).ok())
-        .map(|d| d.timestamp_millis() - chrono::Utc::now().timestamp_millis());
+    let skew = clock_skew(
+        header("date"),
+        header("age"),
+        chrono::Utc::now().timestamp_millis(),
+    );
     let mut payload = serde_json::json!({
         "method": method,
         "host": url.host_str().unwrap_or(""),
@@ -1501,6 +1516,17 @@ pub(crate) mod tests {
     /// reqwest takes our TLS setup only from the rustls version it was built
     /// with; after an update that splits them this fails, and the worker
     /// goes on with reqwest's own setup.
+    #[test]
+    fn the_date_of_a_cached_answer_is_no_wrong_clock() {
+        let now = 1_798_020_000_000; // 23 Dec 2026 10:00:00
+        let skew = |date: &str, age: &str| clock_skew(date, age, now);
+        assert_eq!(skew("Wed, 23 Dec 2026 10:00:03 GMT", ""), Some(3_000));
+        assert_eq!(skew("Wed, 23 Dec 2026 09:00:00 GMT", "3601"), Some(1_000));
+        assert_eq!(skew("Wed, 23 Dec 2026 10:00:00 GMT", "3601"), Some(0));
+        assert_eq!(skew("Wed, 23 Dec 2026 09:00:00 GMT", ""), Some(-3_600_000));
+        assert_eq!(skew("", "5"), None);
+    }
+
     #[test]
     fn reqwest_takes_our_tls_setup() {
         let tls = super::tls().expect("a TLS setup");

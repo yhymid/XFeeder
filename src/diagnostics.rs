@@ -504,6 +504,9 @@ struct Stats {
     mean: f64,
 }
 
+/// More hints of one kind than this are one line.
+const HINTS_PER_KIND: usize = 5;
+
 #[derive(Default)]
 struct FeedAgg {
     fetch_ms: Samples,
@@ -1046,46 +1049,95 @@ impl Aggregates {
             "Detection is {share:.0}% of the median delay (p50 {:.1} min). It is driven by `TimeChecker`: an entry waits on average half an interval before the next check.",
             d.p50 / 60_000.0
         ));
+        // Half an interval is what the interval costs. A median of several
+        // is not its doing.
+        let mut late: Vec<&str> = Vec::new();
         for (name, c) in &self.channels {
-            if let (Some(interval), Some(seen)) = (c.interval_min, c.publish_to_sent.stats())
-                && interval >= 10.0
-            {
-                hints.push(format!(
-                    "{name}: interval {interval:.0} min, median publication → Discord {:.1} min. Lowering `TimeChecker` reduces this roughly to half the new interval.",
-                    seen.p50 / 60_000.0
-                ));
+            let (Some(interval), Some(seen)) = (c.interval_min, c.publish_to_sent.stats()) else {
+                continue;
+            };
+            let intervals = seen.p50 / 60_000.0 / interval;
+            if interval < 10.0 || seen.n < 3 || intervals < 0.25 {
+                continue;
             }
+            if intervals > 2.0 {
+                late.push(name);
+                continue;
+            }
+            hints.push(format!(
+                "{name}: interval {interval:.0} min, median publication → Discord {:.1} min. Lowering `TimeChecker` reduces this roughly to half the new interval.",
+                seen.p50 / 60_000.0
+            ));
         }
+        if !late.is_empty() {
+            hints.push(format!(
+                "A shorter interval would not help {}: the median entry there is older than two intervals when it is first seen. Its feed lists it late, or XFeeder was not running.",
+                late.join(", ")
+            ));
+        }
+        let mut cheap = Vec::new();
+        let mut whole: Vec<(&str, f64)> = Vec::new();
+        let mut slow = Vec::new();
         for (url, f) in &self.feeds {
             let total = f.ok + f.not_modified;
             if total >= 3 && f.not_modified * 2 >= total {
-                hints.push(format!(
+                cheap.push(format!(
                     "{url} answers 304 Not Modified to {:.0}% of checks: polling it more often is cheap.",
                     f.not_modified as f64 / total as f64 * 100.0
                 ));
             }
             if f.validators == Some(false) && f.ok >= 3 {
-                hints.push(format!(
-                    "{url} sends no ETag/Last-Modified: every check downloads the whole feed."
-                ));
+                let size = f.bytes.stats().map_or(0.0, |s| s.mean);
+                whole.push((url, size * f.ok as f64 / 1024.0 / 1024.0));
             }
-            if let Some(s) = f.fetch_ms.stats()
-                && s.p50 > 10_000.0
-            {
-                hints.push(format!(
-                    "{url} takes {:.1} s per fetch (p50){}; it delays the rest of its channel.",
-                    s.p50 / 1000.0,
-                    if f.scrapling > 0 {
-                        " through the browser"
-                    } else {
-                        ""
-                    }
+            if let Some(s) = f.fetch_ms.stats().filter(|s| s.p50 > 10_000.0) {
+                let browser = if f.scrapling > 0 {
+                    " through the browser"
+                } else {
+                    ""
+                };
+                slow.push((
+                    s.p50,
+                    format!(
+                        "{url} takes {:.1} s per fetch (p50){browser}; it delays the rest of its channel.",
+                        s.p50 / 1000.0
+                    ),
                 ));
             }
         }
+        // With hundreds of feeds a line for each is no hint any more; the
+        // table of the feeds has them all.
+        if cheap.len() > HINTS_PER_KIND {
+            hints.push(format!(
+                "{} feeds answer 304 Not Modified to at least half of their checks: polling them more often is cheap.",
+                cheap.len()
+            ));
+        } else {
+            hints.append(&mut cheap);
+        }
+        whole.sort_by(|a, b| b.1.total_cmp(&a.1));
+        if whole.len() > HINTS_PER_KIND {
+            let most: Vec<String> = whole
+                .iter()
+                .take(HINTS_PER_KIND)
+                .map(|(url, mb)| format!("{url} ({mb:.1} MB)"))
+                .collect();
+            hints.push(format!(
+                "{} feeds send no ETag/Last-Modified: every check downloads them whole, {:.0} MB today. Most by {}",
+                whole.len(),
+                whole.iter().map(|(_, mb)| mb).sum::<f64>(),
+                most.join(", ")
+            ));
+        } else {
+            hints.extend(whole.iter().map(|(url, _)| {
+                format!("{url} sends no ETag/Last-Modified: every check downloads the whole feed.")
+            }));
+        }
+        slow.sort_by(|a, b| b.0.total_cmp(&a.0));
+        hints.extend(slow.into_iter().take(HINTS_PER_KIND).map(|(_, hint)| hint));
         if self.rate_limited > 0 {
             hints.push(format!(
-                "Discord rate-limited {} sends (total wait {:.1} s); all channels share one webhook, so bursts queue behind each other.",
+                "Discord rate-limited {} sends (total wait {:.1} s): more posts at once than a webhook or a channel takes.",
                 self.rate_limited,
                 self.rate_wait_ms.0.iter().sum::<f64>() / 1000.0
             ));
@@ -1171,6 +1223,52 @@ mod tests {
         assert!(md.contains("× 1: Request failed 403"));
         assert!(md.contains("answers 304 Not Modified"));
         assert_eq!(agg.channels["news"].stale_sent, 1);
+    }
+
+    #[test]
+    fn many_feeds_get_few_hints() {
+        let mut agg = Aggregates::default();
+        for feed in 0..40 {
+            let url = format!("https://{feed}.example/feed");
+            for i in 0..4 {
+                let validators = feed % 2 == 0;
+                agg.observe(&rec("feed.download.complete", json!({ "url": url, "ok": true, "elapsedMs": 100, "bodyBytes": 1024 * 1024 * (feed + 1), "notModified": validators && i > 0, "hasValidators": validators })));
+            }
+        }
+        for (channel, minutes, intervals) in [
+            ("quick", 1, 1),
+            ("usual", 14, 1),
+            ("late", 900, 1),
+            ("few", 900, 0),
+        ] {
+            agg.observe(&rec(
+                "queue.channel.selected",
+                json!({ "channel": channel, "lateMs": 0, "intervalMin": 30 }),
+            ));
+            for _ in 0..(3 * intervals).max(1) {
+                let ms = minutes * 60_000;
+                agg.observe(&rec("latency.entry", json!({ "url": "https://1.example/feed", "channel": channel, "publishToSeenMs": ms, "seenToSentMs": 0, "publishToSentMs": ms })));
+            }
+        }
+        let md = agg.render("2026-12-23", Utc::now(), 0, false);
+        let hints: Vec<&str> = md
+            .split("## Hints")
+            .nth(1)
+            .unwrap()
+            .split("## ")
+            .next()
+            .unwrap()
+            .lines()
+            .filter(|l| l.starts_with("- "))
+            .collect();
+        assert_eq!(hints.len(), 5, "{hints:#?}");
+        assert!(
+            hints[1]
+                .starts_with("- usual: interval 30 min, median publication → Discord 14.0 min.")
+        );
+        assert!(hints[2].starts_with("- A shorter interval would not help late: "));
+        assert!(hints[3].starts_with("- 20 feeds answer 304 Not Modified"));
+        assert!(hints[4].starts_with("- 20 feeds send no ETag/Last-Modified: every check downloads them whole, 1680 MB today. Most by https://39.example/feed (160.0 MB), "), "{}", hints[4]);
     }
 
     #[test]

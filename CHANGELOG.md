@@ -796,6 +796,12 @@ section below as its description.
   as a failure. A burst of 120 posts from two channels: 103 posted and 197 requests refused before,
   now all 120 in the 181 s Discord needs for them, 9 refused (3.1: 71). Part of
   `Settings.DiscordPacing`.
+- The diagnostics report is of use with hundreds of feeds, too. Its hints had a line for every feed
+  that answers 304 and for every one that sends no validators (77 lines with 666 feeds); more than
+  five of a kind are now one line, with the megabytes downloaded and the feeds that cost most of
+  them. "Lowering `TimeChecker` reduces this" is said only where the interval is what an entry waits
+  for. An answer from a cache no longer counts as a server with a wrong clock (170 "anomalies" in two
+  hours, now 51).
 - The queue sleeps until the next channel is due instead of a fixed 30 s, so a check no
   longer starts up to 30 s (on average ~15 s) after its time. In a dry run with two slow
   feeds, starts after the first pass were 7.0 / 14.0 / 7.0 s late before and 0.004 / 7.0 /

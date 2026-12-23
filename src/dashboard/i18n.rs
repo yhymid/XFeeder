@@ -1594,11 +1594,38 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             },
         ),
         rule(
-            r"^Discord rate-limited (\d+) sends \(total wait (.+) s\); all channels share one webhook, so bursts queue behind each other\.$",
+            r"^Discord rate-limited (\d+) sends \(total wait (.+) s\): more posts at once than a webhook or a channel takes\.$",
             |c| {
                 format!(
-                    "Discord ograniczył {} wysyłek (łącznie {} s czekania); wszystkie kanały dzielą jeden webhook, więc serie czekają jedna za drugą.",
+                    "Discord ograniczył {} wysyłek (łącznie {} s czekania): więcej postów naraz, niż przyjmuje webhook albo kanał.",
                     &c[1], &c[2]
+                )
+            },
+        ),
+        rule(
+            r"^A shorter interval would not help (.+): the median entry there is older than two intervals when it is first seen\. Its feed lists it late, or XFeeder was not running\.$",
+            |c| {
+                format!(
+                    "Krótszy odstęp nie pomoże na: {}. Typowy wpis ma tam ponad dwa odstępy, gdy XFeeder widzi go pierwszy raz: feed podaje go późno albo XFeeder nie działał.",
+                    &c[1]
+                )
+            },
+        ),
+        rule(
+            r"^(\d+) feeds answer 304 Not Modified to at least half of their checks: polling them more often is cheap\.$",
+            |c| {
+                format!(
+                    "Feedy, które na co najmniej połowę sprawdzeń odpowiadają 304 Not Modified: {}. Częstsze sprawdzanie jest tanie.",
+                    &c[1]
+                )
+            },
+        ),
+        rule(
+            r"^(\d+) feeds send no ETag/Last-Modified: every check downloads them whole, (\d+) MB today\. Most by (.+)$",
+            |c| {
+                format!(
+                    "Feedy bez ETag/Last-Modified: {}. Każde sprawdzenie pobiera je całe, dziś {} MB. Najwięcej: {}",
+                    &c[1], &c[2], &c[3]
                 )
             },
         ),
@@ -1945,7 +1972,7 @@ mod tests {
             "{test}"
         );
         let report = to_polish(&crate::dashboard::ui::summary_html_for_tests(
-            "# XFeeder diagnostics — 2026-11-21 (UTC)\n\nGenerated 2026-11-21 04:01:39 UTC · recorder running since 2026-11-21 03:59 UTC · events today: 785 · dropped: 0\n\n## Hints\n\n- Detection is 40% of the median delay (p50 3.1 min). It is driven by `TimeChecker`: an entry waits on average half an interval before the next check.\n- Queue p90 is 2.0 min: entries wait for `RequestSend` limits, backoff or 429s after being fetched.\n\n## Discord\n\n- Rate limited (429): 0 times, waited p50 –, total –\n",
+            "# XFeeder diagnostics — 2026-11-21 (UTC)\n\nGenerated 2026-11-21 04:01:39 UTC · recorder running since 2026-11-21 03:59 UTC · events today: 785 · dropped: 0\n\n## Hints\n\n- Detection is 40% of the median delay (p50 3.1 min). It is driven by `TimeChecker`: an entry waits on average half an interval before the next check.\n- Queue p90 is 2.0 min: entries wait for `RequestSend` limits, backoff or 429s after being fetched.\n- A shorter interval would not help news, late: the median entry there is older than two intervals when it is first seen. Its feed lists it late, or XFeeder was not running.\n- 46 feeds answer 304 Not Modified to at least half of their checks: polling them more often is cheap.\n- 36 feeds send no ETag/Last-Modified: every check downloads them whole, 120 MB today. Most by https://a.example/feed (9.1 MB), https://b.example/feed (3.0 MB)\n- Discord rate-limited 3 sends (total wait 1.2 s): more posts at once than a webhook or a channel takes.\n\n## Discord\n\n- Rate limited (429): 0 times, waited p50 –, total –\n",
         ));
         for expected in [
             "Diagnostyka XFeedera — 2026-11-21 (UTC)",
@@ -1955,6 +1982,10 @@ mod tests {
             "Kolejka p90 to 2.0 min: wpisy czekają przez limity",
             "(lub backoff albo 429) po pobraniu.",
             "Limit zapytań (429): 0 razy",
+            "Krótszy odstęp nie pomoże na: news, late.",
+            "odpowiadają 304 Not Modified: 46.",
+            "Feedy bez ETag/Last-Modified: 36. Każde sprawdzenie pobiera je całe, dziś 120 MB. Najwięcej: ",
+            "Discord ograniczył 3 wysyłek (łącznie 1.2 s czekania): więcej postów naraz",
             ">Wskazówki<",
         ] {
             assert!(report.contains(expected), "{expected}\n{report}");

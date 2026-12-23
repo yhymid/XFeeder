@@ -1013,7 +1013,14 @@ fn steam_status_html(server: &Server) -> String {
 fn failing_feeds_html(server: &Server) -> String {
     let disable_after = crate::feed::disable_after(&read_json(&server.paths.config));
     let mut rows = String::new();
+    // What was saved of a feed outlives its place in the config for a while.
+    let used: Option<HashSet<String>> = config::load(&server.paths.config)
+        .ok()
+        .map(|config| config.channels.into_iter().flat_map(|c| c.feeds).collect());
     for (url, snapshot) in feed_snapshots(server, |_| Keep::Nothing) {
+        if used.as_ref().is_some_and(|feeds| !feeds.contains(&url)) {
+            continue;
+        }
         let health = &snapshot["health"];
         let failures = health["consecutiveFailures"].as_u64().unwrap_or(0);
         let feedless = is_feedless(&snapshot);

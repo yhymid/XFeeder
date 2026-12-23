@@ -941,6 +941,11 @@ section below as its description.
   address, where none of them had ever been sent, and everything posted since its first failure
   went out again. The same for a YouTube `@name` page that failed after a restart. Entries are
   now saved with the feed they came from.
+- **A feed taken out of `config.json` is no longer listed among the feeds with problems** (also in 3.0
+  and 3.1). The dashboard listed every feed `cache.feeds.json` had, and it kept all of them for ever: a
+  dead feed that was removed for being dead stayed on the overview. What is saved of a feed that is in
+  no channel now goes after 30 days; its history in `cache.json` stays, so that nothing is posted
+  again if it comes back.
 - Small things in post texts: a table's own colons ("**Version:**: 7.4", kernel.org), HTML in an
   author's name ("Adam Harvey &#38; Walter Pearce"), and two headings with nothing under them
   before the "…" of a cut text.

@@ -1874,7 +1874,7 @@ mod tests {
         .unwrap();
         std::fs::write(
             dir.join("cache.feeds.json"),
-            r#"{"__xfeeder":{"feedSnapshots":{"https://a.example/":{"etag":"","lastModified":"","items":[],"feed":{"url":"https://a.example/rss.xml","at":1766000000000,"searched":true,"searchAt":1766000000000,"etag":"W/x1"}},"https://b.example/":{"feed":{"searchAt":1766000000000}}}}}"#,
+            r#"{"__xfeeder":{"feedSnapshots":{"https://a.example/":{"etag":"","lastModified":"","items":[],"feed":{"url":"https://a.example/rss.xml","at":1766000000000,"searched":true,"searchAt":1766000000000,"etag":"W/x1"}},"https://b.example/":{"feed":{"searchAt":1766000000000}},"https://gone.example/feed":{"health":{"consecutiveFailures":9}}}}}"#,
         )
         .unwrap();
         let server = test_server(&dir, "");
@@ -1896,6 +1896,8 @@ mod tests {
             .and_then(|rest| rest.split("</section>").next())
             .expect("the list of problems");
         assert!(problems.contains("b.example") && !problems.contains("a.example"));
+        // Failing when it was taken out of the config: no problem any more.
+        assert!(!problems.contains("gone.example"));
         std::fs::remove_dir_all(&dir).ok();
     }
 

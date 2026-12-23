@@ -715,6 +715,9 @@ impl Changed {
     }
 }
 
+/// How long the state of a feed is kept that is in no channel any more.
+const UNUSED_MS: u64 = 30 * 24 * 60 * 60 * 1000;
+
 /// `Settings.FeedsSaveMinutes` (1 to 60): the feed store is written that often
 /// at most, whatever its size. Not set: by its size.
 pub fn feeds_save_minutes(root: &Value) -> Option<u64> {
@@ -952,6 +955,39 @@ impl StateStore {
                 .map(|(url, _)| url.clone())
                 .collect()
         })
+    }
+
+    /// Forgets the feeds that no channel has had for `UNUSED_MS`: what was
+    /// saved of them would only be asked for again. (Their histories stay: a
+    /// feed that comes back posts nothing twice.) `used`: the feeds of the
+    /// config that is now in use.
+    pub fn keep_feeds(&self, used: &std::collections::HashSet<&str>, now: u64) {
+        const SINCE: &str = "unusedSince";
+        let changed = self.feeds.with(|feeds| {
+            let mut changed = false;
+            feeds.retain(|url, feed| {
+                let fields = feed.fields();
+                let since = fields.get(SINCE).and_then(Value::as_u64);
+                let keep = match since {
+                    _ if used.contains(url.as_str()) => {
+                        changed |= fields.remove(SINCE).is_some();
+                        return true;
+                    }
+                    None => {
+                        fields.insert(SINCE.into(), json!(now));
+                        changed = true;
+                        true
+                    }
+                    Some(since) => now.saturating_sub(since) < UNUSED_MS,
+                };
+                changed |= !keep;
+                keep
+            });
+            changed
+        });
+        if changed {
+            self.feeds_changed(Changed::Validators);
+        }
     }
 
     /// Body keys saved with the snapshots by this build (`body_key_build`)
@@ -1527,6 +1563,34 @@ mod tests {
         store.set_validators("https://d", "5", "");
         store.flush().await.unwrap();
         assert_eq!(etag(), json!("5"));
+    }
+
+    #[test]
+    fn feeds_that_no_channel_has_are_forgotten_after_a_month() {
+        let dir = temp_dir("unused");
+        let state = StateStore::open(&dir.join("cache.json"), true).unwrap();
+        for url in ["a", "b", "c"] {
+            state.set_feed_state(url, json!({ "etag": url }));
+        }
+        let left = |used: &[&str], days: u64| {
+            state.keep_feeds(&used.iter().copied().collect(), days * 86_400_000);
+            state.feeds_where(|_, _| true).join(" ")
+        };
+        assert_eq!(left(&["a", "b", "c"], 1), "a b c");
+        assert_eq!(state.feed_state("a"), json!({ "etag": "a" }));
+        assert_eq!(left(&["a"], 2), "a b c");
+        assert_eq!(left(&["a"], 31), "a b c");
+        // Back in time, and as it was.
+        assert_eq!(left(&["a", "c"], 31), "a b c");
+        assert_eq!(state.feed_state("c"), json!({ "etag": "c" }));
+        assert_eq!(left(&["a", "c"], 32), "a c");
+        assert_eq!(left(&["a"], 33), "a c");
+        assert_eq!(left(&["a"], 62), "a c", "a month from when it went");
+        assert_eq!(left(&["a"], 63), "a");
+        // A clock that was ahead.
+        assert_eq!(left(&[], 900), "a");
+        assert_eq!(left(&[], 64), "a");
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

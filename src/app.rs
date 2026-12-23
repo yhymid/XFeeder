@@ -360,6 +360,7 @@ impl App {
         });
         let current = app.config();
         app.apply(&current, false);
+        app.keep_feeds(&current);
         Ok(app)
     }
 
@@ -437,6 +438,7 @@ impl App {
                 let next = Arc::new(next);
                 *self.config.write().expect("lock") = next.clone();
                 self.forget_channels(&next);
+                self.keep_feeds(&next);
                 true
             }
             Err(error) => {
@@ -444,6 +446,13 @@ impl App {
                 false
             }
         }
+    }
+
+    /// The saved state of feeds that are in no channel goes after a month.
+    fn keep_feeds(&self, config: &Config) {
+        let feeds = config.channels.iter().flat_map(|c| &c.feeds);
+        let used = feeds.map(String::as_str).collect();
+        self.state.keep_feeds(&used, now_ms());
     }
 
     /// After a config change. An edited channel looks for its history when

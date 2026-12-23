@@ -58,7 +58,7 @@ section below as its description.
   `false` = once per feed, as before). A site's feed and its section's, Pepper's "hot" and one of its
   groups, Hacker News and hnrss, a planet and the blogs it collects: the history is kept per feed, so
   each posted its copy. Also the commits of two branches, once one is merged into the other. Now the
-  second copy counts as sent when address and title are the same, also after a restart (Discord).
+  second copy counts as sent when address and title are the same, also after a restart or a crash.
   Among 12,949 entries of 532 saved feeds 293 were in two of them, all with the same title.
 - **A site that changes its addresses no longer gets its feed posted again** (`Settings.MovedEntries`,
   on by default; `false` = as before). An entry is known by its link, so https, a new domain, other

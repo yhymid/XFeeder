@@ -19,7 +19,7 @@ use crate::feed_store::Keep;
 use crate::histories;
 use crate::http::net;
 use crate::in_flight::{Journal, Note, Post};
-use crate::state::{StateStore, UnsafeState, push_cache};
+use crate::state::{META_KEY, StateStore, UnsafeState, push_cache};
 use crate::text::entry_identity;
 
 const SEND_DELAY: Duration = Duration::from_millis(500);
@@ -345,6 +345,9 @@ impl App {
             .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
         crate::clearance::init(crate::clearance::path_for(&base), !dry_run);
         crate::sent::init(crate::sent::path_for(&base.join("cache.json")), !dry_run);
+        let posted = state
+            .delivery
+            .read(|root| crate::once::Posted::from_kept(&json!(root.get(META_KEY))["posted"]));
         let app = Arc::new(Self {
             config_path: config_path.to_path_buf(),
             base,
@@ -360,7 +363,7 @@ impl App {
             checking: Mutex::new(HashMap::new()),
             waits_for_checks: AtomicBool::new(false),
             corrected: Mutex::default(),
-            posted: crate::once::Posted::default(),
+            posted,
             loaded_from: Mutex::new(None),
             problems: Mutex::new(Vec::new()),
             first_seen: Mutex::new(HashMap::new()),
@@ -610,6 +613,13 @@ impl App {
                 self.report_unconfirmed(&post.label, *target, &post.title, why, kept);
             }
             if kept {
+                if let [(name, ids)] = post.entries.as_slice()
+                    && let Some(source) = name.strip_suffix(&format!("::{}", post.target))
+                    && let Some(id) = ids.first()
+                {
+                    self.posted
+                        .note(&post.channel, &post.target, source, id, &post.title);
+                }
                 self.persist(&post.channel, &added).await?;
             }
         }
@@ -757,7 +767,10 @@ impl App {
             let to = config.channels[moved.channel].cache_key.clone();
             (moved.from.clone(), to)
         });
-        crate::sent::rename(&renamed.collect());
+        let renamed = renamed.collect();
+        let kinds = Target::ALL.map(Target::kind);
+        crate::sent::rename(&renamed);
+        self.posted.rename(&renamed, &kinds, None);
         for moved in moved {
             let channel = &config.channels[moved.channel];
             crate::info!(
@@ -768,7 +781,10 @@ impl App {
                 moved.from
             );
             if !moved.renamed && !has_channel(config, &moved.from) {
-                crate::sent::take_over(&moved.from, &channel.cache_key, moved.names.as_ref());
+                let key = &channel.cache_key;
+                crate::sent::take_over(&moved.from, key, moved.names.as_ref());
+                let keys = HashMap::from([(moved.from, key.clone())]);
+                self.posted.rename(&keys, &kinds, moved.names.as_ref());
             }
         }
         Ok(())
@@ -1213,16 +1229,16 @@ impl App {
             for target in targets {
                 let kind = target.kind();
                 let key = &channel.cache_key;
-                let Some(other) = self.posted.by_another(key, kind, source, identity, &title)
-                else {
+                let posted = &self.posted;
+                if !posted.by_another(key, kind, source, identity, &title) {
                     continue;
-                };
+                }
                 crate::info!(
                     "Channel",
-                    "{}: {} is in {}, too, and was posted from there (Settings.OncePerChannel)",
+                    "{}: {} of {} was posted from another feed of the channel (Settings.OncePerChannel)",
                     channel.label(),
                     sanitize_text(&title),
-                    sanitize_url(&other)
+                    sanitize_url(source)
                 );
                 Self::count_as_sent(cache, source, target, identity, ids);
                 (any, left) = (true, left - 1);
@@ -1632,7 +1648,14 @@ impl App {
         }
         self.history_writes.fetch_add(1, Ordering::Relaxed);
         let packs = self.state.delivery.packs();
+        let posted = self.posted.kept();
         self.state.delivery.with(|root| {
+            if posted.as_array().is_some_and(|posts| !posts.is_empty()) {
+                let meta = root.entry(META_KEY).or_insert_with(|| json!({}));
+                if meta.is_object() {
+                    meta["posted"] = posted;
+                }
+            }
             let channel = root
                 .entry(bucket_key.to_string())
                 .or_insert_with(|| Value::Object(Map::new()));
@@ -1924,6 +1947,8 @@ impl App {
                 let delivered = delivered?;
                 if delivered == Sent::Yes {
                     self.observe_sent(channel, source, target, identity, entry);
+                }
+                if out {
                     self.posted
                         .note(&channel.cache_key, target.kind(), source, identity, &title);
                 }

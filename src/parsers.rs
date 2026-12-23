@@ -1015,9 +1015,31 @@ pub fn finish(url: &str, mut items: Vec<Value>) -> Vec<Value> {
     mark_shared_links(&mut items);
     mark_same_link_and_guid(&mut items);
     if crate::text::tidy() {
-        items.iter_mut().for_each(name_untitled);
+        for item in &mut items {
+            if item.get("author").is_some_and(Value::is_null)
+                && let Some(account) =
+                    js::trimmed_str(get(item, "link")).and_then(fediverse_account)
+            {
+                item["author"] = json!(account);
+            }
+            name_untitled(item);
+        }
     }
     items
+}
+
+/// Whose post an address on Mastodon and its like is, which their feeds do
+/// not say: `https://mastodon.social/@Mastodon/115…`.
+fn fediverse_account(link: &str) -> Option<String> {
+    let url = url::Url::parse(link).ok()?;
+    let parts: Vec<&str> = url.path_segments()?.collect();
+    let [name, id] = parts.as_slice() else {
+        return None;
+    };
+    (name.len() > 1 && name.starts_with('@') && !name[1..].contains('@'))
+        .then_some(id)
+        .filter(|id| id.len() >= 15 && id.bytes().all(|b| b.is_ascii_digit()))?;
+    Some(format!("{name}@{}", url.host_str()?))
 }
 
 /// A post without a title (Mastodon, micro.blog) is called by its first
@@ -4369,6 +4391,7 @@ mod tests {
         assert_eq!(item["title"], "One last gift! 🎁");
         assert_eq!(item["contentText"], "Multi-node snapping,\nand more.");
         assert_eq!(item["contentSnippet"], "Multi-node snapping,\nand more.");
+        assert_eq!(item["author"], "@godot@mastodon.example");
         // Again: the same.
         assert_eq!(finish(url, vec![item.clone()]), [item]);
         // A long first line: the title is its start, the text has all of it.
@@ -4388,11 +4411,11 @@ mod tests {
         };
         assert_eq!(
             read(url, &media("image/png"))["title"],
-            "mastodon.example: picture"
+            "@godot@mastodon.example: picture"
         );
         assert_eq!(
             read(url, &media("video/mp4"))["title"],
-            "mastodon.example: video"
+            "@godot@mastodon.example: video"
         );
         // Known by title and text alone: its title is part of what it is.
         let bare = read(
@@ -4407,6 +4430,21 @@ mod tests {
             ],
         );
         assert_eq!(nameless[0]["title"], "No title");
+
+        for (link, account) in [
+            (
+                "https://ohai.social/@eren/116000000000000001",
+                Some("@eren@ohai.social"),
+            ),
+            ("https://medium.com/@someone/a-title-0a1b2c", None),
+            (
+                "https://www.tiktok.com/@someone/video/7123456789012345678",
+                None,
+            ),
+            ("https://www.youtube.com/@name", None),
+        ] {
+            assert_eq!(fediverse_account(link).as_deref(), account, "{link}");
+        }
     }
 
     #[test]

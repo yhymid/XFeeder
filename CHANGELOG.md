@@ -1097,6 +1097,8 @@ section below as its description.
   has its first line that says something as its heading (not only hashtags, an address or a date),
   as Bluesky's and Telegram's have, and the text does not repeat it. One without text is
   "mastodon.social: picture". Its identity stays (link or guid).
+- A Mastodon post says whose it is, "👤 @Mastodon@mastodon.social": the feed of an account or of a
+  hashtag (`/tags/rust.rss`) does not, but the address of the post does.
 - A heading that the text says again is there once: posts whose title is only the start of the text,
   cut off ("As an em-dash (and parenthetical and footnoting and…", 43 of 60 of kottke.org) are the
   text alone, and a title that the text repeats with links in it has those links.

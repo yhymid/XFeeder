@@ -30,8 +30,8 @@
 //! platforms, e.g. `Epic Games Store`, `Itch.io`). A channel that reads a
 //! store and GamerPower posts a giveaway once (`giveaway`, `once.rs`).
 //!
-//! The entry id includes the offer's start (Epic, Steam) so a game that is
-//! free again months later is posted again.
+//! A game is known by its store page. One that Epic or Steam gives away again
+//! after some weeks is a new entry all the same (`given_again`).
 
 use serde_json::{Value, json};
 
@@ -160,6 +160,57 @@ fn with_dlc(mut categories: Vec<String>, dlc: bool) -> Vec<String> {
         categories.push("DLC".into());
     }
     categories
+}
+
+/// Days after which a game that is given away again is another giveaway.
+pub const AGAIN: i64 = 30;
+
+/// Gives the game of a new giveaway another identity than its first one had:
+/// both have the store page as their link, so the second looked like sent.
+///
+/// When the game was free before is in the history (`known`): the guid that
+/// stands there next to the link has the day on which the offer began (Epic)
+/// or ends (Steam). A day that moves by less than `AGAIN` is the same offer.
+pub fn given_again(entries: &mut [Value], known: &[&str]) {
+    for entry in entries {
+        let free = matches!(
+            get(get(entry, "offer"), "status").as_str(),
+            Some("Free now" | "Upcoming")
+        );
+        if !free || js::truthy(get(entry, "identityKey")) {
+            continue;
+        }
+        let guid = text(get(entry, "guid"));
+        let offer = |id: &str| {
+            let id = id.strip_suffix(":upcoming").unwrap_or(id);
+            let (game, day) = id.rsplit_once(':')?;
+            let of_store = game.starts_with("epic:") || game.starts_with("steam:");
+            let day = day.parse::<i64>().ok().filter(|&day| day > 0 && of_store)?;
+            Some((game.to_string(), day))
+        };
+        let Some((game, day)) = offer(&guid) else {
+            continue;
+        };
+        let mut before: Vec<i64> = known
+            .iter()
+            .filter_map(|id| offer(id.strip_prefix("guid:")?))
+            .filter(|(other, then)| *other == game && *then < day)
+            .map(|(_, then)| then)
+            .collect();
+        before.sort_unstable();
+        // Back to the first day of this giveaway.
+        let mut first = day;
+        while let Some(&then) = before.last()
+            && first - then < AGAIN * 86_400
+        {
+            first = then;
+            before.pop();
+        }
+        if !before.is_empty() {
+            let link = text(get(entry, "link"));
+            entry["identityKey"] = json!(format!("{link}#offer:{first}"));
+        }
+    }
 }
 
 /// What a giveaway has in common with the same one of another source: its
@@ -770,6 +821,46 @@ mod tests {
     fn offer(start: &str, end: &str, pct: i64) -> Value {
         json!({ "promotionalOffers": [{ "startDate": start, "endDate": end,
                 "discountSetting": { "discountType": "PERCENTAGE", "discountPercentage": pct } }] })
+    }
+
+    #[test]
+    fn a_game_given_away_again() {
+        const DAY: i64 = 86_400;
+        let link = "https://store.example/p/beta";
+        // The identity of a game whose offer is that of `guid`.
+        let identity = |guid: &str, known: &[&str]| {
+            let mut entries = [json!({
+                "guid": guid, "link": link, "offer": { "status": "Free now" },
+            })];
+            given_again(&mut entries, known);
+            entries[0]["identityKey"].as_str().map(str::to_string)
+        };
+        let then = 1_798_000_000;
+        let epic = |day: i64| format!("epic:b:{}", then + day * DAY);
+        let was = format!("guid:{}", epic(0));
+        let again = Some(format!("{link}#offer:{}", then + 90 * DAY));
+        assert_eq!(identity(&epic(0), &[]), None, "never free before");
+        assert_eq!(identity(&epic(0), &[link, &was]), None, "still the same");
+        assert_eq!(identity(&epic(29), &[link, &was]), None, "it was moved");
+        assert_eq!(identity(&epic(90), &[link, &was]), again);
+        assert_eq!(identity(&format!("{}:upcoming", epic(90)), &[&was]), again);
+        // Known by now, also when its day moves.
+        let now = format!("guid:{}:upcoming", epic(90));
+        assert_eq!(identity(&epic(90), &[&was, &now]), again);
+        assert_eq!(identity(&epic(97), &[&was, &now]), again);
+        assert_eq!(identity(&epic(0), &[&was, &now]), None);
+        let other = was.replace(":b:", ":c:");
+        assert_eq!(identity(&epic(90), &[&other]), None, "another game");
+        let steam = |day: i64| format!("steam:7:{}", then + day * DAY);
+        assert_eq!(
+            identity(&steam(90), &[&format!("guid:{}", steam(0))]),
+            again
+        );
+        assert_eq!(identity(&steam(90), &["guid:steam:7:0"]), None, "no end");
+        assert_eq!(identity("steam:7:0", &["guid:steam:7:0"]), None);
+        assert_eq!(identity("gog:7", &["guid:gog:7", "guid:gog:7:1"]), None);
+        let sale = "guid:steam:7:sale:35:1798000000";
+        assert_eq!(identity(&steam(90), &[sale]), None, "a sale before");
     }
 
     #[test]

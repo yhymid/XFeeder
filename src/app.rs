@@ -1748,11 +1748,21 @@ impl App {
         let kinds = targets.list();
         let label = channel.label();
         let bucket_key = self.bucket_key(channel);
-        let entries = if discord {
+        let mut entries = if discord {
             entries
         } else {
             crate::parsers::finish(source, entries)
         };
+        if crate::free_games::is_api(source) {
+            let ids: Vec<&str> = kinds
+                .iter()
+                .filter_map(|target| cache.get(&format!("{source}::{}", target.kind())))
+                .filter_map(Value::as_array)
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            crate::free_games::given_again(&mut entries, &ids);
+        }
         let fetched = entries.len();
         // Ids of everything the feed lists now (filtered or not): history
         // trimming never drops these.

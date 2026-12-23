@@ -18,7 +18,7 @@ use std::sync::Mutex;
 use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
 
-use crate::free_games::giveaway;
+use crate::free_games::{AGAIN, giveaway};
 
 /// Posts remembered while the worker runs, and those kept in `cache.json`,
 /// which is written after every post.
@@ -26,8 +26,6 @@ const LIMIT: usize = 2_000;
 const KEPT: usize = 100;
 /// Characters of a title that are compared.
 const TITLE: usize = 160;
-/// Days after which a game that is given away again is another giveaway.
-const GIVEAWAY: i64 = 30;
 
 struct Post {
     /// The channel and the kind of target, the feed, and the entry: hashes.
@@ -67,7 +65,7 @@ impl Post {
     fn game(&self, today: i64) -> Option<&str> {
         let (day, game) = self.title.split_once(' ')?;
         let days = today - day.parse::<i64>().ok()?;
-        (0..=GIVEAWAY).contains(&days).then_some(game)
+        (0..=AGAIN).contains(&days).then_some(game)
     }
 }
 
@@ -190,7 +188,7 @@ impl Posted {
             .expect("lock")
             .iter()
             .any(|post| post.place == this.place && post.feed != this.feed && same_post(post));
-        let since = (today - GIVEAWAY) * 86_400_000;
+        let since = (today - AGAIN) * 86_400_000;
         known
             || target == "webhook"
                 && crate::sent::select(|record| {

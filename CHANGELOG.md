@@ -960,6 +960,11 @@ section below as its description.
 
 ### Fixed
 
+- A game that Epic or Steam gave away a second time was never posted again: it is known by its store
+  page, and that stays the same. After 30 days or more it is now a new entry. When it was free before
+  is read from the history (the offers' days stand there next to the links), so nothing has to be
+  noted anew and nothing is posted twice after the update; an offer that is moved or made longer stays
+  the one it was.
 - **A full disk no longer posts the same entry at every start, and a crash no longer repeats one**
   (`Settings.SendJournal`, on by default; `false` = as before; also in 3.0 and 3.1). An entry
   counts as sent once `cache.json` says so, which is written after the post. With a full disk that

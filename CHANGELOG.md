@@ -1087,6 +1087,8 @@ section below as its description.
 - Every post of Slashdot had Twitter's icon as its picture: the first one in the text belongs to a
   share button. Pictures in a link to a share button, "Get it on Flathub" and the like, a site's
   favicon and avatars are not taken from a text any more.
+- A picture whose address has a fragment (`…/1.png#center`) is in the post: Discord takes such an
+  address and loads nothing.
 - The clock of Ghost's video player ("0:00", "/1:08") is no text of a post any more (It's FOSS, 404
   Media, watchTowr).
 - Videos and sounds in a post are a link in its place, "[Video](…)", as embedded YouTube players

@@ -337,6 +337,15 @@ fn known_host(url: &url::Url) -> bool {
         || (name.split('.').all(label) && name.rsplit_once('.').is_some_and(|(_, e)| ending(e)))
 }
 
+/// The address of a picture for Discord, without a fragment: with one it
+/// takes the address and then loads nothing (tried on 23.12.2026, also with
+/// videos).
+fn media_url(value: &Value) -> Option<String> {
+    let text = value.as_str()?;
+    let text = text.split_once('#').map_or(text, |(file, _)| file);
+    discord_url(&json!(text), MAX_MEDIA_URL)
+}
+
 /// The address of a picture or button, as Discord takes it. One it does not
 /// take gets the whole post refused (HTTP 400), at every check again.
 fn discord_url(value: &Value, max: usize) -> Option<String> {
@@ -456,7 +465,7 @@ impl Container {
         let items: Vec<Value> = items
             .into_iter()
             .filter_map(|(url, description)| {
-                let url = discord_url(&url, MAX_MEDIA_URL)?;
+                let url = media_url(&url)?;
                 let description = safe_text(&description, 200);
                 Some(if description.is_empty() {
                     json!({ "media": { "url": url } })
@@ -485,7 +494,7 @@ impl Container {
             }
         }
         let texts = texts_out;
-        match discord_url(thumbnail, MAX_MEDIA_URL) {
+        match media_url(thumbnail) {
             Some(url) if !texts.is_empty() => self.0.push(json!({
                 "type": 9,
                 "components": texts,
@@ -4252,6 +4261,17 @@ mod pacing_tests {
         let long = |n: usize| format!("https://example.com/{}", "y".repeat(n - 20));
         assert!(takes(&long(512), MAX_BUTTON_URL).is_some());
         assert!(takes(&long(513), MAX_BUTTON_URL).is_none());
+        for (from, to) in [
+            (
+                "https://a.example/1.png?x=1#center",
+                "https://a.example/1.png?x=1",
+            ),
+            ("https://a.example/1.mp4#t=0.001", "https://a.example/1.mp4"),
+            ("https://a.example/1.png#", "https://a.example/1.png"),
+            ("https://a.example/%23.png", "https://a.example/%23.png"),
+        ] {
+            assert_eq!(media_url(&json!(from)).as_deref(), Some(to));
+        }
         assert!(takes(&long(2048), MAX_MEDIA_URL).is_some());
         assert!(takes(&long(2049), MAX_MEDIA_URL).is_none());
     }

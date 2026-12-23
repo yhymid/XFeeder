@@ -640,8 +640,22 @@ fn without_byline(text: &str, entry: &serde_json::Map<String, Value>) -> String 
 
 /// A post text without the lines that only lead back to the post
 /// ([`without_home_lines`]), around its site ([`is_tag_line`]) or say when
-/// it is from and by whom ([`without_dateline`], [`without_byline`]).
+/// it is from and by whom ([`without_dateline`], [`without_byline`]). What
+/// hnrss.org says of a post is one line before it ([`crate::discussion`]).
 pub(crate) fn without_edges(text: &str, entry: &serde_json::Map<String, Value>) -> String {
+    use crate::discussion;
+    let link = entry.get("link").and_then(Value::as_str).unwrap_or("");
+    let (score, text) = match (discussion::score(text), discussion::lead(text)) {
+        (Some(score), _) => (score.markdown(link), score.text),
+        // Made one line before.
+        (None, Some((line, rest))) if line.starts_with('▲') => (line.to_string(), rest),
+        _ => return without_own_edges(text, entry),
+    };
+    let text = without_own_edges(text, entry);
+    format!("{score}\n{text}").trim_end().to_string()
+}
+
+fn without_own_edges(text: &str, entry: &serde_json::Map<String, Value>) -> String {
     let field = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or("").trim();
     let link = field("link");
     let mut text = without_home_lines(text, link, field("guid"), field("title"));
@@ -3019,6 +3033,30 @@ mod tests {
         assert_eq!(
             without_dateline("Dec 22, 2026\nTekst.", ""),
             "Dec 22, 2026\nTekst."
+        );
+    }
+
+    #[test]
+    fn what_hacker_news_says_is_one_line() {
+        let page = "https://news.ycombinator.com/item?id=51013474";
+        let entry = |link: &str| {
+            let entry =
+                json!({ "link": link, "guid": page, "title": "Blood – Programming Language" });
+            entry.as_object().unwrap().clone()
+        };
+        let tail = format!("Comments URL: {page}\nPoints: 254\n\\# Comments: 122");
+        let link = entry("https://github.com/anomalyco/blood");
+        let line = format!("▲ 254 · [💬 122]({page})");
+        let text = format!("Article URL: https://github.com/anomalyco/blood\n{tail}");
+        assert_eq!(without_edges(&text, &link), line);
+        // Again, and with an article after it.
+        assert_eq!(without_edges(&line, &link), line);
+        let long = format!("{line}\nA language.");
+        assert_eq!(without_edges(&long, &link), long);
+        let question = entry(page);
+        assert_eq!(
+            without_edges(&format!("How do you do it?\n{tail}"), &question),
+            "▲ 254 · 💬 122\nHow do you do it?"
         );
     }
 

@@ -204,6 +204,12 @@ section below as its description.
   ("instant-gaming.com/…/21801-kup-castlevania…"), the link stays whole. A post that is only a
   picture says what its author wrote there for the mouse: xkcd's second joke.
 
+  The four lines that hnrss.org has for every post ("Article URL: …", "Comments URL: …",
+  "Points: 205", "# Comments: 125") are one, `▲ 205 · [💬 125](…)`, before the text. With
+  `FullText` they no longer count as text of the post's own, so the article comes after them, and
+  the way to the comments stays above it (as for Hacker News' and Lobsters' own feeds, whose text
+  is a link "Comments").
+
   Lists and tables that made a post two screens high: six or more items in a row of at most 40
   characters share a line ("Deadpool · Venom · Morbius"; sentences keep theirs), and a table of up
   to eight short columns has a line per row. Those with more than four were a list with every cell

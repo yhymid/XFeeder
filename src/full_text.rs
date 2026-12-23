@@ -22,6 +22,7 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use crate::byline::is_byline;
+use crate::discussion;
 use crate::http;
 use crate::js;
 
@@ -80,11 +81,19 @@ pub fn wanted(channel_raw: &Value) -> bool {
     js::get(channel_raw, "FullText") == &Value::Bool(true)
 }
 
+/// How long the text of an entry is, without what an aggregator says about
+/// the link ([`discussion`]).
 fn text_len(entry: &Value) -> usize {
+    let own = |text| match (discussion::score(text), discussion::lead(text)) {
+        _ if !crate::text::tidy() => text,
+        (Some(score), _) => score.text,
+        (None, Some((_, rest))) => rest,
+        (None, None) => text,
+    };
     ["contentText", "contentSnippet"]
         .iter()
         .filter_map(|key| js::get(entry, key).as_str())
-        .map(|text| text.trim().chars().count())
+        .map(|text| own(text).trim().chars().count())
         .max()
         .unwrap_or(0)
 }
@@ -1174,14 +1183,29 @@ pub async fn with_text(
     let link = js::trimmed_str(js::get(entry, "link"))
         .filter(|l| l.starts_with("https://") || l.starts_with("http://"))?;
     let (text, snippet) = lookup(link, cancel).await?;
+    Some(filled(entry, text, snippet))
+}
+
+fn filled(entry: &Value, text: String, snippet: String) -> Value {
     let mut entry = entry.clone();
-    let text = match entry.as_object() {
-        Some(fields) if crate::text::tidy() => crate::parsers::without_edges(&text, fields),
-        _ => text,
+    let (text, snippet) = match entry.as_object() {
+        Some(fields) if crate::text::tidy() => {
+            let text = crate::parsers::without_edges(&text, fields);
+            // The way to the comments stays, before the article.
+            let said = fields.get("contentText").and_then(Value::as_str);
+            match said.and_then(discussion::lead) {
+                Some((line, _)) => (
+                    format!("{line}\n{text}"),
+                    format!("{}\n{snippet}", discussion::plain(line)),
+                ),
+                None => (text, snippet),
+            }
+        }
+        _ => (text, snippet),
     };
     entry["contentText"] = Value::String(text);
     entry["contentSnippet"] = Value::String(snippet);
-    Some(entry)
+    entry
 }
 
 #[cfg(test)]
@@ -1590,5 +1614,26 @@ mod tests {
         assert_eq!(text_len(&entry), 0);
         let long_entry = serde_json::json!({ "contentSnippet": "x".repeat(SHORT) });
         assert_eq!(text_len(&long_entry), SHORT);
+        // What hnrss.org says about a link is no text.
+        let score = serde_json::json!({
+            "contentText": "▲ 205 · [💬 125](https://news.ycombinator.com/item?id=51013474)",
+            "contentSnippet": format!("Article URL: https://example.com/{}\nComments URL: \
+                https://news.ycombinator.com/item?id=51013474\nPoints: 205\n# Comments: 125", "x".repeat(200)),
+        });
+        assert_eq!(text_len(&score), 0);
+        let post = filled(&score, "An article.\nMore.".into(), "An article.".into());
+        let page = "https://news.ycombinator.com/item?id=51013474";
+        assert_eq!(
+            post["contentText"],
+            format!("▲ 205 · [💬 125]({page})\nAn article.\nMore.")
+        );
+        assert_eq!(
+            post["contentSnippet"],
+            format!("▲ 205 · 💬 125 {page}\nAn article.")
+        );
+        let short =
+            serde_json::json!({ "contentText": "Two words.", "contentSnippet": "Two words." });
+        let post = filled(&short, "An article.".into(), "An article.".into());
+        assert_eq!(post["contentText"], "An article.");
     }
 }

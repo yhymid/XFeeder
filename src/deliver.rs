@@ -125,6 +125,13 @@ fn with_summary(entry: &Value) -> String {
     {
         text = before.trim_end().to_string();
     }
+    if crate::text::tidy()
+        && let Some(score) = crate::discussion::score(&text)
+    {
+        let line = score.markdown(get(entry, "link").as_str().unwrap_or(""));
+        let line = crate::discussion::plain(&line);
+        text = format!("{line}\n{}", score.text).trim_end().to_string();
+    }
     match js::trimmed_str(get(entry, "contentSummary")) {
         Some(summary) if !text.trim_start().starts_with(summary) => {
             if text.trim().is_empty() {
@@ -4059,6 +4066,14 @@ mod pacing_tests {
         // A source without the longer text shows what it has.
         let short = json!({ "title": "T", "contentSnippet": "Comments" });
         assert_eq!(post_body(&short), "Comments");
+        let page = "https://news.ycombinator.com/item?id=51013474";
+        let said = format!("Comments URL: {page}\nPoints: 205\n# Comments: 125");
+        let link = json!({ "title": "T", "link": "https://a.example/1",
+            "contentSnippet": format!("Article URL: https://a.example/1\n{said}") });
+        assert_eq!(with_summary(&link), format!("▲ 205 · 💬 125 {page}"));
+        let question =
+            json!({ "title": "T", "link": page, "contentSnippet": format!("How?\n\n{said}") });
+        assert_eq!(with_summary(&question), "▲ 205 · 💬 125\nHow?");
     }
 
     #[test]

@@ -1357,15 +1357,19 @@ impl App {
         }
         let entries = crate::parsers::finish(source, items.to_vec());
         let aliases = guid_aliases(&entries, false);
-        let listed: Vec<Vec<String>> = entries
+        let listed: Vec<histories::Listed> = entries
             .iter()
             .map(|entry| {
                 let id = entry_identity(entry, false);
                 let alias = aliases.get(&id).cloned();
                 let former = crate::moved::former_identities(entry).map(str::to_string);
-                std::iter::once(id).chain(alias).chain(former).collect()
+                let date = crate::js::trimmed_str(crate::js::get(entry, "isoDate"));
+                histories::Listed {
+                    ids: std::iter::once(id).chain(alias).chain(former).collect(),
+                    date: date.map(str::to_string),
+                }
             })
-            .filter(|ids: &Vec<String>| !ids[0].is_empty())
+            .filter(|entry| !entry.ids[0].is_empty())
             .collect();
         let followed = self.state.delivery.with(|root| {
             let mut followed = false;

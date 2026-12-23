@@ -25,6 +25,15 @@ section below as its description.
     problems. A search that a stop cut short or that got no answer at all is made up for at the
     next check. Pages with their own parser, `HtmlLists` or `HtmlFallback` are never searched.
   `xfeeder preview` and the feed's page in the dashboard show which feed is read.
+- **The page of a category, a tag or a forum's section leads to the section's feed** (part of
+  `Settings.FindFeeds`; `false` = as before). WordPress and Discourse name the whole site's feed
+  first and the section's after it, and the first was taken: `https://example.com/category/linux/`
+  posted everything. Now the feed whose address is the page's wins. Of 60 such pages 18 led to the
+  whole site instead of their own feed. A single post's page names a feed of its comments in the
+  same way: known by WordPress's marks and by its title, and left out (106 articles: none taken).
+  While a section's feed fails, the whole site's does not stand in for it. The page is asked again
+  once a day; then its history goes on under the new address, and what the section's feed has from
+  before the last known entry counts as seen.
 - **The page of a package, a Steam game or a tag leads to its own feed** (`src/pages.rs`, part of
   `Settings.FindFeeds`). `https://pypi.org/project/ruff/` gave the new versions of all packages, the
   feed PyPI names on every page; a game's store page, crates.io, Stack Overflow, Kickstarter or a

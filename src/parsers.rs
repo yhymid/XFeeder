@@ -2349,13 +2349,15 @@ fn html_head(html: &str) -> &str {
     &html[..end]
 }
 
-/// The feed an HTML page names in its head (`<link rel="alternate"
-/// type="application/rss+xml" href="…">`, also Atom and JSON Feed; RSS is
-/// preferred over Atom over JSON Feed). A relative address is resolved
-/// against the page `asked` for, as it always was: the feed's address is its
-/// history's key. When the page `ended` elsewhere (redirects) or has a
-/// `<base href>`, the address that gives comes second.
-pub fn discover_feed(asked: &str, ended: &str, html: &str) -> Vec<String> {
+/// A feed that a page names in its head.
+struct NamedFeed {
+    /// RSS before Atom before JSON Feed.
+    rank: usize,
+    href: String,
+    title: String,
+}
+
+fn named_feeds(html: &str) -> Vec<NamedFeed> {
     // `<link rel="alternate">` lives in `<head>`.
     let head = html_head(html);
     let head = match head.to_ascii_lowercase().find("</head") {
@@ -2369,8 +2371,7 @@ pub fn discover_feed(asked: &str, ended: &str, html: &str) -> Vec<String> {
     let Ok(selector) = scraper::Selector::parse("link[href][type]") else {
         return Vec::new();
     };
-    let links: Vec<(usize, &str)> = doc
-        .select(&selector)
+    doc.select(&selector)
         .filter_map(|link| {
             let rel = link.value().attr("rel").unwrap_or("").to_ascii_lowercase();
             if !rel.split_whitespace().any(|r| r == "alternate") {
@@ -2389,13 +2390,51 @@ pub fn discover_feed(asked: &str, ended: &str, html: &str) -> Vec<String> {
             ]
             .iter()
             .position(|t| *t == kind)?;
-            Some((rank, link.value().attr("href").unwrap_or("").trim()))
+            let text = |name| link.value().attr(name).unwrap_or("").trim().to_string();
+            Some(NamedFeed {
+                rank,
+                href: text("href"),
+                title: text("title"),
+            })
         })
-        .collect();
+        .collect()
+}
+
+/// The feed of a section, a tag, an author or a topic among those its page
+/// names: most sites name the whole site's first (`/feed/`, then
+/// `/category/news/feed/`). Not the comments of a single post, which
+/// WordPress names in the same way.
+pub fn section_feed(asked: &str, ended: &str, html: &str) -> Option<String> {
+    let pages = [asked, ended].map(|page| url::Url::parse(page).ok());
+    let base = crate::find_feed::base_of(ended, html)?;
+    if crate::find_feed::is_single_post(html_head(html)) {
+        return None;
+    }
+    named_feeds(html)
+        .into_iter()
+        .filter(|feed| !crate::find_feed::says_comments(&feed.title))
+        .filter_map(|feed| Some((feed.rank, base.join(&feed.href).ok()?)))
+        .filter(|(_, feed)| ![asked, ended].contains(&feed.as_str()))
+        .filter(|(_, feed)| {
+            let of = |page: &url::Url| crate::find_feed::is_feed_of(page, feed);
+            pages.iter().flatten().any(of)
+        })
+        .min_by_key(|(rank, _)| *rank)
+        .map(|(_, feed)| feed.to_string())
+}
+
+/// The feed an HTML page names in its head (`<link rel="alternate"
+/// type="application/rss+xml" href="…">`, also Atom and JSON Feed; RSS is
+/// preferred over Atom over JSON Feed). A relative address is resolved
+/// against the page `asked` for, as it always was: the feed's address is its
+/// history's key. When the page `ended` elsewhere (redirects) or has a
+/// `<base href>`, the address that gives comes second.
+pub fn discover_feed(asked: &str, ended: &str, html: &str) -> Vec<String> {
+    let links = named_feeds(html);
     let named = |base: &url::Url| {
         links
             .iter()
-            .filter_map(|(rank, href)| Some((*rank, base.join(href).ok()?)))
+            .filter_map(|feed| Some((feed.rank, base.join(&feed.href).ok()?)))
             .filter(|(_, found)| {
                 matches!(found.scheme(), "http" | "https")
                     && ![asked, ended].contains(&found.as_str())
@@ -3298,6 +3337,79 @@ mod tests {
             &Body::new(fixture("feed-pipeline/json-feed.json")),
         );
         assert!(!items.is_empty());
+    }
+
+    #[test]
+    fn the_feed_of_a_section() {
+        let link = |href: &str, title: &str| {
+            format!(
+                r#"<link rel="alternate" type="application/rss+xml" title="{title}" href="{href}">"#
+            )
+        };
+        let wordpress = |own: &str, title: &str, more: &str| {
+            format!(
+                "<head>{}{}{}{more}</head>",
+                link("https://a.example/feed/", "A » Feed"),
+                link("https://a.example/comments/feed/", "A » Comments Feed"),
+                link(own, title),
+            )
+        };
+        let of = |page: &str, html: &str| section_feed(page, page, html);
+        let news = "https://a.example/category/news/";
+        let html = wordpress(&format!("{news}feed/"), "A » News Category Feed", "");
+        assert_eq!(of(news, &html), Some(format!("{news}feed/")));
+        assert_eq!(
+            discover_feed(news, news, &html),
+            ["https://a.example/feed/"]
+        );
+        assert_eq!(
+            of(&format!("{news}page/2/"), &html),
+            Some(format!("{news}feed/"))
+        );
+        assert_eq!(of("https://a.example/", &html), None, "the whole site");
+        assert_eq!(of("https://a.example/tag/news/", &html), None);
+        // The page moved.
+        assert_eq!(
+            section_feed("https://a.example/news", news, &html),
+            Some(format!("{news}feed/"))
+        );
+        // A post: its comments.
+        let post = "https://a.example/a-post/";
+        for (title, mark) in [
+            ("A » A post Comments Feed", ""),
+            ("A » Wpis Kanał z komentarzami", ""),
+            (
+                "A » ?",
+                r#"<link rel='shortlink' href='https://a.example/?p=12' />"#,
+            ),
+            (
+                "A » ?",
+                r#"<link rel="alternate" title="JSON" type="application/json" href="https://a.example/wp-json/wp/v2/posts/12" />"#,
+            ),
+        ] {
+            let html = wordpress(&format!("{post}feed/"), title, mark);
+            assert_eq!(of(post, &html), None, "{title} {mark}");
+        }
+        // Discourse, a forum's category; and feeds that are kept elsewhere.
+        let category = "https://forum.example/c/news/6";
+        let html = format!(
+            "{}{}",
+            link("https://forum.example/posts.rss", "Latest posts"),
+            link(&format!("{category}.rss"), "RSS feed of topics in 'news'")
+        );
+        assert_eq!(of(category, &html), Some(format!("{category}.rss")));
+        assert_eq!(
+            of(
+                "https://a.example/tags/df-direct",
+                &link("/feeds/latest/tags/df-direct", "")
+            )
+            .as_deref(),
+            Some("https://a.example/feeds/latest/tags/df-direct")
+        );
+        assert_eq!(
+            of("https://a.example/news.html", &link("/news.xml", "")).as_deref(),
+            Some("https://a.example/news.xml")
+        );
     }
 
     #[test]

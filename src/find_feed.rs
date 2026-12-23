@@ -130,6 +130,65 @@ fn segments(url: &Url) -> Vec<String> {
         .collect()
 }
 
+/// Whether the feed at `feed` is that of the page at `page`, by its address:
+/// `/category/news/feed/`, `/c/news/6.rss` and `/rss/tag/news` for the pages
+/// `/category/news/`, `/c/news/6` and `/tag/news`.
+pub fn is_feed_of(page: &Url, feed: &Url) -> bool {
+    const ENDINGS: [&str; 10] = [
+        "rss", "atom", "rdf", "xml", "json", "html", "htm", "php", "asp", "aspx",
+    ];
+    let bare = |url: &Url| {
+        let mut parts = segments(url);
+        if let [.., page, number] = parts.as_slice()
+            && page == "page"
+            && number.bytes().all(|b| b.is_ascii_digit())
+        {
+            parts.truncate(parts.len() - 2);
+        }
+        if let Some(last) = parts.last_mut()
+            && let Some((name, ending)) = last.rsplit_once('.')
+            && ENDINGS.contains(&ending)
+        {
+            *last = name.to_string();
+        }
+        parts
+    };
+    let (page, feed) = (bare(page), bare(feed));
+    !page.is_empty() && feed.windows(page.len()).any(|part| part == page)
+}
+
+/// Whether the page is one post of a WordPress site: it names the feed of the
+/// post's comments as a category names its own.
+pub fn is_single_post(head: &str) -> bool {
+    static MARK: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r#"(?i)rel=["']?shortlink["'\s][^>]*\?p(?:age_id)?=\d|\?p(?:age_id)?=\d+["'\s][^>]*rel=["']?shortlink|/wp/v2/(?:posts|pages)/\d"#,
+        )
+        .expect("static regex")
+    });
+    MARK.is_match(head)
+}
+
+/// Whether a feed's title says that it is of comments.
+pub fn says_comments(title: &str) -> bool {
+    let title = title.to_lowercase();
+    [
+        "comment",
+        "koment",
+        "komment",
+        "coment",
+        "reacties",
+        "коммент",
+        "комент",
+        "评论",
+        "評論",
+        "コメント",
+        "댓글",
+    ]
+    .iter()
+    .any(|word| title.contains(word))
+}
+
 /// How much a link looks like a feed's (0 = most), or `None`. `label`: its
 /// text, title and class.
 fn looks_like_feed(address: &Url, label: &str) -> Option<u8> {

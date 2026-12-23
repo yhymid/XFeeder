@@ -306,17 +306,27 @@ pub fn trades(old: &[Channel], new: &[Channel]) -> bool {
     })
 }
 
+/// An entry that a feed lists now.
+pub struct Listed {
+    /// What it can be known by, its own identity first.
+    pub ids: Vec<String>,
+    /// Its `isoDate`.
+    pub date: Option<String>,
+}
+
 /// The history of a feed that a page led to at another address before: the
 /// ids of both, up to `limit`. `former`: the list kept under that address,
-/// `own`: under the new one, `listed`: for each entry the feed lists now the
-/// ids it can be known by, its own first. `None` when the new one has no
-/// history yet (`!real`) and less than half of what is listed was known: then
-/// it is another feed of the site, and starts anew.
+/// `own`: under the new one, `listed`: what the feed lists now. `None` when
+/// the new one has no history yet (`!real`) and less than half of what is
+/// listed was known: then it is another feed of the site, and starts anew.
+///
+/// An unknown entry that is older than one that was known counts as seen: a
+/// section's feed goes farther back than the site's did.
 pub fn follow(
     former: &Value,
     own: &Value,
     real: bool,
-    listed: &[Vec<String>],
+    listed: &[Listed],
     limit: usize,
 ) -> Option<Value> {
     let packed = former.is_string() || own.is_string();
@@ -325,17 +335,29 @@ pub fn follow(
     };
     let own = unpacked(own).as_array().cloned().unwrap_or_default();
     let then: HashSet<&str> = former.iter().filter_map(Value::as_str).collect();
-    let known: Vec<&String> = listed
+    let known: Vec<bool> = listed
         .iter()
-        .filter(|ids| ids.iter().any(|id| then.contains(id.as_str())))
-        .filter_map(|ids| ids.first())
+        .map(|entry| entry.ids.iter().any(|id| then.contains(id.as_str())))
         .collect();
-    if !real && known.len() * 2 < listed.len() {
+    if !real && known.iter().filter(|known| **known).count() * 2 < listed.len() {
         return None;
     }
+    let newest = listed
+        .iter()
+        .zip(&known)
+        .filter(|(_, known)| **known)
+        .filter_map(|(entry, _)| entry.date.as_deref())
+        .max();
+    let before = |entry: &Listed| {
+        let date = entry.date.as_deref();
+        date.zip(newest).is_some_and(|(date, newest)| date < newest)
+    };
     let mut seen = HashSet::new();
-    let list: Vec<Value> = known
-        .into_iter()
+    let list: Vec<Value> = listed
+        .iter()
+        .zip(&known)
+        .filter(|(entry, known)| **known || before(entry))
+        .filter_map(|(entry, _)| entry.ids.first())
         .map(|id| json!(id))
         .chain(own)
         .chain(former.iter().cloned())
@@ -801,10 +823,16 @@ mod tests {
 
     #[test]
     fn a_feed_at_a_new_address_goes_on() {
-        let listed = |ids: &[&str]| -> Vec<Vec<String>> {
-            ids.iter()
-                .map(|id| id.split('=').map(str::to_string).collect())
-                .collect()
+        // `id=former@date`
+        let listed = |entries: &[&str]| -> Vec<Listed> {
+            let entry = |text: &&str| {
+                let (ids, date) = text.split_once('@').unwrap_or((text, ""));
+                Listed {
+                    ids: ids.split('=').map(str::to_string).collect(),
+                    date: (!date.is_empty()).then(|| date.to_string()),
+                }
+            };
+            entries.iter().map(entry).collect()
         };
         let old = json!(["3", "2", "1"]);
         let none = Value::Null;
@@ -820,6 +848,19 @@ mod tests {
         // Another feed of the site.
         let other = listed(&["8", "7", "3"]);
         assert_eq!(follow(&old, &none, false, &other, 9), None);
+        // A section's feed goes farther back than the site's: "0" is older
+        // than what was known, "4" and the undated one are new.
+        let section = listed(&[
+            "4@2026-12-09",
+            "3@2026-12-08",
+            "2@2026-12-05",
+            "0@2026-12-01",
+            "x",
+        ]);
+        assert_eq!(
+            follow(&old, &json!([]), true, &section, 9),
+            Some(json!(["3", "2", "0", "1"]))
+        );
         // Both addresses have been in use: what was sent under either.
         assert_eq!(
             follow(&old, &json!(["1", "0"]), true, &listed(&["4", "3", "1"]), 9),

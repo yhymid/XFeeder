@@ -1682,9 +1682,19 @@ impl Pipeline<'_> {
         }
         // A web page instead of a feed: follow the feed it advertises.
         let mut unread_feed = false;
+        // The page is a section's, whose feed fails today: the whole site's
+        // is no stand-in for it.
+        let mut section_fails = false;
         if via.is_none() && dl.ok && !dl.is_feed() {
             let ended = dl.address.as_deref().unwrap_or(&fetch_url);
+            let own = finds
+                .then(|| parsers::section_feed(&fetch_url, ended, &dl.data))
+                .flatten();
             let mut named = parsers::discover_feed(&fetch_url, ended, &dl.data);
+            if let Some(own) = &own {
+                named.retain(|feed| feed != own);
+                named.insert(0, own.clone());
+            }
             if named.is_empty() {
                 let known = || crate::pages::feed_in_page(&fetch_url, &dl.data);
                 named.extend(
@@ -1731,6 +1741,10 @@ impl Pipeline<'_> {
                 // Tried again at every check, so the page's own entries are
                 // saved without the key that would skip it.
                 unread_feed = true;
+                section_fails = own.as_ref() == Some(&address) && !next.is_no_feed();
+                if section_fails {
+                    break;
+                }
             }
         }
         if let Some(found) = &via {
@@ -2190,6 +2204,7 @@ impl Pipeline<'_> {
                     });
                 let found = match kept {
                     Some(found) => Some(found),
+                    None if section_fails => None,
                     None => {
                         let ended = dl.address.as_deref().unwrap_or(&fetch_url);
                         self.search(&ctx, url, ended, &dl.data).await?

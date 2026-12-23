@@ -47,13 +47,19 @@ pub enum SendError {
     Gone,
 }
 
-/// Discord answers that do not depend on the message being sent.
+/// Discord answers that do not depend on the message being sent. For a forum
+/// channel also that its posts need a tag (`ForumTags`) or that the server has
+/// too many threads.
 fn discord_target_gone(status: u16, body: &str) -> bool {
     let code = serde_json::from_str::<Value>(body)
         .ok()
         .and_then(|b| b.get("code").and_then(Value::as_u64));
     matches!(status, 401 | 403 | 404)
-        || (status == 400 && matches!(code, Some(10003 | 10015 | 50001 | 50083)))
+        || (status == 400
+            && matches!(
+                code,
+                Some(10003 | 10015 | 40067 | 50001 | 50083 | 160_006 | 220_004)
+            ))
 }
 
 fn telegram_target_gone(status: u16, description: &str) -> bool {
@@ -221,16 +227,22 @@ fn post_body(entry: &Value) -> String {
 }
 
 /// A title on one line, without HTML (Gitea/Forgejo activity titles carry
-/// `<a href>`), as Discord markdown that shows it literally.
-fn post_title(title: &Value) -> String {
-    let text = js::to_string(js::or(&[title, &json!("New entry")]));
+/// `<a href>`).
+fn one_line_title(title: &Value) -> String {
+    let text = js::to_string_or_empty(title);
     let text = if text.contains("</") || text.contains("<a ") {
         crate::text::strip_html(&text)
     } else {
         text
     };
     let text = crate::text::clean_invisible(&text);
-    crate::text::escape_markdown(&js::collapse_ws(&text).trim().replace('\n', " "))
+    js::collapse_ws(&text).trim().replace('\n', " ")
+}
+
+/// The title as Discord markdown that shows it literally.
+fn post_title(title: &Value) -> String {
+    let title = js::or(&[title, &json!("New entry")]).clone();
+    crate::text::escape_markdown(&one_line_title(&title))
 }
 
 fn safe_text(value: &Value, max: usize) -> String {
@@ -1098,7 +1110,7 @@ async fn webhook_call(
     cancel: &CancellationToken,
 ) -> Result<http::Response, SendError> {
     let pacing = pacing();
-    let (mut attempt, mut full) = (0, 0);
+    let (mut attempt, mut full, mut kinds) = (0, 0, 0);
     while attempt <= MAX_429_RETRIES {
         may_call(url)?;
         if pacing {
@@ -1107,7 +1119,8 @@ async fn webhook_call(
         let result = if edit {
             http::patch_json(url.as_str(), payload, None, cancel).await
         } else {
-            http::post_json(url.as_str(), payload, None, cancel).await
+            let payload = crate::forum::outgoing(payload, url);
+            http::post_json(url.as_str(), &payload, None, cancel).await
         };
         if pacing {
             match &result {
@@ -1170,6 +1183,13 @@ async fn webhook_call(
                     () = cancel.cancelled() => return Err(SendError::Cancelled),
                 }
                 attempt += 1;
+            }
+            Err(HttpError::Status(response))
+                if !edit
+                    && kinds < 2
+                    && crate::forum::other_kind(url, payload, response.status, &response.body) =>
+            {
+                kinds += 1;
             }
             Err(HttpError::Cancelled) => return Err(SendError::Cancelled),
             // An edit made twice is the same message: asked once more.
@@ -1490,16 +1510,24 @@ fn text_only(payload: &Value) -> Option<Value> {
     )
 }
 
+/// `tags`: those of the thread a post opens in a forum channel.
 pub async fn send_webhook(
     webhook: &str,
     thread: Option<&str>,
     entry: &Value,
     mention: Option<&crate::ping::Mention>,
     silent: bool,
+    tags: &[String],
     cancel: &CancellationToken,
 ) -> Result<Option<SentMessage>, SendError> {
     let url = webhook_url(webhook, thread, None)?;
     let (payload, label) = webhook_payload(entry);
+    let title = one_line_title(get(entry, "title"));
+    let ready = |payload: Value| {
+        let name = if title.is_empty() { &label } else { &title };
+        let payload = quietly(with_mention(payload, mention, true), silent);
+        crate::forum::named(payload, name, tags)
+    };
     let empty_embeds = payload["embeds"].as_array().is_none_or(Vec::is_empty);
     if empty_embeds
         && payload["components"][0]["components"]
@@ -1511,7 +1539,7 @@ pub async fn send_webhook(
         ));
     }
     let started = std::time::Instant::now();
-    let mut sent = quietly(with_mention(payload.clone(), mention, true), silent);
+    let mut sent = ready(payload.clone());
     let mut answer = webhook_call(&url, &sent, false, &label, cancel).await;
     if matches!(answer, Err(SendError::Refused(_)))
         && let Some(plain) = text_only(&payload)
@@ -1521,7 +1549,7 @@ pub async fn send_webhook(
             "Discord refused the post, sending its text only: {}",
             crate::diag::sanitize_text(&label)
         );
-        sent = quietly(with_mention(plain, mention, true), silent);
+        sent = ready(plain);
         answer = webhook_call(&url, &sent, false, &label, cancel).await;
     }
     let response = answer?;
@@ -1536,6 +1564,7 @@ pub async fn send_webhook(
         started.elapsed().as_millis(),
         !id.is_empty(),
     );
+    let thread = thread.or(crate::forum::thread_of(&id, &channel_id));
     if let Ok(message) = webhook_url(webhook, thread, Some(&id)) {
         watch_pictures(message, &sent["components"], &body, &label, cancel);
     }
@@ -2641,12 +2670,15 @@ pub async fn send_webhook_digest(
     text: &str,
     mention: Option<&crate::ping::Mention>,
     silent: bool,
+    tags: &[String],
     cancel: &CancellationToken,
 ) -> Result<(), SendError> {
     let url = webhook_url(webhook, thread, None)?;
     let payload = json!({ "flags": COMPONENTS_V2,
         "components": [{ "type": 17, "components": [{ "type": 10, "content": text }] }] });
     let payload = quietly(with_mention(payload, mention, true), silent);
+    let name = text.lines().next().unwrap_or("").replace('*', "");
+    let payload = crate::forum::named(payload, &name, tags);
     webhook_call(&url, &payload, false, "digest", cancel).await?;
     Ok(())
 }
@@ -3854,7 +3886,7 @@ mod pacing_tests {
             (200, r#"{"id":"7","channel_id":"8"}"#),
         ])
         .await;
-        let sent = send_webhook(&url, None, &entry, None, false, &cancel)
+        let sent = send_webhook(&url, None, &entry, None, false, &[], &cancel)
             .await
             .unwrap();
         assert_eq!(sent.unwrap().id, "7");
@@ -3873,12 +3905,12 @@ mod pacing_tests {
         assert_eq!(seen[1]["allowed_mentions"], json!({ "parse": [] }));
         // Refused again: not posted, and not asked a third time.
         let (url, seen) = answering(vec![(413, "{}"), (400, "{}"), (200, "{}")]).await;
-        let result = send_webhook(&url, None, &entry, None, false, &cancel).await;
+        let result = send_webhook(&url, None, &entry, None, false, &[], &cancel).await;
         assert!(matches!(result, Err(SendError::Refused(_))), "{result:?}");
         assert_eq!(seen.lock().unwrap().len(), 2);
         // A dead thread is not a refused message.
         let (url, seen) = answering(vec![(400, r#"{"code":50083}"#), (200, "{}")]).await;
-        let result = send_webhook(&url, None, &entry, None, false, &cancel).await;
+        let result = send_webhook(&url, None, &entry, None, false, &[], &cancel).await;
         assert!(
             matches!(result, Err(SendError::Unreachable(_))),
             "{result:?}"
@@ -3959,7 +3991,7 @@ mod pacing_tests {
         };
         // Known at once: one edit, no look.
         let (url, seen) = answering(vec![(200, answer(3, 0)), (200, "{}")]).await;
-        send_webhook(&url, None, &entry, None, false, &cancel)
+        send_webhook(&url, None, &entry, None, false, &[], &cancel)
             .await
             .unwrap();
         settle_pictures().await;
@@ -3980,7 +4012,7 @@ mod pacing_tests {
         // Shown, or nothing known about it: left alone.
         for body in [answer(2, 640), r#"{"id":"7"}"#] {
             let (url, seen) = answering(vec![(200, body), (200, "{}")]).await;
-            send_webhook(&url, None, &entry, None, false, &cancel)
+            send_webhook(&url, None, &entry, None, false, &[], &cancel)
                 .await
                 .unwrap();
             settle_pictures().await;
@@ -3989,7 +4021,7 @@ mod pacing_tests {
         // Switched off.
         set_drop_broken(&json!({ "Settings": { "DropBrokenImages": false } }));
         let (url, seen) = answering(vec![(200, answer(3, 0)), (200, "{}")]).await;
-        send_webhook(&url, None, &entry, None, false, &cancel)
+        send_webhook(&url, None, &entry, None, false, &[], &cancel)
             .await
             .unwrap();
         settle_pictures().await;

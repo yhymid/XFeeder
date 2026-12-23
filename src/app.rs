@@ -312,6 +312,7 @@ pub fn apply_settings(config: &Config) {
     crate::deliver::set_post_text(&config.root);
     crate::deliver::set_pacing(&config.root);
     crate::deliver::set_drop_broken(&config.root);
+    crate::forum::set_enabled(&config.root);
     crate::text::set_tidy(&config.root);
     crate::parsers::set_html_fallback(&config.root);
 }
@@ -962,9 +963,10 @@ impl App {
             );
             return Ok(Some(Sent::Yes));
         }
+        let own = crate::forum::thread_of(&record.message_id, &record.discord_channel);
         match deliver::edit_webhook(
             &targets.webhook,
-            targets.thread.as_deref(),
+            targets.thread.as_deref().or(own),
             &record.message_id,
             &merged,
             targets
@@ -1071,6 +1073,7 @@ impl App {
                         .and_then(|p| p.mention(entry, source))
                         .as_ref(),
                     targets.silent(),
+                    &crate::forum::tags(&targets.raw),
                     &self.cancel,
                 )
                 .await
@@ -2177,6 +2180,7 @@ impl App {
                             text,
                             mention.as_ref(),
                             targets.silent(),
+                            &crate::forum::tags(&targets.raw),
                             &self.cancel,
                         )
                         .await
@@ -3882,9 +3886,19 @@ mod tests {
                                 .await;
                             return;
                         }
+                        // A forum channel: a post opens a thread, whose id is
+                        // that of its first message.
+                        if webhook.ends_with("/forum") && !body.contains("\"thread_name\"") {
+                            let why = r#"{"message": "Webhooks posted to forum channels must have a thread_name or thread_id", "code": 220001}"#;
+                            let _ = socket
+                                .write_all(format!("HTTP/1.1 400 Bad Request\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{why}", why.len()).as_bytes())
+                                .await;
+                            return;
+                        }
+                        let id = if webhook.ends_with("/forum") { 2 } else { 1 };
                         (
                             "application/json",
-                            r#"{"id":"1","channel_id":"2"}"#.to_string(),
+                            format!(r#"{{"id":"{id}","channel_id":"2"}}"#),
                         )
                     };
                     let reply = format!(
@@ -4275,6 +4289,69 @@ mod tests {
         feeds.lock().unwrap()[1] = entries(&["y", "x", "b"]);
         assert_eq!(run("deals"), 2);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A webhook of a forum channel: each post opens a thread with the title
+    /// as its name (`Settings.ForumPosts`).
+    #[test]
+    fn posts_in_a_forum_channel_open_threads() {
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        for on in [true, false] {
+            let dir = std::env::temp_dir()
+                .join(format!("xfeeder-test-forum-{on}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let old = ("a1", "Thu, 17 Dec 2026 10:00:00 GMT");
+            let feeds = Arc::new(Mutex::new(vec![rss(&[old])]));
+            let posts = Arc::new(Mutex::new(Vec::new()));
+            let site = runtime.block_on(digest_site(feeds.clone(), posts.clone()));
+            let config = dir.join("config.json");
+            let raw = json!({ "Settings": { "ForumPosts": on }, "channels": [{
+                "Webhook": format!("{site}/api/webhooks/9/{on}/forum"),
+                "ForumTags": ["77"],
+                "RSS": [format!("{site}/feed/0")],
+            }] });
+            std::fs::write(&config, raw.to_string()).unwrap();
+            let app = App::new(&config, &dir.join("cache.json"), false, false).unwrap();
+            let channel = app.config().channels[0].clone();
+            runtime.block_on(app.run_channel(&channel)).unwrap();
+            feeds.lock().unwrap()[0] = rss(&[
+                ("a3", "Fri, 18 Dec 2026 03:00:00 GMT"),
+                ("a2", "Fri, 18 Dec 2026 01:00:00 GMT"),
+                old,
+            ]);
+            runtime.block_on(app.run_channel(&channel)).unwrap();
+            let names: Vec<String> = posts
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|post| format!("{}{}", post["thread_name"], post["applied_tags"]))
+                .collect();
+            if on {
+                // Asked once without a name, then the webhook is known.
+                let named = |name: &str| format!("\"{name}\"[\"77\"]");
+                assert_eq!(
+                    names,
+                    ["nullnull".into(), named("Post a2"), named("Post a3")]
+                );
+                let sent = crate::sent::select(|record| record.channel == channel.cache_key);
+                let thread = crate::forum::thread_of(&sent[0].message_id, &sent[0].discord_channel);
+                assert_eq!(thread, Some("2"));
+            } else {
+                assert!(names.iter().all(|name| name == "nullnull"), "{names:?}");
+            }
+            // For the other tests.
+            crate::forum::set_enabled(&json!({}));
+            drop(app);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     /// A digest that cannot be sent waits for the next check; one that is

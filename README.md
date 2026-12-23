@@ -44,8 +44,8 @@ restart; the web dashboard shows and edits the same settings.
   restarts; a new feed does not flood the channel with old entries.
 - **Gets through Cloudflare.** Sites that block bots are fetched with a real browser
   (Scrapling) or FlareSolverr, and only when they actually block.
-- **Looks good in Discord.** Cards with image, author and date (Components V2), posts into
-  forum threads; Telegram with photos as well.
+- **Looks good in Discord.** Cards with image, author and date (Components V2), in a channel,
+  in a thread or each as a post of its own in a forum; Telegram with photos as well.
 - **You decide what is posted.** Per-channel filters (words or regex, maximum age) and
   check intervals.
 - **No restarts.** Changes to `config.json` and `.env` apply on their own.
@@ -61,7 +61,7 @@ Workshop items), the news and patch notes of some fifty games, drivers, free gam
 GOG, Game Pass), new versions from Arch Linux, the AUR, Flathub, npm, PyPI, crates.io and others,
 new models on Hugging Face, and Discord channels. The whole list is in
 [docs/configuration.md](docs/configuration.md#which-addresses-work-as-a-feed).
-**Destinations:** Discord webhooks (channels and forum threads), Telegram (chats, channels,
+**Destinations:** Discord webhooks (channels, threads and forums), Telegram (chats, channels,
 topics), Slack, Mattermost, and any address that takes JSON.
 
 ## Quick Install

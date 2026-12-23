@@ -304,8 +304,13 @@ const EXACT: &[(&str, &str)] = &[
         "Jeden adres na linię: RSS, Atom, JSON Feed, YouTube albo strona z linkiem do feedu.",
     ),
     (
-        "Forum or thread to post into (optional).",
-        "Forum albo wątek, do którego pisać (opcjonalnie).",
+        "A thread or forum post to write into (optional). In a forum channel without it each post opens its own.",
+        "Wątek albo post na forum, do którego pisać (opcjonalnie). Bez niego na kanale-forum każdy post otwiera własny.",
+    ),
+    ("Forum tags", "Tagi na forum"),
+    (
+        "IDs of the tags such posts get, at most five, with commas (optional).",
+        "ID tagów, które dostają takie posty, najwyżej pięć, po przecinku (opcjonalnie).",
     ),
     ("Empty = default (30).", "Puste = domyślnie (30)."),
     ("Empty = default (5).", "Puste = domyślnie (5)."),

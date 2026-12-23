@@ -3269,6 +3269,7 @@ struct ChannelForm {
     label: String,
     webhook: String,
     thread: String,
+    forum_tags: String,
     sources: String,
     time_checker: String,
     request_send: String,
@@ -3400,6 +3401,11 @@ impl ChannelForm {
         if quiet.is_some() {
             extra.shift_remove("QuietHours");
         }
+        // Not ids: they stay in the JSON box.
+        let forum_tags = crate::forum::tags(raw).join(", ");
+        if !forum_tags.is_empty() {
+            extra.shift_remove("ForumTags");
+        }
         Self {
             orig_group: group.into(),
             orig_key: key.into(),
@@ -3408,6 +3414,7 @@ impl ChannelForm {
             label: get("Label"),
             webhook: get("Webhook"),
             thread: get("Thread"),
+            forum_tags,
             sources: feed_list(&data).join("\n"),
             time_checker: get("TimeChecker"),
             request_send: get("RequestSend"),
@@ -3438,6 +3445,7 @@ impl ChannelForm {
             label: f("label"),
             webhook: f("webhook"),
             thread: f("thread"),
+            forum_tags: f("forum_tags"),
             sources: req.f("sources").into(),
             time_checker: f("time_checker"),
             request_send: f("request_send"),
@@ -3514,6 +3522,17 @@ impl ChannelForm {
         }
         if !self.thread.is_empty() {
             handled.insert("Thread".into(), json!(self.thread));
+        }
+        if !self.forum_tags.is_empty() {
+            let tags = crate::forum::tags(&json!({ "ForumTags": self.forum_tags }));
+            let written = self.forum_tags.split([',', ' ']);
+            if tags.len() != written.filter(|tag| !tag.is_empty()).count() {
+                return Err("Forum tags must be at most five ids (whole numbers).".into());
+            }
+            // As it was written, when it says the same.
+            let as_before = crate::forum::tags(&Value::Object(original.clone())) == tags;
+            let before = original.get("ForumTags").filter(|_| as_before);
+            handled.insert("ForumTags".into(), before.cloned().unwrap_or(json!(tags)));
         }
         for (key, label, text) in [
             ("TimeChecker", "Check every", &self.time_checker),
@@ -3654,7 +3673,7 @@ fn channel_form_html(form: &ChannelForm, rev: &str, groups: &[String], notice: &
     );
     let _ = write!(
         out,
-        "<fieldset><legend>Discord</legend><div class=\"grid2\">{}{}</div></fieldset>",
+        "<fieldset><legend>Discord</legend><div class=\"grid2\">{}{}{}</div></fieldset>",
         text_input(
             "Webhook URL",
             "webhook",
@@ -3666,7 +3685,14 @@ fn channel_form_html(form: &ChannelForm, rev: &str, groups: &[String], notice: &
             "Thread ID",
             "thread",
             &form.thread,
-            "Forum or thread to post into (optional).",
+            "A thread or forum post to write into (optional). In a forum channel without it each post opens its own.",
+            "text"
+        ),
+        text_input(
+            "Forum tags",
+            "forum_tags",
+            &form.forum_tags,
+            "IDs of the tags such posts get, at most five, with commas (optional).",
             "text"
         ),
     );
@@ -5549,6 +5575,25 @@ mod tests {
             "{html}"
         );
         assert_eq!(form.build(Some(&raw)).unwrap(), raw);
+        // Tags of a forum: as they were written, or as a list.
+        form.forum_tags = "12, 34".into();
+        let built = form.build(Some(&raw)).unwrap();
+        assert_eq!(built["ForumTags"], json!(["12", "34"]));
+        for tags in [json!("12, 34"), json!([12, "34"]), json!(12)] {
+            let with_tags = json!({ "RSS": ["https://a.example/feed"], "ForumTags": tags });
+            let form = ChannelForm::from_value("channels", "0", &with_tags);
+            assert!(form.extra.is_empty(), "{}", form.extra);
+            assert_eq!(form.build(Some(&with_tags)).unwrap(), with_tags);
+        }
+        let odd = json!({ "RSS": ["https://a.example/feed"], "ForumTags": ["news"] });
+        assert!(
+            ChannelForm::from_value("channels", "0", &odd)
+                .extra
+                .contains("news")
+        );
+        form.forum_tags = "12, news".into();
+        assert!(form.build(Some(&raw)).unwrap_err().contains("Forum tags"));
+        form.forum_tags = String::new();
         // Back to the defaults: the keys go away.
         form.switches = Default::default();
         form.quiet = QuietForm::default();

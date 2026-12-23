@@ -44,8 +44,8 @@ i zapisuje je na dysku, więc po restarcie nic nie przychodzi drugi raz. Zmiany 
   i przetrwa awarie oraz restarty; nowy feed nie zasypuje kanału starymi wpisami.
 - **Przechodzi przez Cloudflare.** Strony blokujące boty są pobierane prawdziwą przeglądarką
   (Scrapling) albo przez FlareSolverr, i tylko wtedy, gdy faktycznie blokują.
-- **Dobrze wygląda na Discordzie.** Karty z obrazkiem, autorem i datą (Components V2), posty
-  w wątkach forum; na Telegramie też ze zdjęciami.
+- **Dobrze wygląda na Discordzie.** Karty z obrazkiem, autorem i datą (Components V2),
+  na kanale, w wątku albo każda jako osobny post na forum; na Telegramie też ze zdjęciami.
 - **Ty decydujesz, co idzie.** Filtry na kanał (słowa albo regex, maksymalny wiek wpisu)
   i interwały sprawdzania.
 - **Bez restartów.** Zmiany w `config.json` i `.env` działają same.
@@ -61,7 +61,7 @@ z Warsztatu), newsy i patch notes około pięćdziesięciu gier, sterowniki, dar
 GOG, Game Pass), nowe wersje z Arch Linuksa, AUR, Flathuba, npm, PyPI, crates.io i innych, nowe
 modele na Hugging Face i kanały Discorda. Pełna lista jest w
 [docs/configuration.pl.md](docs/configuration.pl.md#jakie-adresy-działają-jako-feed).
-**Cele:** webhooki Discorda (kanały i wątki forum), Telegram (czaty, kanały, tematy), Slack,
+**Cele:** webhooki Discorda (kanały, wątki i fora), Telegram (czaty, kanały, tematy), Slack,
 Mattermost i każdy adres, który przyjmuje JSON.
 
 ## Szybka instalacja

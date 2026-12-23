@@ -96,9 +96,10 @@ pub async fn rebuild(
 ) -> Result<(), SendError> {
     let templated = crate::template::attach(&channel.raw, &record.entry);
     let entry: &Value = templated.as_ref().unwrap_or(&record.entry);
+    let own = crate::forum::thread_of(&record.message_id, &record.discord_channel);
     deliver::edit_webhook(
         &channel.webhook,
-        channel.thread.as_deref(),
+        channel.thread.as_deref().or(own),
         &record.message_id,
         entry,
         channel

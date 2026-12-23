@@ -7,6 +7,13 @@ section below as its description.
 
 ### Added
 
+- **Posts in forum channels** (`Settings.ForumPosts`, on by default; `false` = refused as before). A
+  webhook of a forum or media channel opens a thread with every post and Discord takes none without
+  a name (`220001`), so XFeeder could only write into a thread that was there already (`Thread`).
+  Now such a post goes out again with the entry's title as the name, and that webhook's next ones
+  at once: each entry is a post of its own in the forum, with the channel's `ForumTags`. Later
+  edits find it in its thread. A digest is one post, too. Checked against Discord's documentation
+  and a local stand-in for Discord, not on a real forum.
 - **systemd starts a worker that hangs again** (`Type=notify` and `WatchdogSec=5min`, now in
   `deploy/systemd/xfeeder.service.example`; a unit with `Type=simple` works as before). The worker
   says when it has started and then that it gets on. It stops saying so when no thread runs any more,

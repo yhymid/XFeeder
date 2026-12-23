@@ -1200,6 +1200,26 @@ const NO_FEED_AGAIN_MS: u64 = 7 * PAGE_AGAIN_MS;
 /// Addresses asked for in one search.
 const SEARCH_MAX: usize = 14;
 
+/// What a search for a page's feed came across.
+#[derive(Default)]
+struct Tried {
+    /// At most [`SEARCH_MAX`].
+    asked: Vec<String>,
+    /// Feeds that a page at such an address lists (`/rss` of a news site).
+    others: Vec<String>,
+    /// Whether any of them was answered, be it with a 404, or is a private
+    /// address, which no page can have XFeeder ask. None: the network is away.
+    answered: bool,
+}
+
+impl Tried {
+    fn note(&mut self, answer: &Download) {
+        let error = answer.error.as_deref().unwrap_or_default();
+        self.answered |=
+            answer.status.is_some() || error.starts_with(HttpError::Blocked(String::new()).code());
+    }
+}
+
 fn header(headers: &Map<String, Value>, name: &str) -> String {
     headers
         .iter()
@@ -1297,44 +1317,52 @@ impl Pipeline<'_> {
         if own_entries || now_ms().saturating_sub(before.search_at) < again {
             return Ok(None);
         }
-        let searched = FoundFeed {
-            search_at: now_ms(),
-            ..before
-        };
-        self.state.set_found_feed(url, &searched);
         let plan = crate::find_feed::plan(ended, html);
-        let mut asked: Vec<String> = Vec::new();
-        let mut others = plan.others;
+        let mut tried = Tried {
+            others: plan.others,
+            ..Default::default()
+        };
         let mut lists = vec![plan.named, plan.linked];
         if plan.wordpress {
             lists.push(plan.usual.clone());
         }
-        let mut found = self
-            .first_feed(ctx, lists.concat(), &mut asked, &mut others)
-            .await?;
+        let mut found = self.first_feed(ctx, lists.concat(), &mut tried).await?;
         if found.is_none()
             && let Some(blog) = &plan.blog
         {
             let page = http::guess(ctx.feed_of_page(blog, None)).await?;
+            tried.note(&page);
             if page.ok && !page.is_feed() {
                 let ended = page.address.as_deref().unwrap_or(blog);
                 let inner = crate::find_feed::plan(ended, &page.data);
                 let mut list = parsers::discover_feed(blog, ended, &page.data);
                 list.extend([inner.named, inner.linked, inner.usual].concat());
-                found = self.first_feed(ctx, list, &mut asked, &mut others).await?;
+                found = self.first_feed(ctx, list, &mut tried).await?;
             }
         }
         if found.is_none() && !plan.wordpress {
-            found = self
-                .first_feed(ctx, plan.usual, &mut asked, &mut others)
-                .await?;
+            found = self.first_feed(ctx, plan.usual, &mut tried).await?;
         }
         expert(
             "feed.search",
-            json!({ "url": url, "found": found, "asked": asked, "others": others }),
+            json!({ "url": url, "found": found, "asked": tried.asked, "others": tried.others }),
         );
+        // Noted at the end: a search that a stop cut short, or a network that
+        // went away, is made up for at the next check.
+        let search_at = now_ms();
         let Some(address) = found else {
-            let others = others
+            if !tried.answered && !tried.asked.is_empty() {
+                return Ok(None);
+            }
+            self.state.set_found_feed(
+                url,
+                &FoundFeed {
+                    search_at,
+                    ..before
+                },
+            );
+            let others = tried
+                .others
                 .iter()
                 .take(5)
                 .map(|other| sanitize_url(other))
@@ -1349,7 +1377,7 @@ impl Pipeline<'_> {
                 } else {
                     "without entries"
                 },
-                asked.len(),
+                tried.asked.len(),
                 if others.is_empty() {
                     String::new()
                 } else {
@@ -1368,27 +1396,25 @@ impl Pipeline<'_> {
             url: address,
             at: now_ms(),
             searched: true,
-            search_at: searched.search_at,
+            search_at,
             ..Default::default()
         }))
     }
 
-    /// The first of `addresses` that is a feed with entries. `asked`: those
-    /// asked for in this search, at most [`SEARCH_MAX`]. `others` gets the
-    /// feeds that a page at such an address lists (`/rss` of a news site).
+    /// The first of `addresses` that is a feed with entries.
     async fn first_feed(
         &self,
         ctx: &Ctx<'_>,
         addresses: Vec<String>,
-        asked: &mut Vec<String>,
-        others: &mut Vec<String>,
+        tried: &mut Tried,
     ) -> Result<Option<String>, Stop> {
         for address in addresses {
-            if asked.len() >= SEARCH_MAX || asked.contains(&address) {
+            if tried.asked.len() >= SEARCH_MAX || tried.asked.contains(&address) {
                 continue;
             }
-            asked.push(address.clone());
+            tried.asked.push(address.clone());
             let answer = http::guess(ctx.feed_of_page(&address, None)).await?;
+            tried.note(&answer);
             if !answer.ok {
                 continue;
             }
@@ -1396,8 +1422,8 @@ impl Pipeline<'_> {
                 let ended = answer.address.as_deref().unwrap_or(&address);
                 let listed = crate::find_feed::plan(ended, &answer.data);
                 for feed in [listed.linked, listed.others].concat() {
-                    if !others.contains(&feed) && !asked.contains(&feed) {
-                        others.push(feed);
+                    if !tried.others.contains(&feed) && !tried.asked.contains(&feed) {
+                        tried.others.push(feed);
                     }
                 }
             } else if crate::find_feed::holds_entries(&address, &Body::new(answer.data)) {

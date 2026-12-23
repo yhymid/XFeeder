@@ -22,7 +22,8 @@ section below as its description.
     (2.5 MB) is asked once, not at every start: with `--once` from cron that was every run;
   - nothing suitable found: the log says so once a week, with the feeds the site does have
     (several lists of seclists.org), and the dashboard lists the page among the feeds with
-    problems. Pages with their own parser, `HtmlLists` or `HtmlFallback` are never searched.
+    problems. A search that a stop cut short or that got no answer at all is made up for at the
+    next check. Pages with their own parser, `HtmlLists` or `HtmlFallback` are never searched.
   `xfeeder preview` and the feed's page in the dashboard show which feed is read.
 - **A channel can be paused**: `"Enabled": false`, or **Pause** on its page in the dashboard. Nothing is
   fetched or posted; "Check now" still checks it once. The history stays, so when it goes on it posts

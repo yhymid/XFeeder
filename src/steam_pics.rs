@@ -3,15 +3,22 @@
 //! SteamDB's History tab shows what Steam's product info (PICS) says about an
 //! app: the `public` build, beta and version branches, depot sizes. SteamDB
 //! forbids scraping that page, and its patch notes RSS is `Disallow`ed in
-//! robots.txt, so XFeeder asks Steam itself with anonymous SteamCMD:
+//! robots.txt, so XFeeder asks Steam itself, in one of two ways
+//! (`SteamPics.Direct`):
+//!
+//! - over its own connection (`steam_net`), as SteamDB does: about a second;
+//! - with anonymous SteamCMD, about 9 s for 10 apps, as it always did:
 //!
 //! ```text
 //! steamcmd +login anonymous +app_info_update 1 +app_info_print 730 … +quit
 //! ```
 //!
-//! One SteamCMD run covers every `steampics://` URL of the config (about 9 s
-//! for 10 apps) and runs at most once per `MinIntervalMinutes`. Each run is
-//! compared with the previous one and turns into entries:
+//! Without the setting SteamCMD is used where it is installed, and Steam is
+//! asked directly where it is not or when it fails. Both show the same.
+//!
+//! One question covers every `steampics://` URL of the config, at most once
+//! per `MinIntervalMinutes`. Each answer is compared with the previous one
+//! and turns into entries:
 //!
 //! - a new `public` build (`Build`): links to SteamDB's patch notes page, the
 //!   same link as SteamDB's RSS, so switching from that RSS reposts nothing;
@@ -34,7 +41,8 @@
 //! so a test channel collects the whole picture.
 //!
 //! ```json
-//! "Settings": { "SteamPics": { "Command": "/usr/games/steamcmd",
+//! "Settings": { "SteamPics": { "Direct": true, "Live": true,
+//!   "Command": "/usr/games/steamcmd",
 //!   "MinIntervalMinutes": 10, "TimeoutSeconds": 180,
 //!   "IgnoreBranches": "^dprp?$", "RawLog": true, "Changelists": false,
 //!   "Login": "${STEAMCMD_LOGIN}", "Password": "${STEAMCMD_PASSWORD}" } }
@@ -49,11 +57,11 @@
 //! All keys are optional. `Command` defaults to `/usr/games/steamcmd` when it
 //! exists (Debian/Ubuntu package), otherwise `steamcmd` from `PATH`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use regex::Regex;
@@ -62,6 +70,7 @@ use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
 use crate::js;
+use crate::steam_net::{Steam, Stream};
 
 pub const SCHEME: &str = "steampics://";
 /// Events kept per app for the feed and for finding returning builds. With
@@ -92,8 +101,13 @@ pub fn is_url(url: &str) -> bool {
 
 // ---------------------------------------------------------------- settings
 
+#[derive(Clone)]
 struct Settings {
+    /// `Direct`: Steam itself (`true`) or SteamCMD (`false`).
+    direct: Option<bool>,
     command: String,
+    /// The config names SteamCMD, or it is installed.
+    has_command: bool,
     min_interval: Duration,
     timeout: Duration,
     ignore: Option<Regex>,
@@ -114,15 +128,11 @@ fn settings(root: &Value) -> Settings {
             .filter(|n| n.is_finite())
             .map_or(default, |n| n.clamp(min, max))
     };
-    let command = js::trimmed_str(js::get(section, "Command"))
-        .map(str::to_string)
-        .unwrap_or_else(|| {
-            if Path::new("/usr/games/steamcmd").exists() {
-                "/usr/games/steamcmd".into()
-            } else {
-                "steamcmd".into()
-            }
-        });
+    let (command, has_command) = match js::trimmed_str(js::get(section, "Command")) {
+        Some(command) => (command.to_string(), true),
+        None if Path::new("/usr/games/steamcmd").exists() => ("/usr/games/steamcmd".into(), true),
+        None => ("steamcmd".into(), in_path("steamcmd")),
+    };
     let pattern = match section.get("IgnoreBranches") {
         Some(Value::String(p)) => p.clone(),
         Some(Value::Null) | None => DEFAULT_IGNORE.into(),
@@ -142,8 +152,11 @@ fn settings(root: &Value) -> Settings {
             }
         }
     };
+    let direct = section.get("Direct").and_then(Value::as_bool);
     Settings {
+        direct,
         command,
+        has_command,
         min_interval: Duration::from_secs_f64(
             number("MinIntervalMinutes", 10.0, 1.0, 1440.0) * 60.0,
         ),
@@ -154,8 +167,27 @@ fn settings(root: &Value) -> Settings {
         login: login_name(section.get("Login")),
         password: login_password(section.get("Password")),
         live: section.get("Live") == Some(&Value::Bool(true)),
-        live_min_gap: Duration::from_secs_f64(number("LiveMinSeconds", 120.0, 30.0, 3600.0)),
+        // A SteamCMD run is not for every few seconds.
+        live_min_gap: Duration::from_secs_f64(if direct.unwrap_or(!has_command) {
+            number("LiveMinSeconds", 0.0, 0.0, 3600.0)
+        } else {
+            number("LiveMinSeconds", 120.0, 30.0, 3600.0)
+        }),
     }
+}
+
+impl Settings {
+    /// Steam itself is asked, not SteamCMD.
+    fn asks_steam(&self) -> bool {
+        self.direct.unwrap_or(!self.has_command)
+    }
+}
+
+/// Whether the shell would find `program`.
+fn in_path(program: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|path| {
+        std::env::split_paths(&path).any(|dir| dir.is_absolute() && dir.join(program).is_file())
+    })
 }
 
 /// A Steam account name for `Login`: letters, digits and `_` only (it goes on
@@ -201,34 +233,64 @@ fn login_password(value: Option<&Value>) -> Option<String> {
 
 // ---------------------------------------------------------------- live mode
 
-/// What live mode (`pics_live`) needs from the config,
-/// refreshed on every `steampics://` check.
-static LIVE: LazyLock<std::sync::Mutex<(bool, Duration, BTreeSet<u32>)>> =
-    LazyLock::new(|| std::sync::Mutex::new((false, Duration::from_secs(60), BTreeSet::new())));
+/// The `steampics://` sources of the config, as of their last check: what
+/// live mode (`pics_live`) follows.
+pub struct Watch {
+    cfg: Settings,
+    base: PathBuf,
+    persist: bool,
+    pub apps: BTreeSet<u32>,
+}
+
+static WATCH: LazyLock<std::sync::Mutex<Option<Arc<Watch>>>> = LazyLock::new(Default::default);
 /// Apps live mode saw change, for the scheduler; and a forced SteamCMD run.
 static WOKEN: LazyLock<std::sync::Mutex<BTreeSet<u32>>> = LazyLock::new(Default::default);
 static FORCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static WAKE: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
-/// `Live` and `LiveMinSeconds`.
-pub fn live_settings() -> (bool, Duration) {
-    let live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
-    (live.0, live.1)
+impl Watch {
+    fn new(root: &Value, base: &Path, persist: bool) -> Self {
+        let mut apps = BTreeSet::new();
+        configured(root, &mut apps);
+        Self {
+            cfg: settings(root),
+            base: base.to_path_buf(),
+            persist,
+            apps,
+        }
+    }
+
+    pub fn live(&self) -> bool {
+        self.cfg.live && !self.apps.is_empty()
+    }
+
+    /// `LiveMinSeconds`.
+    pub fn min_gap(&self) -> Duration {
+        self.cfg.live_min_gap
+    }
+
+    /// Live mode reads the apps' info itself, without SteamCMD.
+    pub fn asks_steam(&self) -> bool {
+        self.cfg.asks_steam()
+    }
 }
 
-/// The configured `steampics://` apps.
-pub fn tracked() -> BTreeSet<u32> {
-    LIVE.lock().unwrap_or_else(|e| e.into_inner()).2.clone()
+/// `None` before the first check of a `steampics://` source.
+pub fn watch() -> Option<Arc<Watch>> {
+    WATCH.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// Live mode saw these apps change: run SteamCMD at the next check and let the
 /// scheduler check their channels now.
-pub fn wake(apps: &[u32]) {
-    WOKEN
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .extend(apps.iter().copied());
+pub fn wake(apps: &BTreeSet<u32>) {
     FORCE.store(true, std::sync::atomic::Ordering::SeqCst);
+    check_now(apps);
+}
+
+fn check_now(apps: &BTreeSet<u32>) {
+    let mut woken = WOKEN.lock().unwrap_or_else(|e| e.into_inner());
+    woken.extend(apps);
+    drop(woken);
     WAKE.notify_one();
 }
 
@@ -279,13 +341,33 @@ fn configured(root: &Value, out: &mut BTreeSet<u32>) {
 
 // ------------------------------------------------------------------ parser
 
-/// One app from `app_info_print`.
+/// Who asked: Steam shows some apps' depots and branches only to those who
+/// own them.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum View {
+    #[default]
+    Anonymous,
+    /// SteamCMD with an account (`Login`).
+    Login,
+}
+
+impl View {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Anonymous => "anonymous",
+            Self::Login => "login",
+        }
+    }
+}
+
+/// What Steam said about an app.
 #[derive(Debug, Clone, PartialEq)]
 pub struct App {
     pub appid: u32,
     pub change: u64,
     /// Steam knows the app (an unknown AppID prints an empty `{ }` dated 1970).
     pub known: bool,
+    pub view: View,
     pub flat: BTreeMap<String, String>,
 }
 
@@ -385,8 +467,46 @@ pub fn parse_output(text: &str) -> Vec<App> {
                 appid: caps[1].parse().ok()?,
                 change: caps[2].parse().ok()?,
                 known: dated && !flat.is_empty(),
+                view: View::Anonymous,
                 flat,
             })
+        })
+        .collect()
+}
+
+/// An app in Steam's own answer: the text SteamCMD prints, with two more
+/// names at the top.
+fn from_steam(product: &crate::steam_net::Product) -> App {
+    let mut flat = flatten_vdf(&String::from_utf8_lossy(&product.content));
+    flat.remove("appid");
+    flat.remove("public_only");
+    App {
+        appid: product.id,
+        change: product.change.into(),
+        known: true,
+        view: View::Anonymous,
+        flat,
+    }
+}
+
+/// `old` with the names spelt as in `new`: KeyValues ignores the case of a
+/// name, and SteamCMD writes one as it first saw it ("BetaKey" where Steam
+/// has "betakey").
+fn respell(
+    old: BTreeMap<String, String>,
+    new: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    if old.keys().all(|key| new.contains_key(key)) {
+        return old;
+    }
+    let spelt: HashMap<String, &String> = new
+        .keys()
+        .map(|key| (key.to_ascii_lowercase(), key))
+        .collect();
+    old.into_iter()
+        .map(|(key, value)| match spelt.get(&key.to_ascii_lowercase()) {
+            Some(name) => ((*name).clone(), value),
+            None => (key, value),
         })
         .collect()
 }
@@ -822,7 +942,11 @@ struct Runner {
     last_run: Option<Instant>,
     covered: BTreeSet<u32>,
     last_error: Option<String>,
-    /// `anonymous` or `login`, stored per app: a change of mode re-baselines.
+    last_saved: Option<Instant>,
+    /// Something changed since then.
+    unsaved: bool,
+    /// How the last answer came, for the dashboard: `steam`, `anonymous` or
+    /// `login` (the last two SteamCMD's).
     mode: String,
     login_blocked_until: Option<Instant>,
 }
@@ -865,7 +989,9 @@ impl Runner {
             });
     }
 
-    fn save(&self) -> std::io::Result<()> {
+    fn save(&mut self) -> std::io::Result<()> {
+        self.last_saved = Some(Instant::now());
+        self.unsaved = false;
         let Some(path) = &self.path else {
             return Ok(());
         };
@@ -887,7 +1013,7 @@ impl Runner {
         crate::state::write_atomic(path, &body, 0o600)
     }
 
-    /// Applies one SteamCMD run; returns the raw-log lines.
+    /// Compares an answer with the one before; returns the raw-log lines.
     fn apply(
         &mut self,
         apps: Vec<App>,
@@ -905,11 +1031,7 @@ impl Runner {
                 .as_object_mut()
                 .map(std::mem::take)
                 .unwrap_or_default();
-            let mode = if self.mode.is_empty() {
-                "anonymous"
-            } else {
-                self.mode.as_str()
-            };
+            let mode = app.view.name();
             let old_mode = entry
                 .get("mode")
                 .and_then(Value::as_str)
@@ -952,7 +1074,8 @@ impl Runner {
             }
             let mut old_flat: Option<BTreeMap<String, String>> = entry
                 .get("flat")
-                .and_then(|f| serde_json::from_value(f.clone()).ok());
+                .and_then(|f| serde_json::from_value(f.clone()).ok())
+                .map(|old| respell(old, &app.flat));
             let shared_new: Option<BTreeMap<String, String>> = if switched {
                 let old = old_flat.take().unwrap_or_default();
                 let new: BTreeMap<String, String> = app
@@ -1037,6 +1160,43 @@ impl Runner {
             });
         }
         log
+    }
+
+    /// [`Self::apply`]; returns the apps that changed. The caller saves.
+    fn take(&mut self, apps: Vec<App>, watch: &Watch, started: Instant) -> BTreeSet<u32> {
+        let unknown: Vec<u32> = apps.iter().filter(|a| !a.known).map(|a| a.appid).collect();
+        let asked = apps.len();
+        let now = chrono::Utc::now().timestamp();
+        let log = self.apply(apps, watch.cfg.ignore.as_ref(), watch.cfg.changelists, now);
+        crate::diag::expert(
+            "steampics.run",
+            json!({ "apps": asked, "unknown": unknown, "changedApps": log.len(), "by": self.mode,
+                    "elapsedMs": started.elapsed().as_millis() as u64 }),
+        );
+        self.last_error = None;
+        self.unsaved = true;
+        if watch.persist
+            && watch.cfg.raw_log
+            && let Err(error) = append_raw_log(&raw_log_path(&watch.base), &log)
+        {
+            crate::warn!("SteamPics", "cannot write the change log: {error}");
+        }
+        log.iter()
+            .filter_map(|line| line["appid"].as_u64())
+            .map(|id| id as u32)
+            .collect()
+    }
+
+    /// Whether that long has passed since the file was written.
+    fn saved_before(&self, time: Duration) -> bool {
+        self.last_saved.is_none_or(|at| at.elapsed() >= time)
+    }
+
+    fn save_or_warn(&mut self) {
+        if let Err(error) = self.save() {
+            let path = self.path.clone().unwrap_or_default();
+            crate::warn!("SteamPics", "cannot save {}: {error}", path.display());
+        }
     }
 
     fn items(&self, appid: u32) -> Vec<Value> {
@@ -1292,8 +1452,162 @@ pub struct Fetched {
     pub cancelled: bool,
 }
 
-/// Entries of one `steampics://APPID` URL. Runs SteamCMD for every
-/// configured AppID when the last run is older than `MinIntervalMinutes`.
+/// Asks SteamCMD, signed in as `Login` says.
+async fn ask_steamcmd(
+    runner: &mut Runner,
+    watch: &Watch,
+    wanted: &BTreeSet<u32>,
+    cancel: &CancellationToken,
+) -> Result<Vec<App>, RunError> {
+    let cfg = &watch.cfg;
+    let login = cfg.login.as_deref().filter(|_| {
+        runner
+            .login_blocked_until
+            .is_none_or(|t| Instant::now() >= t)
+    });
+    let run = |login| run_steamcmd(&cfg.command, login, wanted, cfg.timeout, cancel);
+    let mut result = run(login.map_or(Login::Anonymous, Login::Saved)).await;
+    // The password only replaces a missing or expired saved session; a
+    // network error or rate limit must not send it (each try is a new
+    // Steam Guard request).
+    let no_session = matches!(&result, Err(RunError::Login(found))
+        if found.to_lowercase().contains("cached credentials"));
+    let mut view = login.map_or(View::Anonymous, |_| View::Login);
+    // No saved session yet (or it expired): log in with the password once;
+    // Steam may ask to approve it in the Steam Mobile app.
+    if let (true, Some(name), Some(password)) = (no_session, login, cfg.password.as_deref()) {
+        crate::warn!(
+            "SteamPics",
+            "Logging in to Steam as {name} with the password from .env. If Steam asks, approve the login in the Steam Mobile app now: SteamCMD waits only about 1 minute.",
+        );
+        result = run(Login::Password(name, password)).await;
+        if let Err(RunError::Failed(message)) = &result {
+            result = Err(RunError::Login(message.clone()));
+        }
+    }
+    if let Err(RunError::Login(found)) = &result {
+        crate::warn!(
+            "SteamPics",
+            "Steam login for SteamPics.Login failed (\"{found}\"); using anonymous for 6 hours. Check STEAMCMD_LOGIN/STEAMCMD_PASSWORD in .env and approve the login in the Steam Mobile app when asked."
+        );
+        runner.login_blocked_until = Some(Instant::now() + Duration::from_secs(6 * 3600));
+        view = View::Anonymous;
+        if watch.persist
+            && let Err(error) = runner.save()
+        {
+            crate::warn!("SteamPics", "cannot save the login pause: {error}");
+        }
+        result = run(Login::Anonymous).await;
+    }
+    runner.mode = view.name().into();
+    let mut apps = parse_output(&result?);
+    for app in &mut apps {
+        app.view = view;
+    }
+    Ok(apps)
+}
+
+/// The info of `wanted`, asked on an open connection.
+async fn ask<S: Stream>(steam: &mut Steam<S>, wanted: &BTreeSet<u32>) -> Result<Vec<App>, String> {
+    let wanted: Vec<_> = wanted.iter().map(|app| (*app, 0)).collect();
+    let info = steam.info(&wanted, &[]).await?;
+    let unknown = info.unknown_apps.iter().map(|id| App {
+        appid: *id,
+        change: 0,
+        known: false,
+        view: View::Anonymous,
+        flat: BTreeMap::new(),
+    });
+    Ok(info.apps.iter().map(from_steam).chain(unknown).collect())
+}
+
+/// Asks Steam itself, on a connection of its own.
+async fn ask_steam(
+    wanted: &BTreeSet<u32>,
+    cancel: &CancellationToken,
+) -> Result<Vec<App>, RunError> {
+    let answer = async { ask(&mut Steam::connect(cancel).await?, wanted).await };
+    tokio::select! {
+        answer = answer => answer.map_err(|e| RunError::Failed(format!("cannot ask Steam: {e}"))),
+        () = cancel.cancelled() => Err(RunError::Cancelled),
+    }
+}
+
+/// Live mode's connection asks for `apps`, and the channels of those that
+/// changed are checked now.
+pub async fn read_live<S: Stream>(
+    steam: &mut Steam<S>,
+    watch: &Watch,
+    apps: &BTreeSet<u32>,
+) -> Result<(), String> {
+    let started = Instant::now();
+    let answer = ask(steam, apps).await?;
+    let mut runner = runner_beside(steam).await?;
+    runner.load(&state_path(&watch.base));
+    runner.mode = "steam".into();
+    let changed = runner.take(answer, watch, started);
+    runner.last_run = Some(Instant::now());
+    runner.covered.extend(apps);
+    save_sometimes(&mut runner, watch);
+    drop(runner);
+    if !changed.is_empty() {
+        check_now(&changed);
+    }
+    Ok(())
+}
+
+/// Live mode saves at most this often: with 400 games the file has 10 MB,
+/// and one of them changes every few seconds. After a crash the changes since
+/// the last save are found once more, and the history keeps them from being
+/// posted once more.
+const SAVE_EVERY: Duration = Duration::from_secs(60);
+
+/// Saves what changed, or as often as without live mode: the dashboard reads
+/// there that all is well.
+fn save_sometimes(runner: &mut Runner, watch: &Watch) {
+    let due = if runner.unsaved {
+        SAVE_EVERY
+    } else {
+        watch.cfg.min_interval
+    };
+    if watch.persist && runner.saved_before(due) {
+        runner.save_or_warn();
+    }
+}
+
+/// Before the worker ends.
+pub async fn flush() {
+    let mut runner = RUNNER.lock().await;
+    if runner.unsaved && watch().is_some_and(|watch| watch.persist) {
+        runner.save_or_warn();
+    }
+}
+
+/// Live mode knows that nothing changed: the last answer is as good as a new
+/// one, so none is asked for.
+pub async fn still_current<S: Stream>(steam: &mut Steam<S>, watch: &Watch) -> Result<(), String> {
+    let mut runner = runner_beside(steam).await?;
+    runner.last_run = Some(Instant::now());
+    save_sometimes(&mut runner, watch);
+    Ok(())
+}
+
+/// [`RUNNER`], keeping the connection while somebody else has it.
+async fn runner_beside<S: Stream>(
+    steam: &mut Steam<S>,
+) -> Result<tokio::sync::MutexGuard<'static, Runner>, String> {
+    let lock = RUNNER.lock();
+    tokio::pin!(lock);
+    loop {
+        tokio::select! {
+            runner = &mut lock => return Ok(runner),
+            rest = steam.rest(Duration::from_secs(60)) => rest?,
+        }
+    }
+}
+
+/// Entries of one `steampics://APPID` URL. Asks about every configured AppID
+/// when the last answer is older than `MinIntervalMinutes`.
 pub async fn fetch(
     root: &Value,
     base: &Path,
@@ -1308,12 +1622,9 @@ pub async fn fetch(
             cancelled: false,
         };
     };
-    let cfg = settings(root);
-    {
-        let mut tracked = BTreeSet::new();
-        configured(root, &mut tracked);
-        *LIVE.lock().unwrap_or_else(|e| e.into_inner()) = (cfg.live, cfg.live_min_gap, tracked);
-    }
+    let watch = Arc::new(Watch::new(root, base, persist));
+    *WATCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(watch.clone());
+    let cfg = &watch.cfg;
     let mut runner = RUNNER.lock().await;
     runner.load(&state_path(base));
     let stale = runner
@@ -1322,61 +1633,27 @@ pub async fn fetch(
     // A wake from live mode runs SteamCMD now (taken by the first channel).
     let forced = persist && FORCE.swap(false, std::sync::atomic::Ordering::SeqCst);
     if stale || forced || !runner.covered.contains(&id) {
-        let mut wanted = BTreeSet::new();
-        configured(root, &mut wanted);
+        let mut wanted = watch.apps.clone();
         wanted.insert(id);
         let started = Instant::now();
-        let login = cfg.login.as_deref().filter(|_| {
-            runner
-                .login_blocked_until
-                .is_none_or(|t| Instant::now() >= t)
-        });
-        let first = login.map_or(Login::Anonymous, Login::Saved);
-        let mut result = run_steamcmd(&cfg.command, first, &wanted, cfg.timeout, cancel).await;
-        // The password only replaces a missing or expired saved session; a
-        // network error or rate limit must not send it (each try is a new
-        // Steam Guard request).
-        let no_session = matches!(&result, Err(RunError::Login(found))
-            if found.to_lowercase().contains("cached credentials"));
-        runner.mode = if login.is_some() {
-            "login"
-        } else {
-            "anonymous"
-        }
-        .into();
-        // No saved session yet (or it expired): log in with the password once;
-        // Steam may ask to approve it in the Steam Mobile app.
-        if let (true, Some(name), Some(password)) = (no_session, login, cfg.password.as_deref()) {
-            crate::warn!(
-                "SteamPics",
-                "Logging in to Steam as {name} with the password from .env. If Steam asks, approve the login in the Steam Mobile app now: SteamCMD waits only about 1 minute.",
-            );
-            result = run_steamcmd(
-                &cfg.command,
-                Login::Password(name, password),
-                &wanted,
-                cfg.timeout,
-                cancel,
-            )
-            .await;
-            if let Err(RunError::Failed(message)) = &result {
-                result = Err(RunError::Login(message.clone()));
+        let mut answer = None;
+        if !cfg.asks_steam() {
+            match ask_steamcmd(&mut runner, &watch, &wanted, cancel).await {
+                // Without `Direct` that is no reason to know nothing.
+                Err(RunError::Failed(problem)) if cfg.direct.is_none() => {
+                    crate::warn!("SteamPics", "{problem}; asking Steam itself");
+                }
+                result => answer = Some(result),
             }
         }
-        if let Err(RunError::Login(found)) = &result {
-            crate::warn!(
-                "SteamPics",
-                "Steam login for SteamPics.Login failed (\"{found}\"); using anonymous for 6 hours. Check STEAMCMD_LOGIN/STEAMCMD_PASSWORD in .env and approve the login in the Steam Mobile app when asked."
-            );
-            runner.login_blocked_until = Some(Instant::now() + Duration::from_secs(6 * 3600));
-            runner.mode = "anonymous".into();
-            if persist && let Err(error) = runner.save() {
-                crate::warn!("SteamPics", "cannot save the login pause: {error}");
+        let answer = match answer {
+            Some(answer) => answer,
+            None => {
+                runner.mode = "steam".into();
+                ask_steam(&wanted, cancel).await
             }
-            result =
-                run_steamcmd(&cfg.command, Login::Anonymous, &wanted, cfg.timeout, cancel).await;
-        }
-        match result {
+        };
+        match answer {
             Err(RunError::Login(message)) => {
                 runner.last_error = Some(format!("Steam login: {message}"));
             }
@@ -1398,40 +1675,15 @@ pub async fn fetch(
                     FORCE.store(true, std::sync::atomic::Ordering::SeqCst);
                 }
                 // The dashboard shows the error (status block).
-                if persist && let Err(error) = runner.save() {
-                    crate::warn!(
-                        "SteamPics",
-                        "cannot save {}: {error}",
-                        state_path(base).display()
-                    );
+                if persist {
+                    runner.save_or_warn();
                 }
             }
-            Ok(text) => {
-                let apps = parse_output(&text);
-                let unknown: Vec<u32> = apps.iter().filter(|a| !a.known).map(|a| a.appid).collect();
-                let now = chrono::Utc::now().timestamp();
-                let log = runner.apply(apps, cfg.ignore.as_ref(), cfg.changelists, now);
-                crate::diag::expert(
-                    "steampics.run",
-                    json!({ "apps": wanted.len(), "unknown": unknown, "changedApps": log.len(),
-                            "elapsedMs": started.elapsed().as_millis() as u64 }),
-                );
-                runner.last_error = None;
+            Ok(apps) => {
+                runner.take(apps, &watch, started);
                 if persist {
-                    if let Err(error) = runner.save() {
-                        crate::warn!(
-                            "SteamPics",
-                            "cannot save {}: {error}",
-                            state_path(base).display()
-                        );
-                    }
-                    if cfg.raw_log
-                        && let Err(error) = append_raw_log(&raw_log_path(base), &log)
-                    {
-                        crate::warn!("SteamPics", "cannot write the change log: {error}");
-                    }
+                    runner.save_or_warn();
                 }
-                runner.last_error = None;
             }
         }
         runner.last_run = Some(Instant::now());
@@ -1449,8 +1701,9 @@ pub async fn fetch(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use crate::steam_net::tests::World;
 
     fn fixture() -> String {
         std::fs::read_to_string(concat!(
@@ -1458,6 +1711,30 @@ mod tests {
             "/tests/fixtures/steam-pics/app_info_print.txt"
         ))
         .expect("fixture")
+    }
+
+    /// Tests that use [`RUNNER`] or a stand-in for Steam run one at a time.
+    pub(crate) static ONE_AT_A_TIME: Mutex<()> = Mutex::const_new(());
+
+    /// An app as Steam has it, with a public build and maybe more.
+    pub(crate) fn game(name: &str, build: u32, more: &str) -> String {
+        format!(
+            r#""common" {{ "name" "{name}" "type" "Game" }}
+            "depots" {{ "branches" {{ "public" {{ "buildid" "{build}" "timeupdated" "1797473707" }} }} }}
+            {more}"#
+        )
+    }
+
+    /// A stand-in for Steam that [`Steam::connect`] finds, and an empty
+    /// folder.
+    async fn steam(name: &str) -> (Arc<std::sync::Mutex<World>>, PathBuf) {
+        let world = Arc::new(std::sync::Mutex::new(World::default()));
+        world.lock().unwrap().now = 1000;
+        crate::steam_net::tests::listen(&world).await;
+        let dir = std::env::temp_dir().join(format!("xf-steam-{name}-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        (world, dir)
     }
 
     #[test]
@@ -1659,6 +1936,15 @@ mod tests {
         let s = settings(&json!({ "Settings": { "SteamPics": {
             "Command": "/opt/steamcmd.sh", "MinIntervalMinutes": 0.1, "IgnoreBranches": "", "RawLog": false } } }));
         assert_eq!(s.command, "/opt/steamcmd.sh");
+        // SteamCMD that is there stays in use.
+        assert!(!s.asks_steam());
+        assert_eq!(s.live_min_gap, Duration::from_secs(120));
+        let steam = |section: Value| settings(&json!({ "Settings": { "SteamPics": section } }));
+        let direct = steam(json!({ "Direct": true, "Command": "/opt/steamcmd.sh" }));
+        assert!(direct.asks_steam() && direct.live_min_gap.is_zero());
+        let slower = steam(json!({ "Direct": true, "LiveMinSeconds": 20 }));
+        assert_eq!(slower.live_min_gap, Duration::from_secs(20));
+        assert!(!steam(json!({ "Direct": false })).asks_steam());
         assert_eq!(s.min_interval, Duration::from_secs(60));
         assert!(s.ignore.is_none() && !s.raw_log);
     }
@@ -1666,6 +1952,7 @@ mod tests {
     #[tokio::test]
     async fn fetch_runs_once_per_interval_and_reports_changes() {
         use std::os::unix::fs::PermissionsExt;
+        let _alone = ONE_AT_A_TIME.lock().await;
         let dir = std::env::temp_dir().join(format!("xf-steampics-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let output = dir.join("out.txt");
@@ -1728,6 +2015,110 @@ mod tests {
             serde_json::from_slice(&std::fs::read(state_path(&dir)).unwrap()).unwrap();
         assert_eq!(saved["apps"]["730"]["change"], 41339556);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn steam_itself_is_asked_without_steamcmd() {
+        let _alone = ONE_AT_A_TIME.lock().await;
+        let (world, dir) = steam("direct").await;
+        world
+            .lock()
+            .unwrap()
+            .change(730, &game("Counter-Strike 2", 5, "\"public_only\" \"1\""));
+        let root = json!({
+            "Settings": { "SteamPics": { "Direct": true, "Command": "/nowhere" } },
+            "channels12": [{ "RSS": ["steampics://730", "steampics://999"] }],
+        });
+        let cancel = CancellationToken::new();
+        let first = fetch(&root, &dir, "steampics://730", true, &cancel).await;
+        assert_eq!(first.failure, None);
+        assert_eq!(first.items.len(), 1);
+        assert_eq!(first.items[0]["title"], "Counter-Strike 2 update (build 5)");
+        let unknown = fetch(&root, &dir, "steampics://999", true, &cancel).await;
+        assert!(unknown.failure.unwrap().contains("no app info"));
+        assert_eq!(world.lock().unwrap().asked, ["info of [730, 999]"], "once");
+        let saved: Value =
+            serde_json::from_slice(&std::fs::read(state_path(&dir)).unwrap()).unwrap();
+        assert_eq!(saved["status"]["mode"], "steam");
+        let flat = saved["apps"]["730"]["flat"].as_object().unwrap();
+        // The names SteamCMD does not have are left out.
+        let names: Vec<&String> = flat.keys().collect();
+        assert_eq!(
+            names,
+            [
+                "common/name",
+                "common/type",
+                "depots/branches/public/buildid",
+                "depots/branches/public/timeupdated"
+            ]
+        );
+
+        world
+            .lock()
+            .unwrap()
+            .change(730, &game("Counter-Strike 2", 6, ""));
+        RUNNER.lock().await.last_run = None;
+        let second = fetch(&root, &dir, "steampics://730", true, &cancel).await;
+        assert_eq!(second.items.len(), 2);
+        assert_eq!(second.items[0]["steamPics"]["buildid"], "6");
+        assert_eq!(second.items[0]["steamPics"]["previous"], "5");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn steam_itself_is_asked_when_steamcmd_fails() {
+        let _alone = ONE_AT_A_TIME.lock().await;
+        let (world, dir) = steam("fallback").await;
+        world.lock().unwrap().change(440, &game("TF2", 5, ""));
+        let root = |direct: Value| {
+            json!({
+                "Settings": { "SteamPics": { "Direct": direct, "Command": "/nowhere/steamcmd" } },
+                "channels12": [{ "RSS": ["steampics://440"] }],
+            })
+        };
+        let cancel = CancellationToken::new();
+        // `Direct: false` is as before: an error.
+        let only = fetch(&root(json!(false)), &dir, "steampics://440", true, &cancel).await;
+        assert!(only.failure.unwrap().contains("cannot start /nowhere"));
+        assert!(only.items.is_empty() && world.lock().unwrap().asked.is_empty());
+        RUNNER.lock().await.last_run = None;
+        let got = fetch(&root(Value::Null), &dir, "steampics://440", true, &cancel).await;
+        assert_eq!((got.items.len(), got.failure), (1, None));
+        // Nobody answers there either.
+        *crate::steam_net::tests::SERVER.lock().unwrap() = Some("127.0.0.1:1".into());
+        RUNNER.lock().await.last_run = None;
+        let got = fetch(&root(Value::Null), &dir, "steampics://440", true, &cancel).await;
+        let failure = got.failure.unwrap();
+        assert!(
+            failure.contains("cannot ask Steam: 127.0.0.1:1"),
+            "{failure}"
+        );
+        assert_eq!(got.items.len(), 1, "what is known stays");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_name_spelt_differently_is_no_change() {
+        let map = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+            pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        };
+        // SteamCMD's spelling, then Steam's.
+        let old = map(&[
+            ("config/launch/2/config/BetaKey", "x"),
+            ("common/name", "A"),
+        ]);
+        let new = map(&[
+            ("config/launch/2/config/betakey", "x"),
+            ("common/name", "B"),
+        ]);
+        let same = respell(old, &new);
+        assert_eq!(same["config/launch/2/config/betakey"], "x");
+        assert_eq!(diff(1, 2, &same, &new, None, 0).raw.len(), 1);
+        let gone = map(&[("common/old", "1")]);
+        assert_eq!(respell(gone.clone(), &new), gone);
     }
 
     #[tokio::test]
@@ -1814,7 +2205,7 @@ mod tests {
         seen[0]
             .flat
             .insert("depots/branches/public/buildid".into(), "26900000".into());
-        runner.mode = "login".into();
+        seen[0].view = View::Login;
         runner.apply(seen.clone(), None, true, 20);
         let items = runner.items(730);
         assert_eq!(items.len(), before + 1, "{items:#?}");

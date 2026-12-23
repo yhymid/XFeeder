@@ -76,11 +76,12 @@ zmian.
   wolno, z tym, co worker z każdym robi: ponawia przy następnym sprawdzeniu, wstrzymuje do
   danej godziny (po 3 błędach z rzędu przerwa podwaja się, do 6 h) albo wyłącza
   (`Settings.DisableAfterFailures`).
-- **Buildy Steama (steampics://)**, tylko przy takich źródłach: stan (tryb na żywo +
-  SteamCMD, tylko SteamCMD albo błąd), ile gier jest czytanych z konta Steam, gry, dla których
-  Steam nie pokazuje depotów (bez buildów i gałęzi), ostatni przebieg SteamCMD i błąd, przerwa
-  po nieudanym logowaniu oraz połączenie trybu na żywo, ostatnie zapytanie, numer zmiany
-  Steama i uruchomione przez niego sprawdzenia. Aktualizowane po każdym przebiegu SteamCMD.
+- **Buildy Steama (steampics://)**, tylko przy takich źródłach: stan (tryb na żywo, co kilka
+  minut albo błąd; z SteamCMD lub bez niego), ile gier jest czytanych z konta Steam, gry, dla
+  których Steam nie pokazuje depotów (bez buildów i gałęzi), ostatnia odpowiedź Steama i błąd,
+  przerwa po nieudanym logowaniu oraz połączenie trybu na żywo, ostatnie zapytanie, numer zmiany
+  Steama i uruchomione przez niego sprawdzenia. Aktualizowane po każdej odpowiedzi, w trybie na
+  żywo co najmniej co `MinIntervalMinutes`.
 
 ### Kanały
 

@@ -1805,14 +1805,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("config.json"), "{\"channels\": []}").unwrap();
-        let state = json!({ "version": 1,
+        let state_file = json!({ "version": 1,
             "status": { "savedAt": crate::text::now_iso(), "mode": "login", "loginBlockedForS": 600,
                         "live": { "connected": true, "wakes": 3, "lastPollAt": crate::text::now_iso() } },
             "apps": {
                 "1422450": { "name": "Deadlock", "mode": "login", "flat": { "depots/1/manifests/public/gid": "1" } },
                 "632360": { "name": "Risk of Rain 2", "mode": "login", "flat": { "common/name": "Risk of Rain 2" } }
             } });
-        std::fs::write(dir.join("steam_pics.json"), state.to_string()).unwrap();
+        std::fs::write(dir.join("steam_pics.json"), state_file.to_string()).unwrap();
         let server = test_server(&dir, "");
         let origin = [("origin", "http://127.0.0.1:3000")];
         let (status, _, page) = call(&server, Method::GET, "/", "", &origin).await;
@@ -1850,6 +1850,44 @@ mod tests {
                 !page.contains(&format!(">{english}<")),
                 "untranslated {english:?}"
             );
+        }
+        // Steam itself is asked, without SteamCMD.
+        for (live, error, state, polish) in [
+            (
+                json!({ "connected": true }),
+                Value::Null,
+                "live (changes within seconds)",
+                "na żywo (zmiany w kilka sekund)",
+            ),
+            (
+                json!({ "connected": false }),
+                Value::Null,
+                "every few minutes (live mode not connected)",
+                "co kilka minut (tryb na żywo bez połączenia)",
+            ),
+            (
+                Value::Null,
+                Value::Null,
+                "Steam is asked every few minutes",
+                "Steam jest pytany co kilka minut",
+            ),
+            (
+                Value::Null,
+                json!("cannot ask Steam: x"),
+                "Steam does not answer",
+                "Steam nie odpowiada",
+            ),
+        ] {
+            let mut state_file = state_file.clone();
+            state_file["status"] = json!({ "savedAt": crate::text::now_iso(), "mode": "steam",
+                "live": live, "lastError": error });
+            std::fs::write(dir.join("steam_pics.json"), state_file.to_string()).unwrap();
+            let (_, _, page) = call(&server, Method::GET, "/", "", &origin).await;
+            assert!(page.contains(&format!(">{state}<")), "{state}");
+            assert!(page.contains("last answer") && !page.contains("SteamCMD"));
+            let (_, _, page) = call(&server, Method::GET, "/", "", &pl).await;
+            assert!(page.contains(&format!(">{polish}<")), "{polish}");
+            assert!(page.contains("Ostatnia odpowiedź Steama"));
         }
         std::fs::remove_dir_all(&dir).ok();
     }

@@ -9,10 +9,10 @@ supported. Three images, built from [`docker/Dockerfile`](../docker/Dockerfile):
 |---|---|---|---|
 | `slim` | the static binary and CA certificates | ~17 MB | amd64, arm64 |
 | `scrapling` | Python, [Scrapling](../scrapling/README.md) and its Chromium, for pages behind Cloudflare | ~1.6 GB | amd64 (arm64 untested) |
-| `full` | SteamCMD, for `steampics://` sources | ~1.65 GB | amd64 only (SteamCMD is 32-bit x86) |
+| `full` | SteamCMD, for `steampics://` games that Steam shows only to an account (`SteamPics.Login`) | ~1.65 GB | amd64 only (SteamCMD is 32-bit x86) |
 
-Start with `slim`. Take `scrapling` only if a feed needs `"Scrapling": true`, and `full`
-only for `steampics://`.
+Start with `slim`; `steampics://` sources work there, too. Take `scrapling` only if a feed needs
+`"Scrapling": true`, and `full` only for `steampics://` with a Steam account.
 
 ## Quick start
 

@@ -74,11 +74,12 @@ as they are.
 - **Feeds with problems**: feeds that fail, are blocked or answer slowly, with what the
   worker does with each: retried at the next check, paused until a time (after 3 failures in
   a row the wait doubles, up to 6 h), or disabled (`Settings.DisableAfterFailures`).
-- **Steam builds (steampics://)**, only with such sources: the state (live mode + SteamCMD,
-  SteamCMD only, or an error), how many games are read with the Steam account, games Steam
-  shows no depots for (no builds or branches for them), the last SteamCMD run and error, a
-  failed login's anonymous pause, and live mode's connection, last poll, Steam change number
-  and the checks it started. Updated after every SteamCMD run.
+- **Steam builds (steampics://)**, only with such sources: the state (live mode, every few
+  minutes, or an error; with or without SteamCMD), how many games are read with the Steam
+  account, games Steam shows no depots for (no builds or branches for them), Steam's last answer
+  and error, a failed login's anonymous pause, and live mode's connection, last poll, Steam change
+  number and the checks it started. Updated after every answer, in live mode at least every
+  `MinIntervalMinutes`.
 
 ### Channels
 

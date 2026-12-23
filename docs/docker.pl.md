@@ -9,10 +9,10 @@ obie drogi są wspierane. Trzy obrazy, budowane z [`docker/Dockerfile`](../docke
 |---|---|---|---|
 | `slim` | statyczny plik binarny i certyfikaty CA | ~17 MB | amd64, arm64 |
 | `scrapling` | Python, [Scrapling](../scrapling/README.md) i jego Chromium, dla stron za Cloudflare | ~1,6 GB | amd64 (arm64 niesprawdzone) |
-| `full` | SteamCMD, dla źródeł `steampics://` | ~1,65 GB | tylko amd64 (SteamCMD jest 32-bitowy x86) |
+| `full` | SteamCMD, dla gier `steampics://`, które Steam pokazuje tylko kontu (`SteamPics.Login`) | ~1,65 GB | tylko amd64 (SteamCMD jest 32-bitowy x86) |
 
-Zacznij od `slim`. `scrapling` bierz tylko, gdy feed potrzebuje `"Scrapling": true`, a
-`full` tylko dla `steampics://`.
+Zacznij od `slim`; źródła `steampics://` działają także w nim. `scrapling` weź tylko, gdy feed
+potrzebuje `"Scrapling": true`, a `full` tylko dla `steampics://` z kontem Steam.
 
 ## Szybki start
 

@@ -107,7 +107,7 @@ docker compose build && docker compose up -d
 ```
 
 Three images: `slim` (~17 MB), `scrapling` (with a browser for Cloudflare sites) and `full`
-(with SteamCMD for `steampics://`). Details: [docs/docker.md](docs/docker.md).
+(with SteamCMD, for `steampics://` with a Steam account). Details: [docs/docker.md](docs/docker.md).
 
 ## Cloudflare Bypass
 

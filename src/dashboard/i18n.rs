@@ -617,6 +617,20 @@ const EXACT: &[(&str, &str)] = &[
         "tylko SteamCMD (tryb na żywo bez połączenia)",
     ),
     ("SteamCMD every few minutes", "SteamCMD co kilka minut"),
+    ("Steam does not answer", "Steam nie odpowiada"),
+    (
+        "live (changes within seconds)",
+        "na żywo (zmiany w kilka sekund)",
+    ),
+    (
+        "every few minutes (live mode not connected)",
+        "co kilka minut (tryb na żywo bez połączenia)",
+    ),
+    (
+        "Steam is asked every few minutes",
+        "Steam jest pytany co kilka minut",
+    ),
+    ("Steam's last answer", "Ostatnia odpowiedź Steama"),
     ("Games", "Gry"),
     ("Read with", "Odczyt przez"),
     ("anonymous Steam", "anonimowy Steam"),

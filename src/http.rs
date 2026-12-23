@@ -849,7 +849,7 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 /// What a server answers to a WebSocket key (RFC 6455, 4.2.2).
-fn websocket_accept(key: &str) -> String {
+pub(crate) fn websocket_accept(key: &str) -> String {
     use sha1::Digest;
     base64(&sha1::Sha1::digest(format!(
         "{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11"

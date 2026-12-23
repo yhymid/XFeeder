@@ -553,6 +553,7 @@ async fn run_worker(options: Options) -> ExitCode {
     http::net().begin_shutdown();
     scrapling::close().await;
     app.flush().await;
+    steam_pics::flush().await;
     diag::expert("app.shutdown", json!({ "dryRun": options.dry_run }));
     if let Some(task) = &diagnostics_task {
         task.abort();

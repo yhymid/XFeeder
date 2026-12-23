@@ -62,7 +62,8 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `steam_merge.rs` | One post per game update: a Steam announcement and its SteamDB build edit each other's post (`Settings.SteamMerge`). |
 | `mojang.rs` | Minecraft Java and Bedrock patch notes from the launcher's JSON files; each entry keeps its own id. |
 | `steam_events.rs` | Steam store events JSON as a feed; patch notes told apart from news by event type. |
-| `steam_pics.rs` | `steampics://APPID`: builds, branches and change numbers from anonymous SteamCMD (`Settings.SteamPics`). |
+| `steam_net.rs` | A connection to Steam itself (WebSocket, anonymous): what changed since a change number, the info of apps and packages. |
+| `steam_pics.rs` | `steampics://APPID`: builds, branches and change numbers from Steam itself or SteamCMD (`Settings.SteamPics`). |
 | `preview.rs`, `rerender.rs` | `xfeeder preview` (what a feed gives, timings, benchmarks) and `xfeeder rerender` (rebuild sent posts). |
 | `profile_tests.rs` | Snapshot tests on saved production feeds (`profiles/`). |
 | `build.rs` (crate root) | Embeds the short git commit (`XFEEDER_GIT_COMMIT`) shown on the dashboard. |

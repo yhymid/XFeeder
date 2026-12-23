@@ -7,6 +7,16 @@ section below as its description.
 
 ### Added
 
+- **Steam builds without SteamCMD** (`Settings.SteamPics.Direct`). `steampics://` sources needed
+  SteamCMD, a 300 MB program of which one run for ten games takes about 9 s, and in Docker the
+  `full` image. Now XFeeder asks Steam itself, over the connection live mode has, as SteamDB
+  does. Tried on Steam with 60 games: the first check of all of them took 1.9 s, sign-in included,
+  the next question 0.7 s; 400 games took 2.3 s. In live mode the same connection reads the info
+  of a game that changed and its channel is checked at once: the first builds that came while 400
+  busy games were followed were posted 7 and 8 s after Steam had set them live. What did not change
+  is not asked for. SteamCMD stays in use where it is
+  installed until `Direct` is `true`; when it fails, Steam is asked directly. Both give the same
+  names and values, so switching posts nothing. `false` = only SteamCMD, as before.
 - **Steam's live mode is in every build** (`Settings.SteamPics.Live`, still off by default). It asks
   Steam every ~10 s which games changed and needed a build of its own, with a library for all of
   Steam's network. XFeeder now has a connection of its own to Steam (`src/steam_net.rs`: a WebSocket

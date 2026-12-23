@@ -920,7 +920,7 @@ fn ms_time(ms: u64) -> String {
 }
 
 /// `steampics://` status from `steam_pics.json` (written by the worker after
-/// each SteamCMD run); empty when the config has no such sources.
+/// each of Steam's answers); empty when the config has no such sources.
 fn steam_status_html(server: &Server) -> String {
     let dir = server.paths.cache.parent().unwrap_or(Path::new("."));
     let data = read_json(&crate::steam_pics::state_path(dir));
@@ -949,14 +949,18 @@ fn steam_status_html(server: &Server) -> String {
         let _ = write!(rows, "<tr><th>{}</th><td>{}</td></tr>", esc(name), value);
     };
     let error = status["lastError"].as_str().filter(|e| !e.is_empty());
-    let (class, state) = if error.is_some() {
-        ("bad", "SteamCMD error")
-    } else if live["connected"] == json!(true) {
-        ("good", "live (changes within seconds) + SteamCMD")
-    } else if live.is_object() {
-        ("bad", "SteamCMD only (live mode not connected)")
-    } else {
-        ("good", "SteamCMD every few minutes")
+    let connected = live.is_object().then(|| live["connected"] == json!(true));
+    // Steam itself was asked last, or SteamCMD.
+    let itself = status["mode"] == json!("steam");
+    let (class, state) = match (error, connected, itself) {
+        (Some(_), _, true) => ("bad", "Steam does not answer"),
+        (Some(_), _, false) => ("bad", "SteamCMD error"),
+        (None, Some(true), true) => ("good", "live (changes within seconds)"),
+        (None, Some(true), false) => ("good", "live (changes within seconds) + SteamCMD"),
+        (None, Some(false), true) => ("bad", "every few minutes (live mode not connected)"),
+        (None, Some(false), false) => ("bad", "SteamCMD only (live mode not connected)"),
+        (None, None, true) => ("good", "Steam is asked every few minutes"),
+        (None, None, false) => ("good", "SteamCMD every few minutes"),
     };
     row(
         "State",
@@ -998,7 +1002,11 @@ fn steam_status_html(server: &Server) -> String {
         },
     );
     row(
-        "Last SteamCMD run",
+        if itself {
+            "Steam's last answer"
+        } else {
+            "Last SteamCMD run"
+        },
         esc(&status["savedAt"].as_str().map_or("–".into(), ago)),
     );
     if let Some(error) = error {

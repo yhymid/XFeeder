@@ -1,7 +1,17 @@
 //! A connection to Steam itself, the way SteamDB keeps one (there with
 //! SteamKit): a WebSocket to one of Steam's connection servers, signed in
-//! anonymously, on which Steam's catalogue of products (PICS) is asked what
-//! changed since change number N ([`Steam::changes`]).
+//! anonymously, on which Steam's catalogue of products (PICS) is asked:
+//!
+//! - what changed since change number N ([`Steam::changes`]);
+//! - the info of apps and packages ([`Steam::info`]).
+//!
+//! SteamCMD answers only the second, and starts a 300 MB program for about
+//! 9 s to do it. Here it takes 0.7-1.1 s to sign in, 0.3 s to ask for five
+//! games and 7.4 s for 3,422 of them (12.6 MB, 23.12.2026).
+//!
+//! Some apps and packages show little without their access token. Somebody
+//! who owns them can ask Steam for it; to an anonymous asker Steam gives
+//! none (0 for each of those 3,422), so that question is not here.
 //!
 //! On the wire a WebSocket message is one Steam message: its number with the
 //! top bit set, the size of its header, the header and the body, both
@@ -25,9 +35,16 @@ const SERVERS: &str = "https://api.steampowered.com/ISteamDirectory/GetCMListFor
 /// So many of them are tried.
 const TRIES: usize = 3;
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(20);
-const ANSWER_TIMEOUT: Duration = Duration::from_secs(20);
-/// The largest message taken, also after unpacking.
+/// An answer takes 0.2 s, a lot of info up to a second.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
+/// The largest message taken, also after unpacking. The info of 500 apps is
+/// about 8 MB.
 const LARGEST: usize = 64 * 1024 * 1024;
+/// So many ids in one question. SteamDB's own tools ask for 500 apps or 2000
+/// packages at once; smaller questions leave the memory use flat.
+const APPS_AT_ONCE: usize = 100;
+const PACKAGES_AT_ONCE: usize = 500;
+
 const OK: u64 = 1;
 const PROTOCOL: u64 = 65581;
 /// "A Linux of some kind" (-203), as SteamKit says it.
@@ -171,9 +188,30 @@ impl<'a> Fields<'a> {
             Field::Number(_) => None,
         })
     }
+
+    /// Every number of a repeated field, whether each came by itself or all
+    /// were packed into one.
+    fn ids(&self, wanted: u32) -> Vec<u32> {
+        let mut out = Vec::new();
+        for value in self.all(wanted) {
+            match value {
+                Field::Number(n) => out.push(n as u32),
+                Field::Bytes(mut packed) => {
+                    while let Some(n) = varint(&mut packed) {
+                        out.push(n as u32);
+                    }
+                }
+            }
+        }
+        out
+    }
 }
 
 // --------------------------------------------------------------- WebSocket
+
+/// What a connection runs on.
+pub trait Stream: AsyncRead + AsyncWrite + Unpin {}
+impl<S: AsyncRead + AsyncWrite + Unpin> Stream for S {}
 
 /// The client's side of a WebSocket (RFC 6455), for whole messages.
 struct Socket<S> {
@@ -222,7 +260,7 @@ fn too_large() -> io::Error {
     io::Error::other("Steam sent a message of more than 64 MB")
 }
 
-impl<S: AsyncRead + AsyncWrite + Unpin> Socket<S> {
+impl<S: Stream> Socket<S> {
     fn new(stream: S) -> Self {
         Self {
             stream,
@@ -366,13 +404,35 @@ pub struct Changes {
     /// The newest change number.
     pub now: u32,
     /// Steam does not know any more what changed since then: any app may
-    /// have. It remembers about 7,000 changes, three to four hours.
+    /// have. It remembers 6,500 to 7,000 changes, three to four hours.
     pub any_app: bool,
-    /// The same for packages: about 20,000 changes.
+    /// The same for packages: 25,000 to 30,000 changes, about half a day.
     pub any_package: bool,
     /// The changed apps, each with its newest change number.
     pub apps: BTreeMap<u32, u32>,
     pub packages: BTreeMap<u32, u32>,
+}
+
+/// An app or package with the access token to ask for it with, or 0.
+pub type Wanted = (u32, u64);
+
+/// What Steam says about an app (`content` is text, Valve's KeyValues) or a
+/// package (binary KeyValues after a 4-byte number).
+#[derive(Debug, Default, PartialEq)]
+pub struct Product {
+    pub id: u32,
+    pub change: u32,
+    /// Without its access token Steam shows only a part of it, or nothing.
+    pub needs_token: bool,
+    pub content: Vec<u8>,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Info {
+    pub apps: Vec<Product>,
+    pub packages: Vec<Product>,
+    pub unknown_apps: Vec<u32>,
+    pub unknown_packages: Vec<u32>,
 }
 
 pub struct Steam<S = reqwest::Upgraded> {
@@ -392,7 +452,7 @@ impl Steam {
         let mut problem = "Steam names no connection server".to_string();
         for server in servers(cancel).await?.iter().take(TRIES) {
             let steam = async {
-                let stream = crate::http::websocket(&format!("https://{server}/cmsocket/"))
+                let stream = crate::http::websocket(&socket_url(server))
                     .await
                     .map_err(|e| e.to_string())?;
                 Steam::sign_in(stream).await
@@ -407,7 +467,21 @@ impl Steam {
     }
 }
 
+fn socket_url(server: &str) -> String {
+    // A test's server is on this machine, without TLS.
+    let http = if cfg!(test) && server.starts_with("127.0.0.1:") {
+        "http"
+    } else {
+        "https"
+    };
+    format!("{http}://{server}/cmsocket/")
+}
+
 async fn servers(cancel: &CancellationToken) -> Result<Vec<String>, String> {
+    #[cfg(test)]
+    if let Some(server) = tests::SERVER.lock().unwrap().clone() {
+        return Ok(vec![server]);
+    }
     let answer = crate::http::get(crate::http::Get {
         url: SERVERS,
         headers: Vec::new(),
@@ -439,7 +513,7 @@ fn server_names(list: &serde_json::Value) -> Vec<String> {
     names
 }
 
-impl<S: AsyncRead + AsyncWrite + Unpin> Steam<S> {
+impl<S: Stream> Steam<S> {
     /// Signs in anonymously on an open connection.
     async fn sign_in(stream: S) -> Result<Self, String> {
         let mut steam = Self {
@@ -558,7 +632,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Steam<S> {
         };
         tokio::time::timeout(ANSWER_TIMEOUT, answer)
             .await
-            .unwrap_or_else(|_| Err("Steam did not answer within 20 s".into()))
+            .unwrap_or_else(|_| Err("Steam did not answer within 30 s".into()))
     }
 
     /// What changed since change number `since`; since 0: nothing but the
@@ -584,6 +658,42 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Steam<S> {
         }
         Ok(out)
     }
+
+    pub async fn info(&mut self, apps: &[Wanted], packages: &[Wanted]) -> Result<Info, String> {
+        let one = |(id, token): &Wanted| {
+            let one = Message::default().number(1, (*id).into());
+            if *token == 0 {
+                one
+            } else {
+                one.number(2, *token)
+            }
+        };
+        let apps = apps.chunks(APPS_AT_ONCE).map(|apps| (2, apps));
+        let packages = packages.chunks(PACKAGES_AT_ONCE).map(|list| (1, list));
+        let mut out = Info::default();
+        for (field, list) in apps.chain(packages) {
+            let question = list.iter().fold(Message::default(), |question, wanted| {
+                question.bytes(field, &one(wanted).0)
+            });
+            for part in self.ask(kind::INFO, &question.number(3, 0)).await? {
+                let body = Fields::read(&part).ok_or_else(damaged)?;
+                out.unknown_apps.extend(body.ids(2));
+                out.unknown_packages.extend(body.ids(4));
+                for (field, list) in [(1, &mut out.apps), (3, &mut out.packages)] {
+                    for product in body.parts(field) {
+                        let product = Fields::read(product).ok_or_else(damaged)?;
+                        list.push(Product {
+                            id: product.id(1),
+                            change: product.id(2),
+                            needs_token: product.number(3) == Some(1),
+                            content: product.bytes(5).unwrap_or_default().to_vec(),
+                        });
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
 }
 
 fn damaged() -> String {
@@ -593,11 +703,16 @@ fn damaged() -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use std::sync::{Arc, Mutex};
     use tokio::io::DuplexStream;
+    use tokio::net::{TcpListener, TcpStream};
 
-    /// A stand-in for one of Steam's servers, at the other end of `duplex`.
-    pub(crate) struct Server {
-        stream: DuplexStream,
+    /// The only server [`Steam::connect`] knows, when a test sets one.
+    pub(crate) static SERVER: Mutex<Option<String>> = Mutex::new(None);
+
+    /// A stand-in for one of Steam's servers.
+    struct Server<S = DuplexStream> {
+        stream: S,
         input: BytesMut,
     }
 
@@ -617,14 +732,21 @@ pub(crate) mod tests {
     const PLAYER: u64 = 0x01a0_0000_0012_3456;
 
     impl Server {
+        /// At the other end of `duplex`.
         fn start() -> (Self, DuplexStream) {
             let (stream, client) = tokio::io::duplex(1 << 16);
             let input = BytesMut::new();
             (Self { stream, input }, client)
         }
+    }
 
+    impl<S: Stream> Server<S> {
         /// The client's next frame, unmasked.
         async fn frame(&mut self) -> (u8, Vec<u8>) {
+            self.next_frame().await.expect("the client hung up")
+        }
+
+        async fn next_frame(&mut self) -> Option<(u8, Vec<u8>)> {
             loop {
                 if let [first, second, ..] = self.input[..] {
                     assert_eq!(first & 0xf0, 0x80, "whole, no extension");
@@ -643,17 +765,22 @@ pub(crate) mod tests {
                         let mask = self.input.split_to(4);
                         let content = self.input.split_to(size);
                         let content = content.iter().zip(mask.iter().cycle());
-                        return (first & 0x0f, content.map(|(b, m)| b ^ m).collect());
+                        return Some((first & 0x0f, content.map(|(b, m)| b ^ m).collect()));
                     }
                 }
-                let got = self.stream.read_buf(&mut self.input).await.unwrap();
-                assert!(got > 0, "the client hung up");
+                if !matches!(self.stream.read_buf(&mut self.input).await, Ok(1..)) {
+                    return None;
+                }
             }
         }
 
         async fn asked(&mut self) -> Asked {
             let (kind, message) = self.frame().await;
             assert_eq!(kind, 2);
+            Self::read(&message)
+        }
+
+        fn read(message: &[u8]) -> Asked {
             let number = u32::from_le_bytes(message[..4].try_into().unwrap());
             let size = u32::from_le_bytes(message[4..8].try_into().unwrap()) as usize;
             Asked {
@@ -741,6 +868,127 @@ pub(crate) mod tests {
         steam(kind::MULTI, Message::default(), &body)
     }
 
+    /// What a stand-in for Steam knows.
+    #[derive(Default)]
+    pub(crate) struct World {
+        /// The newest change number.
+        pub now: u32,
+        /// Changes before this one are forgotten.
+        pub remembers: u32,
+        /// Each app's change number and info.
+        pub apps: BTreeMap<u32, (u32, String)>,
+        /// The questions that came: what changed since, info of.
+        pub asked: Vec<String>,
+    }
+
+    impl World {
+        /// An app changes: its info is `"appinfo" { content }` from now on.
+        pub fn change(&mut self, app: u32, content: &str) {
+            self.now += 1;
+            let content = format!("\"appinfo\"\n{{\n\"appid\" \"{app}\"\n{content}\n}}\0");
+            self.apps.insert(app, (self.now, content));
+        }
+
+        fn answer(&mut self, asked: &Asked) -> Option<Message> {
+            let body = Fields::read(&asked.body)?;
+            let mut out = Message::default();
+            match asked.kind {
+                kind::CHANGES => {
+                    let since = body.id(1);
+                    self.asked.push(format!("changes since {since}"));
+                    out = out.number(1, self.now.into()).number(2, since.into());
+                    if since < self.remembers {
+                        return Some(out.number(6, 1));
+                    }
+                    for (id, (change, _)) in self.apps.iter().filter(|(_, a)| a.0 > since) {
+                        let one = Message::default()
+                            .number(1, (*id).into())
+                            .number(2, (*change).into());
+                        out = out.bytes(5, &one.0);
+                    }
+                }
+                kind::INFO => {
+                    let ids: Vec<u32> = body
+                        .parts(2)
+                        .map(|app| Fields::read(app).unwrap().id(1))
+                        .collect();
+                    self.asked.push(format!("info of {ids:?}"));
+                    for id in ids {
+                        out = match self.apps.get(&id) {
+                            None => out.number(2, id.into()),
+                            Some((change, content)) => {
+                                let one = Message::default()
+                                    .number(1, id.into())
+                                    .number(2, (*change).into())
+                                    .bytes(5, content.as_bytes());
+                                out.bytes(1, &one.0)
+                            }
+                        };
+                    }
+                }
+                _ => return None,
+            }
+            Some(out)
+        }
+    }
+
+    impl<S: Stream> Server<S> {
+        /// Answers as `world` has it until the client hangs up.
+        async fn serve(mut self, world: Arc<Mutex<World>>) {
+            self.sign_in(OK).await;
+            while let Some((2, message)) = self.next_frame().await {
+                let asked = Self::read(&message);
+                let answered = world.lock().unwrap().answer(&asked);
+                if let Some(body) = answered {
+                    self.say(&answer(&asked, &body)).await;
+                }
+            }
+        }
+    }
+
+    /// A signed-in connection to a stand-in for Steam.
+    pub(crate) async fn steam_of(world: &Arc<Mutex<World>>) -> Steam<DuplexStream> {
+        let (server, client) = Server::start();
+        tokio::spawn(server.serve(world.clone()));
+        Steam::sign_in(client).await.unwrap()
+    }
+
+    /// A stand-in for Steam on a port of this machine, for
+    /// [`Steam::connect`].
+    pub(crate) async fn listen(world: &Arc<Mutex<World>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        *SERVER.lock().unwrap() = Some(listener.local_addr().unwrap().to_string());
+        let world = world.clone();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let world = world.clone();
+                tokio::spawn(async move { handshake(stream).await.serve(world).await });
+            }
+        });
+    }
+
+    async fn handshake(mut stream: TcpStream) -> Server<TcpStream> {
+        let mut asked = Vec::new();
+        while !asked.ends_with(b"\r\n\r\n") {
+            asked.push(stream.read_u8().await.unwrap());
+        }
+        let asked = String::from_utf8(asked).unwrap();
+        assert!(asked.starts_with("GET /cmsocket/ HTTP/1.1\r\n"), "{asked}");
+        let key = asked
+            .lines()
+            .find_map(|line| line.strip_prefix("sec-websocket-key: "))
+            .unwrap();
+        let accept = crate::http::websocket_accept(key);
+        let answer = format!(
+            "HTTP/1.1 101 Switching Protocols\r\nConnection: upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"
+        );
+        stream.write_all(answer.as_bytes()).await.unwrap();
+        Server {
+            stream,
+            input: BytesMut::new(),
+        }
+    }
+
     async fn signed_in() -> (Server, Steam<DuplexStream>) {
         let (mut server, client) = Server::start();
         let (_, steam) = tokio::join!(server.sign_in(OK), Steam::sign_in(client));
@@ -765,6 +1013,11 @@ pub(crate) mod tests {
                 Fields::read(&message.0[..end]);
             }
         }
+        // One by one, or packed into one field.
+        let one_by_one = Message::default().number(2, 5).number(2, 700);
+        assert_eq!(Fields::read(&one_by_one.0).unwrap().ids(2), [5, 700]);
+        let together = Message::default().bytes(2, &[5, 0xbc, 0x05]);
+        assert_eq!(Fields::read(&together.0).unwrap().ids(2), [5, 700]);
         assert!(Fields::read(&[0x0b]).is_none(), "groups are not used");
         assert!(Fields::read(&[0xff; 12]).is_none(), "a number without end");
     }
@@ -891,6 +1144,77 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn info_comes_in_parts() {
+        let (mut server, mut steam) = signed_in().await;
+        let serve = async {
+            let asked = server.asked().await;
+            assert_eq!(asked.kind, kind::INFO);
+            let body = Fields::read(&asked.body).unwrap();
+            let wanted: Vec<_> = body
+                .parts(2)
+                .map(|app| {
+                    let app = Fields::read(app).unwrap();
+                    (app.id(1), app.number(2))
+                })
+                .collect();
+            assert_eq!(
+                wanted,
+                [(730, Some(u64::MAX)), (1422450, None), (999, None)]
+            );
+            let app = |id, change, content: &[u8]| {
+                Message::default()
+                    .number(1, id)
+                    .number(2, change)
+                    .bytes(4, &[0; 20])
+                    .bytes(5, content)
+            };
+            let first = Message::default()
+                .bytes(1, &app(730, 7, b"\"appinfo\"").0)
+                .number(6, 1);
+            server.say(&answer(&asked, &first)).await;
+            let second = Message::default()
+                .bytes(1, &app(1422450, 8, b"").number(3, 1).0)
+                .number(2, 999)
+                .number(6, 0);
+            server.say(&answer(&asked, &second)).await;
+        };
+        let ask = async {
+            let info = steam
+                .info(&[(730, u64::MAX), (1422450, 0), (999, 0)], &[])
+                .await
+                .unwrap();
+            assert_eq!(info.apps.len(), 2);
+            assert_eq!(info.apps[0].content, b"\"appinfo\"");
+            assert_eq!((info.apps[0].id, info.apps[0].change), (730, 7));
+            assert!(!info.apps[0].needs_token && info.apps[1].needs_token);
+            assert_eq!(info.unknown_apps, [999]);
+            assert!(info.packages.is_empty());
+        };
+        tokio::join!(serve, ask);
+    }
+
+    #[tokio::test]
+    async fn many_packages_are_asked_for_in_several_questions() {
+        let (mut server, mut steam) = signed_in().await;
+        let wanted: Vec<Wanted> = (1..=1200).map(|id| (id, 0)).collect();
+        let serve = async {
+            for expected in [500, 500, 200] {
+                let asked = server.asked().await;
+                let body = Fields::read(&asked.body).unwrap();
+                assert_eq!(body.parts(1).count(), expected);
+                let mut all = Message::default();
+                for package in body.parts(1) {
+                    all = all.bytes(3, package);
+                }
+                server.say(&answer(&asked, &all)).await;
+            }
+        };
+        let (info, ()) = tokio::join!(steam.info(&[], &wanted), serve);
+        let ids: Vec<u32> = info.unwrap().packages.iter().map(|p| p.id).collect();
+        assert_eq!(ids, (1..=1200).collect::<Vec<u32>>());
+    }
+
+    #[tokio::test]
     async fn the_end_of_a_connection_has_a_reason() {
         let (mut server, mut steam) = signed_in().await;
         let (error, ()) = tokio::join!(steam.changes(1, false), async {
@@ -955,8 +1279,8 @@ pub(crate) mod tests {
         assert_eq!(changes.unwrap().now, 3);
     }
 
-    /// Asks Steam itself: `cargo test -- --ignored --nocapture asks_steam`.
-    /// `HTTPS_PROXY` is used when it is set.
+    /// Asks Steam itself: `STEAM_APPS=730,570 cargo test -- --ignored
+    /// --nocapture asks_steam`. `HTTPS_PROXY` is used when it is set.
     #[tokio::test]
     #[ignore = "needs the network"]
     async fn asks_steam() {
@@ -965,6 +1289,11 @@ pub(crate) mod tests {
             std::env::var("HTTPS_PROXY").ok(),
             false,
         );
+        let apps: Vec<u32> = std::env::var("STEAM_APPS")
+            .unwrap_or("730,570,440,550,1422450".into())
+            .split(',')
+            .filter_map(|app| app.trim().parse().ok())
+            .collect();
         let started = Instant::now();
         let mut steam = Steam::connect(&CancellationToken::new()).await.unwrap();
         crate::out!("signed in after {:?}", started.elapsed());
@@ -975,6 +1304,26 @@ pub(crate) mod tests {
             changes.apps.len(),
             changes.packages.len()
         );
+        let started = Instant::now();
+        let wanted: Vec<Wanted> = apps.iter().map(|app| (*app, 0)).collect();
+        let packages: Vec<Wanted> = changes.packages.keys().map(|id| (*id, 0)).collect();
+        let info = steam.info(&wanted, &packages).await.unwrap();
+        crate::out!("info after {:?}", started.elapsed());
+        for app in &info.apps {
+            crate::out!(
+                "{}: change {}, {} bytes{}",
+                app.id,
+                app.change,
+                app.content.len(),
+                if app.needs_token {
+                    ", needs a token"
+                } else {
+                    ""
+                }
+            );
+        }
+        let shown = info.packages.iter().filter(|p| p.content.len() > 4).count();
+        crate::out!("{} packages, {shown} with info", info.packages.len());
         steam.rest(Duration::from_secs(20)).await.unwrap();
         crate::out!(
             "still signed in: {}",

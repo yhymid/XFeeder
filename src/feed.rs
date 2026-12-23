@@ -1613,9 +1613,6 @@ impl Pipeline<'_> {
             }
         }
         // A web page instead of a feed: follow the feed it advertises.
-        if via.is_none() && fetch_url == url && dl.is_feed() {
-            self.state.set_moved(url, dl.moved.as_deref());
-        }
         let mut unread_feed = false;
         if via.is_none() && dl.ok && !dl.is_feed() {
             let ended = dl.address.as_deref().unwrap_or(&fetch_url);
@@ -1666,6 +1663,8 @@ impl Pipeline<'_> {
         }
         if let Some(found) = &via {
             *discovered = Some(found.url.clone());
+        } else if fetch_url == url && dl.ok {
+            self.state.set_moved(url, dl.moved.as_deref());
         }
         // A site that shows its front page only to browsers often answers
         // for its feed (BleepingComputer, Raspberry Pi).

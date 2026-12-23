@@ -38,6 +38,8 @@ A feed reader is mostly a program that reads other people's dates and cuts other
   the last one. `&pi;` becomes `<`, and `&lstrok;` or `&eogon;` a control character. A test with
   `&eacute;` and `&rarr;` sees nothing of it; comparing all names with the standard's list
   (Python has it as `html.entities.html5`) took a minute. html5ever's table is right.
+- What HTML shows as small print runs into the text once the tags are gone: a footnote's number
+  turned "1000" into "10002", a heading got a `¶`, a link around a picture became its address.
 - Encodings: a byte order mark wins, then valid UTF-8, then what the header or the document says.
   UTF-16 without a mark is found by its zero bytes, else it is text full of NULs.
 - Case-insensitive comparison of ASCII names needs no `to_lowercase`:

@@ -39,6 +39,8 @@ Czytnik feedów to głównie program, który czyta cudze daty i tnie cudze tekst
   staje się `<`, a `&lstrok;` i `&eogon;` znakami sterującymi. Test z `&eacute;` i `&rarr;` tego nie
   widzi; porównanie wszystkich nazw z listą ze standardu (Python ma ją jako
   `html.entities.html5`) zajęło minutę. Tabela html5ever jest dobra.
+- To, co HTML pokazuje drobnym drukiem, po zdjęciu znaczników wlewa się w tekst: numer przypisu
+  zrobił z „1000” „10002”, nagłówek dostał `¶`, a link wokół obrazka stał się swoim adresem.
 - Kodowania: wygrywa znacznik kolejności bajtów, potem poprawne UTF-8, potem to, co mówi nagłówek
   albo dokument. UTF-16 bez znacznika poznaje się po zerowych bajtach, inaczej jest tekstem pełnym
   zer.

@@ -50,7 +50,13 @@ const SWITCHES: [(&str, &str, &str); 3] = [
 
 /// Switches of the whole installation the settings page shows: key, field,
 /// default, label.
-const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 3] = [
+const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 4] = [
+    (
+        "TidyPosts",
+        "tidy_posts",
+        true,
+        "Leave out lines and links that only lead back to the article",
+    ),
     (
         "DropBrokenImages",
         "drop_broken",
@@ -1436,6 +1442,7 @@ async fn post_rerender(server: &Server, req: &Req<'_>) -> Response {
         crate::http::net().configure(&config.network, config.proxy());
         crate::deliver::set_post_text(&config.root);
         crate::deliver::set_drop_broken(&config.root);
+        crate::text::set_tidy(&config.root);
         let mut channels = config.channels.into_iter();
         channels.find(|channel| crate::rerender::owns(channel, &post))
     });
@@ -4583,8 +4590,11 @@ fn features_form(config: &Value, rev: &str) -> String {
                 let on = js::get(settings, key).as_bool().unwrap_or(*default);
                 checkbox(label, field, on)
             })
-            // Says that the form had these: a page from before an update does not.
-            .chain([hidden("switches", "1")])
+            // Says which the form had: a page from before an update lacks some.
+            .chain([hidden(
+                "switches",
+                &GLOBAL_SWITCHES.map(|(_, field, ..)| field).join(" "),
+            )])
             .collect::<String>(),
         checkbox(
             "Reuse the Cloudflare clearance (ReuseClearance)",
@@ -4774,12 +4784,11 @@ fn settings_features(server: &Server, req: &Req) -> Response {
         None => merge.shift_remove("WindowHours"),
     };
     section["SteamMerge"] = Value::Object(merge);
-    let shown = if req.f("switches") == "1" {
-        &GLOBAL_SWITCHES[..]
-    } else {
-        &[]
-    };
-    for &(key, field, default, _) in shown {
+    let shown: Vec<&str> = req.f("switches").split(' ').collect();
+    for &(key, field, default, _) in &GLOBAL_SWITCHES {
+        if !shown.contains(&field) {
+            continue;
+        }
         let on = req.checked(field);
         // A value that is the default is not written into a config without it.
         if on != default || !section[key].is_null() {

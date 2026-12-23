@@ -7,6 +7,19 @@ section below as its description.
 
 ### Added
 
+- **Post texts without what only leads around the article** (`Settings.TidyPosts`, on by default,
+  `false` = as before, with a switch on the dashboard):
+  - last lines like "The post X first appeared on Y" and its translations ("Artykuł X pochodzi z
+    serwisu Y."), "[Read full story](…)", "[Comments](…)", and first lines with the post's own
+    address. They are known by where their links lead, not by their words; a line that says more,
+    leads elsewhere or is the only one stays. On Telegram a last line that only names the post;
+  - links with nothing to read. A picture that leads to its large version printed that address
+    into the post (3,920 such links in 39 of 529 feeds), a share button its own;
+  - a heading's `¶`, footnote numbers ("Python1", and "a factor of 1000" with its footnote 2 read
+    "10002") and "Your browser does not support the video tag".
+
+  An embedded YouTube or Vimeo player is now a line with a link to the video. Of 13,309 entries in
+  529 saved feeds 1,719 texts from 114 sites changed, and no identity.
 - Dashboard: the channel form has fields for what needed JSON before, `Silent`, `OgImage` and
   `FullText` (on, off or as in `ChannelDefaults`) and the quiet hours with what happens in them;
   a value the fields cannot show stays in "Other settings" as it is. Settings has switches for

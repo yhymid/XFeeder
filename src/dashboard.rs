@@ -2369,7 +2369,9 @@ mod tests {
         assert!(saved["Settings"].get("DropBrokenImages").is_none());
         let switches = async |extra: &str| {
             let rev = revision(&std::fs::read_to_string(dir.join("config.json")).unwrap());
-            let form = format!("rev={rev}&merge_hours=2.5&switches=1{extra}");
+            let form = format!(
+                "rev={rev}&merge_hours=2.5&switches=drop_broken+quick_recovery+retry_unconfirmed{extra}"
+            );
             let (status, _, body) =
                 call(&server, Method::POST, "/settings/features", &form, &auth).await;
             assert_eq!(status, StatusCode::SEE_OTHER, "{body}");

@@ -660,6 +660,26 @@ const HEAD_CLOSE: char = '\u{E011}';
 const LINK_OPEN: char = '\u{E012}';
 const LINK_MID: char = '\u{E013}';
 const LINK_CLOSE: char = '\u{E014}';
+/// Where a link around the page was (`is_page_mark`): it goes with the
+/// brackets around it (`<sup>[<a href="#fn1">1</a>]</sup>`).
+const PAGE_MARK: char = '\u{E015}';
+
+/// `Settings.TidyPosts` (on unless `false`): post texts without what only
+/// leads around the page or back to it: links with nothing to read (the
+/// address of a picture was printed), a heading's `¶` and footnote numbers
+/// ("Python1"), the words for a browser without video, and first and last
+/// lines like "The post X first appeared on Y" (`parsers::finish`). Embedded
+/// players become a line with a link. `false` = the texts as they were.
+static TIDY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_tidy(root: &Value) {
+    let on = js::get(js::get(root, "Settings"), "TidyPosts") != &Value::Bool(false);
+    TIDY.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn tidy() -> bool {
+    TIDY.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// Post text for Discord: like [`html_to_text`], plus headings (`<h1>`–`<h6>`,
 /// a paragraph or line that is only bold, `<Section name>` lines) in bold,
@@ -667,6 +687,10 @@ const LINK_CLOSE: char = '\u{E014}';
 /// as a short named link. Telegram and delivery identities keep using the
 /// plain `contentSnippet`.
 pub fn html_to_rich(input: &str) -> String {
+    rich_from(input, tidy())
+}
+
+fn rich_from(input: &str, tidy: bool) -> String {
     static HEADING: OnceLock<Regex> = OnceLock::new();
     static BOLD_LINE: OnceLock<Regex> = OnceLock::new();
     static ANCHOR: OnceLock<Regex> = OnceLock::new();
@@ -702,6 +726,7 @@ pub fn html_to_rich(input: &str) -> String {
         code.push(code_text(inner));
         Some(format!("<p>{CODE_MARK}{}{CODE_MARK}</p>", code.len() - 1))
     });
+    let input = if tidy { players(&input) } else { input };
     // A quote's lines get `> ` once they are built.
     static QUOTE: OnceLock<Regex> = OnceLock::new();
     let quote = re(
@@ -770,7 +795,11 @@ pub fn html_to_rich(input: &str) -> String {
         let text = strip_html(&c[2])
             .split_whitespace()
             .collect::<Vec<_>>()
-            .join(" ")
+            .join(" ");
+        if tidy && is_page_mark(&c[1], &text) {
+            return PAGE_MARK.to_string();
+        }
+        let text = text
             .replace('&', "&amp;")
             .replace('<', "&lt;")
             .replace('>', "&gt;");
@@ -809,7 +838,7 @@ pub fn html_to_rich(input: &str) -> String {
             }
             continue;
         }
-        let Some(line) = rich_line(&line) else {
+        let Some(line) = rich_line(&line, tidy) else {
             continue;
         };
         let line = if quoted { format!("> {line}") } else { line };
@@ -823,6 +852,81 @@ pub fn html_to_rich(input: &str) -> String {
         out.push(line);
     }
     out.join("\n")
+}
+
+/// Embedded YouTube and Vimeo players as a line with the video's address
+/// (`named_url` names it), and no text of `<video>`, `<audio>`, `<canvas>`
+/// and `<svg>`: it is for a browser without them ("Your browser does not
+/// support the video tag.") or the name of an icon.
+fn players(html: &str) -> std::borrow::Cow<'_, str> {
+    static PLAYER: OnceLock<Regex> = OnceLock::new();
+    let player = re(
+        &PLAYER,
+        r"(?is)<iframe\s[^>]*>|<video(?-u:\b)[^>]*>.*?</video\s*>|<audio(?-u:\b)[^>]*>.*?</audio\s*>|<canvas(?-u:\b)[^>]*>.*?</canvas\s*>|<svg(?-u:\b)[^>]*>.*?</svg\s*>",
+    );
+    replace_matches(player, html, |whole| {
+        let (open, inner) = tag_parts(whole);
+        if open[1..].to_ascii_lowercase().starts_with("iframe") {
+            return embedded_video(open).map(|url| format!("<p>{url}</p>"));
+        }
+        // `<video …/>` holds nothing: what follows it is the post's text.
+        // The same goes for one that is not closed before the next.
+        let name = &open[1..open[1..]
+            .find(|c: char| !c.is_ascii_alphabetic())
+            .map_or(open.len(), |i| i + 1)];
+        let again = format!("<{}", name.to_ascii_lowercase());
+        (!open.ends_with("/>") && !inner.to_ascii_lowercase().contains(&again))
+            .then(|| " ".to_string())
+    })
+}
+
+/// The page of the video an `<iframe>` plays: YouTube (also without
+/// cookies) and Vimeo.
+fn embedded_video(iframe: &str) -> Option<String> {
+    static SRC: OnceLock<Regex> = OnceLock::new();
+    let src = re(
+        &SRC,
+        r#"(?i)\ssrc\s*=\s*["']?(?:https?:)?//(?:(?:www\.)?youtube(?:-nocookie)?\.com/embed/([A-Za-z0-9_-]{11})(?-u:\b)|player\.vimeo\.com/video/([0-9]{5,12})(?-u:\b))"#,
+    );
+    let found = src.captures(iframe)?;
+    Some(match (found.get(1), found.get(2)) {
+        // A list or a channel's live player has no video of its own.
+        (Some(id), _) if id.as_str() == "videoseries" || id.as_str() == "live_stream" => {
+            return None;
+        }
+        (Some(id), _) => format!("https://youtu.be/{}", id.as_str()),
+        (_, Some(id)) => format!("https://vimeo.com/{}", id.as_str()),
+        _ => return None,
+    })
+}
+
+/// A link that only leads around its own page: a heading's `¶`, a footnote's
+/// number and the `↩` back. Its text says nothing in a post ("Rust1").
+fn is_page_mark(href: &str, text: &str) -> bool {
+    let Some((page, fragment)) = href.split_once('#') else {
+        return false;
+    };
+    let mark = text.trim().trim_matches(['[', ']', '(', ')']);
+    // U+FE0E and U+FE0F only choose how the arrow before them looks.
+    let shown = mark
+        .chars()
+        .filter(|c| !matches!(c, '\u{fe0e}' | '\u{fe0f}'));
+    if shown.clone().count() > 3 || shown.clone().any(char::is_alphabetic) {
+        return false;
+    }
+    if !shown.clone().any(|c| c.is_ascii_digit()) {
+        return true;
+    }
+    // `#43` with an address before it is an issue; a note says so.
+    let fragment = fragment
+        .trim_start_matches("user-content-")
+        .trim_start_matches('_')
+        .to_ascii_lowercase();
+    !mark.starts_with('#')
+        && (page.is_empty()
+            || ["fn", "footnote", "ftn", "note", "cite", "ref"]
+                .iter()
+                .any(|name| fragment.starts_with(name)))
 }
 
 /// One pass of the bold-line rule: each `<b>` line whose text has at most
@@ -1226,19 +1330,30 @@ fn escape_line_start(line: String) -> String {
     }
 }
 
-fn rich_line(line: &str) -> Option<String> {
+fn rich_line(line: &str, tidy: bool) -> Option<String> {
     // A nested list item's indent is not trimmed away.
     let indent: String = line.chars().take_while(|c| *c == LIST_INDENT).collect();
     let line = &line[indent.len()..];
-    rich_line_body(line).map(|l| format!("{indent}{l}"))
+    rich_line_body(line, tidy).map(|l| format!("{indent}{l}"))
 }
 
-fn rich_line_body(line: &str) -> Option<String> {
+fn rich_line_body(line: &str, tidy: bool) -> Option<String> {
     static LINK: OnceLock<Regex> = OnceLock::new();
     let link = re(
         &LINK,
         "\u{E012}([^\u{E013}]*)\u{E013}([^\u{E014}]*)\u{E014}",
     );
+    let without_marks = if line.contains(PAGE_MARK) {
+        static MARK: OnceLock<Regex> = OnceLock::new();
+        re(
+            &MARK,
+            "[\\[(]\\s*\u{E015}(?:[\\s,;]*\u{E015})*\\s*[\\])]|\u{E015}",
+        )
+        .replace_all(line, "")
+    } else {
+        std::borrow::Cow::Borrowed(line)
+    };
+    let line = without_marks.as_ref();
     // Decorative rules ("______", "=====") are not text.
     static RULE: OnceLock<Regex> = OnceLock::new();
     if re(&RULE, r"^\s*[_\-=~*]{5,}\s*$").is_match(line) {
@@ -1336,6 +1451,15 @@ fn rich_line_body(line: &str) -> Option<String> {
         };
         Some(if !web {
             text
+        } else if tidy && raw.is_empty() {
+            // Nothing to read: a picture that leads somewhere (often to
+            // itself), a share button. A video or a game on a line of its
+            // own keeps its name (`named_url`).
+            if line.trim().len() == whole.len() && named_url(url).is_some() {
+                url.to_string()
+            } else {
+                String::new()
+            }
         } else if raw.is_empty() || raw == url || (looks_like_address && !same_host()) {
             url.to_string()
         } else {
@@ -1381,7 +1505,8 @@ fn rich_line_body(line: &str) -> Option<String> {
         _ => line,
     };
     let line = line.trim().to_string();
-    if line.is_empty() {
+    // A list item can be left with its bullet only.
+    if line.is_empty() || (tidy && matches!(line.as_str(), "•" | "◦" | "▪")) {
         return None;
     }
     let line = escape_line_start(line);
@@ -1474,7 +1599,13 @@ fn named_url(line: &str) -> Option<String> {
             format!("{} on Steam", name.replace('_', " "))
         }
         ("store.steampowered.com", ["app", ..]) => "Steam store page".to_string(),
-        ("youtu.be", _) | ("youtube.com", _) => "YouTube video".to_string(),
+        ("youtu.be", _) | ("youtube.com", ["watch" | "shorts" | "live" | "embed" | "v", ..]) => {
+            "YouTube video".to_string()
+        }
+        ("youtube.com", ["playlist", ..]) => "YouTube playlist".to_string(),
+        ("vimeo.com", [id, ..]) if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) => {
+            "Vimeo video".to_string()
+        }
         _ => return None,
     };
     Some(format!("[{label}]({})", markdown_url(line)))
@@ -2326,6 +2457,82 @@ pub(crate) mod tests {
             assert_eq!(html_entity(&format!("zz{made_up}")), None);
         }
         assert_eq!(html_entity("eogon"), Some("ę"));
+    }
+
+    #[test]
+    fn links_with_nothing_to_read_go() {
+        // A picture that leads to its large version, a share button, a
+        // heading's own address (all as the feeds have them).
+        let html = r#"<p><a href="https://site.example/big.jpg"><img src="https://site.example/s.jpg"></a>Fot. Autor</p><h2>New Build<a class="hash-link" href="https://site.example/post#new-build">&#8203;</a></h2><ul><li><a href="https://www.linkedin.com/shareArticle?url=x"><svg><title>Share</title></svg></a></li></ul><p>Text.</p>"#;
+        assert_eq!(rich_from(html, true), "Fot. Autor\n\n**New Build**\nText.");
+        assert!(rich_from(html, false).starts_with("https://site.example/big.jpgFot. Autor"));
+        // A game or a video alone on its line says what it is.
+        let game = r#"<p><a href="https://store.steampowered.com/app/1/Half_Life/"><img src="b.jpg"></a></p><p><a href="https://youtu.be/2UNC9EkMWHY"><img src="t.jpg"></a></p>"#;
+        assert_eq!(
+            rich_from(game, true),
+            "[Half Life on Steam](https://store.steampowered.com/app/1/Half_Life/)\n[YouTube video](https://youtu.be/2UNC9EkMWHY)"
+        );
+        // A channel is no video.
+        assert_eq!(
+            rich_from("<p>https://www.youtube.com/@someone/videos</p>", true),
+            "https://www.youtube.com/@someone/videos"
+        );
+    }
+
+    #[test]
+    fn marks_that_lead_around_the_page_go() {
+        for (html, text) in [
+            (
+                r##"<h3>Hotfix 2609b<a class="headerlink" href="#hotfix" title="Permanent link">&para;</a></h3>"##,
+                "**Hotfix 2609b**",
+            ),
+            (
+                r##"<p>by a factor of 1000<sup><a href="#fn:2">2</a></sup>.</p>"##,
+                "by a factor of 1000.",
+            ),
+            (
+                r##"<p>engineer,[<a href="#note1">1</a>] focused [<a href="#a">1</a>, <a href="#b">2</a>]</p>"##,
+                "engineer, focused",
+            ),
+            (
+                r#"<p>high rate<a href="https://blog.example/post/#fn-success">1</a> of projects</p>"#,
+                "high rate of projects",
+            ),
+            (
+                "<ol><li>A note. <a href=\"#ref1\">↩\u{fe0e}</a></li></ol>",
+                "1\\. A note.",
+            ),
+        ] {
+            assert_eq!(rich_from(html, true), text, "{html}");
+            assert_ne!(rich_from(html, false), text, "{html}");
+        }
+        // Not marks: a word, an issue, a link out.
+        for html in [
+            r##"<p><a href="#top">Top</a></p>"##,
+            r#"<p><a href="https://git.example/r/issues#43">#43</a></p>"#,
+            r#"<p>Libadwaita <a href="https://gitlab.example/x">↗</a></p>"#,
+            r#"<p><a href="https://site.example/list#page-2">2</a></p>"#,
+        ] {
+            assert_eq!(rich_from(html, true), rich_from(html, false), "{html}");
+        }
+    }
+
+    #[test]
+    fn players_become_links_and_fallbacks_go() {
+        let html = r#"<p>Watch:</p><iframe width="560" src="https://www.youtube-nocookie.com/embed/f_gvLhn_CQ4?feature=oembed" allowfullscreen></iframe><iframe src='//player.vimeo.com/video/123456789?h=1'></iframe><iframe src="https://www.youtube.com/embed/videoseries?list=PL1"></iframe><video controls><source src="a.mp4">Your browser does not support the video tag.</video><p>End.</p>"#;
+        assert_eq!(
+            rich_from(html, true),
+            "Watch:\n[YouTube video](https://youtu.be/f_gvLhn_CQ4)\n[Vimeo video](https://vimeo.com/123456789)\nEnd."
+        );
+        assert_eq!(
+            rich_from(html, false),
+            "Watch:\nYour browser does not support the video tag.\nEnd."
+        );
+        // What follows a player that is not closed is the post.
+        for open in ["<video src=\"a.mp4\"/>", "<video src=\"a.mp4\">"] {
+            let html = format!("{open}<p>Text.</p><video>No video.</video><p>End.</p>");
+            assert!(rich_from(&html, true).starts_with("Text."), "{open}");
+        }
     }
 
     #[test]

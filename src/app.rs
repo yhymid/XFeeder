@@ -315,6 +315,7 @@ impl App {
         crate::deliver::set_post_text(&config.root);
         crate::deliver::set_pacing(&config.root);
         crate::deliver::set_drop_broken(&config.root);
+        crate::text::set_tidy(&config.root);
         crate::parsers::set_html_fallback(&config.root);
         if quiet {
             return;

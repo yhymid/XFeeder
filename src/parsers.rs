@@ -310,6 +310,208 @@ fn without_read_more(text: &str) -> String {
     js::trim(&text).to_string()
 }
 
+/// Lower-case letters and digits with single spaces, to compare texts that
+/// differ in marks and escapes.
+fn letters(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut gap = false;
+    for c in text.chars() {
+        if c.is_alphanumeric() {
+            if std::mem::take(&mut gap) && !out.is_empty() {
+                out.push(' ');
+            }
+            out.extend(c.to_lowercase());
+        } else {
+            gap = true;
+        }
+    }
+    out
+}
+
+/// How a line leads back: its links go to the post itself or to the front
+/// page of its site, and to nothing else.
+struct HomeLine {
+    /// A link to the post itself.
+    own: bool,
+    /// The text of its links ("" for a bare address).
+    names: Vec<String>,
+    /// What the line says besides.
+    rest: String,
+}
+
+fn home_line(line: &str, pages: &[url::Url]) -> Option<HomeLine> {
+    static LINK: OnceLock<Regex> = OnceLock::new();
+    if !line.contains("http") {
+        return None;
+    }
+    let link = re(
+        &LINK,
+        r"\[([^\[\]]*)\]\((https?://[^()\s]+)\)|https?://[^\s()<>\[\]]+",
+    );
+    let host = |u: &url::Url| {
+        u.host_str()
+            .map(|h| h.trim_start_matches("www.").to_ascii_lowercase())
+    };
+    let path = |u: &url::Url| u.path().trim_end_matches('/').to_string();
+    let mut found = HomeLine {
+        own: false,
+        names: Vec::new(),
+        rest: String::with_capacity(line.len()),
+    };
+    let mut last = 0;
+    for c in link.captures_iter(line) {
+        let whole = c.get(0).expect("match");
+        let address = c.get(2).map_or_else(
+            || whole.as_str().trim_end_matches(['.', ',', ':']),
+            |m| m.as_str(),
+        );
+        let target = url::Url::parse(address).ok()?;
+        let page = pages.iter().find(|p| host(p) == host(&target))?;
+        // `https://site/?p=12` is a post, `https://site/?utm_…` the site.
+        let query = |u: &url::Url| crate::text::normalize_link(u.as_str()).contains('?');
+        let same_page = pages.iter().any(|p| {
+            host(p) == host(&target)
+                && path(p) == path(&target)
+                && (!path(p).is_empty()
+                    || crate::text::normalize_link(p.as_str())
+                        == crate::text::normalize_link(target.as_str()))
+        });
+        if same_page {
+            found.own = true;
+        } else {
+            let front = path(&target);
+            if query(&target)
+                || !(front.is_empty()
+                    || path(page)
+                        .strip_prefix(&front)
+                        .is_some_and(|rest| rest.starts_with('/')))
+            {
+                return None;
+            }
+        }
+        found
+            .names
+            .push(c.get(1).map_or("", |m| m.as_str()).to_string());
+        found.rest.push_str(&line[last..whole.start()]);
+        last = whole.end();
+    }
+    if found.names.is_empty() {
+        return None;
+    }
+    found.rest.push_str(&line[last..]);
+    Some(found)
+}
+
+/// First and last lines that only lead back to the post or to its site are
+/// what the title and the "Open" button say already. WordPress ends a post
+/// so in every language ("Artykuł [X](…) pochodzi z serwisu [Y](…).", "The
+/// post [X](…) first appeared on [Y](…)."), other feeds end with "[Read full
+/// story](…)" or "[Comments](…)", or start with the post's own address. Lists
+/// stay (a table of contents), and so does an only line that says more.
+fn without_home_lines(text: &str, link: &str, guid: &str, title: &str) -> String {
+    /// How much a last line may say besides its links.
+    const REST: usize = 100;
+    let pages: Vec<url::Url> = [link, guid]
+        .iter()
+        .filter_map(|page| url::Url::parse(page).ok())
+        .filter(|page| matches!(page.scheme(), "http" | "https"))
+        .collect();
+    if pages.is_empty() || !text.contains("http") {
+        return text.to_string();
+    }
+    let title = letters(title);
+    let mut lines: Vec<&str> = text.lines().collect();
+    let drop = |line: &str, first: bool, only: bool| {
+        let line = line.trim();
+        if line.starts_with(['•', '◦', '▪', '>', '\u{2003}']) {
+            return false;
+        }
+        let Some(home) = home_line(line, &pages) else {
+            return false;
+        };
+        let rest = letters(&home.rest);
+        // A link around a whole teaser is the teaser.
+        let short = if only { 25 } else { 60 };
+        let named = home.names.iter().all(|name| {
+            let name = letters(name);
+            name.chars().count() <= short
+                || (!title.is_empty() && (title.contains(&name) || name.contains(&title)))
+        });
+        if !named {
+            return false;
+        }
+        if first || only {
+            return rest.is_empty();
+        }
+        if home.own {
+            return rest.chars().count() <= REST;
+        }
+        // Only the site: "Wpis pochodzi ze strony [Webinsider.pl](…)".
+        let site = home.names.iter().all(|name| {
+            let name = letters(name).replace(' ', "");
+            pages.iter().any(|page| {
+                let host = page.host_str().unwrap_or("").trim_start_matches("www.");
+                let label = letters(host.split('.').next().unwrap_or("")).replace(' ', "");
+                name.is_empty() || (label.len() > 2 && name.contains(&label))
+            })
+        });
+        rest.is_empty() || (site && rest.chars().count() <= 30)
+    };
+    for first in [false, true] {
+        for _ in 0..4 {
+            let at = if first {
+                lines.iter().position(|l| !l.trim().is_empty())
+            } else {
+                lines.iter().rposition(|l| !l.trim().is_empty())
+            };
+            let Some(at) = at else { break };
+            let only = lines
+                .iter()
+                .filter(|l| !l.trim().is_empty())
+                .nth(1)
+                .is_none();
+            if !drop(lines[at], first, only) {
+                break;
+            }
+            lines.remove(at);
+        }
+    }
+    js::trim(&lines.join("\n")).to_string()
+}
+
+/// Whether the last line of a plain text only names the post again, as
+/// WordPress ends it ("Artykuł X pochodzi z serwisu Y."): a word or a few,
+/// the title (or the start of it, where the text was cut), a few words more.
+/// A short title is a name that any sentence may hold ("Bevy 0.5").
+pub(crate) fn ends_with_title(line: &str, title: &str) -> bool {
+    const LONG: usize = 20;
+    if line
+        .trim_start()
+        .starts_with(['•', '◦', '▪', '-', '–', '—', '>'])
+    {
+        return false;
+    }
+    let cut = line.trim_end().ends_with('…');
+    let (said, title) = (letters(line), letters(title));
+    let long = |text: &str| text.chars().count() >= LONG;
+    if said == title {
+        return title.chars().count() >= 8;
+    }
+    long(&title)
+        && said
+            .match_indices(' ')
+            .map(|(space, _)| space + 1)
+            // "Przeczytaj pełny artykuł tutaj: X"
+            .take(4)
+            .take_while(|&at| at <= 40)
+            .any(|at| {
+                let rest = &said[at..];
+                rest.strip_prefix(title.as_str())
+                    .is_some_and(|more| more.chars().count() <= 80)
+                    || (cut && long(rest) && title.starts_with(rest))
+            })
+}
+
 /// Name for a commit whose e-mail is not linked to a GitHub account
 /// (`86289848+login@users.noreply.github.com` → `login`, `me@x.pl` → `me`).
 fn name_from_email(email: &str) -> Option<String> {
@@ -491,6 +693,23 @@ pub fn finish(url: &str, mut items: Vec<Value>) -> Vec<Value> {
         {
             map.insert("sourceLink".into(), json!(link));
             map.insert("link".into(), json!(absolute));
+        }
+        let address = |key: &str| {
+            map.get(key)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string()
+        };
+        let (link, guid) = (address("link"), address("guid"));
+        if crate::text::tidy()
+            && let Some(Value::String(text)) = map.get_mut("contentText")
+            && !text.is_empty()
+        {
+            let kept = without_home_lines(text, &link, &guid, &title);
+            if kept.len() != text.len() {
+                *text = kept;
+            }
         }
         // A TIFF or an SVG would be a broken picture in the post.
         let shown = |image: &Value| image.as_str().is_none_or(crate::text::is_shown_format);
@@ -2336,6 +2555,93 @@ pub(crate) fn page_is_blocked(source: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lines_that_only_lead_back_go() {
+        let link = "https://site.example/2026/12/czy-ai-cos-ukrywa/";
+        let title = "Czy AI coś przed nami ukrywa? [Aktualizacja]";
+        let clean =
+            |text: &str| without_home_lines(text, link, "https://site.example/?p=12", title);
+        let named = format!("[Czy AI coś przed nami ukrywa? Aktualizacja]({link})");
+        for last in [
+            format!("Artykuł {named} pochodzi z serwisu [Site](https://site.example)."),
+            format!("The post {named} first appeared on [Site](https://www.site.example/)."),
+            format!(
+                "Jeśli artykuł {named} nie wygląda prawidłowo w Twoim czytniku RSS, to zobacz go na [Site](https://site.example/)."
+            ),
+            format!(
+                "Informacja {named} została opublikowana przez https://site.example/ 22 grudnia 2026."
+            ),
+            format!("[Read full article]({link}?utm_source=rss)\n[Comments]({link}#comments)"),
+            format!("Pełna wersja strony {link}"),
+            "Wpis pochodzi ze strony [site.example](https://site.example/)".to_string(),
+            "[Read more](https://site.example/?p=12)".to_string(),
+        ] {
+            assert_eq!(clean(&format!("Tekst.\n{last}")), "Tekst.", "{last}");
+        }
+        for first in [
+            link.to_string(),
+            format!("[Site](https://site.example)\n**{named}**"),
+        ] {
+            assert_eq!(
+                clean(&format!("{first}\n\nTekst.\nWięcej.")),
+                "Tekst.\nWięcej.",
+                "{first}"
+            );
+        }
+        for kept in [
+            // Leads elsewhere, or says more than where it is.
+            "Tekst.\nŹródło: [PAP](https://pap.example/1)".to_string(),
+            format!(
+                "Tekst.\nPobierz ze [strony gry]({link}) albo z [GitHuba](https://github.com/x/y)"
+            ),
+            "Tekst.\nPobierz program z [naszej strony](https://site.example/)".to_string(),
+            "Tekst.\n[Kategoria: nauka](https://site.example/nauka/)".to_string(),
+            // A table of contents, a quote.
+            format!("• [Wstęp]({link}#wstep)\n• [Koniec]({link}#koniec)"),
+            format!("Tekst.\n> [Cytat]({link})"),
+            // The only line, a teaser inside the link.
+            format!(
+                "[Dwa zdania zapowiedzi, które feed w całości podlinkował do wpisu, a tytuł mówi co innego.]({link})"
+            ),
+            format!("Wersja [2.1]({link}) naprawia zapis gry"),
+        ] {
+            assert_eq!(clean(&kept), kept);
+        }
+        // Only the title again, or "Read more" and nothing else: no text.
+        assert_eq!(clean(&named), "");
+        assert_eq!(clean(&format!("[Read more]({link})")), "");
+        // The blog in a folder of the site; no address to compare with.
+        assert_eq!(
+            without_home_lines(
+                "Text.\nMore on [Site blog](https://site.example/blog/)",
+                "https://site.example/blog/2026/a",
+                "",
+                "A title"
+            ),
+            "Text."
+        );
+        assert_eq!(
+            without_home_lines("https://a.example/", "", "guid 1", "T"),
+            "https://a.example/"
+        );
+    }
+
+    #[test]
+    fn a_post_keeps_its_text_when_the_footer_goes() {
+        let feed = r#"<rss version="2.0"><channel><item><title>Nowa wersja programu</title><link>https://site.example/nowa/</link><guid>https://site.example/?p=1</guid><description>&lt;p&gt;&lt;a href="https://site.example/nowa/"&gt;&lt;img src="https://site.example/a.jpg"&gt;&lt;/a&gt;Opis zmian.&lt;/p&gt;&lt;p&gt;Artyku&#322; &lt;a href="https://site.example/nowa/"&gt;Nowa wersja programu&lt;/a&gt; pochodzi z serwisu &lt;a href="https://site.example"&gt;Site&lt;/a&gt;.&lt;/p&gt;</description></item></channel></rss>"#;
+        let items = finish(
+            "https://site.example/feed/",
+            parse_xml("https://site.example/feed/", &Body::new(feed.into())),
+        );
+        assert_eq!(items[0]["contentText"], "Opis zmian.");
+        // The snippet is what entries without a link are known by: as it was.
+        assert_eq!(
+            items[0]["contentSnippet"],
+            "Opis zmian.\nArtykuł Nowa wersja programu pochodzi z serwisu Site."
+        );
+        assert_eq!(items[0]["enclosure"], "https://site.example/a.jpg");
+    }
 
     /// RUSTSEC-2026-0650: before serde_json 1.0.157 a body with nested
     /// `"$serde_json::private::RawValue"` texts was parsed layer by layer past

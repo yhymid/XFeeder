@@ -439,6 +439,7 @@ pub async fn run(args: Vec<String>) -> ExitCode {
     // standard output must hold only the JSON.
     crate::diag::set_verbose(false);
     crate::http::net().configure(&config.network, config.proxy());
+    crate::text::set_tidy(&config.root);
     // An empty, never-saved history: each fetch is a full first download.
     let scratch = std::env::temp_dir().join(format!("xfeeder-preview-{}", std::process::id()));
     let state = match StateStore::open(&scratch.join("cache.json"), false) {

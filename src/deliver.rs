@@ -98,10 +98,19 @@ fn post_text_length(root: &Value) -> usize {
 /// The plain text of an entry, led by the publisher's own summary (Steam)
 /// when there is one and the text does not already start with it.
 fn with_summary(entry: &Value) -> String {
-    let text = js::to_string_or_empty(js::or(&[
+    let mut text = js::to_string_or_empty(js::or(&[
         get(entry, "contentSnippet"),
         get(entry, "content"),
     ]));
+    // The snippet stays as the feed has it (entries are known by it); its
+    // last line may only name the post again.
+    if crate::text::tidy()
+        && let Some((before, last)) = text.trim_end().rsplit_once('\n')
+        && let Some(title) = get(entry, "title").as_str()
+        && crate::parsers::ends_with_title(last, title)
+    {
+        text = before.trim_end().to_string();
+    }
     match js::trimmed_str(get(entry, "contentSummary")) {
         Some(summary) if !text.trim_start().starts_with(summary) => {
             if text.trim().is_empty() {
@@ -3507,6 +3516,33 @@ mod pacing_tests {
         settle_pictures().await;
         set_drop_broken(&Value::Null);
         assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_plain_text_does_not_end_with_its_title() {
+        let entry = |snippet: &str| json!({ "title": "Czy AI coś przed nami ukrywa?", "contentSnippet": snippet });
+        let polish = "Nie powiem nic odkrywczego…\nArtykuł Czy AI coś przed nami ukrywa? pochodzi z serwisu Sekurak.";
+        assert_eq!(with_summary(&entry(polish)), "Nie powiem nic odkrywczego…");
+        // Cut in the middle of the title.
+        let cut = "Nie powiem nic odkrywczego.\nArtykuł Czy AI coś przed nami…";
+        assert_eq!(with_summary(&entry(cut)), "Nie powiem nic odkrywczego.");
+        let again = "Nie powiem nic odkrywczego.\nCzy AI coś przed nami ukrywa?";
+        assert_eq!(with_summary(&entry(again)), "Nie powiem nic odkrywczego.");
+        for kept in [
+            "Czy AI coś przed nami ukrywa?",
+            "Pierwszy wiersz.\nDrugi wiersz, który mówi coś więcej.",
+            "Pierwszy wiersz.\nArtykuł…",
+            "Pierwszy wiersz.\nPytanie brzmi: czy AI…",
+            "Pierwszy wiersz.\n• Raport: Czy AI coś przed nami ukrywa?",
+        ] {
+            assert_eq!(with_summary(&entry(kept)), kept);
+        }
+        // A short title is a name.
+        let bevy = json!({ "title": "Bevy 0.5", "contentSnippet": "Out now.\nWhy Bevy 0.5 is quite a bit bigger…" });
+        assert!(with_summary(&bevy).contains("bigger"));
+        // So is one a sentence leads to.
+        let fest = json!({ "title": "Steam Auto-Battler RPG Fest", "contentSnippet": "Hello!\nJoin us now through November 23rd for Steam Auto-Battler RPG Fest!" });
+        assert!(with_summary(&fest).contains("Join us"));
     }
 
     #[test]

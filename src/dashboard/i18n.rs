@@ -212,6 +212,10 @@ const EXACT: &[(&str, &str)] = &[
         "Wyjmuj z posta obrazki, których Discord nie wczytał",
     ),
     (
+        "Leave out lines and links that only lead back to the article",
+        "Pomijaj wiersze i linki, które tylko prowadzą z powrotem do artykułu",
+    ),
+    (
         "Look sooner whether a feed that was down for hours is back",
         "Sprawdzaj szybciej, czy feed po kilku godzinach awarii wrócił",
     ),

@@ -176,7 +176,13 @@ section below as its description.
     …)", 2,230 of them in 57 of the feeds). One under a quote or a table, one that sells something
     and the captions of a post that has little else stay;
   - a last line of tags ("Tags: [music](…) · [TV](…)"), a button's "×" in a list, and
-    `<figure><img src="…` as text, where a feed escaped it twice (Cursor's changelog).
+    `<figure><img src="…` as text, where a feed escaped it twice (Cursor's changelog);
+  - what a site says in all its posts: "Welcome to Import AI, a newsletter about AI research. …",
+    "Ten tekst pojawił się na Gry-Wideo.pl i został napisany przez …", a line of links to its
+    accounts. It is a first or last sentence, or line of links, that three entries of the feed have
+    and a third of all; no list of words. Headings, items of a list, short greetings and what is
+    said about advertising stay, and an entry that says nothing else keeps it (172 texts of 28
+    feeds; 0.08 ms per feed).
 
   And texts that say the same more shortly: an embedded YouTube or Vimeo player is a line with a
   link to the video; "[…]" and "[...] [Read on »](…)" at the end of a shortened text are "…"; links

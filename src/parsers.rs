@@ -795,7 +795,8 @@ fn item_image(e: &Value) -> Option<String> {
 ///   original in case the larger one does not exist);
 /// - Steam store news without a picture get the game's header image;
 /// - a new version has the package's name in its title (PyPI, crates.io);
-/// - the text does not repeat the title (WordPress "Site\nTitle\nText…").
+/// - the text does not repeat the title (WordPress "Site\nTitle\nText…"),
+///   nor what the site says in all its posts (`refrain.rs`).
 ///
 /// Running it twice gives the same result.
 pub fn finish(url: &str, mut items: Vec<Value>) -> Vec<Value> {
@@ -837,16 +838,8 @@ pub fn finish(url: &str, mut items: Vec<Value>) -> Vec<Value> {
             map.insert("sourceLink".into(), json!(link));
             map.insert("link".into(), json!(absolute));
         }
-        if crate::text::tidy()
-            && let Some(kept) = map
-                .get("contentText")
-                .and_then(Value::as_str)
-                .filter(|text| !text.is_empty())
-                .map(|text| (text.len(), without_edges(text, map)))
-                .filter(|(before, kept)| kept.len() != *before)
-                .map(|(_, kept)| kept)
-        {
-            map.insert("contentText".into(), json!(kept));
+        if crate::text::tidy() {
+            tidy_edges(map);
         }
         // A TIFF or an SVG would be a broken picture in the post.
         let shown = |image: &Value| image.as_str().is_none_or(crate::text::is_shown_format);
@@ -921,9 +914,26 @@ pub fn finish(url: &str, mut items: Vec<Value>) -> Vec<Value> {
             }
         }
     }
+    if crate::text::tidy() {
+        for index in crate::refrain::leave_out(&mut items) {
+            if let Some(map) = items[index].as_object_mut() {
+                tidy_edges(map);
+            }
+        }
+    }
     mark_shared_links(&mut items);
     mark_same_link_and_guid(&mut items);
     items
+}
+
+fn tidy_edges(map: &mut serde_json::Map<String, Value>) {
+    let text = map.get("contentText").and_then(Value::as_str);
+    if let Some(text) = text.filter(|text| !text.is_empty()) {
+        let kept = without_edges(text, map);
+        if kept.len() != text.len() {
+            map.insert("contentText".into(), json!(kept));
+        }
+    }
 }
 
 /// PyPI's titles are only the version, those of crates.io say more than the

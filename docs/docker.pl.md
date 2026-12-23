@@ -40,8 +40,8 @@ udaje („Device or resource busy”). Przy złym właścicielu worker kończy s
 „Permission denied”; napraw to przez `sudo chown -R 65532:65532 data`.
 
 Jeden `cache.json` może używać tylko jeden worker. Worker trzyma blokadę `cache.json.lock`;
-drugi, w innym kontenerze albo na hoście, kończy się z „another XFeeder worker is already
-using …”.
+drugi, w innym kontenerze albo na hoście, czeka na nią dwie sekundy i kończy się z „another
+XFeeder worker is already using …”.
 
 ## Dashboard
 

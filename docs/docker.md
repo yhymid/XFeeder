@@ -40,8 +40,8 @@ resource busy"). With the wrong owner the worker stops at start with "Permission
 fix it with `sudo chown -R 65532:65532 data`.
 
 Only one worker may use a `cache.json`. The worker holds a lock on `cache.json.lock`; a
-second one, in another container or on the host, exits with "another XFeeder worker is
-already using …".
+second one, in another container or on the host, waits two seconds for it and exits with "another
+XFeeder worker is already using …".
 
 ## Dashboard
 

@@ -1017,6 +1017,10 @@ section below as its description.
 
 ### Fixed
 
+- A worker started right after another one was killed could stop with "another XFeeder worker is
+  already using …": the system may close the files of a killed process a moment after it is gone. It
+  waits up to two seconds for the lock now. Found by a test that kills the worker at random (once in
+  1,800 starts).
 - Logs and the dashboard masked `author=` and `keyword=` in a feed's address as if they were
   secrets (they contain "auth" and "key").
 - Two of Epic's mystery games at once (a placeholder for today's and for tomorrow's) would have got

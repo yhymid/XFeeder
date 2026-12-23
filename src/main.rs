@@ -256,6 +256,10 @@ async fn run_dashboard(args: Vec<String>) -> ExitCode {
     }
 }
 
+/// How long a worker waits for the lock of another one: one that was killed
+/// may keep it for a moment, until the system has closed its files.
+const LOCK_PATIENCE: Duration = Duration::from_secs(2);
+
 /// Takes an exclusive `flock` on `<cache>.lock` for the life of the worker.
 /// Works across processes and containers sharing the directory. A file
 /// system without locks gives a warning, not a failure.
@@ -270,11 +274,19 @@ fn lock_cache(cache: &std::path::Path) -> Result<Option<std::fs::File>, String> 
         .mode(0o600)
         .open(&path)
         .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
-    // SAFETY: plain syscall on a descriptor owned by `file`.
-    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-        return Ok(Some(file));
-    }
-    let error = std::io::Error::last_os_error();
+    let asked = std::time::Instant::now();
+    let error = loop {
+        // SAFETY: plain syscall on a descriptor owned by `file`.
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            return Ok(Some(file));
+        }
+        let error = std::io::Error::last_os_error();
+        let taken = error.raw_os_error() == Some(libc::EWOULDBLOCK);
+        if !taken || asked.elapsed() >= LOCK_PATIENCE {
+            break error;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
     match error.raw_os_error() {
         Some(libc::EWOULDBLOCK) => Err(format!(
             "another XFeeder worker is already using {} (lock {}); stop it first",
@@ -537,11 +549,13 @@ mod lock_tests {
                 .is_err_and(|e| e.contains("another XFeeder worker")),
             "{second:?}"
         );
-        drop(first);
-        assert!(
-            super::lock_cache(&cache).unwrap().is_some(),
-            "free again after the first exits"
-        );
+        // Free again while the next one waits for it.
+        let ends = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(first);
+        });
+        assert!(super::lock_cache(&cache).unwrap().is_some());
+        ends.join().unwrap();
         std::fs::remove_dir_all(&dir).ok();
     }
 }

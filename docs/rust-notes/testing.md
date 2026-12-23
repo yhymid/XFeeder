@@ -15,6 +15,15 @@ How a change to XFeeder is shown to change nothing it should not.
   texts made of the pieces that matter (brackets, backslashes, line breaks, letters of two and
   three bytes), not of random letters.
 
+## Look at what comes out
+
+- 380 tests passed, and one evening with 230 feeds XFeeder had never seen found twelve things wrong
+  in its posts. Tests ask about what somebody thought of; new input does not know what that was.
+- Print one post of every feed and read it as a reader would. Then let a script look for the same
+  thing everywhere: a last line that repeats in most entries of a feed, a bare address in the
+  text, one picture for all entries, `&name;`, an e-mail where a name belongs.
+- Every find became a rule with a number: how many entries of how many feeds, before and after.
+
 ## Damage
 
 - **Wound real documents** instead of inventing broken ones: cut, double, swap or remove a piece at

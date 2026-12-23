@@ -42,6 +42,22 @@ What the sources themselves do, as far as it decides how XFeeder reads them. Mea
   while, gry-wideo.pl joined them in real posts.
 - `og:image` of a page is the most reliable picture where the feed has none.
 
+- Feeds often carry a thumbnail whose address has its size in it, and the site has larger ones:
+  `/re/150x150/` on Pepper and its sister sites, `/308x/` on WP.pl, `120px-` on Wikimedia (only
+  some widths exist; 960 does).
+
+## Habits of the programs behind feeds
+
+- **WordPress** ends every post with a link to itself, in the site's language: "The post X first
+  appeared on Y", "Artykuł X pochodzi z serwisu Y". Plugins add their own ("If this article does
+  not look right in your reader …"). What they have in common is where the links lead.
+- **Drupal** puts the title, the author and the date into the text, in elements called
+  `field--name-title`, `field--name-uid` and `field--name-created`, and the site into the guid:
+  `116533 at https://site.example`. A site with two addresses answers now with one, now with the
+  other, and every link and guid is new.
+- **Jekyll, Docusaurus, MkDocs** add a link to every heading: `¶`, `#` or an invisible character.
+- **Substack, beehiiv** put the video first, as a player or as a picture that leads to it.
+
 ## What a good feed does
 
 After [Kevin Cox's list](https://kevincox.ca/2022/05/06/rss-feed-best-practices/) and what broke

@@ -42,6 +42,21 @@ chyba że link mówi inaczej.
   doszły do nich amd.com i przez chwilę gry-wideo.pl.
 - Gdy feed nie ma obrazka, najpewniejszy jest `og:image` strony.
 
+- Feedy często niosą miniaturę, która ma swój rozmiar w adresie, a strona ma większe:
+  `/re/150x150/` na Pepperze i jego siostrzanych serwisach, `/308x/` w WP.pl, `120px-` w Wikimediach
+  (są tylko niektóre szerokości; 960 jest).
+
+## Zwyczaje programów, które robią feedy
+
+- **WordPress** kończy każdy wpis linkiem do niego samego, w języku strony: „The post X first appeared
+  on Y”, „Artykuł X pochodzi z serwisu Y”. Wtyczki dodają swoje („Jeśli artykuł nie wygląda
+  prawidłowo w Twoim czytniku…”). Wspólne mają to, dokąd prowadzą linki.
+- **Drupal** wkłada do tekstu tytuł, autora i datę, w elementach `field--name-title`,
+  `field--name-uid` i `field--name-created`, a adres strony do guida: `116533 at https://site.example`.
+  Strona o dwóch adresach odpowiada raz jednym, raz drugim i każdy link i guid jest nowy.
+- **Jekyll, Docusaurus, MkDocs** dokładają link do każdego nagłówka: `¶`, `#` albo niewidoczny znak.
+- **Substack, beehiiv** dają na początku film, jako odtwarzacz albo obrazek, który do niego prowadzi.
+
 ## Co robi dobry feed
 
 Za [listą Kevina Coxa](https://kevincox.ca/2022/05/06/rss-feed-best-practices/) i tym, co psuło się

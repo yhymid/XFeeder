@@ -2307,6 +2307,22 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK);
         assert!(body.contains("https://a.example/2"), "{body}");
+        assert!(!body.contains("Show all"));
+        let many: Vec<String> = (0..100).map(|i| format!("https://b.example/{i}")).collect();
+        let few = json!({ "https://a.example/feed::webhook": ["https://a.example/1", "https://a.example/2"], "https://b.example/feed::webhook": many });
+        let both = json!({ key_now.as_str(): few });
+        std::fs::write(dir.join("cache.json"), both.to_string()).unwrap();
+        let mut history = "/channel/history?group=channels&key=0".to_string();
+        let (_, _, body) = call(&server, Method::GET, &history, "", &auth).await;
+        assert!(body.contains("https://b.example/39<") && !body.contains("https://b.example/40<"));
+        assert!(
+            body.contains(
+                "&amp;all=https%3A%2F%2Fb.example%2Ffeed%3A%3Awebhook\">Show all 100</a>"
+            )
+        );
+        history.push_str("&all=https%3A%2F%2Fb.example%2Ffeed%3A%3Awebhook");
+        let (_, _, body) = call(&server, Method::GET, &history, "", &auth).await;
+        assert!(body.contains("https://b.example/99<") && !body.contains("Show all"));
         let (status, _, _) = call(
             &server,
             Method::POST,

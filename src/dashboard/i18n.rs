@@ -1633,6 +1633,9 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             format!("Kolejka p90 to {} min: wpisy czekają przez limity", &c[1])
         }),
         rule(r"^× (\d+): (.+)$", |c| format!("× {}: {}", &c[1], &c[2])),
+        rule(r"^Show all (\d+)$", |c| {
+            format!("Pokaż wszystkie ({})", &c[1])
+        }),
         rule(r"^Feed (.+)$", |c| format!("Feed {}", &c[1])),
         rule(r"^Test (.+)$", |c| format!("Test {}", &c[1])),
         rule(

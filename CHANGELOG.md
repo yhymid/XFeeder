@@ -796,6 +796,8 @@ section below as its description.
   as a failure. A burst of 120 posts from two channels: 103 posted and 197 requests refused before,
   now all 120 in the 181 s Discord needs for them, 9 refused (3.1: 71). Part of
   `Settings.DiscordPacing`.
+- Dashboard: a channel's delivery history shows the newest 40 entries of each feed, the rest behind
+  "Show all": with 70 feeds the page was 1.8 MB.
 - The diagnostics report is of use with hundreds of feeds, too. Its hints had a line for every feed
   that answers 304 and for every one that sends no validators (77 lines with 666 feeds); more than
   five of a kind are now one line, with the megabytes downloaded and the feeds that cost most of

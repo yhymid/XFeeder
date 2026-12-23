@@ -2479,6 +2479,9 @@ fn requests_dir(server: &Server) -> std::path::PathBuf {
     crate::requests::dir_for(&server.paths.config)
 }
 
+/// Remembered entries shown per feed before "Show all".
+const HISTORY_SHOWN: usize = 40;
+
 fn channel_history_page(server: &Server, req: &Req) -> Response {
     let (group, key) = (req.q("group"), req.q("key"));
     let Some(channel) = runtime_channel(server, group, key) else {
@@ -2537,18 +2540,29 @@ fn channel_history_page(server: &Server, req: &Req) -> Response {
         let (url, target) = feed_key
             .rsplit_once("::")
             .unwrap_or((feed_key.as_str(), ""));
+        // (A note of the worker is no entry: `app::CHECKED`.)
+        let ids: Vec<&str> = ids
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|id| !id.starts_with("first-check"))
+            .collect();
+        // Up to 2,000 per feed, and only what the feed still lists can be
+        // posted again: a channel of 70 feeds was a page of 1.8 MB.
+        let all = req.q("all") == feed_key || ids.len() <= HISTORY_SHOWN + 10;
+        let shown = if all { ids.len() } else { HISTORY_SHOWN };
         let _ = write!(
             body,
-            "<details><summary>{} <span class=\"muted\">· {} · {}</span></summary><table><thead><tr><th>Remembered entry</th><th></th></tr></thead><tbody>",
+            "<details{}><summary>{} <span class=\"muted\">· {} · {}</span></summary><table><thead><tr><th>Remembered entry</th><th></th></tr></thead><tbody>",
+            if req.q("all") == feed_key {
+                " open"
+            } else {
+                ""
+            },
             esc(&short_url(url)),
             esc(target),
             ids.len()
         );
-        for id in ids.iter().filter_map(Value::as_str) {
-            // (A note of the worker, not an entry: `app::CHECKED`.)
-            if id.starts_with("first-check") {
-                continue;
-            }
+        for id in ids.iter().copied().take(shown) {
             let shown = match titles.get(id) {
                 Some(title) => format!("{}<br><small>{}</small>", esc(title), esc(id)),
                 None => esc(id),
@@ -2567,6 +2581,14 @@ fn channel_history_page(server: &Server, req: &Req) -> Response {
             let _ = write!(
                 body,
                 "<tr><td>{shown}</td><td class=\"actions\">{action}</td></tr>"
+            );
+        }
+        if !all {
+            let _ = write!(
+                body,
+                "<tr><td colspan=\"2\"><a href=\"/channel/history?{q}&amp;all={}\">Show all {}</a></td></tr>",
+                esc(&enc(feed_key)),
+                ids.len()
             );
         }
         body.push_str("</tbody></table></details>");

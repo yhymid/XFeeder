@@ -751,6 +751,12 @@ section below as its description.
 
 ### Fixed
 
+- HTML entities by name are all decoded. Post texts knew 26 of the 2,125: `Caf&eacute;`, `&rarr;`
+  and `4&pi;` stood there as written (7 of 529 feeds). The feeds' XML used quick-xml's table, which
+  is wrong for 444 names in 0.41.0: `&pi;` gives `<`, and `&lstrok;`, `&eogon;`, `&sacute;`,
+  `&zdot;` and every other letter from U+0100 to U+0FFF a control character. Both now ask the HTML
+  parser, which has the standard's table (all 2,125 names compared), each name once: 1.5 µs. The
+  program is 36 KB smaller without the other table.
 - **Posts Discord refused were tried again at every check and never arrived.** Tried on the real
   API on 22.12.2026, it answers 400 or 413 to the whole post when
   - the address of a picture or button has a space, a host without a dot or with `_`, a name

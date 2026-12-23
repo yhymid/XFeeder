@@ -34,6 +34,11 @@ Czytnik feedów to głównie program, który czyta cudze daty i tnie cudze tekst
   to bajty, 4096 Telegrama to jednostki UTF-16 po odjęciu znaczników.
 - Błąd z tego projektu: cięcie zaraz za ukośnikiem robiło z niego ucieczkę dla „…”. Kto tnie tekst
   z ucieczkami, musi obejrzeć, co zostało na krawędzi.
+- **Tabela w bibliotece może być zła.** `quick_xml::escape::resolve_html5_entity` (0.41.0) daje zły
+  znak dla 444 z 2026 nazw: numery znaków z trzema cyframi szesnastkowymi straciły ostatnią. `&pi;`
+  staje się `<`, a `&lstrok;` i `&eogon;` znakami sterującymi. Test z `&eacute;` i `&rarr;` tego nie
+  widzi; porównanie wszystkich nazw z listą ze standardu (Python ma ją jako
+  `html.entities.html5`) zajęło minutę. Tabela html5ever jest dobra.
 - Kodowania: wygrywa znacznik kolejności bajtów, potem poprawne UTF-8, potem to, co mówi nagłówek
   albo dokument. UTF-16 bez znacznika poznaje się po zerowych bajtach, inaczej jest tekstem pełnym
   zer.

@@ -33,6 +33,11 @@ A feed reader is mostly a program that reads other people's dates and cuts other
   Telegram's 4096 are UTF-16 units after its markup is taken away.
 - A bug from this project: cutting after a backslash turned the escape into one for the "…".
   Whoever cuts escaped text has to look at what is left at the edge.
+- **A table in a library can be wrong.** `quick_xml::escape::resolve_html5_entity` (0.41.0) gives
+  the wrong character for 444 of its 2,026 names: code points of three hexadecimal digits lost
+  the last one. `&pi;` becomes `<`, and `&lstrok;` or `&eogon;` a control character. A test with
+  `&eacute;` and `&rarr;` sees nothing of it; comparing all names with the standard's list
+  (Python has it as `html.entities.html5`) took a minute. html5ever's table is right.
 - Encodings: a byte order mark wins, then valid UTF-8, then what the header or the document says.
   UTF-16 without a mark is found by its zero bytes, else it is text full of NULs.
 - Case-insensitive comparison of ASCII names needs no `to_lowercase`:

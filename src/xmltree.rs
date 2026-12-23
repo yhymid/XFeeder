@@ -42,10 +42,7 @@ fn entity(name: &str, out: &mut String) {
         "apos" => "'",
         _ => {
             let written = format!("&{name};");
-            match quick_xml::escape::unescape_with(
-                &written,
-                quick_xml::escape::resolve_html5_entity,
-            ) {
+            match quick_xml::escape::unescape_with(&written, crate::text::html_entity) {
                 Ok(text) => out.push_str(&text),
                 Err(_) => out.push_str(&written),
             }
@@ -152,10 +149,7 @@ pub fn parse(xml: &str) -> Result<Value, String> {
             let key = String::from_utf8_lossy(attr.key.as_ref()).into_owned();
             let raw = String::from_utf8_lossy(&attr.value);
             // A value without references is kept as read (one copy, not two).
-            let value = match quick_xml::escape::unescape_with(
-                &raw,
-                quick_xml::escape::resolve_html5_entity,
-            ) {
+            let value = match quick_xml::escape::unescape_with(&raw, crate::text::html_entity) {
                 Ok(std::borrow::Cow::Owned(unescaped)) => unescaped,
                 Ok(std::borrow::Cow::Borrowed(_)) | Err(_) => raw.into_owned(),
             };
@@ -293,9 +287,8 @@ mod tests {
             "#xD800", "#1114112", "bogus", "", "#", "#x",
         ] {
             let written = format!("&{name};");
-            let expected =
-                quick_xml::escape::unescape_with(&written, quick_xml::escape::resolve_html5_entity)
-                    .map_or(written.clone(), |s| s.into_owned());
+            let expected = quick_xml::escape::unescape_with(&written, crate::text::html_entity)
+                .map_or(written.clone(), |s| s.into_owned());
             let mut out = String::new();
             entity(name, &mut out);
             assert_eq!(out, expected, "{name}");

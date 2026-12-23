@@ -98,7 +98,7 @@ pub fn decode_entities(text: &str) -> String {
     static ENTITY: OnceLock<Regex> = OnceLock::new();
     let entity = re(
         &ENTITY,
-        r"&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,15});",
+        r"&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});",
     );
     replace_matches(entity, text, |whole| {
         let name = &whole[1..whole.len() - 1];
@@ -149,8 +149,42 @@ fn named_entity(name: &str) -> Option<&'static str> {
         "shy" => "",
         "zwnj" => "\u{200c}",
         "zwj" => "\u{200d}",
-        _ => return None,
+        _ => return html_entity(name),
     })
+}
+
+/// What an HTML entity stands for (`eacute`, `rarr`, `lstrok`), `None` for a
+/// name the standard does not have. The HTML parser knows them all; each is
+/// looked up once. (quick-xml has a table too, wrong for 444 names: `&pi;`
+/// gives `<` and `&lstrok;` a control character, version 0.41.)
+pub(crate) fn html_entity(name: &str) -> Option<&'static str> {
+    static KNOWN: std::sync::Mutex<std::collections::BTreeMap<String, Option<&'static str>>> =
+        std::sync::Mutex::new(std::collections::BTreeMap::new());
+    /// The standard has 2,125 names; the rest of the room is for others.
+    const ROOM: usize = 5_000;
+    // The longest name is `CounterClockwiseContourIntegral`.
+    if !(2..=31).contains(&name.len()) || !name.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return None;
+    }
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(found) = known.get(name) {
+        return *found;
+    }
+    if known.len() >= ROOM {
+        // Only made-up names take that much room.
+        known.retain(|_, found| found.is_some());
+    }
+    let written = format!("&{name};");
+    let read: String = scraper::Html::parse_fragment(&written)
+        .root_element()
+        .text()
+        .collect();
+    // An unknown name stays as it is, or loses its start to a short one
+    // that needs no `;` (`&notit;` is `¬it;`).
+    let found: Option<&'static str> = (read == ";" || !(read.is_empty() || read.ends_with(';')))
+        .then(|| &*Box::leak(read.into_boxed_str()));
+    known.insert(name.to_string(), found);
+    found
 }
 
 const BLOCK_TAGS: [&str; 24] = [
@@ -2260,6 +2294,38 @@ pub(crate) mod tests {
             ),
             "https://x.example/a click"
         );
+    }
+
+    #[test]
+    fn every_entity_name_is_decoded() {
+        assert_eq!(
+            strip_html(
+                "Caf&eacute; &rarr; 4&pi; km&sup2; &para; &lstrok;&oacute;d&zacute; &CounterClockwiseContourIntegral;"
+            ),
+            "Café → 4π km² ¶ łódź ∳"
+        );
+        // A plain space for the no-break one, no soft hyphen; what is no
+        // name stays.
+        assert_eq!(
+            strip_html("a&nbsp;b so&shy;ft &bogus; &notit; AT&T;"),
+            "a b soft &bogus; &notit; AT&T;"
+        );
+        for (name, text) in [
+            ("semi", Some(";")),
+            ("nbsp", Some("\u{a0}")),
+            ("NotEqualTilde", Some("\u{2242}\u{338}")),
+            ("LT", Some("<")),
+            ("x", None),
+            ("", None),
+            ("#60", None),
+            ("lt;<script", None),
+        ] {
+            assert_eq!(html_entity(name), text, "{name}");
+        }
+        for made_up in 0..6_000 {
+            assert_eq!(html_entity(&format!("zz{made_up}")), None);
+        }
+        assert_eq!(html_entity("eogon"), Some("ę"));
     }
 
     #[test]

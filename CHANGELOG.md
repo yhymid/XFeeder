@@ -15,6 +15,11 @@ section below as its description.
   repository's events (`…/events`) without pushes and stars. **Not tried on GitHub's API itself**:
   it cannot be reached where this was written; made after its documentation and after the
   prompts in `SteamTracking/GameTracking`, which say what a comment looks like.
+- **Names and commands in a sentence are code in a post, too**: `cargo update`, `--locked`, `Vec<T>`.
+  An article's `<code>` (and `<kbd>`, `<samp>`, `<tt>`) was a word like any other, and `mod_storage`
+  had to be escaped. Only where Discord shows no backticks: not next to a letter (`Vec`s), at most 80
+  characters, and an address in it stays one that can be clicked. 1,089 of 13,307 posts of the saved
+  feeds have 8,273 of them. `TidyPosts: false` = as before.
 - **Issues and releases of GitHub's API look as on GitHub** (`src/markdown.rs`): headings, nested
   lists, check boxes, tables, quotes, code, links and pictures, `#123` and `:tada:`. They came as they
   were written, with `\[text\](address)`. The picture of a post is one from the text, the author's

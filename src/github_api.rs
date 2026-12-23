@@ -501,7 +501,7 @@ mod tests {
         assert_eq!(one[0]["enclosure"], Value::Null, "not the bot's face");
         assert_eq!(
             one[0]["contentText"],
-            "💬 SteamTracking/GameTracking-Deadlock • 0123456\n\n**Heroes**\n• Apollo: health 550 → 600\n\u{2003}◦ bullet damage 5.5 → 6\n• Haze\n\n**Assets**\n• Maps changed: dl\\_midtown"
+            "💬 SteamTracking/GameTracking-Deadlock • 0123456\n\n**Heroes**\n• Apollo: health 550 → 600\n\u{2003}◦ bullet damage 5.5 → 6\n• Haze\n\n**Assets**\n• Maps changed: `dl_midtown`"
         );
 
         // The same among the events; what is no news is left out.

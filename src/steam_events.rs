@@ -437,7 +437,7 @@ mod tests {
             rich(
                 "[h5]<b>[color=#33FFDD]Greetings![/color]</b>[/h5]<br><br>Text [c]mod_storage[/c].<br>\\[ MISC ]<br>Fixed it"
             ),
-            "**Greetings!**\nText mod\\_storage.\n[ MISC ]\nFixed it"
+            "**Greetings!**\nText `mod_storage`.\n[ MISC ]\nFixed it"
         );
         assert_eq!(
             rich(

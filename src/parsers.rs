@@ -1082,7 +1082,7 @@ fn without_heading(text: &str, title: &str) -> String {
         s.trim()
             .trim_matches('*')
             .trim()
-            .replace('\\', "")
+            .replace(['\\', '`'], "")
             .to_lowercase()
     };
     match text.split_once('\n') {
@@ -4595,7 +4595,7 @@ mod tests {
         let items = finish(url, parse_atom(url, &Body::new(xml.into())));
         assert_eq!(
             items[0]["contentText"],
-            "Hi!\nThis MR adds examples to GtkAlertDialog & more."
+            "Hi!\nThis MR adds examples to `GtkAlertDialog` & more."
         );
         assert_eq!(items[0]["author"], "Jane");
         assert_eq!(items[0]["isoDate"], "2026-12-23T19:18:32.000Z");

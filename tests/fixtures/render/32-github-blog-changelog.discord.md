@@ -1,7 +1,7 @@
 Open or closed doesn’t always tell you where an issue stands. You can now use more specific statuses to give your team and agents shared context about what’s in flight and what to work on next, then visualize your progress with repository boards.
 
 **Issue statuses**
-Track progress directly on an issue. Choose a status when creating an issue or change it from the issue header. You’ll see it reflected in issue icons across the repository issues page, the [issues dashboard](https://github.com/issues), and repository boards, where you can use the status: filter to find the issues you’re looking for.
+Track progress directly on an issue. Choose a status when creating an issue or change it from the issue header. You’ll see it reflected in issue icons across the repository issues page, the [issues dashboard](https://github.com/issues), and repository boards, where you can use the `status:` filter to find the issues you’re looking for.
 Available statuses are:
 • Backlog
 • Todo

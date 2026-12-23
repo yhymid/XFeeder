@@ -291,7 +291,7 @@ fn linked_title(title: &Value, body: &str) -> Option<(String, String)> {
     let plain = |text: &str| -> String {
         let text = text
             .chars()
-            .filter(|c| !"\\*".contains(*c))
+            .filter(|c| !"\\*`".contains(*c))
             .collect::<String>();
         js::collapse_ws(&text).trim().to_lowercase()
     };

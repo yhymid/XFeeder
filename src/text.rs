@@ -887,6 +887,7 @@ fn without_controls(html: &str) -> Option<String> {
 struct Tags {
     control: bool,
     pre: bool,
+    code: bool,
     player: bool,
     quote: bool,
     heading: bool,
@@ -906,6 +907,8 @@ impl Tags {
                 [b'n', b'a', b'v'] | [b's', b'e', b'l'] | [b'b', b'u', b't'] => tags.control = true,
                 [b's', b'v', b'g'] => (tags.control, tags.player) = (true, true),
                 [b'p', b'r', b'e'] => tags.pre = true,
+                [b'c', b'o', b'd'] | [b'k', b'b', b'd'] | [b's', b'a', b'm'] => tags.code = true,
+                [b't', b't', next] if !next.is_ascii_alphanumeric() => tags.code = true,
                 [b'i', b'f', b'r']
                 | [b'v', b'i', b'd']
                 | [b'c', b'a', b'n']
@@ -1099,6 +1102,10 @@ fn rich_from(input: &str, tidy: bool) -> String {
             linked.into()
         }
     };
+    let html = match (tidy && tags.code).then(|| inline_code(&html)).flatten() {
+        Some(marked) => marked.into(),
+        None => html,
+    };
     let html = match tags.table {
         true => render_tables(&html, tidy).into(),
         false => html,
@@ -1174,6 +1181,114 @@ fn rich_from(input: &str, tidy: bool) -> String {
         out.push(line);
     }
     out.join("\n")
+}
+
+/// `<code>` in a sentence between backticks, which Discord and Telegram show
+/// as code: `cargo update` and `--locked` were words like any other. Only
+/// where the backticks work ([`escape_markdown`] keeps them): not next to a
+/// letter (`Vec`s), nor in a long piece, around a link or an address, which
+/// would not lead anywhere then. `None`: there is none.
+fn inline_code(html: &str) -> Option<String> {
+    static CODE: OnceLock<Regex> = OnceLock::new();
+    const LONGEST: usize = 80;
+    let code = re(
+        &CODE,
+        r"(?is)<(?:code|kbd|samp|tt)(?:\s[^>]*)?>(.*?)</(?:code|kbd|samp|tt)\s*>",
+    );
+    let mut out = String::new();
+    let mut last = 0;
+    for found in code.captures_iter(html) {
+        let whole = found.get(0).expect("the whole match");
+        let inner = found.get(1).map_or("", |inner| inner.as_str());
+        let marked = |c: char| ('\u{E010}'..='\u{E022}').contains(&c);
+        if inner.contains("://") || inner.contains(marked) || !only_inline(inner) {
+            continue;
+        }
+        let shown = strip_html(inner);
+        let shown = shown.trim();
+        if !shown.contains(|c: char| !c.is_whitespace())
+            || shown.contains(['`', '\n'])
+            || !at_most_chars(shown, LONGEST)
+        {
+            continue;
+        }
+        let (starts, ends) = spaced_ends(inner);
+        let before = letter_before(&html[..whole.start()]);
+        let after = letter_after(&html[whole.end()..]);
+        let joins = |c: char| c.is_alphanumeric() || "*`\\".contains(c);
+        if !starts && before.is_some_and(joins) || !ends && after.is_some_and(joins) {
+            continue;
+        }
+        // `the<code> name</code>`: the space goes out of the code.
+        let gap = |space: bool| if space { " " } else { "" };
+        out.push_str(&html[last..whole.start()]);
+        let shown = shown
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        out.push_str(&format!("{}`{shown}`{}", gap(starts), gap(ends)));
+        last = whole.end();
+    }
+    (last > 0).then(|| out + &html[last..])
+}
+
+/// Whether an HTML has no element that begins a line.
+fn only_inline(html: &str) -> bool {
+    html.match_indices('<').all(|(at, _)| {
+        let name = html[at + 1..].trim_start_matches('/');
+        let end = name.find(|c: char| !c.is_ascii_alphanumeric());
+        let name = &name[..end.unwrap_or(name.len())];
+        !BLOCK_TAGS.iter().any(|tag| tag.eq_ignore_ascii_case(name))
+    })
+}
+
+/// The character shown before the end of `html` on the same line, tags that
+/// only format passed over.
+fn letter_before(html: &str) -> Option<char> {
+    let mut rest = html;
+    loop {
+        let c = rest.chars().next_back()?;
+        let tag = match c {
+            '>' => rest.rfind('<')?,
+            ';' => {
+                let entity = rest.rfind('&').filter(|at| rest.len() - at <= 10);
+                return match entity {
+                    Some(at) => decode_entities(&rest[at..]).chars().next_back(),
+                    None => Some(c),
+                };
+            }
+            _ => return Some(c),
+        };
+        if !only_inline(&rest[tag..]) {
+            return None;
+        }
+        rest = &rest[..tag];
+    }
+}
+
+/// The character shown at the start of `html` on the same line.
+fn letter_after(html: &str) -> Option<char> {
+    let mut rest = html;
+    loop {
+        let c = rest.chars().next()?;
+        match c {
+            '<' => {
+                let end = rest.find('>')?;
+                if !only_inline(&rest[..end]) {
+                    return None;
+                }
+                rest = &rest[end + 1..];
+            }
+            '&' => {
+                let end = rest.char_indices().take(12).find(|(_, c)| *c == ';');
+                return match end {
+                    Some((at, _)) => decode_entities(&rest[..=at]).chars().next(),
+                    None => Some(c),
+                };
+            }
+            _ => return Some(c),
+        }
+    }
 }
 
 /// Bold text as the rule for bold lines (`bold_lines`) knows it: `<b>`
@@ -3511,6 +3626,53 @@ pub(crate) mod tests {
         // A picture may be called an icon.
         let icon = r#"<img src="https://a.example/vr_headset_icon.png">"#;
         assert!(first(icon).is_some());
+    }
+
+    #[test]
+    fn code_in_a_sentence() {
+        for (html, shown) in [
+            (
+                "<p>Run <code>cargo update</code>, then <kbd>Ctrl</kbd>+<kbd>C</kbd>.</p>",
+                "Run `cargo update`, then `Ctrl`+`C`.",
+            ),
+            // Nothing in it formats, so nothing is escaped.
+            (
+                "<ul><li><code>__init__</code></li><li><code class=\"x\"><span>Vec&lt;T&gt;</span></code> &amp; <tt>a*b*c</tt></li></ul>",
+                "• `__init__`\n• `Vec<T>` & `a*b*c`",
+            ),
+            (
+                "<h2>The <code>async</code> keyword</h2><p>New.</p>",
+                "**The `async` keyword**\nNew.",
+            ),
+            // The spaces around it are not part of it.
+            ("<p>the<code> name</code>: x</p>", "the `name`: x"),
+            // Next to a letter the backticks would be shown.
+            (
+                "<p><code>Vec</code>s of <b>a</b><code>b</code></p>",
+                "Vecs of ab",
+            ),
+            ("<p>&eacute;<code>b</code>&ccedil;</p>", "ébç"),
+            ("<p><code>a</code><code>b</code></p>", "ab"),
+            // What leads somewhere goes on doing so.
+            (
+                "<p>At <code>https://a.example/x</code> or <code><a href=\"https://a.example/y\">y</a></code></p>",
+                "At https://a.example/x or [y](https://a.example/y)",
+            ),
+            (
+                "<p><a href=\"https://a.example/y\"><code>Vec::push</code></a> is new</p>",
+                "[Vec::push](https://a.example/y) is new",
+            ),
+            // Lines, nothing, and a backtick of its own.
+            ("<p><code>a<br>b</code></p>", "a\nb"),
+            ("<p>x <code> </code> y</p>", "x y"),
+            ("<p>x <code>`</code> y</p>", "x \\` y"),
+        ] {
+            assert_eq!(rich_from(html, true), shown, "{html}");
+        }
+        let long = format!("<p>x <code>{}</code></p>", "a ".repeat(60));
+        assert!(!rich_from(&long, true).contains('`'));
+        let before = rich_from("<p>Run <code>cargo_update_x</code></p>", false);
+        assert_eq!(before, "Run cargo\\_update\\_x");
     }
 
     #[test]

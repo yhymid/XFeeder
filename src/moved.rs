@@ -1,0 +1,389 @@
+//! Entries whose address changed (`Settings.MovedEntries`).
+//!
+//! An entry is known by its link. When a site changed its links (https, a new
+//! domain, another scheme of permalinks, one slug corrected), the feed's
+//! entries looked new and were posted again: 494 releases of Mesa on
+//! 2026-11-25. A guid that is not an address tells such entries from new ones
+//! (`app::guid_aliases`), but many feeds have the link for a guid, or none.
+//!
+//! The entries a feed listed last are saved. One at an address that was not
+//! among them is the same as one that is gone from the feed when both have
+//! the same title and date, or addresses that differ only in what sites
+//! change (`plain`) and the same title or date. It is marked with
+//! `formerIdentity`, and every history that knows the old identity takes in
+//! the new one instead of the post going out (`app::adopt_former_identities`).
+
+use std::collections::{HashMap, HashSet};
+
+use serde_json::{Value, json};
+use url::Url;
+
+/// How many earlier identities an entry keeps: a channel checked rarely may
+/// have seen none of the last ones.
+const FORMER_MAX: usize = 4;
+
+/// Lists shorter than this are not compared.
+const LIST_MIN: usize = 3;
+
+/// `Settings.MovedEntries` (on unless `false`).
+pub fn enabled(root: &Value) -> bool {
+    crate::js::get(crate::js::get(root, "Settings"), "MovedEntries") != &json!(false)
+}
+
+fn field<'a>(entry: &'a Value, name: &str) -> &'a str {
+    entry
+        .get(name)
+        .and_then(Value::as_str)
+        .map_or("", str::trim)
+}
+
+/// Query parameters that say where a reader came from, more than
+/// `text::normalize_link` leaves out.
+fn tracks(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    ["utm_", "at_", "ns_", "mtm_", "pk_"]
+        .iter()
+        .any(|start| name.starts_with(start))
+        || [
+            "fbclid", "gclid", "msclkid", "yclid", "mc_cid", "mc_eid", "ref", "cmpid", "xtor",
+        ]
+        .contains(&name.as_str())
+}
+
+/// An address without what sites change in all their links: the scheme,
+/// `www.`, capitals in the host, a slash at the end, how letters are encoded,
+/// the order of the query, tracking, the fragment.
+fn plain(link: &str) -> Option<String> {
+    let url = Url::parse(&link.replace("&amp;", "&")).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = url.host_str()?;
+    let path = crate::text::percent_decode_lossy(url.path());
+    let mut query: Vec<String> = url
+        .query_pairs()
+        .filter(|(name, _)| !tracks(name))
+        .map(|(name, value)| format!("{name}={value}"))
+        .collect();
+    query.sort();
+    Some(format!(
+        "{}{}?{}",
+        host.strip_prefix("www.").unwrap_or(host),
+        path.trim_end_matches('/'),
+        query.join("&")
+    ))
+}
+
+/// The entries of a list by a key; `None` where several have it.
+fn by_key<K: Eq + std::hash::Hash>(
+    list: &[Value],
+    key: impl Fn(&Value) -> Option<K>,
+) -> HashMap<K, Option<usize>> {
+    let mut found = HashMap::new();
+    for (index, entry) in list.iter().enumerate() {
+        if let Some(key) = key(entry) {
+            found
+                .entry(key)
+                .and_modify(|only| *only = None)
+                .or_insert(Some(index));
+        }
+    }
+    found
+}
+
+/// Whether two entries at different addresses, with the same title and date,
+/// have the same text, or without a text the same last part of the address
+/// (a day's entries of release notes can share title and date, xeiaso.net's
+/// "No way to prevent this" too).
+fn same_text(a: &Value, b: &Value) -> bool {
+    /// As much of a text as two versions of it have in common.
+    const START: usize = 80;
+    let start = |entry: &Value| -> String {
+        let text = [field(entry, "contentSnippet"), field(entry, "contentText")]
+            .into_iter()
+            .find(|text| !text.is_empty())
+            .unwrap_or("");
+        let letters = text.chars().filter(|c| c.is_alphanumeric());
+        letters.take(START).collect()
+    };
+    let slug = |entry: &Value| {
+        plain(field(entry, "link")).and_then(|address| {
+            let last = address
+                .rsplit('/')
+                .next()?
+                .trim_end_matches('?')
+                .to_string();
+            (last.len() > 3).then_some(last)
+        })
+    };
+    match (start(a), start(b)) {
+        (a, b) if !a.is_empty() && !b.is_empty() => a == b,
+        _ => slug(a).is_some_and(|last| slug(b) == Some(last)),
+    }
+}
+
+/// Marks the entries of `items` that `before`, the feed's last list, had
+/// under another identity. Both as the parsers gave them. Returns how many
+/// were not marked before.
+pub fn mark(source: &str, before: &[Value], items: &mut [Value]) -> usize {
+    let link = |entry: &Value| field(entry, "link").to_string();
+    // Marked at an earlier check, and still listed.
+    let marked: HashMap<String, &Value> = before
+        .iter()
+        .filter_map(|entry| Some((link(entry), entry.get("formerIdentity")?)))
+        .collect();
+    for item in items.iter_mut().filter(|_| !marked.is_empty()) {
+        if let Some(former) = marked.get(&link(item))
+            && item.get("formerIdentity").is_none()
+        {
+            item["formerIdentity"] = (*former).clone();
+        }
+    }
+
+    let had: HashSet<String> = before.iter().map(link).collect();
+    let has: HashSet<String> = items.iter().map(link).collect();
+    let new = |entry: &Value| !field(entry, "link").is_empty() && !had.contains(&link(entry));
+    let gone = |entry: &Value| !field(entry, "link").is_empty() && !has.contains(&link(entry));
+    // In a list of one or two, nothing says that a title is the entry's own.
+    if before.len().min(items.len()) < LIST_MIN
+        || !items.iter().any(new)
+        || !before.iter().any(gone)
+    {
+        return 0;
+    }
+    let title = |entry: &Value| crate::js::collapse_ws(field(entry, "title"));
+    let date = |entry: &Value| field(entry, "isoDate").to_string();
+    let same = |a: String, b: String| !a.is_empty() && a == b;
+    let dated = |entry: &Value| {
+        let (title, date) = (title(entry), date(entry));
+        (!title.is_empty() && !date.is_empty()).then_some((title, date))
+    };
+    let address = |entry: &Value| plain(field(entry, "link"));
+    let (dated_then, dated_now) = (by_key(before, dated), by_key(items, dated));
+    let (plain_then, plain_now) = (by_key(before, address), by_key(items, address));
+    let mut taken = HashSet::new();
+    let mut pairs = Vec::new();
+    for (index, item) in items.iter().enumerate().filter(|(_, item)| new(item)) {
+        let by_address = address(item)
+            .filter(|key| plain_now.get(key) == Some(&Some(index)))
+            .and_then(|key| *plain_then.get(&key)?)
+            .filter(|&old| {
+                let old = &before[old];
+                same(title(item), title(old)) || same(date(item), date(old))
+            });
+        let by_date = || {
+            dated(item)
+                .filter(|key| dated_now.get(key) == Some(&Some(index)))
+                .and_then(|key| *dated_then.get(&key)?)
+                .filter(|&old| same_text(item, &before[old]))
+        };
+        if let Some(old) = by_address
+            .filter(|&old| gone(&before[old]))
+            .or_else(|| by_date().filter(|&old| gone(&before[old])))
+            && taken.insert(old)
+        {
+            pairs.push((index, old));
+        }
+    }
+    if pairs.is_empty() {
+        return 0;
+    }
+    let identities = |list: &[Value]| -> Vec<String> {
+        crate::parsers::finish(source, list.to_vec())
+            .iter()
+            .map(|entry| crate::text::entry_identity(entry, false))
+            .collect()
+    };
+    let (then, now) = (identities(before), identities(items));
+    let known: HashSet<&String> = then.iter().collect();
+    let mut count = 0;
+    for (index, old) in pairs {
+        let (Some(id), Some(former)) = (now.get(index), then.get(old)) else {
+            continue;
+        };
+        if id.is_empty() || former.is_empty() || known.contains(id) {
+            continue;
+        }
+        let mut all = vec![former.clone()];
+        let earlier = former_identities(&before[old]).chain(former_identities(&items[index]));
+        all.extend(earlier.map(str::to_string));
+        all.retain(|former| former != id);
+        all.truncate(FORMER_MAX);
+        items[index]["formerIdentity"] = json!(all);
+        count += 1;
+    }
+    count
+}
+
+/// The identities an entry had before: one, or a list, the latest first.
+pub fn former_identities(entry: &Value) -> impl Iterator<Item = &str> {
+    let former = crate::js::get(entry, "formerIdentity");
+    former
+        .as_array()
+        .map_or(std::slice::from_ref(former), Vec::as_slice)
+        .iter()
+        .filter_map(Value::as_str)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FEED: &str = "https://site.example/feed";
+
+    fn entry(link: &str, title: &str, day: u32, text: &str) -> Value {
+        json!({
+            "title": title, "link": link, "guid": link, "contentSnippet": text,
+            "isoDate": format!("2026-12-{day:02}T08:30:12.000Z"),
+        })
+    }
+
+    /// Five posts under `base`, the newest first.
+    fn posts(base: &str, days: std::ops::Range<u32>) -> Vec<Value> {
+        days.rev()
+            .map(|day| {
+                entry(
+                    &format!("{base}/post-{day}"),
+                    &format!("Post of day {day}"),
+                    day,
+                    &format!("What happened on day {day}."),
+                )
+            })
+            .collect()
+    }
+
+    fn former(items: &[Value]) -> Vec<Vec<&str>> {
+        items
+            .iter()
+            .map(|item| former_identities(item).collect())
+            .collect()
+    }
+
+    #[test]
+    fn a_site_that_moved_lists_the_same_entries() {
+        for (then, now) in [
+            ("http://site.example/a", "https://site.example/a"),
+            ("https://site.example/a", "https://www.site.example/a"),
+            ("https://site.example/a", "https://new.example/blog/2026"),
+        ] {
+            let before = posts(then, 1..6);
+            // Two days later: two new ones, two that left the list.
+            let mut items = posts(now, 3..8);
+            assert_eq!(mark(FEED, &before, &mut items), 3, "{now}");
+            let old = |day: u32| vec![format!("{then}/post-{day}")];
+            let none: Vec<String> = Vec::new();
+            assert_eq!(former(&items), [none.clone(), none, old(5), old(4), old(3)]);
+            // The next list: still marked, without counting again.
+            let mut next = posts(now, 4..9);
+            assert_eq!(mark(FEED, &items, &mut next), 0);
+            assert_eq!(former(&next)[3..], [old(5), old(4)]);
+            // It moves again: both earlier identities are kept.
+            let mut again = posts("https://third.example", 4..9);
+            assert_eq!(mark(FEED, &next, &mut again), 5);
+            assert_eq!(
+                former(&again)[4],
+                [format!("{now}/post-4"), format!("{then}/post-4")]
+            );
+            // And back, as a site with two addresses does.
+            let mut back = posts(then, 4..9);
+            assert_eq!(mark(FEED, &next, &mut back), 5);
+            assert_eq!(former(&back)[4], [format!("{now}/post-4")]);
+        }
+    }
+
+    #[test]
+    fn one_corrected_address_among_the_others() {
+        let before = posts("https://site.example", 1..8);
+        let mut items = before.clone();
+        items[2]["link"] = json!("https://site.example/post-5-corrected");
+        assert_eq!(mark(FEED, &before, &mut items), 1);
+        assert_eq!(former(&items)[2], ["https://site.example/post-5"]);
+        assert_eq!(former(&items).concat().len(), 1);
+    }
+
+    #[test]
+    fn a_new_entry_is_never_an_old_one() {
+        let site = "https://site.example";
+        let before = posts(site, 1..8);
+        // The usual next list: one more, one less.
+        assert_eq!(mark(FEED, &before, &mut posts(site, 2..9)), 0);
+        // The same title every week, another date; or the same day, another text.
+        let weekly = |days: std::ops::Range<u32>, text: &str| -> Vec<Value> {
+            days.map(|day| entry(&format!("{site}/{day}"), "Weekly thread", day, text))
+                .collect()
+        };
+        assert_eq!(
+            mark(FEED, &weekly(1..6, "Hi"), &mut weekly(2..7, "Hi")),
+            0,
+            "the date is another"
+        );
+        let same_day = |ids: [u32; 3]| -> Vec<Value> {
+            ids.iter()
+                .map(|id| {
+                    let title = if *id == 2 { "Another" } else { "Release notes" };
+                    entry(&format!("{site}/{id}"), title, 1, &format!("Part {id}"))
+                })
+                .collect()
+        };
+        assert_eq!(
+            mark(FEED, &same_day([1, 2, 4]), &mut same_day([3, 2, 4])),
+            0
+        );
+        // Without a text the addresses have to end alike.
+        let plain = |base: &str, end: &str| -> Vec<Value> {
+            (1..6)
+                .map(|day| entry(&format!("{base}/{day}{end}"), &format!("T{day}"), day, ""))
+                .collect()
+        };
+        let before = plain("https://a.example", "-post");
+        assert_eq!(
+            mark(FEED, &before, &mut plain("https://b.example/x", "-post")),
+            5
+        );
+        assert_eq!(
+            mark(FEED, &before, &mut plain("https://b.example/x", "-other")),
+            0
+        );
+        // One that is still listed cannot have moved.
+        let mut both = posts(site, 1..8);
+        both.insert(0, posts("https://new.example", 7..8).remove(0));
+        let before = posts(site, 1..8);
+        assert_eq!(mark(FEED, &before, &mut both), 0);
+        // An address that only looks alike: title and date are others.
+        let numbered = |ids: std::ops::Range<u32>| -> Vec<Value> {
+            ids.map(|id| {
+                let link = format!("{site}/show?ref={id}");
+                entry(&link, &format!("No. {id}"), id, &format!("Text {id}"))
+            })
+            .collect()
+        };
+        assert_eq!(mark(FEED, &numbered(1..6), &mut numbered(6..11)), 0);
+    }
+
+    #[test]
+    fn plain_addresses() {
+        let same = |a: &str, b: &str| {
+            assert_eq!(plain(a), plain(b), "{a} {b}");
+            assert!(plain(a).is_some());
+        };
+        same("http://www.Site.example/a/", "https://site.example/a");
+        same("https://a.b/?x=1&amp;y=2", "https://a.b/?y=2&x=1#top");
+        same("https://a.b/za%C5%BC", "https://a.b/za%c5%bc");
+        same("https://a.b/zaż", "https://a.b/za%C5%BC");
+        same(
+            "https://a.b/c?at_medium=RSS&at_campaign=rss",
+            "https://a.b/c?utm_source=x",
+        );
+        assert_ne!(plain("https://a.b/c?id=1"), plain("https://a.b/c?id=2"));
+        assert_ne!(plain("https://a.b/A"), plain("https://a.b/a"));
+        assert_eq!(plain("magnet:?xt=urn:btih:1"), None);
+        assert_eq!(plain("#514"), None);
+    }
+
+    #[test]
+    fn on_unless_false() {
+        assert!(enabled(&json!({})));
+        assert!(enabled(&json!({ "Settings": { "MovedEntries": true } })));
+        assert!(!enabled(&json!({ "Settings": { "MovedEntries": false } })));
+    }
+}

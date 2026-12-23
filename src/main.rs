@@ -35,6 +35,7 @@ mod js;
 mod kuro;
 mod md_changelog;
 mod mojang;
+mod moved;
 mod nvidia;
 mod og_image;
 mod opml;

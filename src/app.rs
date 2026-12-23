@@ -2806,10 +2806,11 @@ fn guid_aliases(entries: &[Value], discord: bool) -> std::collections::HashMap<S
         .collect()
 }
 
-/// A feed that is never well-formed gave its entries other links until 3.1
-/// (`parsers::parse_rss`): one known under that identity (`formerIdentity`)
-/// is recorded under its own instead of being sent again. Returns whether
-/// the history changed.
+/// Entries known under another identity (`formerIdentity`) are recorded under
+/// their own instead of being sent again: the feed moved them to another
+/// address (`moved`), or it is never well-formed, and until 3.1 its entries
+/// had other links (`parsers::parse_rss`). Returns whether the history
+/// changed.
 fn adopt_former_identities(
     cache: &mut Map<String, Value>,
     source: &str,
@@ -2817,12 +2818,15 @@ fn adopt_former_identities(
     identified: &[(String, Value)],
     keep: &std::collections::HashSet<String>,
 ) -> bool {
-    let former: Vec<(&str, &str)> = identified
+    let former: Vec<(&str, Vec<&str>)> = identified
         .iter()
-        .filter_map(|(id, entry)| {
-            let former = crate::js::get(entry, "formerIdentity").as_str()?;
-            (!id.is_empty()).then_some((id.as_str(), former))
+        .map(|(id, entry)| {
+            (
+                id.as_str(),
+                crate::moved::former_identities(entry).collect(),
+            )
         })
+        .filter(|(id, former): &(&str, Vec<&str>)| !id.is_empty() && !former.is_empty())
         .collect();
     let mut changed = false;
     for target in kinds.iter().filter(|_| !former.is_empty()) {
@@ -2833,7 +2837,7 @@ fn adopt_former_identities(
         let has = |key: &str| list.iter().any(|v| v.as_str() == Some(key));
         let add: Vec<Value> = former
             .iter()
-            .filter(|(id, former)| !has(id) && has(former))
+            .filter(|(id, former)| !has(id) && former.iter().any(|former| has(former)))
             .map(|(id, _)| json!(id))
             .collect();
         if !add.is_empty() {

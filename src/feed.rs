@@ -1379,16 +1379,34 @@ impl Pipeline<'_> {
         self.state.feed_items(url)
     }
 
-    /// `found`: the feed that the page `url` led to, when `items` are its.
+    /// Saves what the feed lists now and returns it, with the entries marked
+    /// that the last list had at another address (`moved`). `found`: the feed
+    /// that the page `url` led to, when `items` are its.
     async fn save(
         &self,
         url: &str,
         found: Option<&FoundFeed>,
         dl: &Download,
-        items: &[Value],
-    ) -> Result<(), Stop> {
+        mut items: Vec<Value>,
+    ) -> Result<Vec<Value>, Stop> {
         if self.cancel.is_cancelled() {
             return Err(Stop::Cancelled);
+        }
+        if crate::moved::enabled(&self.config.root) {
+            let source = found.map_or(url, |found| &found.url);
+            let moved = crate::moved::mark(source, &self.state.feed_items(url), &mut items);
+            if moved > 0 {
+                crate::info!(
+                    "Feed pipeline",
+                    "{}: {moved} of {} entries have another address than before and count as the same ones (Settings.MovedEntries)",
+                    sanitize_url(url),
+                    items.len()
+                );
+                expert(
+                    "feed.moved_entries",
+                    json!({ "url": url, "moved": moved, "itemCount": items.len() }),
+                );
+            }
         }
         if dl.ok && dl.status != Some(304) && self.state.persist {
             self.state
@@ -1396,15 +1414,14 @@ impl Pipeline<'_> {
                     url,
                     &header(&dl.headers, "etag"),
                     &header(&dl.headers, "last-modified"),
-                    items,
+                    &items,
                     dl.body_key,
                     found,
                 )
                 .await?;
-        } else if dl.ok && dl.status != Some(304) {
-            // Dry runs never persist snapshots.
         }
-        Ok(())
+        // (Dry runs never persist snapshots.)
+        Ok(items)
     }
 
     /// `Settings.SkipUnchangedBody` (on unless `false`): a 200 whose body is
@@ -1812,7 +1829,7 @@ impl Pipeline<'_> {
                     "feed.parsed",
                     json!({ "url": url, "parser": "scrapling-html", "itemCount": items.len(), "durationMs": started.elapsed().as_millis() as u64, "parseMs": parse_started.elapsed().as_millis() as u64 }),
                 );
-                self.save(url, via.as_ref(), &dl, &items).await?;
+                let items = self.save(url, via.as_ref(), &dl, items).await?;
                 return Ok((
                     Outcome {
                         items,
@@ -1840,7 +1857,7 @@ impl Pipeline<'_> {
                     "feed.parsed",
                     json!({ "url": url, "parser": "html-list", "itemCount": items.len(), "durationMs": started.elapsed().as_millis() as u64, "parseMs": parse_started.elapsed().as_millis() as u64 }),
                 );
-                self.save(url, via.as_ref(), &dl, &items).await?;
+                let items = self.save(url, via.as_ref(), &dl, items).await?;
                 return Ok((
                     Outcome {
                         items,
@@ -2000,7 +2017,7 @@ impl Pipeline<'_> {
                     "feed.parsed",
                     json!({ "url": url, "parser": name, "itemCount": items.len(), "durationMs": started.elapsed().as_millis() as u64, "parseMs": parse_started.elapsed().as_millis() as u64 }),
                 );
-                self.save(url, via.as_ref(), &dl, &items).await?;
+                let items = self.save(url, via.as_ref(), &dl, items).await?;
                 return Ok((
                     Outcome {
                         items,
@@ -2025,7 +2042,7 @@ impl Pipeline<'_> {
                 "feed.parsed",
                 json!({ "url": url, "parser": "rss-regex", "itemCount": items.len(), "durationMs": started.elapsed().as_millis() as u64, "parseMs": parse_started.elapsed().as_millis() as u64 }),
             );
-            self.save(url, via.as_ref(), &dl, &items).await?;
+            let items = self.save(url, via.as_ref(), &dl, items).await?;
             return Ok((
                 Outcome {
                     items,
@@ -2269,7 +2286,7 @@ mod tests {
             ..Default::default()
         };
         pipeline
-            .save(&gone, Some(&feed), &dl, &items)
+            .save(&gone, Some(&feed), &dl, items.to_vec())
             .await
             .unwrap();
         let failed = pipeline.fetch(&gone, None).await.unwrap();
@@ -2279,7 +2296,10 @@ mod tests {
             (1, Some(feed.url.clone()))
         );
         // The address is a feed itself now: its entries are its own.
-        pipeline.save(&gone, None, &dl, &items).await.unwrap();
+        pipeline
+            .save(&gone, None, &dl, items.to_vec())
+            .await
+            .unwrap();
         assert_eq!(state.found_feed(&gone), None);
         assert!(state.feed_state(&gone).get("feed").is_none());
         std::fs::remove_dir_all(&dir).ok();

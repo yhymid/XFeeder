@@ -24,6 +24,17 @@ section below as its description.
     (several lists of seclists.org), and the dashboard lists the page among the feeds with
     problems. Pages with their own parser, `HtmlLists` or `HtmlFallback` are never searched.
   `xfeeder preview` and the feed's page in the dashboard show which feed is read.
+- **A site that changes its addresses no longer gets its feed posted again** (`Settings.MovedEntries`,
+  on by default; `false` = as before). An entry is known by its link, so https, a new domain, other
+  permalinks or one corrected slug made old entries look new (Mesa's 494 releases on 25.11.2026).
+  The new list is now compared with the last one: an entry at an unknown address is the one that is
+  gone when title, date and text are the same, or when only `http`/`https`, `www.`, a last slash,
+  encoding or tracking differ. Its new address joins the history, the log says how many there were.
+  With every site of a 461-feed corpus moved to another domain, 9,279 of 9,685 entries are known
+  again (most of the rest never went by their link); with the same feeds rolling through shorter
+  windows, none of 114,836 new entries was taken for an old one. On 23.12.2026 it caught
+  naukawpolsce.pl, which answers now and then as scienceinpoland.pl. 0.1 ms per feed whose list
+  changed. `RepostGuard` stays for what this does not recognise.
 - **Sites that refuse a browser's name are asked as XFeeder** (`Settings.HonestUserAgent`, on by
   default, `false` = as before). XFeeder asks as `Chrome/120`; some sites see that it is none, or
   find the version too old, and let feed readers in all the same. After HTTP 403, 405, 406, 418

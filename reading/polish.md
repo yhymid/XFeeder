@@ -240,7 +240,7 @@ The webhook addresses go into `.env`; leave out a channel you do not want.
 }
 ```
 
-How many posts that is: Security and privacy: about 3 a day, Technology: about 2 a day, Programming, electronics, Linux: about 3 a day, Hardware: about 12 a day, Games: about 1 a week, Deals, travel, money: about 120 a day, Science and space: about 9 a day, Curiosities: about 4 a day.
+How many posts that is: Security and privacy: about 3 a day, Technology: about 15 a week, Programming, electronics, Linux: about 3 a day, Hardware: about 12 a day, Games: about 1 a week, Deals, travel, money: about 120 a day, Science and space: about 9 a day, Curiosities: about 4 a day.
 
 ## Checked and left out
 

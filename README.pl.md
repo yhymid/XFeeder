@@ -61,6 +61,8 @@ Każdy wiersz oznaczony **RSS** albo **Atom** wpisujesz po prostu do listy feed�
 
 Każda gra ze Steama działa tak samo, przez RSS sklepu: `https://store.steampowered.com/feeds/news/app/<AppID>/`.
 
+Dla strony, której nie ma na żadnej liście, wystarczy jej adres: Beta XFeedera sama znajdzie feed (`"RSS": ["https://sekurak.pl/"]`). Sprawdzone 23.12.2026 na stronach głównych 252 serwisów z [reading/](reading/tech.pl.md): 237 prowadzi do feedu, większość pozostałych odrzuca każde zapytanie. `xfeeder preview https://sekurak.pl/` pokazuje, który to feed.
+
 Źródła JSON, HTML i Markdown są tu opisane, żeby mogły z nich korzystać planowane trackery XFeedera.
 
 ## Aktualizowanie

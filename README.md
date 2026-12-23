@@ -59,6 +59,8 @@ Any row marked **RSS** or **Atom** goes straight into a channel's feed list in `
 
 Every Steam game works the same way through its store RSS, `https://store.steampowered.com/feeds/news/app/<AppID>/`.
 
+For a site that is not on any list its address is enough: XFeeder's Beta finds the feed by itself (`"RSS": ["https://sekurak.pl/"]`). Tested on 2026-12-23 on the front pages of 252 sites from [reading/](reading/tech.md): 237 led to a feed, most of the others refuse every request. `xfeeder preview https://sekurak.pl/` shows which feed it is.
+
 The JSON, HTML and Markdown sources are documented here so the planned XFeeder trackers can use them.
 
 ## Keeping it up to date

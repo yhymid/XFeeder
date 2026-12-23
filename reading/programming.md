@@ -168,7 +168,7 @@ The webhook addresses go into `.env`; leave out a channel you do not want.
 }
 ```
 
-How many posts that is: Rust: about 5 a day, Engineering: about 6 a day, Artificial intelligence: about 2 a day, Making games and graphics: about 3 a week.
+How many posts that is: Rust: about 5 a day, Engineering: about 6 a day, Artificial intelligence: about 12 a week, Making games and graphics: about 3 a week.
 
 ## Checked and left out
 

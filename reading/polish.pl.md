@@ -240,7 +240,7 @@ Adresy webhooków idą do `.env`; kanał, którego nie chcesz, po prostu usuń.
 }
 ```
 
-Ile to wpisów: Bezpieczeństwo i prywatność: około 3 dziennie, Technologia: około 2 dziennie, Programowanie, elektronika, Linux: około 3 dziennie, Sprzęt: około 12 dziennie, Gry: około 1 w tygodniu, Przeceny, podróże, pieniądze: około 120 dziennie, Nauka i kosmos: około 9 dziennie, Ciekawostki: około 4 dziennie.
+Ile to wpisów: Bezpieczeństwo i prywatność: około 3 dziennie, Technologia: około 15 w tygodniu, Programowanie, elektronika, Linux: około 3 dziennie, Sprzęt: około 12 dziennie, Gry: około 1 w tygodniu, Przeceny, podróże, pieniądze: około 120 dziennie, Nauka i kosmos: około 9 dziennie, Ciekawostki: około 4 dziennie.
 
 ## Sprawdzone i pominięte
 

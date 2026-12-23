@@ -127,7 +127,7 @@ The webhook addresses go into `.env`; leave out a channel you do not want.
 }
 ```
 
-How many posts that is: Science: about 2 a day, Space: about 3 a day, Curiosities, history, art: about 5 a day.
+How many posts that is: Science: about 16 a week, Space: about 3 a day, Curiosities, history, art: about 5 a day.
 
 ## Checked and left out
 

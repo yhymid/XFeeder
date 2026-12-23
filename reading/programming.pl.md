@@ -168,7 +168,7 @@ Adresy webhooków idą do `.env`; kanał, którego nie chcesz, po prostu usuń.
 }
 ```
 
-Ile to wpisów: Rust: około 5 dziennie, Inżynieria oprogramowania: około 6 dziennie, Sztuczna inteligencja: około 2 dziennie, Tworzenie gier i grafika: około 3 w tygodniu.
+Ile to wpisów: Rust: około 5 dziennie, Inżynieria oprogramowania: około 6 dziennie, Sztuczna inteligencja: około 12 w tygodniu, Tworzenie gier i grafika: około 3 w tygodniu.
 
 ## Sprawdzone i pominięte
 

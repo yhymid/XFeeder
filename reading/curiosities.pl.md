@@ -127,7 +127,7 @@ Adresy webhooków idą do `.env`; kanał, którego nie chcesz, po prostu usuń.
 }
 ```
 
-Ile to wpisów: Nauka: około 2 dziennie, Kosmos: około 3 dziennie, Ciekawostki, historia, sztuka: około 5 dziennie.
+Ile to wpisów: Nauka: około 16 w tygodniu, Kosmos: około 3 dziennie, Ciekawostki, historia, sztuka: około 5 dziennie.
 
 ## Sprawdzone i pominięte
 

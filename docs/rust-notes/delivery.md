@@ -48,6 +48,13 @@ A post must not come twice and should not get lost. Nobody can promise both; thi
 - A thread that does not exist: 400 with code 10003. A message that does not exist: 404 with 10008.
 - `x-ratelimit-remaining` and `x-ratelimit-reset-after` come with every answer: twelve posts in a
   row paced by them met no 429.
+- A second limit belongs to the channel (or thread), for all webhooks together, and no header
+  announces it: 30 posts at once and one more every 2 s. Measured with 1,200 posts on
+  23 December 2026: 44 taken in the first 30 s, then 15 in every 30 s. A refusal says
+  `x-ratelimit-scope: shared`, with calls left in the webhook's own bucket, and the body's
+  `retry_after` is the wait in seconds (`x-ratelimit-reset-after` is still the webhook's). Whoever
+  tries again after a second meets it again and again: half of all requests were refused. A bucket
+  kept on this side (30 places, one back every 2 s, corrected by each refusal) meets it once.
 
 ## In XFeeder
 

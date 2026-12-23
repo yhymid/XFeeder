@@ -781,6 +781,15 @@ section below as its description.
   XFeeder waits `X-RateLimit-Reset-After`, an answer without the headers keeps 500 ms.
   Telegram is unchanged. 10 posts to a local webhook that allows 5 per 2 s: first to last
   post 4.57 s -> 2.02 s, no 429 either way.
+- Posts wait for their place in a full Discord channel. Beside the webhook's own limit Discord takes
+  30 posts into one channel at once and then one every 2 s, for all webhooks together, and says so
+  only by refusing one (429, `X-RateLimit-Scope: shared`). XFeeder tried again after a second, up to
+  three times. In a first check of 664 feeds into one thread 619 of 1,203 requests were refused, and
+  58 posts were given up until the next check. Now the first refusal starts a count of the places
+  on XFeeder's side and every post gets one; being refused for the channel's sake no longer counts
+  as a failure. A burst of 120 posts from two channels: 103 posted and 197 requests refused before,
+  now all 120 in the 181 s Discord needs for them, 9 refused (3.1: 71). Part of
+  `Settings.DiscordPacing`.
 - The queue sleeps until the next channel is due instead of a fixed 30 s, so a check no
   longer starts up to 30 s (on average ~15 s) after its time. In a dry run with two slow
   feeds, starts after the first pass were 7.0 / 14.0 / 7.0 s late before and 0.004 / 7.0 /

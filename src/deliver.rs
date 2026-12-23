@@ -800,10 +800,75 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
 /// without the headers keeps the old 500 ms gap. `false` = the fixed pause.
 static PACING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
-/// Per webhook (URL path), when its next call may go.
-static PACE: std::sync::LazyLock<
-    std::sync::Mutex<std::collections::HashMap<String, tokio::time::Instant>>,
-> = std::sync::LazyLock::new(Default::default);
+/// Per webhook (URL path), what is known of its limits.
+static PACE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, Pace>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// Discord takes this many posts into one channel at once, from all webhooks
+/// together, and then one every [`CHANNEL_EVERY`]. No header tells it, only a
+/// refusal does (429, `X-RateLimit-Scope: shared`, with calls left in the
+/// webhook's own limit). Measured on 2026-12-23: 44 posts in the first 30 s,
+/// 15 in every 30 s after them.
+const CHANNEL_POSTS: u32 = 30;
+const CHANNEL_EVERY: Duration = Duration::from_secs(2);
+
+/// How often one post may be refused because its channel is full: other
+/// webhooks and other programs post there too.
+const CHANNEL_TRIES: u32 = 20;
+
+struct Pace {
+    /// When the webhook's next call may go, by its rate-limit headers.
+    next: tokio::time::Instant,
+    /// When its channel takes [`CHANNEL_POSTS`] at once again. Not known
+    /// until Discord refuses a post for that.
+    whole: Option<tokio::time::Instant>,
+    /// [`CHANNEL_EVERY`], shorter in a test.
+    every: Duration,
+}
+
+impl Pace {
+    fn new(now: tokio::time::Instant) -> Self {
+        Self {
+            next: now,
+            whole: None,
+            every: CHANNEL_EVERY,
+        }
+    }
+
+    /// When a call may go, asked for `now`. A new post gets a place of its
+    /// own: posts of several channels wait for the same webhook.
+    fn turn(&mut self, now: tokio::time::Instant, edit: bool) -> tokio::time::Instant {
+        let at = self.next.max(now);
+        let Some(whole) = self.whole.filter(|_| !edit) else {
+            return at;
+        };
+        let at = whole
+            .checked_sub(self.every * (CHANNEL_POSTS - 1))
+            .map_or(at, |free| at.max(free));
+        self.whole = Some(whole.max(at) + self.every);
+        at
+    }
+
+    /// The channel is full: its next post may go after `wait`. `true` when
+    /// that was not known.
+    fn full(&mut self, now: tokio::time::Instant, wait: Duration) -> bool {
+        let news = self.whole.is_none_or(|whole| whole <= now);
+        let whole = now + wait + self.every * (CHANNEL_POSTS - 1);
+        self.whole = Some(self.whole.map_or(whole, |known| known.max(whole)));
+        news
+    }
+}
+
+fn with_pace<T>(key: &str, then: impl FnOnce(&mut Pace, tokio::time::Instant) -> T) -> T {
+    let now = tokio::time::Instant::now();
+    let mut all = PACE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    then(
+        all.entry(key.to_string()).or_insert_with(|| Pace::new(now)),
+        now,
+    )
+}
 
 /// The gap kept after a webhook answer without rate-limit headers (and the
 /// fixed pause after every post when pacing is off).
@@ -837,13 +902,9 @@ fn pace_after(response: &http::Response) -> Duration {
     }
 }
 
-async fn wait_turn(key: &str, cancel: &CancellationToken) -> Result<(), SendError> {
-    let at = PACE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(key)
-        .copied();
-    if let Some(at) = at.filter(|at| *at > tokio::time::Instant::now()) {
+async fn wait_turn(key: &str, edit: bool, cancel: &CancellationToken) -> Result<(), SendError> {
+    let at = with_pace(key, |pace, now| pace.turn(now, edit));
+    if at > tokio::time::Instant::now() {
         tokio::select! {
             () = tokio::time::sleep_until(at) => {}
             () = cancel.cancelled() => return Err(SendError::Cancelled),
@@ -853,10 +914,25 @@ async fn wait_turn(key: &str, cancel: &CancellationToken) -> Result<(), SendErro
 }
 
 fn note_turn(key: &str, response: &http::Response) {
-    let at = tokio::time::Instant::now() + pace_after(response);
-    PACE.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(key.to_string(), at);
+    let gap = pace_after(response);
+    with_pace(key, |pace, now| pace.next = now + gap);
+}
+
+/// How long until a full channel takes its next post, when that is what a 429
+/// says. The body has it to the millisecond, the header in whole seconds.
+fn channel_full(response: &http::Response) -> Option<Duration> {
+    if response.header("x-ratelimit-scope") != Some("shared") {
+        return None;
+    }
+    let body: Value = serde_json::from_str(&response.body).unwrap_or(Value::Null);
+    let header = response.header("retry-after").and_then(|v| v.parse().ok());
+    let seconds = [Some(js::to_number(get(&body, "retry_after"))), header]
+        .into_iter()
+        .flatten()
+        .filter(|s| s.is_finite() && *s > 0.0)
+        .fold(f64::INFINITY, f64::min);
+    let seconds = if seconds.is_finite() { seconds } else { 1.0 };
+    (seconds * 1000.0 <= DISCORD_WAIT_MAX_MS as f64).then(|| Duration::from_secs_f64(seconds))
 }
 
 /// How long a 429 asks to wait (ms), and whether for all of Discord.
@@ -987,10 +1063,11 @@ async fn webhook_call(
     cancel: &CancellationToken,
 ) -> Result<http::Response, SendError> {
     let pacing = pacing();
-    for attempt in 0..=MAX_429_RETRIES {
+    let (mut attempt, mut full) = (0, 0);
+    while attempt <= MAX_429_RETRIES {
         may_call(url)?;
         if pacing {
-            wait_turn(url.path(), cancel).await?;
+            wait_turn(url.path(), edit, cancel).await?;
         }
         let result = if edit {
             http::patch_json(url.as_str(), payload, None, cancel).await
@@ -1003,6 +1080,27 @@ async fn webhook_call(
                 Err(HttpError::Status(response)) => note_turn(url.path(), response),
                 Err(_) => {}
             }
+        }
+        if let Err(HttpError::Status(response)) = &result
+            && response.status == 429
+            && pacing
+            && full < CHANNEL_TRIES
+            && let Some(wait) = channel_full(response)
+        {
+            full += 1;
+            crate::diag::expert(
+                "discord.rate_limited",
+                json!({ "waitMs": wait.as_millis() as u64, "attempt": full,
+                        "global": false, "scope": "shared" }),
+            );
+            if with_pace(url.path(), |pace, now| pace.full(now, wait)) {
+                crate::info!(
+                    "Discord delivery",
+                    "The channel takes no more posts at once: the next ones go one every {} s",
+                    CHANNEL_EVERY.as_secs()
+                );
+            }
+            continue;
         }
         match result {
             Ok(response) => return Ok(response),
@@ -1036,10 +1134,13 @@ async fn webhook_call(
                     () = tokio::time::sleep(Duration::from_millis(wait)) => {}
                     () = cancel.cancelled() => return Err(SendError::Cancelled),
                 }
+                attempt += 1;
             }
             Err(HttpError::Cancelled) => return Err(SendError::Cancelled),
             // An edit made twice is the same message: asked once more.
-            Err(HttpError::Unanswered(_)) if edit && attempt == 0 && !cancel.is_cancelled() => {}
+            Err(HttpError::Unanswered(_)) if edit && attempt == 0 && !cancel.is_cancelled() => {
+                attempt += 1;
+            }
             Err(error) => {
                 let detail = error
                     .response()
@@ -3372,6 +3473,112 @@ mod pacing_tests {
         assert_eq!(wait(&firewall, "error code: 1015"), (3_600_000, true));
         assert_eq!(wait(&[], ""), (500, false));
         assert_eq!(discord_wait(&answer(&[], ""), 2), (2_000, false));
+    }
+
+    #[test]
+    fn a_full_channel_takes_a_post_every_two_seconds() {
+        let start = tokio::time::Instant::now();
+        let after = |ms: u64| start + Duration::from_millis(ms);
+        let mut pace = Pace::new(start);
+        // Nobody has said anything: posts go as they come.
+        for _ in 0..100 {
+            assert_eq!(pace.turn(start, false), start);
+        }
+        // Refused, the next place is free in 300 ms: one post takes it, the
+        // others that wait get a place each, two seconds apart.
+        assert!(pace.full(start, Duration::from_millis(300)));
+        assert_eq!(pace.turn(start, false), after(300));
+        assert_eq!(pace.turn(start, false), after(2_300));
+        // An edit is no new post, and a second refusal is no news.
+        assert_eq!(pace.turn(start, true), start);
+        assert!(!pace.full(after(100), Duration::from_millis(200)));
+        assert_eq!(pace.turn(after(100), false), after(4_300));
+        // 20 s later there is room for some at once, a minute after the last
+        // post for 30 again, and then one every two seconds without a refusal.
+        let later = after(24_300);
+        let at_once = (0..100)
+            .take_while(|_| pace.turn(later, false) == later)
+            .count();
+        assert_eq!(at_once, 10);
+        let whole = after(200_000);
+        let turns: Vec<_> = (0..33).map(|_| pace.turn(whole, false)).collect();
+        assert!(turns[..30].iter().all(|at| *at == whole));
+        assert_eq!(turns[30] - whole, CHANNEL_EVERY);
+        assert_eq!(turns[32] - whole, CHANNEL_EVERY * 3);
+        // The webhook's own limit counts as well.
+        pace.next = after(400_000);
+        assert_eq!(pace.turn(after(399_000), false), after(400_000));
+    }
+
+    #[test]
+    fn what_a_full_channel_answers() {
+        let says = |headers: &[(&str, &str)], body: &str| {
+            channel_full(&http::Response {
+                status: 429,
+                body: body.into(),
+                ..answer(headers)
+            })
+        };
+        let ms = |ms: u64| Some(Duration::from_millis(ms));
+        let shared = [
+            ("x-ratelimit-scope", "shared"),
+            ("x-ratelimit-remaining", "3"),
+            ("x-ratelimit-reset-after", "1"),
+            ("retry-after", "2"),
+        ];
+        assert_eq!(says(&shared, r#"{"retry_after":1.082}"#), ms(1_082));
+        // Milliseconds in the body, or no body at all: the header has seconds.
+        assert_eq!(says(&shared, r#"{"retry_after":1082}"#), ms(2_000));
+        assert_eq!(says(&shared, ""), ms(2_000));
+        assert_eq!(says(&shared[..1], ""), ms(1_000));
+        // The webhook's own limit, and a wait nobody takes for one post.
+        assert_eq!(says(&[("x-ratelimit-scope", "user")], ""), None);
+        assert_eq!(
+            says(
+                &[("x-ratelimit-scope", "shared"), ("retry-after", "900")],
+                ""
+            ),
+            None
+        );
+    }
+
+    /// More refusals than a limit of the webhook's own is given.
+    #[tokio::test]
+    async fn a_post_a_full_channel_refuses_is_not_given_up() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let refused = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let count = refused.clone();
+        tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let _ = socket.read(&mut vec![0u8; 65_536]).await;
+                let (status, body) = if count.load(std::sync::atomic::Ordering::Relaxed) < 6 {
+                    count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    ("429 Too Many Requests", r#"{"retry_after":0.01}"#)
+                } else {
+                    ("200 OK", r#"{"id":"1"}"#)
+                };
+                let reply = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nx-ratelimit-scope: shared\r\nx-ratelimit-remaining: 4\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(reply.as_bytes()).await;
+            }
+        });
+        let url = url::Url::parse(&format!("http://{addr}/api/webhooks/77/full")).unwrap();
+        with_pace(url.path(), |pace, _| pace.every = Duration::from_millis(5));
+        let answer = webhook_call(
+            &url,
+            &json!({ "content": "x" }),
+            false,
+            "t",
+            &CancellationToken::new(),
+        )
+        .await;
+        assert!(answer.is_ok_and(|r| r.status == 200));
+        assert_eq!(refused.load(std::sync::atomic::Ordering::Relaxed), 6);
     }
 
     #[tokio::test]

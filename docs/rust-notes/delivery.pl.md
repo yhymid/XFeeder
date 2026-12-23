@@ -49,6 +49,14 @@ zostaje.
 - Wątek, którego nie ma: 400 z kodem 10003. Wiadomość, której nie ma: 404 z kodem 10008.
 - `x-ratelimit-remaining` i `x-ratelimit-reset-after` przychodzą z każdą odpowiedzią: dwanaście
   postów pod rząd w ich tempie nie dostało ani jednego 429.
+- Drugi limit należy do kanału (albo wątku), wspólnie dla wszystkich webhooków, i żaden nagłówek go
+  nie zapowiada: 30 postów naraz, a potem jeden na 2 s. Zmierzone na 1200 postach 23 grudnia 2026:
+  44 przyjęte w pierwszych 30 s, potem po 15 na każde 30 s. Odmowa ma
+  `x-ratelimit-scope: shared`, choć w kubełku webhooka są jeszcze wolne zapytania, a `retry_after`
+  w treści to czekanie w sekundach (`x-ratelimit-reset-after` nadal dotyczy webhooka). Kto próbuje
+  ponownie po sekundzie, trafia na nią raz za razem: odrzucona była połowa zapytań. Kubełek
+  prowadzony po swojej stronie (30 miejsc, jedno wraca co 2 s, poprawiany przy każdej odmowie)
+  trafia na nią raz.
 
 ## W XFeederze
 

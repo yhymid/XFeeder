@@ -9,7 +9,8 @@ Available statuses are:
 • In review
 • Done
 • Not planned
-• Duplicate Automated status updates. To help keep your statuses accurate, the following automations are applied to your issues:
+• Duplicate
+Automated status updates. To help keep your statuses accurate, the following automations are applied to your issues:
 • Linking a draft pull request to an issue moves the issue to In progress.
 • Marking a draft pull request as Ready for review moves the issue to In review.
 • Linking an open pull request to an issue moves the issue to In review.

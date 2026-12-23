@@ -537,8 +537,11 @@ pub fn html_to_text(input: &str) -> String {
     // WordPress feeds (blender.org) start every body with `<?xml encoding="utf-8"?>`.
     static PI: OnceLock<Regex> = OnceLock::new();
     let input = re(&PI, r"(?s)<\?.*?\?>").replace_all(&input, "");
-    let input: String = if input.contains(LIST_MARK) {
-        input.chars().filter(|c| *c != LIST_MARK).collect()
+    let input: String = if input.contains([LIST_MARK, LIST_END]) {
+        input
+            .chars()
+            .filter(|c| !matches!(*c, LIST_MARK | LIST_END))
+            .collect()
     } else {
         input.into_owned()
     };
@@ -550,6 +553,8 @@ pub fn html_to_text(input: &str) -> String {
     }
     let mut lines: Vec<String> = Vec::new();
     let mut bullet: Option<String> = None;
+    // The last line is an item that is over.
+    let mut ended = false;
     for line in text.lines() {
         // A list marker keeps its EM SPACE indent (`\s` would flatten it).
         if let Some(label) = line
@@ -557,6 +562,12 @@ pub fn html_to_text(input: &str) -> String {
             .strip_prefix(LIST_MARK)
         {
             bullet = Some(format!("{label} "));
+            continue;
+        }
+        // An item without text (an icon) leaves its bullet to nothing that
+        // comes after it.
+        if line.contains(LIST_END) {
+            (bullet, ended) = (None, true);
             continue;
         }
         let line = collapse_ws(line);
@@ -578,6 +589,7 @@ pub fn html_to_text(input: &str) -> String {
         }
         // "• 7f3a037" + "docs: crop…" (a commit id on its own) → one line.
         if bullet.is_none()
+            && !ended
             && let Some(last) = lines.last_mut()
             && let Some(word) = last.strip_prefix("• ")
             && !word.contains(' ')
@@ -591,6 +603,7 @@ pub fn html_to_text(input: &str) -> String {
             Some(prefix) => format!("{prefix}{line}"),
             None => line.to_string(),
         });
+        ended = false;
     }
     lines.join("\n")
 }
@@ -598,6 +611,8 @@ pub fn html_to_text(input: &str) -> String {
 /// Marks a list item on its own line; the rest of the line is the item's
 /// prefix (indent and label).
 const LIST_MARK: char = '\u{E020}';
+/// The end of an item, on a line of its own.
+const LIST_END: char = '\u{E01A}';
 /// Nested lists are indented with EM SPACE (Discord trims ordinary spaces
 /// and would read four of them as code).
 const LIST_INDENT: char = '\u{2003}';
@@ -630,6 +645,12 @@ fn list_markers(input: &str, tags: &Regex) -> String {
             }
             (true, "ul" | "ol") => {
                 stack.pop();
+                out.push_str(&format!("{tag}\n{LIST_END}\n"));
+                continue;
+            }
+            (true, "li") => {
+                out.push_str(&format!("{tag}\n{LIST_END}\n"));
+                continue;
             }
             (false, "li") => {
                 let depth = stack.len().max(1);
@@ -754,7 +775,7 @@ fn rich_from(input: &str, tidy: bool) -> String {
     // [`bounded_matches`]).
     let bold = re(
         &BOLD_LINE,
-        r"(?is)(^|<br\s*/?>|<p(?-u:\b)[^>]*>|</p>|\n)\s*<(?:b|strong)>([^<]+)</(?:b|strong)>\s*(<br\s*/?>|</p>|\n|$)",
+        r"(?is)(^|<br\s*/?>|<p(?-u:\b)[^>]*>|</(?:p|ul|ol|div|blockquote)>|<div(?-u:\b)[^>]*>|\n)\s*<(?:b|strong)>([^<]+)</(?:b|strong)>\s*(<br\s*/?>|</p>|</div>|<[uo]l(?-u:\b)[^>]*>|\n|$)",
     );
     // Twice: two bold lines in a row share the break between them.
     let mut html = html.into_owned();
@@ -2761,6 +2782,26 @@ pub(crate) mod tests {
         assert_eq!(
             html_to_text(&html),
             "[ MAPS ]\n• Fixed ledges\n• Fixed gaps\nAB C"
+        );
+    }
+
+    #[test]
+    fn a_list_item_ends_where_it_ends() {
+        // One word in the last item, then text and a heading.
+        let html = "<ul><li>Done</li><li>Duplicate</li></ul><p>Automated updates.</p><ul><li>FAQs</li></ul><b>Next</b><br>Text.";
+        assert_eq!(
+            html_to_rich(html),
+            "• Done\n• Duplicate\nAutomated updates.\n• FAQs\n\n**Next**\nText."
+        );
+        // An item that is only an icon has no bullet to give away.
+        assert_eq!(
+            html_to_text("<ul><li>22 Dec</li><li><img src=\"c.png\"></li></ul><p>Sompo said.</p>"),
+            "• 22 Dec\nSompo said."
+        );
+        // Text after an inner list belongs to the item, without a bullet.
+        assert_eq!(
+            html_to_text("<ul><li>A b<ul><li>c d</li></ul>e f</li><li>g h</ul><p>i</p>"),
+            "• A b\n\u{2003}◦ c d\ne f\n• g h\ni"
         );
     }
 

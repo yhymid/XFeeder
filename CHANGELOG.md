@@ -780,6 +780,10 @@ section below as its description.
 
 ### Fixed
 
+- **A list ends where it ends in the post**: a list whose last item is one word, or only an icon,
+  swallowed the paragraph or heading after it ("• Duplicate Automated status updates are…",
+  "• Concrete Voice over"), and a heading next to a list or inside a `<div>` was not bold. On 529
+  saved feeds (13,309 entries) it changes 67 texts of 15 sites, no identity.
 - HTML entities by name are all decoded. Post texts knew 26 of the 2,125: `Caf&eacute;`, `&rarr;`
   and `4&pi;` stood there as written (7 of 529 feeds). The feeds' XML used quick-xml's table, which
   is wrong for 444 names in 0.41.0: `&pi;` gives `<`, and `&lstrok;`, `&eogon;`, `&sacute;`,

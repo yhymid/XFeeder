@@ -150,6 +150,7 @@ fn with_text(mut entry: Value, raw: &str, feed_url: &str) -> Value {
         Some(base) => crate::text::absolute_media(raw, base),
         None => std::borrow::Cow::Borrowed(raw),
     };
+    crate::video::attach(&mut entry, &media);
     let raw = match &base {
         Some(base) => crate::text::absolute_hrefs(&media, base),
         None => std::borrow::Cow::Borrowed(raw),
@@ -1512,6 +1513,7 @@ pub fn parse_atom(url: &str, body: &Body) -> Vec<Value> {
             if let Some(former) = former {
                 item["formerIdentity"] = json!(former);
             }
+            crate::video::attach_elements(&mut item, e);
             item
         })
         .filter(|item| truthy(&item["link"]) || truthy(&item["title"]))
@@ -1640,7 +1642,7 @@ pub fn parse_xml(url: &str, body: &Body) -> Vec<Value> {
                 categories => category_list(categories),
             };
             let guid = or(&[path(e, &["guid", "VALUE"]), get(e, "guid"), &link]).clone();
-            with_text(
+            let mut item = with_text(
                 entry(
                     title,
                     link,
@@ -1653,7 +1655,9 @@ pub fn parse_xml(url: &str, body: &Body) -> Vec<Value> {
                 ),
                 &raw,
                 url,
-            )
+            );
+            crate::video::attach_elements(&mut item, e);
+            item
         })
         .collect();
     crate::info!(

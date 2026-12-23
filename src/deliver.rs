@@ -742,6 +742,19 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
         let budget = TOTAL_TEXT.saturating_sub(len16(&heading) + 400 + linked);
         let body = crate::text::cut_text(&post_body(entry), budget);
         let image = get(entry, "enclosure");
+        // A video plays where its still would be.
+        let video = crate::video::of_entry(entry).map(|video| json!(video));
+        let avatar = crate::text::is_avatar(image);
+        let description = js::or(&[title, &json!("Media")]).clone();
+        // The entry image and the other pictures of the post (`images`, a
+        // Bluesky post has up to four) in one gallery.
+        let first = video.as_ref().or((!avatar).then_some(image));
+        let more = get(entry, "images").as_array().into_iter().flatten();
+        let gallery: Vec<(Value, Value)> = first
+            .into_iter()
+            .chain(more.filter(|_| !avatar))
+            .map(|picture| (picture.clone(), description.clone()))
+            .collect();
         // The channel's `Template`: its text instead of the heading, body,
         // offer and author lines.
         let templated = crate::template::of(entry, "Discord")
@@ -793,36 +806,16 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
                 )
             })
             .filter(|text| !text.is_empty());
-        if let Some(text) = &templated {
-            if crate::text::is_avatar(image) {
-                c.section(vec![text.clone()], image);
-            } else {
-                c.text(text.clone());
-                let description = js::or(&[title, &json!("Media")]).clone();
-                let more = get(entry, "images").as_array().into_iter().flatten();
-                c.media(
-                    std::iter::once(image)
-                        .chain(more)
-                        .map(|i| (i.clone(), description.clone()))
-                        .collect(),
-                );
-            }
-        } else if crate::text::is_avatar(image) {
-            c.section(vec![heading, body], image);
+        let texts = match &templated {
+            Some(text) => vec![text.clone()],
+            None => vec![heading, body],
+        };
+        if avatar {
+            c.section(texts, image);
         } else {
-            c.text(heading);
-            c.text(body);
-            let description = js::or(&[title, &json!("Media")]).clone();
-            // The entry image and the other pictures of the post (`images`,
-            // a Bluesky post has up to four) in one gallery.
-            let more = get(entry, "images").as_array().into_iter().flatten();
-            c.media(
-                std::iter::once(image)
-                    .chain(more)
-                    .map(|i| (i.clone(), description.clone()))
-                    .collect(),
-            );
+            texts.into_iter().for_each(|text| c.text(text));
         }
+        c.media(gallery);
         if templated.is_none()
             && let Some(line) = offer_line(entry, false)
         {
@@ -1322,13 +1315,48 @@ static WATCHES: std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>> =
 
 /// Waits for those looks: at the end of a run that does not go on.
 pub async fn settle_pictures() {
-    let watches = std::mem::take(
-        &mut *WATCHES
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-    );
-    for watch in watches {
-        let _ = watch.await;
+    loop {
+        let watches = std::mem::take(
+            &mut *WATCHES
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        if watches.is_empty() {
+            return;
+        }
+        // One may lead to another: the still of a video.
+        for watch in watches {
+            let _ = watch.await;
+        }
+    }
+}
+
+/// The video a post plays, and its still for when Discord cannot load it.
+struct Film {
+    file: String,
+    still: Option<String>,
+}
+
+impl Film {
+    fn of(entry: &Value) -> Option<Self> {
+        let file = media_url(&json!(crate::video::of_entry(entry)?))?;
+        let still = Some(get(entry, "enclosure")).filter(|still| !crate::text::is_avatar(still));
+        let still = still.and_then(media_url);
+        Some(Self { file, still })
+    }
+}
+
+/// Puts `still` where the gallery has `video`.
+fn put_still(components: &mut [Value], video: &str, still: &str) {
+    for c in components {
+        for item in c["items"].as_array_mut().into_iter().flatten() {
+            if item["media"]["url"] == json!(video) {
+                item["media"]["url"] = json!(still);
+            }
+        }
+        if let Some(inner) = c.get_mut("components").and_then(Value::as_array_mut) {
+            put_still(inner, video, still);
+        }
     }
 }
 
@@ -1412,13 +1440,15 @@ fn without_pictures(components: &[Value], gone: &mut dyn FnMut() -> bool) -> Vec
 }
 
 /// Asks Discord for a message just posted or edited until its pictures are
-/// loaded, and takes out those it could not load. `url` is the message's own
-/// address, `components` what was sent, `answer` the message as Discord
-/// returned it: with pictures it knows already there is nothing to ask.
+/// loaded, and takes out those it could not load; `video`, with its still,
+/// becomes that. `url` is the message's own address, `components` what was
+/// sent, `answer` the message as Discord returned it: with pictures it knows
+/// already there is nothing to ask.
 fn watch_pictures(
     url: url::Url,
     components: &Value,
     answer: &Value,
+    video: Option<Film>,
     label: &str,
     cancel: &CancellationToken,
 ) {
@@ -1459,22 +1489,57 @@ fn watch_pictures(
             let Ok(message) = message else { return };
             broken = broken_pictures(&serde_json::from_str(&message.body).unwrap_or(Value::Null));
         }
-        let Some(broken) = broken.filter(|list| !list.is_empty()) else {
+        let Some(mut broken) = broken.filter(|list| !list.is_empty()) else {
             return;
         };
+        // The still of a video that does not play takes its place.
+        let mut sent = sent;
+        let film = video.filter(|film| {
+            let at = pictures(&sent)
+                .iter()
+                .position(|media| media["url"] == json!(film.file));
+            let is_broken = at.is_some_and(|at| broken.contains(&at));
+            if is_broken && film.still.is_some() {
+                broken.retain(|i| Some(*i) != at);
+            }
+            is_broken
+        });
+        if let Some(film) = &film
+            && let Some(still) = &film.still
+        {
+            put_still(&mut sent, &film.file, still);
+        }
         let mut at = 0;
         let left = without_pictures(&sent, &mut || {
             at += 1;
             broken.contains(&(at - 1))
         });
         let payload = json!({ "components": left, "allowed_mentions": crate::ping::silent() });
-        if webhook_call(&url, &payload, true, &label, &cancel)
-            .await
-            .is_ok()
-        {
+        let edited = webhook_call(&url, &payload, true, &label, &cancel).await;
+        if let Ok(response) = edited {
+            if let Some(film) = &film {
+                let host = url::Url::parse(&film.file).ok();
+                crate::info!(
+                    "Discord delivery",
+                    "Discord could not load the video from {}; {}: {}",
+                    host.as_ref().and_then(url::Url::host_str).unwrap_or("?"),
+                    match film.still {
+                        Some(_) => "its still is in the post instead",
+                        None => "taken out of the post",
+                    },
+                    crate::diag::sanitize_text(&label)
+                );
+            }
+            if film.as_ref().is_some_and(|film| film.still.is_some()) {
+                let answer = serde_json::from_str(&response.body).unwrap_or(Value::Null);
+                let shown = &payload["components"];
+                watch_pictures(url.clone(), shown, &answer, None, &label, &cancel);
+            }
             let lost = pictures(&sent);
             let hosts = broken.iter().filter_map(|&i| {
-                let url = url::Url::parse(lost.get(i)?["url"].as_str()?).ok()?;
+                let url = lost.get(i)?["url"].as_str()?;
+                let film = film.as_ref().is_some_and(|film| film.file == url);
+                let url = url::Url::parse(url).ok().filter(|_| !film)?;
                 url.host_str().map(str::to_string)
             });
             report_broken(&label, hosts.collect());
@@ -1610,7 +1675,8 @@ pub async fn send_webhook(
     );
     let thread = thread.or(crate::forum::thread_of(&id, &channel_id));
     if let Ok(message) = webhook_url(webhook, thread, Some(&id)) {
-        watch_pictures(message, &sent["components"], &body, &label, cancel);
+        let video = Film::of(entry);
+        watch_pictures(message, &sent["components"], &body, video, &label, cancel);
     }
     Ok((!id.is_empty()).then_some(SentMessage { id, channel_id }))
 }
@@ -1645,7 +1711,8 @@ pub async fn edit_webhook(
         started.elapsed().as_millis(),
     );
     let answer = serde_json::from_str(&response.body).unwrap_or(Value::Null);
-    watch_pictures(url, &payload["components"], &answer, &label, cancel);
+    let video = Film::of(entry);
+    watch_pictures(url, &payload["components"], &answer, video, &label, cancel);
     Ok(())
 }
 
@@ -4066,6 +4133,75 @@ mod pacing_tests {
             2,
             "no empty gallery"
         );
+    }
+
+    #[tokio::test]
+    async fn a_video_plays_or_is_its_still_again() {
+        let cancel = CancellationToken::new();
+        let (video, still) = ("https://a.example/1.mp4", "https://a.example/1.jpg");
+        let entry = json!({ "title": "T", "link": "https://a.example/1", "contentText": "Text.",
+            "enclosure": still, "video": format!("{video}#t=0.1"), "images": ["https://a.example/2.jpg"] });
+        let answer =
+            |states: &[(u64, u64)]| &*Box::leak(stored(states).to_string().into_boxed_str());
+        let shown = |message: &Value| -> Vec<String> {
+            let gallery = message["components"][0]["components"].as_array().unwrap();
+            let gallery = gallery.iter().find(|c| c["type"] == 12);
+            let items = gallery
+                .and_then(|c| c["items"].as_array())
+                .into_iter()
+                .flatten();
+            items
+                .map(|i| i["media"]["url"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let run = async |answers: Vec<(u16, &'static str)>| {
+            let (url, seen) = answering(answers).await;
+            send_webhook(&url, None, &entry, None, false, &[], &cancel)
+                .await
+                .unwrap();
+            settle_pictures().await;
+            let seen = std::mem::take(&mut *seen.lock().unwrap());
+            seen.iter().map(shown).collect::<Vec<_>>()
+        };
+        let other = "https://a.example/2.jpg";
+        let good = (2, 640);
+        // It plays.
+        assert_eq!(
+            run(vec![(200, answer(&[good, good]))]).await,
+            [[video, other]]
+        );
+        // Its site does not let Discord have it.
+        assert_eq!(
+            run(vec![
+                (200, answer(&[(3, 0), good])),
+                (200, answer(&[good, good]))
+            ])
+            .await,
+            [[video, other], [still, other]]
+        );
+        // Nor the still.
+        assert_eq!(
+            run(vec![
+                (200, answer(&[(3, 0), good])),
+                (200, answer(&[(3, 0), good])),
+                (200, answer(&[good])),
+            ])
+            .await,
+            [vec![video, other], vec![still, other], vec![other]]
+        );
+        // The other picture as well: one edit for both.
+        assert_eq!(
+            run(vec![
+                (200, answer(&[(3, 0), (3, 0)])),
+                (200, answer(&[good]))
+            ])
+            .await,
+            [vec![video, other], vec![still]]
+        );
+        crate::video::set(&json!({ "Settings": { "PostVideos": false } }));
+        let off = run(vec![(200, answer(&[good, good]))]).await;
+        crate::video::set(&Value::Null);
+        assert_eq!(off, [[still, other]]);
     }
 
     #[tokio::test]

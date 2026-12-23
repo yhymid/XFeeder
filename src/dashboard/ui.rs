@@ -51,7 +51,7 @@ const SWITCHES: [(&str, &str, &str); 3] = [
 
 /// Switches of the whole installation the settings page shows: key, field,
 /// default, label.
-const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 12] = [
+const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 13] = [
     (
         "TidyPosts",
         "tidy_posts",
@@ -69,6 +69,12 @@ const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 12] = [
         "drop_broken",
         true,
         "Take pictures Discord could not load out of the post",
+    ),
+    (
+        "PostVideos",
+        "post_videos",
+        true,
+        "Play an entry's video in its Discord post",
     ),
     (
         "FindFeeds",

@@ -392,6 +392,22 @@ fn entry(item: &Value) -> Option<(String, Value)> {
         "guid": uri,
         "categories": categories,
     });
+    // The file itself: `playlist` is HLS, which Discord does not play. An
+    // account on a server of its own keeps the still.
+    let film = if is_video(embed) {
+        embed
+    } else {
+        get(embed, "media")
+    };
+    if video
+        && !sensitive
+        && let Some(did) = js::trimmed_str(get(author, "did"))
+        && let Some(cid) = js::trimmed_str(get(film, "cid"))
+    {
+        entry["video"] = json!(format!(
+            "https://bsky.social/xrpc/com.atproto.sync.getBlob?did={did}&cid={cid}"
+        ));
+    }
     if image.is_some() {
         let more = more_pictures(embed);
         if !more.is_empty() {
@@ -554,8 +570,19 @@ mod tests {
         );
         assert_eq!(items[0]["isoDate"], "2026-12-18T09:00:00.000Z");
         // A date ahead of the server's is the server's.
-        let video = json!({ "$type": "app.bsky.embed.video#view",
+        let video = json!({ "$type": "app.bsky.embed.video#view", "cid": "bafk1",
             "playlist": "https://video.bsky.app/p.m3u8", "thumbnail": "https://video.bsky.app/t.jpg" });
+        let quoting =
+            json!({ "$type": "app.bsky.embed.recordWithMedia#view", "media": video, "record": {} });
+        for embed in [&video, &quoting] {
+            let post = base(embed.clone(), json!([]), "2026-12-18T09:00:00Z");
+            let items = parse(FEED, &body(item(post)));
+            assert_eq!(items[0]["enclosure"], "https://video.bsky.app/t.jpg");
+            assert_eq!(
+                items[0]["video"],
+                "https://bsky.social/xrpc/com.atproto.sync.getBlob?did=did:plc:aexamplecom&cid=bafk1"
+            );
+        }
         let items = parse(
             FEED,
             &body(item(base(
@@ -567,7 +594,7 @@ mod tests {
         assert_eq!(items[0]["isoDate"], "2026-12-18T10:00:00.000Z");
         assert_eq!(items[0]["categories"], json!(["Video", "Sensitive"]));
         assert!(
-            items[0]["enclosure"].is_null(),
+            items[0]["enclosure"].is_null() && items[0].get("video").is_none(),
             "no picture for a labelled post"
         );
     }

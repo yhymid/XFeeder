@@ -7,6 +7,12 @@ section below as its description.
 
 ### Added
 
+- **Videos play in the post** (`Settings.PostVideos`, on by default; `false` = the still, as before).
+  Discord's gallery takes a video by its address, so an entry whose main thing is one has it where
+  its still was: videos of Bluesky and Mastodon, a `<video>` in an entry without a picture of its
+  own, enclosures of type `video/…` up to 250 MB. Tried on Discord: 31 of 36 videos from 27 feeds
+  and 9 of 9 from Bluesky play, up to 249 MB; five sites do not let Discord have them, and there the
+  still takes the video's place a few seconds after the post. An article with a picture keeps it.
 - **Posts in forum channels** (`Settings.ForumPosts`, on by default; `false` = refused as before). A
   webhook of a forum or media channel opens a thread with every post and Discord takes none without
   a name (`220001`), so XFeeder could only write into a thread that was there already (`Thread`).

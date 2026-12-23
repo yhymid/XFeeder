@@ -255,6 +255,10 @@ const EXACT: &[(&str, &str)] = &[
         "Wysyłaj wpis raz, gdy mają go dwa feedy jednego kanału",
     ),
     (
+        "Play an entry's video in its Discord post",
+        "Odtwarzaj film wpisu w poście na Discordzie",
+    ),
+    (
         "Leave a feed alone for some hours when XFeeder itself stopped at it",
         "Pomiń na kilka godzin feed, przy którym zatrzymał się sam XFeeder",
     ),

@@ -89,6 +89,7 @@ mod template;
 mod text;
 mod ubisoft_news;
 mod unity;
+mod video;
 mod wordpress;
 mod workshop;
 mod wrapped;

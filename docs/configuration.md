@@ -810,7 +810,7 @@ channel: history is kept per feed URL, so the same commit would be posted twice.
 | Setting   | Default   | What it does |
 |-----------|-----------|--------------|
 | `Enabled` | `false`   | Routes all of XFeeder's HTTP requests through a proxy. |
-| `Url`     | –         | HTTP proxy address: `http://host:port` or `https://host:port`, also with `user:password@`. SOCKS is not supported. |
+| `Url`     | –         | HTTP proxy address: `http://host:port` or `https://host:port`, also with `user:password@`. SOCKS is not supported. Services on the same machine (`localhost`, `127.0.0.0/8`, `::1`) are asked directly. |
 
 ```json
 "Proxy": { "Enabled": true, "Url": "http://127.0.0.1:8080" }

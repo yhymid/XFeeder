@@ -782,6 +782,9 @@ section below as its description.
 
 ### Fixed
 
+- **With `Proxy` on, services on this machine were asked through the proxy** and could not be
+  reached: a `JsonWebhook` to n8n or Home Assistant, a Mattermost or an RSSHub next to the worker.
+  `localhost`, `127.0.0.0/8` and `::1` are now asked directly.
 - **`FullText` finds the article, and only the article.** Read on 97 real pages of 97 sites; 47
   texts changed:
   - an article cut into sections next to one another is taken whole (Discord's blog began in the

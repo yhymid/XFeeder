@@ -811,7 +811,7 @@ poszedłby dwa razy.
 | Parametr  | Domyślnie | Co robi |
 |-----------|-----------|---------|
 | `Enabled` | `false`   | Kieruje wszystkie zapytania HTTP XFeedera przez proxy. |
-| `Url`     | –         | Adres proxy HTTP: `http://host:port` albo `https://host:port`, także z `user:hasło@`. SOCKS nie jest obsługiwany. |
+| `Url`     | –         | Adres proxy HTTP: `http://host:port` albo `https://host:port`, także z `user:hasło@`. SOCKS nie jest obsługiwany. Usługi na tej samej maszynie (`localhost`, `127.0.0.0/8`, `::1`) są pytane bezpośrednio. |
 
 ```json
 "Proxy": { "Enabled": true, "Url": "http://127.0.0.1:8080" }

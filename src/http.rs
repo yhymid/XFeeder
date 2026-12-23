@@ -316,25 +316,31 @@ pub struct Net {
 
 pub fn net() -> &'static Net {
     static NET: OnceLock<Net> = OnceLock::new();
-    NET.get_or_init(|| Net {
-        config: Mutex::new(NetworkConfig::default()),
-        signature: Mutex::new(String::new()),
-        proxy: Mutex::new(None),
-        client: Mutex::new(None),
-        public_client: Mutex::new(None),
-        http_gate: Mutex::new(None),
-        scrapling_gate: Mutex::new(None),
-        shutdown: CancellationToken::new(),
-        bucket: tokio::sync::Mutex::new((0.0, Instant::now())),
-        downloaded: AtomicU64::new(0),
-        uploaded: AtomicU64::new(0),
-        active_http: AtomicU64::new(0),
-        waiting_http: AtomicU64::new(0),
-        active_scrapling: AtomicU64::new(0),
-        waiting_scrapling: AtomicU64::new(0),
-        window: Mutex::new([(u64::MAX, 0, 0); 5]),
-        started: Instant::now(),
-    })
+    NET.get_or_init(Net::new)
+}
+
+impl Net {
+    fn new() -> Self {
+        Self {
+            config: Mutex::new(NetworkConfig::default()),
+            signature: Mutex::new(String::new()),
+            proxy: Mutex::new(None),
+            client: Mutex::new(None),
+            public_client: Mutex::new(None),
+            http_gate: Mutex::new(None),
+            scrapling_gate: Mutex::new(None),
+            shutdown: CancellationToken::new(),
+            bucket: tokio::sync::Mutex::new((0.0, Instant::now())),
+            downloaded: AtomicU64::new(0),
+            uploaded: AtomicU64::new(0),
+            active_http: AtomicU64::new(0),
+            waiting_http: AtomicU64::new(0),
+            active_scrapling: AtomicU64::new(0),
+            waiting_scrapling: AtomicU64::new(0),
+            window: Mutex::new([(u64::MAX, 0, 0); 5]),
+            started: Instant::now(),
+        }
+    }
 }
 
 /// Servers whose TLS session is kept for the next check. rustls keeps 32 and
@@ -456,10 +462,14 @@ impl Net {
         if public {
             builder = builder.no_proxy().dns_resolver(Arc::new(PublicResolver));
         } else if let Some(url) = &proxy {
-            let proxy = reqwest::Proxy::all(url).map_err(|e| HttpError::Network {
-                code: "ERR_PROXY",
-                message: e.to_string(),
-            })?;
+            let proxy = reqwest::Proxy::all(url)
+                .map_err(|e| HttpError::Network {
+                    code: "ERR_PROXY",
+                    message: e.to_string(),
+                })?
+                // This machine (n8n, RSSHub, Home Assistant next to the
+                // worker): for the proxy it would be another one.
+                .no_proxy(reqwest::NoProxy::from_string("localhost,127.0.0.0/8,::1"));
             builder = builder.proxy(proxy);
         } else {
             builder = builder.no_proxy();
@@ -1344,6 +1354,26 @@ mod tests {
             Ok(response) => Some(response.status),
             Err(error) => error.status(),
         }
+    }
+
+    #[tokio::test]
+    async fn this_machine_is_not_asked_through_the_proxy() {
+        let (service, asked) = asks_the_name(|_| 200).await;
+        let (proxy, through_proxy) = asks_the_name(|_| 405).await;
+        let http = super::Net::new();
+        http.configure(
+            &NetworkConfig::default(),
+            Some(proxy.trim_end_matches("/feed.xml").into()),
+        );
+        let client = http.client_with(None).unwrap();
+        for url in [service.clone(), service.replace("127.0.0.1", "localhost")] {
+            assert_eq!(client.get(url).send().await.unwrap().status(), 200);
+        }
+        assert_eq!(asked.lock().unwrap().len(), 2);
+        // Everything else goes through it.
+        let answer = client.get("http://example.com/feed").send().await.unwrap();
+        assert_eq!(answer.status(), 405);
+        assert_eq!(through_proxy.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]

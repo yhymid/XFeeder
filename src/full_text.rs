@@ -354,34 +354,7 @@ fn leads(href: &str, at: &Place) -> Leads {
         u.host_str()
             .map(|h| h.trim_start_matches("www.").to_string())
     };
-    let (site, path) = (host(&target).unwrap_or_default(), target.path());
-    let path = path.trim_end_matches('/');
-    let shares = matches!(target.scheme(), "mailto" | "whatsapp" | "tg" | "sms")
-        || match site.as_str() {
-            "twitter.com" | "x.com" | "bsky.app" | "threads.net" | "threads.com" => {
-                path.starts_with("/intent/") || path == "/share" || path == "/intent"
-            }
-            "facebook.com" => path.starts_with("/sharer") || path.starts_with("/dialog/"),
-            "linkedin.com" => path.starts_with("/share"),
-            "reddit.com" | "old.reddit.com" => path == "/submit",
-            "pinterest.com" => path.starts_with("/pin/create"),
-            "t.me" | "telegram.me" => path.starts_with("/share"),
-            "news.ycombinator.com" => path == "/submitlink",
-            "vk.com" => path == "/share.php",
-            "tumblr.com" => path.starts_with("/widgets/share") || path == "/share",
-            "wykop.pl" => path.starts_with("/dodaj"),
-            "line.me" | "social-plugins.line.me" => {
-                path.contains("/share") || path.contains("/msg")
-            }
-            "wa.me"
-            | "api.whatsapp.com"
-            | "getpocket.com"
-            | "mastodonshare.com"
-            | "toot.kytta.dev"
-            | "share.flipboard.com" => true,
-            _ => false,
-        };
-    if shares {
+    if shares(&target) {
         Leads::Share
     } else if host(&target) != host(page) {
         Leads::Out
@@ -393,6 +366,42 @@ fn leads(href: &str, at: &Place) -> Leads {
         }
     } else {
         Leads::Home
+    }
+}
+
+/// Whether an address is a share button's: a post, a mail or a bookmark
+/// about the page it is on.
+pub(crate) fn shares(target: &url::Url) -> bool {
+    if matches!(target.scheme(), "mailto" | "whatsapp" | "tg" | "sms") {
+        return true;
+    }
+    let site = target.host_str().unwrap_or("").trim_start_matches("www.");
+    let path = target.path().trim_end_matches('/');
+    match site {
+        "twitter.com" | "x.com" | "bsky.app" | "threads.net" | "threads.com" => {
+            path.starts_with("/intent/")
+                || path == "/share"
+                || path == "/intent"
+                // (The address of 2009, still at Slashdot.)
+                || path == "/home" && target.query().is_some_and(|q| q.starts_with("status="))
+        }
+        "facebook.com" => path.starts_with("/sharer") || path.starts_with("/dialog/"),
+        "linkedin.com" => path.starts_with("/share"),
+        "reddit.com" | "old.reddit.com" => path == "/submit",
+        "pinterest.com" => path.starts_with("/pin/create"),
+        "t.me" | "telegram.me" => path.starts_with("/share"),
+        "news.ycombinator.com" => path == "/submitlink",
+        "vk.com" => path == "/share.php",
+        "tumblr.com" => path.starts_with("/widgets/share") || path == "/share",
+        "wykop.pl" => path.starts_with("/dodaj"),
+        "line.me" | "social-plugins.line.me" => path.contains("/share") || path.contains("/msg"),
+        "wa.me"
+        | "api.whatsapp.com"
+        | "getpocket.com"
+        | "mastodonshare.com"
+        | "toot.kytta.dev"
+        | "share.flipboard.com" => true,
+        _ => false,
     }
 }
 

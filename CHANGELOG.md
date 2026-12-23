@@ -1083,6 +1083,9 @@ section below as its description.
 - Blogs on wordpress.com showed their author's avatar with every post, though the feed lists the
   post's own picture after it. An avatar is taken only when there is no picture, in the feed's
   fields or in the text.
+- Every post of Slashdot had Twitter's icon as its picture: the first one in the text belongs to a
+  share button. Pictures in a link to a share button, "Get it on Flathub" and the like, a site's
+  favicon and avatars are not taken from a text any more.
 - An address on a line of its own (`<link>⏎ https://… ⏎</link>`) was not recognised in the text, so a
   "Read more" to the post itself stayed. It is written without the spaces now; the identity never
   had them. And code blocks of feeds with Windows line ends have no stray characters.

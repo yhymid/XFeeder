@@ -2757,12 +2757,21 @@ pub fn first_image_in_html(html: &str) -> Option<String> {
     static SIZE: OnceLock<Regex> = OnceLock::new();
     let src = re(&SRC, r#"(?i)(?-u:\b)src\s*=\s*["']([^"']+)["']"#);
     let size = re(&SIZE, r#"(?i)(?-u:\b)(?:width|height)\s*=\s*["']?(\d+)"#);
+    // A share button's (Slashdot: `twitter_icon_large.png`).
+    let shares = |before: &str| {
+        let before = before.trim_end();
+        let link = before.strip_suffix('>').and(before.rfind('<'));
+        link.map(|at| &before[at..])
+            .filter(|tag| tag.starts_with("<a ") || tag.starts_with("<A "))
+            .and_then(tag_href)
+            .is_some_and(|url| crate::full_text::shares(&url))
+    };
     // The first real picture: not an emoji or icon (Discourse forums put
     // 20 px emoji first), not inline data, not a tracking pixel.
     re(&IMG, r"(?i)<img\s[^>]*>")
         .find_iter(html)
-        .find_map(|tag| {
-            let tag = tag.as_str();
+        .find_map(|found| {
+            let tag = found.as_str();
             let mut url = decode_entities(src.captures(tag)?.get(1)?.as_str());
             // Line breaks inside an address are none of it (URL standard).
             url.retain(|c| !matches!(c, '\n' | '\r' | '\t'));
@@ -2777,9 +2786,21 @@ pub fn first_image_in_html(html: &str) -> Option<String> {
                 // The author's face next to the byline (Docusaurus blogs).
                 || lower.contains("class=\"avatar")
                 || url.starts_with("data:")
-                || !is_shown_format(&url);
+                || !is_shown_format(&url)
+                // The site's icon next to a link to it, "Get it on Flathub".
+                || url.contains("favicon")
+                || url.contains("/badges/")
+                || is_avatar(&Value::String(url.clone()))
+                || shares(&html[..found.start()]);
             (!junk).then_some(url)
         })
+}
+
+/// Where a link's opening tag leads.
+fn tag_href(tag: &str) -> Option<Url> {
+    static HREF: OnceLock<Regex> = OnceLock::new();
+    let href = re(&HREF, r#"(?i)\shref\s*=\s*["']([^"']+)"#).captures(tag)?;
+    Url::parse(&decode_entities(&href[1])).ok()
 }
 
 /// The still of the first video a post has in it, for a post without a
@@ -3191,6 +3212,31 @@ pub(crate) mod tests {
         );
         // Plain text keeps the words only.
         assert_eq!(html_to_text("<blockquote><p>q</p></blockquote>"), "q");
+    }
+
+    #[test]
+    fn a_button_is_no_picture_of_a_post() {
+        let first = |html: &str| first_image_in_html(html);
+        // Slashdot, 23.12.2026.
+        let share = r#"<p>Text.</p><a class="slashpop" href="http://twitter.com/home?status=Slate+Auto"><img src="https://a.fsdn.example/sd/twitter_icon_large.png"></a>
+<a class="slashpop" href="http://www.facebook.com/sharer.php?u=x"><img src="https://a.fsdn.example/sd/facebook_icon_large.png"></a>"#;
+        assert_eq!(first(share), None);
+        let real =
+            r#"<a href="https://x.com/someone/status/1"> <img src="https://a.example/1.png"></a>"#;
+        assert_eq!(
+            first(&format!("{share}{real}")).as_deref(),
+            Some("https://a.example/1.png")
+        );
+        for icon in [
+            "https://cdn-ak2.favicon.st-hatena.example/64?url=https%3A%2F%2Fa.example",
+            "https://flathub.org/assets/badges/flathub-badge-i-en.png",
+            "https://0.gravatar.com/avatar/3a42?s=96",
+        ] {
+            assert_eq!(first(&format!("<img src=\"{icon}\">")), None, "{icon}");
+        }
+        // A picture may be called an icon.
+        let icon = r#"<img src="https://a.example/vr_headset_icon.png">"#;
+        assert!(first(icon).is_some());
     }
 
     #[test]

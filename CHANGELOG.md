@@ -29,10 +29,22 @@ section below as its description.
   - links with nothing to read. A picture that leads to its large version printed that address
     into the post (3,920 such links in 39 of 529 feeds), a share button its own;
   - a heading's `¶`, footnote numbers ("Python1", and "a factor of 1000" with its footnote 2 read
-    "10002") and "Your browser does not support the video tag".
+    "10002") and "Your browser does not support the video tag";
+  - captions of pictures that do not stand there in a post ("Booster 23 during its catch. (Credit:
+    …)", 2,230 of them in 57 of the feeds). One under a quote or a table, one that sells something
+    and the captions of a post that has little else stay;
+  - a last line of tags ("Tags: [music](…) · [TV](…)"), a button's "×" in a list, and
+    `<figure><img src="…` as text, where a feed escaped it twice (Cursor's changelog).
 
-  An embedded YouTube or Vimeo player is now a line with a link to the video. Of 13,309 entries in
-  529 saved feeds 1,719 texts from 114 sites changed, and no identity.
+  And texts that say the same more shortly: an embedded YouTube or Vimeo player is a line with a
+  link to the video; "[…]" and "[...] [Read on »](…)" at the end of a shortened text are "…"; links
+  through Steam's "you are leaving" page (2,052 in the Steam feeds) lead straight to the site, as
+  "https://drops.thefunpimps.com/" instead of `…/linkfilter/?u=https%3A%2F%2F…`; an address longer
+  than 80 characters inside a line shows its site and its last part
+  ("instant-gaming.com/…/21801-kup-castlevania…"), the link stays whole. A post that is only a
+  picture says what its author wrote there for the mouse: xkcd's second joke.
+
+  Of 13,309 entries in 529 saved feeds 2,918 texts of 144 sites changed, and no identity.
 - Larger pictures from more sites, asked for before a post goes out as for the others: Pepper,
   hotukdeals and mydealz 150 -> 1024 px, WP.pl's dobreprogramy and benchmark.pl 308 -> 1280,
   ITHardware 195 -> 925, Wikimedia 120 -> 960, Slickdeals 300 -> 600, Google 528 -> 1440, and

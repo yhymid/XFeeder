@@ -748,6 +748,10 @@ fn rich_from(input: &str, tidy: bool) -> String {
         Some(format!("<p>{CODE_MARK}{}{CODE_MARK}</p>", code.len() - 1))
     });
     let input = if tidy { players(&input) } else { input };
+    let input = match tidy.then(|| without_captions(&input)).flatten() {
+        Some(rest) => rest.into(),
+        None => input,
+    };
     // A quote's lines get `> ` once they are built.
     static QUOTE: OnceLock<Regex> = OnceLock::new();
     let quote = re(
@@ -824,7 +828,11 @@ fn rich_from(input: &str, tidy: bool) -> String {
             .replace('&', "&amp;")
             .replace('<', "&lt;")
             .replace('>', "&gt;");
-        format!("{LINK_OPEN}{text}{LINK_MID}{}{LINK_CLOSE}", &c[1])
+        let href = match tidy.then(|| direct_link(&c[1])).flatten() {
+            Some(target) => target,
+            None => c[1].to_string(),
+        };
+        format!("{LINK_OPEN}{text}{LINK_MID}{href}{LINK_CLOSE}")
     });
     let html = render_tables(&html);
     let text = html_to_text(&html);
@@ -901,6 +909,75 @@ fn players(html: &str) -> std::borrow::Cow<'_, str> {
     })
 }
 
+/// A picture's caption is a sentence out of place where the picture is not
+/// ("Booster 23 during its catch. (Credit: …)"). `None`: there is none, or
+/// little else to read. A caption under a quote, a table or a video stays.
+fn without_captions(html: &str) -> Option<String> {
+    static CAPTION: OnceLock<Regex> = OnceLock::new();
+    /// Less text than this besides the captions: they are the post.
+    const LITTLE: usize = 100;
+    if !html.contains("caption") {
+        return None;
+    }
+    let caption = re(
+        &CAPTION,
+        r#"(?is)<figure(?-u:\b)[^>]*>.*?</figure\s*>|<(?:p|dd)\s[^>]*wp-caption-(?:text|dd)[^>]*>.*?</(?:p|dd)\s*>"#,
+    );
+    let shown = |html: &str| -> usize {
+        let text = strip_html(html);
+        text.chars().filter(|c| !c.is_whitespace()).count()
+    };
+    let mut captions = 0;
+    let rest = replace_matches(caption, html, |whole| {
+        let lower = whole.to_ascii_lowercase();
+        if !lower.starts_with("<figure") {
+            captions += shown(whole);
+            return Some(" ".into());
+        }
+        let other = ["<blockquote", "<pre", "<table", "<iframe", "<video"];
+        let start = lower.find("<figcaption")?;
+        let end = start + lower[start..].rfind("</figcaption")?;
+        let end = end + lower[end..].find('>')? + 1;
+        // A caption with a link in bold is a deal under its picture.
+        let deal = lower[start..end].contains("<a ")
+            && ["<strong", "<b>"]
+                .iter()
+                .any(|b| lower[start..end].contains(b));
+        if deal || !lower.contains("<img") || other.iter().any(|tag| lower.contains(tag)) {
+            return None;
+        }
+        captions += shown(&whole[start..end]);
+        Some(format!("{} {}", &whole[..start], &whole[end..]))
+    });
+    match rest {
+        std::borrow::Cow::Owned(rest) => {
+            let left = shown(&rest);
+            (left >= LITTLE && captions * 3 <= left).then_some(rest)
+        }
+        std::borrow::Cow::Borrowed(_) => None,
+    }
+}
+
+/// What the author of a page wrote for the mouse over its only picture, for
+/// a post that has nothing else to read (xkcd's second joke).
+pub(crate) fn picture_title(html: &str) -> Option<String> {
+    static IMG: OnceLock<Regex> = OnceLock::new();
+    static TITLE: OnceLock<Regex> = OnceLock::new();
+    let mut pictures = re(&IMG, r"(?i)<img\s[^>]*>").find_iter(html);
+    let picture = pictures.next().filter(|_| pictures.next().is_none())?;
+    let title = re(&TITLE, r#"(?is)\stitle\s*=\s*(?:"([^"]+)"|'([^']+)')"#)
+        .captures(picture.as_str())?
+        .iter()
+        .skip(1)
+        .flatten()
+        .next()?;
+    let text = collapse_ws(&decode_entities(title.as_str()))
+        .trim()
+        .to_string();
+    // A sentence, not a file name.
+    (text.chars().count() >= 20 && text.contains(' ')).then(|| escape_markdown(&text))
+}
+
 /// The page of the video an `<iframe>` plays: YouTube (also without
 /// cookies) and Vimeo.
 fn embedded_video(iframe: &str) -> Option<String> {
@@ -918,6 +995,38 @@ fn embedded_video(iframe: &str) -> Option<String> {
         (Some(id), _) => format!("https://youtu.be/{}", id.as_str()),
         (_, Some(id)) => format!("https://vimeo.com/{}", id.as_str()),
         _ => return None,
+    })
+}
+
+/// Where a link through a "you are leaving" page leads: Steam wraps every
+/// link out of its news so (`linkfilter/?u=…`), Google the ones copied from a
+/// search. Empty: nowhere.
+fn direct_link(href: &str) -> Option<String> {
+    if !href.contains("/linkfilter/") && !href.contains("google.com/url") {
+        return None;
+    }
+    let url = Url::parse(&decode_entities(href)).ok()?;
+    let keys: &[&str] = match (url.host_str()?, url.path()) {
+        ("steamcommunity.com", "/linkfilter/") => &["u", "url"],
+        ("www.google.com" | "google.com", "/url") => &["q", "url"],
+        _ => return None,
+    };
+    let target = url
+        .query_pairs()
+        .find(|(key, _)| keys.contains(&key.as_ref()))
+        .map(|(_, value)| value.into_owned())?;
+    let web = Url::parse(target.trim()).is_ok_and(|page| {
+        matches!(page.scheme(), "http" | "https")
+            && page.host_str().is_some_and(|host| host.contains('.'))
+    });
+    // `http://#v0.39.3`, a place in the page to Steam: text without a link.
+    Some(if web {
+        target
+            .trim()
+            .replace(['"', '<', '>'], "")
+            .replace('&', "&amp;")
+    } else {
+        String::new()
     })
 }
 
@@ -1528,8 +1637,18 @@ fn rich_line_body(line: &str, tidy: bool) -> Option<String> {
         _ => line,
     };
     let line = line.trim().to_string();
-    // A list item can be left with its bullet only.
-    if line.is_empty() || (tidy && matches!(line.as_str(), "•" | "◦" | "▪")) {
+    // A list item can be left with its bullet only, or with a button's "×".
+    let item = line.trim_start_matches(['•', '◦', '▪', ' ']);
+    // Nor is a picture with its caption that the feed escaped twice (Cursor).
+    let figure = || line.starts_with("<figure") && line.ends_with("</figure>");
+    if line.is_empty()
+        || (tidy && figure())
+        || (tidy
+            && item.len() < line.len()
+            && item
+                .chars()
+                .all(|c| matches!(c, '×' | '✕' | '✖' | '✗' | '·' | '|' | '\\')))
+    {
         return None;
     }
     let line = escape_line_start(line);
@@ -1540,7 +1659,75 @@ fn rich_line_body(line: &str, tidy: bool) -> Option<String> {
     } else {
         line
     };
-    Some(named_url(&line).unwrap_or(line))
+    if let Some(named) = named_url(&line) {
+        return Some(named);
+    }
+    Some(match tidy.then(|| short_addresses(&line)).flatten() {
+        Some(short) => short,
+        None => line,
+    })
+}
+
+/// The last part of an address when it says something: a file, a commit
+/// (its first ten digits) or a title, the words of which end at 40.
+fn short_page(part: &str) -> Option<String> {
+    const LONG: usize = 40;
+    let scripts = [".php", ".html", ".htm", ".aspx", ".cgi"];
+    if !part.is_ascii() || part.contains('%') || scripts.iter().any(|end| part.ends_with(end)) {
+        return None;
+    }
+    if part.len() == 40 && part.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Some(part[..10].to_string());
+    }
+    if part.len() <= LONG {
+        return part.contains(['.', '-', '_']).then(|| part.to_string());
+    }
+    let words = part[..LONG].rfind(['-', '_']).filter(|&end| end >= 10)?;
+    Some(format!("{}…", &part[..words]))
+}
+
+/// A long bare address (a shop's tracking link of 500 characters) shows its
+/// site and its last part; the link stays whole.
+fn short_addresses(line: &str) -> Option<String> {
+    const LONG: usize = 80;
+    static ADDRESS: OnceLock<Regex> = OnceLock::new();
+    if line.len() <= LONG || !line.contains("://") {
+        return None;
+    }
+    let mut out = String::with_capacity(line.len());
+    let mut last = 0;
+    for found in re(&ADDRESS, r"https?://[^\s<>()\[\]\\]+").find_iter(line) {
+        let url = found
+            .as_str()
+            .trim_end_matches(['.', ',', ';', ':', '!', '?', '\'', '"', '*']);
+        // (Not the address of a masked link, nor one in quoted code.)
+        let before = &line[..found.start()];
+        if url.len() <= LONG || before.ends_with("](") || before.ends_with(['"', '\'', '=', '`']) {
+            continue;
+        }
+        let Ok(address) = Url::parse(url) else {
+            continue;
+        };
+        let Some(host) = address.host_str().filter(|host| host.contains('.')) else {
+            continue;
+        };
+        // A file, a commit or a title at its end says more than the site
+        // ("watch", "click" and "index.php" do not).
+        let page = address
+            .path_segments()
+            .and_then(|mut path| path.rfind(|part| !part.is_empty()))
+            .and_then(short_page)
+            .map(|part| format!("/{}", escape_markdown(&part)))
+            .unwrap_or_default();
+        out.push_str(&line[last..found.start()]);
+        out.push_str(&format!(
+            "[{}/…{page}]({})",
+            host.trim_start_matches("www."),
+            markdown_url(url)
+        ));
+        last = found.start() + url.len();
+    }
+    (last > 0).then(|| out + &line[last..])
 }
 
 /// A `<pre>` block set aside (`\u{E021}N\u{E021}`) and a quote's start and end.
@@ -1618,7 +1805,7 @@ fn named_url(line: &str) -> Option<String> {
         .to_ascii_lowercase();
     let segments: Vec<&str> = url.path_segments().map(|s| s.collect()).unwrap_or_default();
     let label = match (host.as_str(), segments.as_slice()) {
-        ("store.steampowered.com", ["app", _, name, ..]) if !name.is_empty() => {
+        ("store.steampowered.com", ["app" | "bundle", _, name, ..]) if !name.is_empty() => {
             format!("{} on Steam", name.replace('_', " "))
         }
         ("store.steampowered.com", ["app", ..]) => "Steam store page".to_string(),
@@ -2658,6 +2845,133 @@ pub(crate) mod tests {
             let html = format!("{open}<p>Text.</p><video>No video.</video><p>End.</p>");
             assert!(rich_from(&html, true).starts_with("Text."), "{open}");
         }
+    }
+
+    #[test]
+    fn captions_go_unless_they_are_the_post() {
+        let text = "A sentence of the article itself. ".repeat(12);
+        let picture = |caption: &str| {
+            format!(
+                r#"<figure class="wp-caption"><img src="/a.jpg"><figcaption>{caption}</figcaption></figure>"#
+            )
+        };
+        let old = r#"<div class="wp-caption"><img src="/a.jpg"><p id="c1" class="wp-caption-text">Photo: somebody</p></div>"#;
+        let html = format!(
+            "{}<p>{text}</p>{old}",
+            picture("Booster 23. (Credit: <a href=\"/x\">NSF</a>)")
+        );
+        assert_eq!(rich_from(&html, true), text.trim());
+        assert!(rich_from(&html, false).contains("Booster 23"));
+        // Under a quote it names the author, in bold with a link it is a
+        // deal; a post of captions keeps them.
+        let quote =
+            "<figure><blockquote>Said.</blockquote><figcaption>A. Author</figcaption></figure>";
+        assert!(rich_from(&format!("<p>{text}</p>{quote}"), true).contains("A. Author"));
+        let deal = picture("<strong>Mouse: <a href=\"https://shop.example/1\">99 zł</a></strong>");
+        assert!(rich_from(&format!("<p>{text}</p>{deal}"), true).contains("99 zł"));
+        let gallery = picture("The first picture of the day.") + &picture("And the second one.");
+        assert_eq!(
+            rich_from(&format!("<p>Today:</p>{gallery}"), true),
+            "Today:\nThe first picture of the day.\nAnd the second one."
+        );
+    }
+
+    #[test]
+    fn a_post_that_is_only_a_picture_says_what_its_author_wrote_there() {
+        let comic = r#"<img src="https://imgs.xkcd.com/comics/a.png" title="It&#39;s &lt;not&gt; on the *exam* for Earth." alt="It's">"#;
+        assert_eq!(
+            picture_title(comic).as_deref(),
+            Some(r"It's <not> on the \*exam\* for Earth.")
+        );
+        // A name, no title, more than one picture.
+        for html in [
+            r#"<img src="/a.png" title="landing_rockets.png">"#,
+            r#"<img src="/a.png" alt="A sentence about the picture.">"#,
+            &format!("{comic}{comic}"),
+        ] {
+            assert_eq!(picture_title(html), None, "{html}");
+        }
+    }
+
+    #[test]
+    fn links_through_a_leaving_page_and_long_addresses() {
+        let steam = |target: &str, text: &str| {
+            format!(
+                r#"<p>Tell us: <a href="https://steamcommunity.com/linkfilter/?u={target}" target="_blank">{text}</a> now.</p>"#
+            )
+        };
+        for (html, expected) in [
+            (
+                steam(
+                    "https%3A%2F%2Fdrops.example.com%2F%3Fa%3D1%26b%3D2",
+                    "Drops",
+                ),
+                "Tell us: [Drops](https://drops.example.com/?a=1&b=2) now.",
+            ),
+            (
+                steam(
+                    "https%3A%2F%2Fdrops.example.com%2F",
+                    "https://drops.example.com/",
+                ),
+                "Tell us: https://drops.example.com/ now.",
+            ),
+            // A place in the page, to Steam.
+            (
+                steam("http%3A%2F%2F%23v0.39", "v0.39"),
+                "Tell us: v0.39 now.",
+            ),
+            // Text that names another site shows the real one, shortly.
+            (
+                format!(
+                    r#"<p>At <a href="https://shop.example/click?u={}">bank.example</a>.</p>"#,
+                    "x".repeat(200)
+                ),
+                &format!(
+                    "At [shop.example/…](https://shop.example/click?u={}).",
+                    "x".repeat(200)
+                ),
+            ),
+        ] {
+            assert_eq!(rich_from(&html, true), expected);
+        }
+        let long = "https://code.example/owner/repository/src/commit/16b42da3fd359bf5ae602aa0153e3ec1d6d14822";
+        for (line, expected) in [
+            (
+                format!("{long}/lib/Io.zig is new."),
+                format!("[code.example/…/Io.zig]({long}/lib/Io.zig) is new."),
+            ),
+            (
+                format!("• {long}"),
+                format!("• [code.example/…/16b42da3fd]({long})"),
+            ),
+            (
+                format!("See {long}/a-title-of-many-words-that-goes-on-and-on-to-the-end."),
+                format!(
+                    "See [code.example/…/a-title-of-many-words-that-goes-on-and…]({long}/a-title-of-many-words-that-goes-on-and-on-to-the-end)."
+                ),
+            ),
+        ] {
+            assert_eq!(short_addresses(&line), Some(expected));
+        }
+        for line in [
+            "Short: https://code.example/a and a text that makes the line itself longer than eighty characters.".to_string(),
+            format!("[named]({long})"),
+            format!("src=\"{long}\""),
+        ] {
+            assert_eq!(short_addresses(&line), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn leftovers_of_pages_in_post_texts() {
+        // A button in a list, a figure escaped twice.
+        assert_eq!(
+            rich_from(
+                "<ul><li>Paper</li><li>×</li></ul><p>&lt;figure&gt;&lt;img src=\"/a.png\"&gt;Caption&lt;/figure&gt;</p>",
+                true
+            ),
+            "• Paper"
+        );
     }
 
     #[test]

@@ -150,7 +150,10 @@ fn with_text(mut entry: Value, raw: &str, feed_url: &str) -> Value {
         Some(base) => crate::text::absolute_hrefs(raw, base),
         None => std::borrow::Cow::Borrowed(raw),
     };
-    let text = rich(&raw);
+    let mut text = rich(&raw);
+    if text.is_empty() && crate::text::tidy() {
+        text = crate::text::picture_title(&raw).unwrap_or_default();
+    }
     if !text.is_empty() {
         entry["contentText"] = json!(text);
     }
@@ -518,12 +521,94 @@ fn without_dateline(text: &str, iso: &str) -> String {
     }
 }
 
+/// The end of a shortened text: "first words […] [Read on »](the post)" and
+/// "first words […]" say "first words…".
+fn without_cut_mark(text: &str, link: &str) -> String {
+    static LAST: OnceLock<Regex> = OnceLock::new();
+    static CUT: OnceLock<Regex> = OnceLock::new();
+    let cut = re(
+        &CUT,
+        r"[ \t]*(?:\\?\[ *(?:…|\.\.\.) *\\?\]|\.\.\.)$|[ \t]*…$",
+    );
+    let last = re(
+        &LAST,
+        r"[ \t]*(?:→|»)?[ \t]*\[([^\[\]]{1,60})\]\((https?://[^()\s]+)\)[ \t]*[→».]?$",
+    );
+    let mut text = text.trim_end();
+    if let Some(found) = last.captures(text) {
+        let same = |a: &str| crate::text::normalize_link(a);
+        let before = &text[..found.get(0).expect("match").start()];
+        if !before.trim().is_empty()
+            && !before.ends_with('\n')
+            && same(&found[2]) == same(link)
+            && (cut.is_match(before) || before.ends_with(['.', '!', '?']))
+        {
+            text = before;
+        }
+    }
+    let Some(mark) = cut
+        .find(text)
+        .filter(|m| !m.as_str().trim_start().starts_with('…'))
+    else {
+        return text.to_string();
+    };
+    let said = &text[..mark.start()];
+    match said.chars().next_back() {
+        // (A line of its own is where a long text was cut.)
+        None | Some('\n') => text.to_string(),
+        Some('.' | '!' | '?' | ':') => format!("{said} …"),
+        _ => format!("{said}…"),
+    }
+}
+
+/// Whether a last line only names the post's tags or categories: links to
+/// such pages of its site, and a word or two.
+fn is_tag_line(line: &str, link: &str) -> bool {
+    static LINK: OnceLock<Regex> = OnceLock::new();
+    static TAGS: OnceLock<Regex> = OnceLock::new();
+    let line = line.trim();
+    if !line.contains("](http") || line.starts_with(['•', '◦', '▪', '>', '\u{2003}']) {
+        return false;
+    }
+    let tags = re(
+        &TAGS,
+        r"(?i)/(?:tags?|tagi|tagged|topics?|temat(?:y)?|categor(?:y|ies)|kategori[ae]|labels?|keywords?)(?:/|\?|$)",
+    );
+    let host = |address: &str| {
+        url::Url::parse(address).ok().and_then(|u| {
+            u.host_str()
+                .map(|h| h.trim_start_matches("www.").to_ascii_lowercase())
+        })
+    };
+    let site = host(link);
+    let mut rest = String::new();
+    let (mut last, mut links) = (0, 0);
+    for found in re(&LINK, r"\[([^\[\]]*)\]\((https?://[^()\s]+)\)").captures_iter(line) {
+        let whole = found.get(0).expect("match");
+        if site.is_none() || host(&found[2]) != site || !tags.is_match(&found[2]) {
+            return false;
+        }
+        links += 1;
+        rest.push_str(&line[last..whole.start()]);
+        last = whole.end();
+    }
+    rest.push_str(&line[last..]);
+    links > 0 && letters(&rest).chars().count() <= 25
+}
+
 /// A post text without the lines that only lead back to the post
-/// ([`without_home_lines`]) or say when it is from ([`without_dateline`]).
+/// ([`without_home_lines`]), around its site ([`is_tag_line`]) or say when
+/// it is from ([`without_dateline`]).
 pub(crate) fn without_edges(text: &str, entry: &serde_json::Map<String, Value>) -> String {
     let field = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or("").trim();
-    let text = without_home_lines(text, field("link"), field("guid"), field("title"));
-    without_dateline(&text, field("isoDate"))
+    let link = field("link");
+    let mut text = without_home_lines(text, link, field("guid"), field("title"));
+    while let Some((before, last)) = text.trim_end().rsplit_once('\n')
+        && is_tag_line(last, link)
+    {
+        text = without_home_lines(before, link, field("guid"), field("title"));
+    }
+    without_dateline(&without_cut_mark(&text, link), field("isoDate"))
 }
 
 /// Whether the last line of a plain text only names the post again, as
@@ -2724,6 +2809,52 @@ mod tests {
             without_home_lines("https://a.example/", "", "guid 1", "T"),
             "https://a.example/"
         );
+    }
+
+    #[test]
+    fn cut_marks_and_tag_lines_at_the_end() {
+        let link = "https://site.example/2026/post?utm_source=rss";
+        for (text, expected) in [
+            ("First words […]", "First words…"),
+            (r"First words \[...\]", "First words…"),
+            ("A sentence. [...]", "A sentence. …"),
+            ("First words...", "First words…"),
+            (
+                "It bends. [...] [Czytaj całość »](https://site.example/2026/post)",
+                "It bends. …",
+            ),
+            (
+                "It bends. [Read on](https://site.example/2026/post)",
+                "It bends.",
+            ),
+        ] {
+            assert_eq!(without_cut_mark(text, link), expected, "{text}");
+        }
+        for text in [
+            // The sentence goes on in the link, or it leads elsewhere.
+            "You will find it [here](https://site.example/2026/post)",
+            "It bends. [Source](https://other.example/)",
+            "First line\n…",
+            "…",
+        ] {
+            assert_eq!(without_cut_mark(text, link), text);
+        }
+        for line in [
+            "Tags: [music](https://site.example/tag/music) · [TV](https://site.example/tag/TV)",
+            "[ai](https://www.site.example/tags/ai)[llms](https://www.site.example/tags/llms)",
+            "Filed under [Linux](https://site.example/category/linux/)",
+        ] {
+            assert!(is_tag_line(line, link), "{line}");
+        }
+        for line in [
+            "Tags: music, TV",
+            "All about [music](https://site.example/tag/music) in the last ten years",
+            "[music](https://other.example/tag/music)",
+            "• [music](https://site.example/tag/music)",
+            "[Another post](https://site.example/2026/other)",
+        ] {
+            assert!(!is_tag_line(line, link), "{line}");
+        }
     }
 
     #[test]

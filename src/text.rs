@@ -775,6 +775,18 @@ fn with_apostrophes(line: &str) -> Option<String> {
 /// sentence stays, and one that is or holds a link. `None`: there are none.
 fn without_controls(html: &str) -> Option<String> {
     static TAG: OnceLock<Regex> = OnceLock::new();
+    // Few texts have one: told by the first letters of each tag.
+    let has = html.match_indices('<').any(|(at, _)| {
+        let name = html.as_bytes()[at + 1..].iter().take(3);
+        let name: [u8; 3] = std::array::from_fn({
+            let mut name = name.map(u8::to_ascii_lowercase);
+            move |_| name.next().unwrap_or(0)
+        });
+        matches!(&name, b"nav" | b"but" | b"sel" | b"svg")
+    });
+    if !has {
+        return None;
+    }
     let tag = re(&TAG, r"(?i)<(/?)(nav|button|select|svg)(?:\s[^>]*)?>");
     let mut out = String::new();
     let mut last = 0;

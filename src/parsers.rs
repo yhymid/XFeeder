@@ -631,7 +631,8 @@ fn without_byline(text: &str, entry: &serde_json::Map<String, Value>) -> String 
     let mut rest = text;
     for _ in 0..3 {
         let (line, after) = rest.split_once('\n').unwrap_or((rest, ""));
-        if line.len() > 500 {
+        // Too long for one, as most first lines are.
+        if line.len() > 500 || line.len() > 240 && !line.contains("](") {
             break;
         }
         let plain = link.replace_all(line, "$1").replace(['*', '\\'], "");

@@ -18,15 +18,20 @@ const WIDEST: usize = 100;
 
 /// `text` with its paragraphs on one line each. `None`: it is not wrapped.
 pub fn flowing(text: &str) -> Option<String> {
-    let lines: Vec<Line> = {
-        let mut code = false;
-        let line = |line| {
-            let fence = str::starts_with(line, "```");
-            code ^= fence;
-            Line::new(line, code || fence)
-        };
-        text.split('\n').map(line).collect()
-    };
+    // Two breaks at least.
+    text.split('\n').nth(2)?;
+    let mut lines = Vec::new();
+    let mut code = false;
+    for line in text.split('\n') {
+        let fence = line.starts_with("```");
+        code ^= fence;
+        let line = Line::new(line, code || fence);
+        // Most texts: their paragraphs are longer than that.
+        if !line.fixed && line.length > WIDEST {
+            return None;
+        }
+        lines.push(line);
+    }
     let words = |line: &&Line| !line.fixed;
     let longest = lines.iter().filter(words).map(|line| line.length).max()?;
     if !(NARROWEST..=WIDEST).contains(&longest) {
@@ -36,8 +41,8 @@ pub fn flowing(text: &str) -> Option<String> {
         !line.fixed
             && !next.fixed
             && !line.text.is_empty()
-            && !next.starts
             && line.length + 1 + next.first > longest
+            && !next.starts()
     };
     let breaks = lines
         .windows(2)
@@ -54,10 +59,10 @@ pub fn flowing(text: &str) -> Option<String> {
     let sentence = |line: &Line, next: &Line| {
         !line.fixed
             && !next.fixed
-            && !next.starts
             && (line.link || line.length * 5 >= longest * 3)
             && (next.small && !line.text.ends_with(['.', '!', '?', ':', ';'])
                 || line.text.ends_with(','))
+            && !next.starts()
     };
     let mut out = String::with_capacity(text.len());
     out.push_str(lines[0].text);
@@ -78,8 +83,6 @@ struct Line<'a> {
     /// Characters of it and of its first word that a reader sees.
     length: usize,
     first: usize,
-    /// Starts something new: a list item, a quote, "Name: value".
-    starts: bool,
     /// Begins with a small letter.
     small: bool,
     link: bool,
@@ -88,20 +91,26 @@ struct Line<'a> {
 }
 
 impl<'a> Line<'a> {
-    fn new(text: &'a str, code: bool) -> Self {
-        static LINK: LazyLock<Regex> =
-            LazyLock::new(|| Regex::new(r"\[([^\[\]]*)\]\([^()\s]*\)").expect("static"));
+    /// Whether it starts something new: a list item, a quote, "Name: value".
+    fn starts(&self) -> bool {
         static STARTS: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(
                 r"^(?:$|\s{4}|\s*(?:[•◦▪*+>|#=\-–—]|\*\*|\d{1,3}\\?[.)]\s|\\?\[\d+\\?\]|[A-Z][\w-]*(?: [\w-]+)?:\s))",
             )
             .expect("static")
         });
+        STARTS.is_match(self.text)
+    }
+
+    fn new(text: &'a str, code: bool) -> Self {
+        static LINK: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"\[([^\[\]]*)\]\([^()\s]*\)").expect("static"));
         let text = text.trim_end();
-        let shown = LINK
-            .replace_all(text, "$1")
-            .replace(['\\'], "")
-            .replace("**", "");
+        let mut shown = std::borrow::Cow::Borrowed(text);
+        if text.contains(['[', '\\', '*']) {
+            let plain = LINK.replace_all(text, "$1").replace('\\', "");
+            shown = plain.replace("**", "").into();
+        }
         let mut words = shown.split_whitespace();
         let first = words.next().unwrap_or("");
         let alone = words.next().is_none();
@@ -112,7 +121,6 @@ impl<'a> Line<'a> {
             text,
             length: shown.chars().count(),
             first: first.chars().count(),
-            starts: STARTS.is_match(text),
             small: first.starts_with(char::is_lowercase),
             link,
             fixed: code

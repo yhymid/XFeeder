@@ -1066,6 +1066,9 @@ section below as its description.
 - A code block (`<pre>`) in a heading, a link or a cell of a table was lost: a placeholder and a
   number stood in its place. A heading that is only code is a code block now, elsewhere it is code
   inside the line, 200 characters at most.
+- A date could stop the whole worker: "Sat, 31 Dec 262142 23:59:59 HST" is past the last moment that
+  can be calculated with, the program ended there, and started again it met the same feed. Such a
+  date is none now. Found by nine million random dates.
 - An entry whose address has a slip in it (`https:/example.com/post`, a control character in front)
   was never posted: a browser opens such a link, Discord refuses the button or the picture and with
   it the whole post, at every check again. It is sent the way a browser writes it; the entry's

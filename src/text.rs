@@ -2967,7 +2967,9 @@ fn standard_date(text: &str) -> Option<DateTime<Utc>> {
     {
         let offset = crate::dates::zone_offset(&caps[2]).unwrap_or(0);
         if let Ok(dt) = DateTime::parse_from_rfc2822(&format!("{} +0000", &caps[1])) {
-            return Some(dt.with_timezone(&Utc) - chrono::Duration::minutes(i64::from(offset)));
+            // (The last hours of the last year that chrono knows overflow.)
+            let offset = chrono::Duration::minutes(i64::from(offset));
+            return dt.with_timezone(&Utc).checked_sub_signed(offset);
         }
     }
     for format in [
@@ -3038,6 +3040,17 @@ pub fn discord_time(value: &str) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn a_date_past_all_dates_is_none() {
+        for date in [
+            "Sat, 31 Dec 262142 23:59:59 HST",
+            "31 Dec 262142 23:59:59 PDT",
+            "-262143-01-01 00:00:00",
+        ] {
+            assert_eq!(parse_date_str(date), None, "{date}");
+        }
+    }
 
     #[test]
     fn written_out_days_and_javascript_dates() {

@@ -73,7 +73,8 @@ fn query(url: &str, name: &str) -> Option<String> {
 /// "2026-12-16 07:00:00" in UTC+8 → UTC.
 fn start_time(text: &str) -> Option<String> {
     let local = NaiveDateTime::parse_from_str(text.trim(), "%Y-%m-%d %H:%M:%S").ok()?;
-    Some(crate::text::iso((local - Duration::hours(8)).and_utc()))
+    let time = local.checked_sub_signed(Duration::hours(8))?;
+    Some(crate::text::iso(time.and_utc()))
 }
 
 /// The web page of a post, for the games whose news pages are known.
@@ -247,6 +248,15 @@ mod tests {
               "dtStartTime": "2026-12-16 07:00:00", "dtEndTime": "2036-12-16 00:00:00", "dtCreateTime": "2026-12-15 11:37:27",
               "sChanId": ["397"], "sTagName": [], "sCategoryName": "", "sSign": "" }
         ] } })
+    }
+
+    #[test]
+    fn a_time_past_all_times_is_none() {
+        assert_eq!(
+            start_time("2026-12-16 07:00:00").as_deref(),
+            Some("2026-12-15T23:00:00.000Z")
+        );
+        assert_eq!(start_time("-262143-01-01 00:00:00"), None);
     }
 
     #[test]

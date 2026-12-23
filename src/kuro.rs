@@ -47,7 +47,8 @@ fn language(url: &str) -> String {
 /// "2026-12-18 11:05:00" at UTC+8 → UTC.
 fn start_time(text: &str) -> Option<String> {
     let local = NaiveDateTime::parse_from_str(text.trim(), "%Y-%m-%d %H:%M:%S").ok()?;
-    Some(crate::text::iso((local - Duration::hours(8)).and_utc()))
+    let time = local.checked_sub_signed(Duration::hours(8))?;
+    Some(crate::text::iso(time.and_utc()))
 }
 
 fn category(title: &str) -> &'static str {
@@ -158,6 +159,15 @@ mod tests {
                 0
             ),
         ])
+    }
+
+    #[test]
+    fn a_time_past_all_times_is_none() {
+        assert_eq!(
+            start_time("2026-12-16 07:00:00").as_deref(),
+            Some("2026-12-15T23:00:00.000Z")
+        );
+        assert_eq!(start_time("-262143-01-01 00:00:00"), None);
     }
 
     #[test]

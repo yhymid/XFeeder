@@ -870,7 +870,9 @@ impl Runner {
         self.login_blocked_until = data["status"]["loginBlockedUntil"]
             .as_i64()
             .filter(|until| *until > now)
-            .map(|until| Instant::now() + Duration::from_secs((until - now) as u64));
+            .and_then(|until| {
+                Instant::now().checked_add(Duration::from_secs((until - now) as u64))
+            });
     }
 
     fn save(&self) -> std::io::Result<()> {

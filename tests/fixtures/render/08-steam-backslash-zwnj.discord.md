@@ -13,7 +13,7 @@ The new Image Cache looks to improve loading times and reduce downloading of ima
 If you run into any issues with Marketplace images, you can manually clear the image cache by opening the cheat console and running the cheat command:
 • clearonlinethumbnailcache true
 While our PlayStation and XBOX Simmers can’t peek under the hood at the cache directly, on PC/Mac you can view this cache by navigating to:
-• Documents\\\\Electronic Arts\\\\The Sims 4\\\\onlinethumbnailcache
+• Documents\\Electronic Arts\\The Sims 4\\onlinethumbnailcache
 The cache will also be automatically maintained 14 days after the last Marketplace visit and remove unused images and free up space on your storage device, and while the cache has an upper limit of 250MB the space the cache uses will generally be lower.
 
 **New Size-Inclusive Styles**

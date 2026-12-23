@@ -1,7 +1,7 @@
 From new factions and new planetary locations, to new companions with different playstyles. Cruise into these Starfield Creations and add another layer to your Starborn's universe!
 
 **Factions and Stories**
-**Watchtower: Orbital.Strike\\\\\\\\Fleet.Command**
+**Watchtower: Orbital.Strike\\\\Fleet.Command**
 by Kinggath\_Creations
 [YouTube video](https://youtu.be/_AUNVb3Jvyo)
 Gather your crew, build your fleet, and take the fight to [Watchtower](https://creations.bethesda.net/en/starfield/details/5d455df7-d99f-4619-a383-f2b39aa21e00/Watchtower__Orbital_Strike__Fleet_Command). A new faction has emerged from the shadows to protect humanity from potential threats with excessive power - and they’ve identified YOU as their latest target.

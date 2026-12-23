@@ -765,10 +765,29 @@ impl App {
                 false => Vec::new(),
             })
             .collect();
-        let moved = self
-            .state
-            .delivery
-            .with(|root| histories::settle(root, &config.channels, keys, &names, now_ms()))?;
+        let kinds = Target::ALL.map(Target::kind);
+        let key_now = |moved: &histories::Moved| config.channels[moved.channel].cache_key.clone();
+        // At once: two channels may have exchanged their names.
+        let renamed = |moved: &[histories::Moved]| -> HashMap<String, String> {
+            let renamed = moved.iter().filter(|moved| moved.renamed);
+            renamed.map(|m| (m.from.clone(), key_now(m))).collect()
+        };
+        let left_over =
+            |moved: &histories::Moved| !moved.renamed && !has_channel(config, &moved.from);
+        let moved = self.state.delivery.with(|root| {
+            let moved = histories::settle(root, &config.channels, keys, &names, now_ms());
+            // With what was posted: a run that posts nothing would keep the
+            // new names of the histories and lose those of the notes.
+            self.posted.rename(&renamed(&moved), &kinds, None);
+            for moved in moved.iter().filter(|moved| left_over(moved)) {
+                let keys = HashMap::from([(moved.from.clone(), key_now(moved))]);
+                self.posted.rename(&keys, &kinds, moved.names.as_ref());
+            }
+            if !moved.is_empty() {
+                self.keep_posted(root);
+            }
+            moved
+        })?;
         for (channel, _) in config.channels.iter().zip(new).filter(|(_, new)| *new) {
             let key = &keys[&channel.cache_key];
             if *key != channel.cache_key {
@@ -779,15 +798,7 @@ impl App {
                 );
             }
         }
-        // At once: two channels may have exchanged their names.
-        let renamed = moved.iter().filter(|moved| moved.renamed).map(|moved| {
-            let to = config.channels[moved.channel].cache_key.clone();
-            (moved.from.clone(), to)
-        });
-        let renamed = renamed.collect();
-        let kinds = Target::ALL.map(Target::kind);
-        crate::sent::rename(&renamed);
-        self.posted.rename(&renamed, &kinds, None);
+        crate::sent::rename(&renamed(&moved));
         for moved in moved {
             let channel = &config.channels[moved.channel];
             crate::info!(
@@ -797,11 +808,9 @@ impl App {
                 channel.cache_key,
                 moved.from
             );
-            if !moved.renamed && !has_channel(config, &moved.from) {
+            if left_over(&moved) {
                 let key = &channel.cache_key;
                 crate::sent::take_over(&moved.from, key, moved.names.as_ref());
-                let keys = HashMap::from([(moved.from, key.clone())]);
-                self.posted.rename(&keys, &kinds, moved.names.as_ref());
             }
         }
         Ok(())
@@ -1676,6 +1685,17 @@ impl App {
         })?)
     }
 
+    /// What was posted lately (`once`), for the next run.
+    fn keep_posted(&self, root: &mut Map<String, Value>) {
+        let posted = self.posted.kept();
+        if posted.as_array().is_some_and(|posts| !posts.is_empty()) {
+            let meta = root.entry(META_KEY).or_insert_with(|| json!({}));
+            if meta.is_object() {
+                meta["posted"] = posted;
+            }
+        }
+    }
+
     /// Writes one source's history (`source_history`) back into the live
     /// state and saves it.
     async fn persist(&self, bucket_key: &str, cache: &Map<String, Value>) -> Result<(), Stop> {
@@ -1684,14 +1704,8 @@ impl App {
         }
         self.history_writes.fetch_add(1, Ordering::Relaxed);
         let packs = self.state.delivery.packs();
-        let posted = self.posted.kept();
         self.state.delivery.with(|root| {
-            if posted.as_array().is_some_and(|posts| !posts.is_empty()) {
-                let meta = root.entry(META_KEY).or_insert_with(|| json!({}));
-                if meta.is_object() {
-                    meta["posted"] = posted;
-                }
-            }
+            self.keep_posted(root);
             let channel = root
                 .entry(bucket_key.to_string())
                 .or_insert_with(|| Value::Object(Map::new()));
@@ -4205,6 +4219,62 @@ mod tests {
             drop(app);
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    /// The channel gets another name while XFeeder is stopped, and nothing is
+    /// posted in the next run: what another of its feeds brings later is
+    /// still known (`cache.json`; `sent.json` may be older than the post).
+    #[test]
+    fn what_was_posted_follows_a_renamed_channel() {
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let entries = |names: &[&str]| {
+            let entry = |(i, name): (usize, &&str)| {
+                format!(
+                    "<item><title>Post number {name}</title><link>https://x.example/{name}</link>\
+                     <pubDate>Fri, 18 Dec 2026 0{i}:00:00 GMT</pubDate></item>"
+                )
+            };
+            let items: String = names.iter().enumerate().map(entry).collect();
+            format!("<rss version=\"2.0\"><channel><title>t</title>{items}</channel></rss>")
+        };
+        let dir = std::env::temp_dir().join(format!("xfeeder-test-notes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let feeds = Arc::new(Mutex::new(vec![entries(&["a"]), entries(&["b"])]));
+        let posts = Arc::new(Mutex::new(Vec::new()));
+        let site = runtime.block_on(digest_site(feeds.clone(), posts.clone()));
+        let (config, cache) = (dir.join("config.json"), dir.join("cache.json"));
+        let run = |name: &str| {
+            let channel = json!({
+                "Webhook": format!("{site}/api/webhooks/9/notes"),
+                "RSS": [format!("{site}/feed/0"), format!("{site}/feed/1")],
+            });
+            let raw = json!({ "channels": { name: channel } });
+            std::fs::write(&config, raw.to_string()).unwrap();
+            let app = App::new(&config, &cache, false, false).unwrap();
+            let channel = app.config().channels[0].clone();
+            runtime.block_on(app.run_channel(&channel)).unwrap();
+            runtime.block_on(app.flush());
+            // Killed before it was written.
+            let _ = std::fs::remove_file(dir.join("sent.json"));
+            posts.lock().unwrap().len()
+        };
+        assert_eq!(run("news"), 0);
+        feeds.lock().unwrap()[0] = entries(&["x", "a"]);
+        assert_eq!(run("news"), 1);
+        assert_eq!(run("games"), 1);
+        feeds.lock().unwrap()[1] = entries(&["x", "b"]);
+        assert_eq!(run("games"), 1);
+        feeds.lock().unwrap()[1] = entries(&["y", "x", "b"]);
+        assert_eq!(run("deals"), 2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A digest that cannot be sent waits for the next check; one that is

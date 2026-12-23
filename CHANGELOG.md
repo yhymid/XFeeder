@@ -130,7 +130,8 @@ section below as its description.
   `false` = once per feed, as before). A site's feed and its section's, Pepper's "hot" and one of its
   groups, Hacker News and hnrss, a planet and the blogs it collects: the history is kept per feed, so
   each posted its copy. Also the commits of two branches, once one is merged into the other. Now the
-  second copy counts as sent when address and title are the same, also after a restart or a crash.
+  second copy counts as sent when address and title are the same, also after a restart, a crash or
+  a new name for the channel.
   Among 12,949 entries of 532 saved feeds 293 were in two of them, all with the same title.
   A digest (`QuietHours.Digest`) lists such an entry once, too, and what it listed is remembered:
   a third feed that brings the entry later has nothing new.

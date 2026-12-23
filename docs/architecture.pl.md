@@ -28,7 +28,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `app.rs` | Obsługa kanału (wykrywanie nowych wpisów, osobne kubełki na cel, limit serii, 500 ms odstępu między wysyłkami, zapis po każdej potwierdzonej wysyłce) i harmonogram round-robin (takt 30 s, interwał na kanał, wydłużanie po błędach, opcjonalna równoległość, łagodne zamykanie). |
 | `feed.rs` | Potok feedu: pobieranie warunkowe, ścieżki zapasowe, łańcuch parserów, odtworzenie zapisanego stanu po błędzie, bezpiecznik na feed. |
 | `histories.rs` | Który kubełek `cache.json` należy do którego kanału, także po ręcznej edycji, która zmieniła jego klucz: zmiana nazwy, przestawienie, połączenie, podział kanałów. |
-| `moved.rs` | Wpisy feedu, których adres się zmienił (`Settings.MovedEntries`): nowa lista porównana z zapisaną, zanim ją zastąpi. |
+| `moved.rs` | Co ostatnia lista feedu mówi o nowej, zanim ta ją zastąpi: wpisy, których adres się zmienił (`Settings.MovedEntries`), stare wpisy listy, która się wydłużyła (`Settings.SkipOldEntries`). |
 | `in_flight.rs` | Post w drodze (`Settings.SendJournal`): zapisany w `cache.sending.json` przed zapytaniem, rozliczany przy następnym starcie, gdy XFeeder skończył w trakcie. |
 | `find_feed.rs` | Gdzie może być feed strony internetowej (`Settings.FindFeeds`): feedy, które wskazuje, linki, które na feed wyglądają, blog serwisu, typowe adresy. Tylko czyta stronę; o adresy pyta `feed.rs`. |
 | `essence.rs` | Które części odpowiedzi decydują o jej wpisach (`Settings.SkipUnchangedBody`): czas wygenerowania, liczniki i host obrazków Steama nie wchodzą do klucza, po którym poznaje się odpowiedź bez nowości. |

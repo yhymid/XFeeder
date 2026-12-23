@@ -1,4 +1,6 @@
-//! Entries whose address changed (`Settings.MovedEntries`).
+//! What the last list of a feed says about the new one: entries whose address
+//! changed (`Settings.MovedEntries`), old ones it never had
+//! (`Settings.SkipOldEntries`).
 //!
 //! An entry is known by its link. When a site changed its links (https, a new
 //! domain, another scheme of permalinks, one slug corrected), the feed's
@@ -12,6 +14,11 @@
 //! change (`plain`) and the same title or date. It is marked with
 //! `formerIdentity`, and every history that knows the old identity takes in
 //! the new one instead of the post going out (`app::adopt_former_identities`).
+//!
+//! When a feed gets longer (ten entries become a hundred, an archive is
+//! imported) the entries behind its old end look new as well. They are older
+//! than everything it had: marked with `oldEntry`, histories take them in as
+//! seen.
 
 use std::collections::{HashMap, HashSet};
 
@@ -28,6 +35,54 @@ const LIST_MIN: usize = 3;
 /// `Settings.MovedEntries` (on unless `false`).
 pub fn enabled(root: &Value) -> bool {
     crate::js::get(crate::js::get(root, "Settings"), "MovedEntries") != &json!(false)
+}
+
+/// `Settings.SkipOldEntries` (on unless `false`). Not for lists that somebody
+/// puts together, where an old entry can be news: a YouTube playlist, the
+/// stores' free games.
+pub fn skips_old(root: &Value, url: &str) -> bool {
+    crate::js::get(crate::js::get(root, "Settings"), "SkipOldEntries") != &json!(false)
+        && !url.contains("playlist_id=PL")
+        && !url.contains("playlist?list=PL")
+        && !crate::free_games::is_api(url)
+}
+
+/// How many old entries at once are a longer list: one or two may be posts
+/// with an old date.
+const OLD_MIN: usize = 3;
+
+/// Marks the entries of `items` that are older than all of `before`, the
+/// feed's last list, when the feed got longer by as many. Returns how many
+/// were not marked before.
+pub fn mark_old(before: &[Value], items: &mut [Value]) -> usize {
+    let had: HashMap<&str, bool> = before
+        .iter()
+        .map(|entry| (field(entry, "link"), is_old(entry)))
+        .collect();
+    let mut old = Vec::new();
+    let date = |entry: &Value| crate::text::parse_date_str(field(entry, "isoDate"));
+    let oldest = before.iter().filter_map(date).min();
+    for (index, item) in items.iter_mut().enumerate() {
+        match had.get(field(item, "link")) {
+            Some(true) => item["oldEntry"] = json!(true),
+            Some(false) => {}
+            None if oldest.is_some_and(|oldest| date(item).is_some_and(|d| d < oldest)) => {
+                old.push(index);
+            }
+            None => {}
+        }
+    }
+    if old.len() < OLD_MIN || items.len() < before.len() + OLD_MIN {
+        return 0;
+    }
+    for &index in &old {
+        items[index]["oldEntry"] = json!(true);
+    }
+    old.len()
+}
+
+pub fn is_old(entry: &Value) -> bool {
+    crate::js::get(entry, "oldEntry") == &json!(true)
 }
 
 fn field<'a>(entry: &'a Value, name: &str) -> &'a str {
@@ -361,6 +416,41 @@ mod tests {
     }
 
     #[test]
+    fn a_longer_list_brings_old_entries() {
+        let site = "https://site.example";
+        let old = |items: &[Value]| items.iter().filter(|item| is_old(item)).count();
+        let before = posts(site, 11..21);
+        // Two new ones, eight from behind the old end.
+        let mut items = posts(site, 3..23);
+        assert_eq!(mark_old(&before, &mut items), 8);
+        assert!(!is_old(&items[0]) && !is_old(&items[1]) && is_old(&items[19]));
+        // Still marked in the next list, also when it is short again.
+        let mut next = posts(site, 4..24);
+        assert_eq!(mark_old(&items, &mut next), 0);
+        assert_eq!(old(&next), 7);
+        let mut short = posts(site, 8..18);
+        assert_eq!(mark_old(&next, &mut short), 0);
+        assert_eq!(old(&short), 3);
+        // A few posts with an old date are posts.
+        let mut items = posts(site, 9..21);
+        assert_eq!(mark_old(&before, &mut items), 0);
+        // So is a list that did not get longer (sorted by something else).
+        let mut items = [posts(site, 14..21), posts(site, 1..4)].concat();
+        assert_eq!(mark_old(&before, &mut items), 0);
+        assert_eq!(old(&items), 0);
+        // The first list, and one without dates, say nothing.
+        assert_eq!(mark_old(&[], &mut posts(site, 1..20)), 0);
+        let undated = |mut items: Vec<Value>| {
+            for item in &mut items {
+                item["isoDate"] = json!("");
+            }
+            items
+        };
+        let before = undated(posts(site, 11..21));
+        assert_eq!(mark_old(&before, &mut undated(posts(site, 1..21))), 0);
+    }
+
+    #[test]
     fn plain_addresses() {
         let same = |a: &str, b: &str| {
             assert_eq!(plain(a), plain(b), "{a} {b}");
@@ -385,5 +475,11 @@ mod tests {
         assert!(enabled(&json!({})));
         assert!(enabled(&json!({ "Settings": { "MovedEntries": true } })));
         assert!(!enabled(&json!({ "Settings": { "MovedEntries": false } })));
+        let playlist = "https://www.youtube.com/feeds/videos.xml?playlist_id=PLabc";
+        assert!(skips_old(&json!({}), FEED));
+        assert!(!skips_old(&json!({}), playlist));
+        assert!(skips_old(&json!({}), &playlist.replace("PLabc", "UULFabc")));
+        let off = json!({ "Settings": { "SkipOldEntries": false } });
+        assert!(!skips_old(&off, FEED));
     }
 }

@@ -149,7 +149,7 @@ the unit has another name.
 - **General**: `Logs`, `DebugExpert`, `MaxConcurrentChannels`, `FirstRunSend`.
 - **Diagnostics recorder**, **Adaptive polling**, **Steam + SteamDB in one post**
   (`SteamMerge`), **Posts and feeds** (`TidyPosts`, `DropBrokenImages`, `FindFeeds`, `QuickRecovery`,
-  `HonestUserAgent`, `MovedEntries`, `SendJournal`, `RetryUnconfirmed`), **Cloudflare** (`Scrapling.ReuseClearance`) and **Telegram** (defaults
+  `HonestUserAgent`, `MovedEntries`, `SkipOldEntries`, `SendJournal`, `RetryUnconfirmed`), **Cloudflare** (`Scrapling.ReuseClearance`) and **Telegram** (defaults
   for all channels). Each one writes the setting described in the
   [configuration guide](configuration.md), so switching it off restores the earlier
   behaviour.

@@ -1299,6 +1299,39 @@ impl App {
         Ok(())
     }
 
+    /// Records entries as seen where a destination does not have them yet.
+    /// Returns whether one was new to any.
+    fn record_seen(
+        cache: &mut Map<String, Value>,
+        source: &str,
+        kinds: &[Target],
+        entries: &[&(String, Value)],
+        keep: &std::collections::HashSet<String>,
+    ) -> bool {
+        let mut new = false;
+        for target in kinds {
+            let ids: Vec<Value> = entries
+                .iter()
+                .filter(|(id, _)| Self::pending(cache, source, id, &[*target]).contains(target))
+                .map(|(id, _)| json!(id))
+                .collect();
+            if ids.is_empty() {
+                continue;
+            }
+            let name = format!("{source}::{}", target.kind());
+            let bucket = cache.get(&name).and_then(Value::as_array);
+            let list = crate::state::push_cache_keeping(
+                bucket.map_or(&[], Vec::as_slice),
+                &ids,
+                CACHE_LIMIT,
+                keep,
+            );
+            cache.insert(name, Value::Array(list));
+            new = true;
+        }
+        new
+    }
+
     /// Deliver up to `RequestSend` pending entries of one source, oldest
     /// first; every confirmed delivery is persisted before the next one.
     /// With `collect`, the pending entries (all of them, with an identity)
@@ -1384,6 +1417,13 @@ impl App {
         if sync_guid_aliases(cache, source, &kinds, &identified, &aliases, &keep, &label) {
             self.persist(&bucket_key, cache).await?;
         }
+        let old: Vec<&(String, Value)> = identified
+            .iter()
+            .filter(|(id, entry)| !id.is_empty() && crate::moved::is_old(entry))
+            .collect();
+        if !old.is_empty() && Self::record_seen(cache, source, &kinds, &old, &keep) {
+            self.persist(&bucket_key, cache).await?;
+        }
         let mut pending: Vec<&(String, Value)> = identified
             .iter()
             .zip(&accepted)
@@ -1397,33 +1437,7 @@ impl App {
         if let Some(guard) = RepostGuard::from_root(&self.config().root) {
             let stale = stale_pending(&guard, &pending, kept, now);
             if !stale.is_empty() {
-                for target in &kinds {
-                    let ids: Vec<Value> = stale
-                        .iter()
-                        .filter(|(id, _)| {
-                            Self::pending(cache, source, id, &[*target]).contains(target)
-                        })
-                        .map(|(id, _)| json!(id))
-                        .collect();
-                    if ids.is_empty() {
-                        continue;
-                    }
-                    let name = format!("{source}::{}", target.kind());
-                    let bucket = cache
-                        .get(&name)
-                        .and_then(Value::as_array)
-                        .cloned()
-                        .unwrap_or_default();
-                    cache.insert(
-                        name,
-                        Value::Array(crate::state::push_cache_keeping(
-                            &bucket,
-                            &ids,
-                            CACHE_LIMIT,
-                            &keep,
-                        )),
-                    );
-                }
+                Self::record_seen(cache, source, &kinds, &stale, &keep);
                 crate::warn!(
                     "Channel",
                     "{}{}: {} of {} entries of {} look new at once (changed links or ids?); {} older than {} h recorded as seen, not posted (Settings.RepostGuard)",

@@ -1392,9 +1392,32 @@ impl Pipeline<'_> {
         if self.cancel.is_cancelled() {
             return Err(Stop::Cancelled);
         }
-        if crate::moved::enabled(&self.config.root) {
+        let (moves, skips) = (
+            crate::moved::enabled(&self.config.root),
+            crate::moved::skips_old(&self.config.root, url),
+        );
+        let before = match moves || skips {
+            true => self.state.feed_items(url),
+            false => Vec::new(),
+        };
+        if skips {
+            let old = crate::moved::mark_old(&before, &mut items);
+            if old > 0 {
+                crate::info!(
+                    "Feed pipeline",
+                    "{} got longer: {old} of its {} entries are older than all it had before and count as seen (Settings.SkipOldEntries)",
+                    sanitize_url(url),
+                    items.len()
+                );
+                expert(
+                    "feed.old_entries",
+                    json!({ "url": url, "old": old, "itemCount": items.len() }),
+                );
+            }
+        }
+        if moves {
             let source = found.map_or(url, |found| &found.url);
-            let moved = crate::moved::mark(source, &self.state.feed_items(url), &mut items);
+            let moved = crate::moved::mark(source, &before, &mut items);
             if moved > 0 {
                 crate::info!(
                     "Feed pipeline",

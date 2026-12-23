@@ -228,6 +228,10 @@ const EXACT: &[(&str, &str)] = &[
         "Rozpoznawaj wpisy feedu, gdy strona zmieni ich adresy",
     ),
     (
+        "Leave out old entries that come in when a feed gets longer",
+        "Pomijaj stare wpisy, które dochodzą, gdy feed się wydłuży",
+    ),
+    (
         "Note each post before it goes out, so that a crash cannot repeat it",
         "Zapisuj każdy post, zanim wyjdzie, żeby awaria nie mogła go powtórzyć",
     ),

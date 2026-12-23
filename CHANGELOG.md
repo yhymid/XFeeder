@@ -35,6 +35,12 @@ section below as its description.
   windows, none of 114,836 new entries was taken for an old one. On 23.12.2026 it caught
   naukawpolsce.pl, which answers now and then as scienceinpoland.pl. 0.1 ms per feed whose list
   changed. `RepostGuard` stays for what this does not recognise.
+- **A feed that gets longer no longer posts its old entries** (`Settings.SkipOldEntries`, on by
+  default; `false` = as before). When a site raised its feed from 10 to 100 entries, or imported an
+  archive, everything behind the old end was posted, five entries a check. Three or more entries
+  older than all the feed had before, in a list that got longer by as many, now count as seen; one
+  or two with an old date are still posted. Not for YouTube playlists that somebody puts together
+  and the stores' free games. In 489 feeds compared after 12 hours it had nothing to do.
 - **Sites that refuse a browser's name are asked as XFeeder** (`Settings.HonestUserAgent`, on by
   default, `false` = as before). XFeeder asks as `Chrome/120`; some sites see that it is none, or
   find the version too old, and let feed readers in all the same. After HTTP 403, 405, 406, 418

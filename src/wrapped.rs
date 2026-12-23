@@ -26,13 +26,15 @@ pub fn flowing(text: &str) -> Option<String> {
         let fence = line.starts_with("```");
         code ^= fence;
         let line = Line::new(line, code || fence);
-        // Most texts: their paragraphs are longer than that.
-        if !line.fixed && line.length > WIDEST {
+        // Most texts: their paragraphs are longer than that. (A break inside
+        // a link's tag, `<a⏎href="…">` at LWN, makes one line of two.)
+        let widest = if line.link { 2 * WIDEST } else { WIDEST };
+        if !line.fixed && line.length > widest {
             return None;
         }
         lines.push(line);
     }
-    let words = |line: &&Line| !line.fixed;
+    let words = |line: &&Line| !line.fixed && line.length <= WIDEST;
     let longest = lines.iter().filter(words).map(|line| line.length).max()?;
     if !(NARROWEST..=WIDEST).contains(&longest) {
         return None;
@@ -44,14 +46,13 @@ pub fn flowing(text: &str) -> Option<String> {
             && line.length + 1 + next.first > longest
             && !next.starts()
     };
-    let breaks = lines
-        .windows(2)
-        .filter(|pair| wrapped(&pair[0], &pair[1]))
-        .map(|pair| pair[1].small);
+    let ended = |line: &Line| line.text.ends_with(['.', '!', '?']);
     let (mut all, mut goes_on) = (0, false);
-    for small in breaks {
-        all += 1;
-        goes_on |= small;
+    for pair in lines.windows(2) {
+        if pair[0].length <= WIDEST && wrapped(&pair[0], &pair[1]) {
+            all += 1;
+            goes_on |= pair[1].small && !ended(&pair[0]);
+        }
     }
     if all < 2 || !goes_on {
         return None;
@@ -60,7 +61,7 @@ pub fn flowing(text: &str) -> Option<String> {
         !line.fixed
             && !next.fixed
             && (line.link || line.length * 5 >= longest * 3)
-            && (next.small && !line.text.ends_with(['.', '!', '?', ':', ';'])
+            && (next.small && !ended(line) && !line.text.ends_with([':', ';'])
                 || line.text.ends_with(','))
             && !next.starts()
     };
@@ -193,6 +194,29 @@ Affected: hashcat 8.0.0.
 https://github.com/hashcat/hashcat/security/advisories/GHSA-26fr-2x73-c3wr-and-more
 Regards"
         );
+    }
+
+    #[test]
+    fn a_break_inside_the_tag_of_a_link() {
+        let text = "\
+It is nearing the end of December and, despite everything, we would appear
+to have survived another year.  So it must be time to return to [the predictions we made](https://lwn.example/1) at the beginning of
+the year and laugh at just how bad they were.  It has been an interesting
+year in general, with a number of significant developments to look back on.";
+        assert_eq!(
+            flowing(text).unwrap(),
+            text.replace('\n', " "),
+            "one paragraph"
+        );
+        // Paragraphs of that length are none of it.
+        let deal = "\
+If you liked the game on its free weekend and think of buying it, at [Shop](https://a.example/) there is a key for 162.
+Use the code GTA6 in the cart (it still works, for other games as well, as you see).
+and pay with your card.";
+        assert_eq!(flowing(deal), None);
+        let long = "[a link](https://a.example/) and words. ".repeat(12);
+        let long = format!("{text}\n{long}");
+        assert_eq!(flowing(&long), None);
     }
 
     #[test]

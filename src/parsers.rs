@@ -1793,14 +1793,7 @@ pub fn parse_api_x(url: &str, body: &Body) -> Vec<Value> {
     let mut items: Vec<Value> = match data {
         Value::Array(list) => list.clone(),
         Value::Object(map) => {
-            let direct = js::or_else(
-                &[
-                    "items", "posts", "entries", "articles", "results", "children", "data",
-                    "response",
-                ]
-                .map(|k| get(data, k)),
-                json!([]),
-            );
+            let direct = js::or_else(&JSON_LISTS.map(|k| get(data, k)), json!([]));
             match direct {
                 Value::Array(list) if !list.is_empty() => list,
                 _ => map
@@ -2422,9 +2415,19 @@ pub fn discover_feed(asked: &str, ended: &str, html: &str) -> Vec<String> {
     feeds
 }
 
-/// A well-formed RSS/Atom/RDF document. When it has no entries it is an
-/// empty feed (e.g. a YouTube channel without videos), not a web page.
+/// The lists of entries that JSON answers have (`parse_api_x`).
+const JSON_LISTS: [&str; 8] = [
+    "items", "posts", "entries", "articles", "results", "children", "data", "response",
+];
+
+/// A well-formed RSS/Atom/RDF document, or a JSON answer whose list is
+/// empty. Without entries it is an empty feed (e.g. a YouTube channel without
+/// videos), not a web page.
 pub fn is_feed_document(body: &Body) -> bool {
+    let none = |list: &Value| list.as_array().is_some_and(Vec::is_empty);
+    if let Some(json) = &body.json {
+        return none(json) || JSON_LISTS.iter().any(|name| none(get(json, name)));
+    }
     xml_doc(body)
         .and_then(|doc| {
             doc.as_object().map(|root| {

@@ -1184,6 +1184,93 @@ impl App {
         Ok(())
     }
 
+    /// A feed without entries (a new blog, a repository without releases, no
+    /// sale today) was checked for the first time: what comes later is new,
+    /// not the feed's first list (`baseline`). The mark says when that was.
+    async fn note_empty(
+        &self,
+        bucket_key: &str,
+        source: &str,
+        kinds: &[Target],
+    ) -> Result<(), Stop> {
+        let mut history = self.source_history(bucket_key, source)?;
+        if real_history(source, history.get(source)) {
+            return Ok(());
+        }
+        let mark = json!(format!("{CHECKED}:{}", now_ms()));
+        let mut noted = false;
+        for target in kinds {
+            let name = format!("{source}::{}", target.kind());
+            let list = history.get(&name);
+            if !real_history(source, list) {
+                let own = list
+                    .and_then(Value::as_array)
+                    .map_or(&[][..], Vec::as_slice);
+                let list = push_cache(own, std::slice::from_ref(&mark), CACHE_LIMIT);
+                history.insert(name, Value::Array(list));
+                noted = true;
+            }
+        }
+        if noted {
+            self.persist(bucket_key, &history).await?;
+        }
+        Ok(())
+    }
+
+    /// The first entries of a feed that had none (`note_empty`): those from
+    /// before that check are not news, the feed only failed to list them.
+    /// Returns whether there were any.
+    fn seen_when_empty(
+        cache: &mut Map<String, Value>,
+        source: &str,
+        kinds: &[Target],
+        identified: &[(String, Value)],
+        keep: &std::collections::HashSet<String>,
+    ) -> bool {
+        /// Dates without a time, other time zones, a post written before.
+        const GRACE_MS: i64 = 36 * 3_600_000;
+        /// More entries without a date than this at once are a whole list.
+        const UNDATED_MAX: usize = 5;
+        let now = chrono::Utc::now().timestamp_millis();
+        let own = crate::text::normalize_link(source);
+        let mut any = false;
+        for target in kinds {
+            let list = cache.get(&format!("{source}::{}", target.kind()));
+            let mut ids = list
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter(|id| *id != own);
+            let (Some(only), None) = (ids.next(), ids.next()) else {
+                continue;
+            };
+            let Some(checked) = only
+                .strip_prefix(CHECKED)
+                .and_then(|rest| rest.strip_prefix(':')?.parse::<i64>().ok())
+            else {
+                continue;
+            };
+            let date = |entry: &Value| {
+                let date = crate::js::get(entry, "isoDate").as_str()?;
+                let date = chrono::DateTime::parse_from_rfc3339(date).ok()?;
+                Some(date.timestamp_millis())
+            };
+            let entries = || identified.iter().filter(|(id, _)| !id.is_empty());
+            // An entry without a date has the time of this check.
+            let undated = |entry: &Value| date(entry).is_none_or(|date| date > now - 120_000);
+            let whole = entries().filter(|(_, entry)| undated(entry)).count() > UNDATED_MAX;
+            let before: Vec<&(String, Value)> = entries()
+                .filter(|(_, entry)| {
+                    (whole && undated(entry))
+                        || date(entry).is_some_and(|date| date < checked - GRACE_MS)
+                })
+                .collect();
+            any |= Self::record_seen(cache, source, &[*target], &before, keep);
+        }
+        any
+    }
+
     /// First sight of a feed for a destination (no delivery history and no
     /// legacy bucket): record its current entries as seen, except the newest
     /// `FirstRunSend`, so a new feed, a new destination or an edited channel
@@ -1411,6 +1498,9 @@ impl App {
         )
         .await?;
         let FetchIds { aliases, keep } = ids;
+        if Self::seen_when_empty(cache, source, &kinds, &identified, &keep) {
+            self.persist(&bucket_key, cache).await?;
+        }
         if adopt_former_identities(cache, source, &kinds, &identified, &keep) {
             self.persist(&bucket_key, cache).await?;
         }
@@ -2017,6 +2107,11 @@ impl App {
                 continue;
             }
             if outcome.items.is_empty() {
+                if outcome.empty {
+                    let source = outcome.source.as_deref().unwrap_or(url);
+                    self.note_empty(&bucket_key, source, &targets.list())
+                        .await?;
+                }
                 expert(
                     "channel.feed.empty",
                     json!({ "channel": label, "url": url }),
@@ -3135,8 +3230,9 @@ fn history_keys(source: &str) -> Vec<String> {
         .collect()
 }
 
-/// In the history of a feed whose only entry has the feed's own address for
-/// an id (`App::baseline`).
+/// In the history of a feed whose first check left nothing else there: its
+/// only entry has the feed's own address for an id (`App::baseline`), or it
+/// had none (`App::note_empty`, with the time of that check).
 const CHECKED: &str = "first-check";
 
 /// Whether a destination has a history for a feed. The feed's own address
@@ -3335,6 +3431,48 @@ mod tests {
         )
     }
 
+    /// A feed that had no entries at the first check: the first ones are new,
+    /// unless they are from before it.
+    #[test]
+    fn the_first_entries_of_an_empty_feed() {
+        let source = "https://a.example/feed";
+        let name = format!("{source}::webhook");
+        let now = chrono::Utc::now().timestamp_millis();
+        let checked = now - 10 * 86_400_000;
+        let entry = |id: &str, days: i64| -> (String, Value) {
+            let at = chrono::DateTime::from_timestamp_millis(now - days * 86_400_000).unwrap();
+            (id.into(), json!({ "isoDate": at.to_rfc3339() }))
+        };
+        let seen = |list: Value, entries: &[(String, Value)]| -> Vec<String> {
+            let mut cache = Map::from_iter([(name.clone(), list)]);
+            let keep = Default::default();
+            App::seen_when_empty(&mut cache, source, &[Target::Webhook], entries, &keep);
+            let ids = cache[&name].as_array().unwrap().clone();
+            let ids = ids.iter().map(|id| id.as_str().unwrap().to_string());
+            ids.filter(|id| !id.starts_with(CHECKED)).collect()
+        };
+        let mark = || json!([format!("{CHECKED}:{checked}")]);
+        let listed = [
+            entry("new", 1),
+            entry("near", 11),
+            entry("old", 12),
+            entry("older", 90),
+        ];
+        assert_eq!(seen(mark(), &listed), ["old", "older"]);
+        // Without dates: a few are new, a whole list is not.
+        let undated = |count: usize| -> Vec<(String, Value)> {
+            (0..count).map(|i| (format!("u{i}"), json!({}))).collect()
+        };
+        assert!(seen(mark(), &undated(5)).is_empty());
+        assert_eq!(seen(mark(), &undated(6)).len(), 6);
+        // Any other history is left alone.
+        assert_eq!(
+            seen(json!([format!("{CHECKED}:{checked}"), "x"]), &listed),
+            ["x"]
+        );
+        assert!(seen(json!([CHECKED]), &listed).is_empty());
+    }
+
     /// Feeds whose entries have nothing but a title, or all the same link
     /// and guid: a new one is posted once, an old one never, also when the
     /// feed had one entry at the first check.
@@ -3361,13 +3499,18 @@ mod tests {
             )
         };
         let same = "<link>https://site.example/</link><guid isPermaLink=\"false\">site</guid>";
-        let feeds = Arc::new(Mutex::new(vec![feed("", &["a"]), feed(same, &["k"])]));
+        let feeds = Arc::new(Mutex::new(vec![
+            feed("", &["a"]),
+            feed(same, &["k"]),
+            // Nothing yet.
+            feed("", &[]),
+        ]));
         let posts = Arc::new(Mutex::new(Vec::new()));
         let site = runtime.block_on(digest_site(feeds.clone(), posts.clone()));
         let config = dir.join("config.json");
         let raw = json!({ "channels": [{
             "Webhook": format!("{site}/api/webhooks/9/alike-test"),
-            "RSS": [format!("{site}/feed/0"), format!("{site}/feed/1")],
+            "RSS": [format!("{site}/feed/0"), format!("{site}/feed/1"), format!("{site}/feed/2")],
         }] });
         std::fs::write(&config, raw.to_string()).unwrap();
         let app = App::new(&config, &dir.join("cache.json"), false, false).unwrap();
@@ -3386,10 +3529,18 @@ mod tests {
             }
         };
         check(&[]);
-        *feeds.lock().unwrap() = vec![feed("", &["b", "a"]), feed(same, &["l", "k"])];
-        check(&["b", "l"]);
-        *feeds.lock().unwrap() = vec![feed("", &["c", "b", "a"]), feed(same, &["m", "l", "k"])];
-        check(&["c", "m"]);
+        *feeds.lock().unwrap() = vec![
+            feed("", &["b", "a"]),
+            feed(same, &["l", "k"]),
+            feed("", &["x"]),
+        ];
+        check(&["b", "l", "x"]);
+        *feeds.lock().unwrap() = vec![
+            feed("", &["c", "b", "a"]),
+            feed(same, &["m", "l", "k"]),
+            feed("", &["y", "x"]),
+        ];
+        check(&["c", "m", "y"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

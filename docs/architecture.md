@@ -78,7 +78,8 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
   `<feed>::<target>` bucket, or an empty one, and no legacy bucket), the
   current entries are written to the bucket as already seen, except the newest
   `FirstRunSend` (by date, among entries the filter accepts). Every listed
-  entry is recorded, also those the filter hides.
+  entry is recorded, also those the filter hides. A feed that lists nothing yet
+  gets a mark with the time (`first-check:<ms>`), so its first entries are new.
 - Editing a list channel, or renaming a named channel or a group, changes the
   cache key. `__xfeeder.channelKeys` in `cache.json` keeps the keys of the last
   config by place (`<group>#<position>`), `formerKeys` those that went out of use

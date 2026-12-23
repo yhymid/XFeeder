@@ -882,6 +882,12 @@ section below as its description.
   there. It is still copied, and the worker starts without it. A failed write of it (a disk with
   room for `cache.json` but not for this file) is logged and tried again instead of ending the
   worker, which systemd then started again every few seconds.
+- **The first entry of a feed that was empty is posted** (also in 3.0 and 3.1). A new blog, a
+  repository without releases, a list of outages with none: the first check found nothing to
+  remember, so the feed's very first entry was taken for its old ones and marked as seen. The check
+  of an empty feed is now remembered with its time. Entries from more than 36 hours before it, or
+  more than five without a date at once, still count as seen: then the feed had only failed to
+  list them. An empty JSON list is an empty feed now, too, not "No data from feed".
 - Feeds whose entries have little to tell them apart (also in 3.1): where all have the same link
   and the same guid, the oldest one listed was posted (again) at the check after a new one;
   and in a feed that had a single entry without a link at the first check, the next new entry was

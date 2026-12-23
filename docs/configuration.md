@@ -398,7 +398,7 @@ other settings (e.g. `Webhook`) must come from [`ChannelDefaults`](#3-channeldef
 | `JsonWebhook`  | URL                    | –         | Every entry is also POSTed as plain JSON to this address, see [2.5](#25-slack-mattermost-and-a-json-webhook). |
 | `TimeChecker`  | number (minutes)       | `30`      | How often to check the channel. A value ≤ 0 or an invalid one = 30. |
 | `RequestSend`  | number                 | `5`       | At most how many entries to send per check and per feed. The rest waits for the next check. |
-| `FirstRunSend` | number ≥ 0             | from `Settings.FirstRunSend`, else `0` | How many of the newest entries to send when a feed is seen for the first time. The rest are only marked as seen. |
+| `FirstRunSend` | number ≥ 0             | from `Settings.FirstRunSend`, else `0` | How many of the newest entries to send when a feed is seen for the first time. The rest are only marked as seen. A feed that has no entries yet (a new blog, a repository without releases) gets its first ones posted. |
 | `Filters`      | object                 | –         | Entry filter, see [2.3](#23-filters-filtering-entries). |
 | `Ping`         | role ID or object      | –         | Mention a role, users or @everyone above Discord posts, see [2.4](#24-ping-mentions). |
 | `OgImage`      | `true` / `false`       | `false`   | An entry without an image gets the one its article page names for link previews (`og:image`, else `twitter:image`). One request per article (public addresses only, the first 256 KB, 8 s at most), remembered for 6 hours. Also in `ChannelDefaults`. |

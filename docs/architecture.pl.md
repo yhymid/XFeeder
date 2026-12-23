@@ -78,6 +78,8 @@ Układ `cache.json` (bez zmian od 2.x):
   `<feed>::<cel>` albo jest pusty, i brak starego kubełka), obecne wpisy trafiają do
   kubełka jako już widziane, poza `FirstRunSend` najnowszymi (wg daty, spośród wpisów
   przepuszczonych przez filtr). Zapisywany jest każdy wpis z listy, także ukryty filtrem.
+  Feed, który nic jeszcze nie wymienia, dostaje znacznik z czasem (`first-check:<ms>`), więc
+  jego pierwsze wpisy są nowe.
 - Edycja kanału z listy albo zmiana nazwy kanału lub grupy zmienia klucz cache.
   `__xfeeder.channelKeys` w `cache.json` trzyma klucze ostatniego configu według miejsca
   (`<grupa>#<pozycja>`), a `formerKeys` te, które wyszły z użycia w ostatnich 24 godzinach.

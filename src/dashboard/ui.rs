@@ -2510,6 +2510,10 @@ fn channel_history_page(server: &Server, req: &Req) -> Response {
             ids.len()
         );
         for id in ids.iter().filter_map(Value::as_str) {
+            // (A note of the worker, not an entry: `app::CHECKED`.)
+            if id.starts_with("first-check") {
+                continue;
+            }
             let shown = match titles.get(id) {
                 Some(title) => format!("{}<br><small>{}</small>", esc(title), esc(id)),
                 None => esc(id),

@@ -43,6 +43,8 @@ pub struct Outcome {
     pub body: Option<BodyKey>,
     /// It is the body the caller is done with: `items` was not read.
     pub settled: bool,
+    /// The feed was read and lists nothing.
+    pub empty: bool,
 }
 
 #[derive(Debug, Default)]
@@ -2086,13 +2088,14 @@ impl Pipeline<'_> {
                 None,
             ));
         }
+        let empty = github || empty_api || parsers::is_feed_document(&body);
         if github && !empty_api {
             crate::info!(
                 "Feed pipeline",
                 "GitHub answered with nothing to post (only drafts, or an endpoint XFeeder does not read): {}",
                 sanitize_url(url)
             );
-        } else if empty_api || parsers::is_feed_document(&body) {
+        } else if empty {
             crate::info!(
                 "Feed pipeline",
                 "Feed has no entries: {}",
@@ -2148,6 +2151,7 @@ impl Pipeline<'_> {
         );
         Ok((
             Outcome {
+                empty,
                 ..Default::default()
             },
             None,

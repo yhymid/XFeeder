@@ -399,7 +399,7 @@ pozostałe ustawienia (np. `Webhook`) muszą przyjść z [`ChannelDefaults`](#3-
 | `JsonWebhook`  | adres                  | –         | Każdy wpis idzie też jako zwykły JSON (POST) na ten adres, zob. [2.5](#25-slack-mattermost-i-webhook-json). |
 | `TimeChecker`  | liczba (minuty)        | `30`      | Co ile minut sprawdzać kanał. Wartość ≤ 0 lub niepoprawna = 30. |
 | `RequestSend`  | liczba                 | `5`       | Ile najwyżej wpisów wysłać na jedno sprawdzenie i jeden feed. Reszta poczeka na kolejne sprawdzenie. |
-| `FirstRunSend` | liczba ≥ 0             | z `Settings.FirstRunSend`, inaczej `0` | Ile najnowszych wpisów wysłać, gdy feed jest widziany pierwszy raz. Pozostałe są tylko oznaczane jako widziane. |
+| `FirstRunSend` | liczba ≥ 0             | z `Settings.FirstRunSend`, inaczej `0` | Ile najnowszych wpisów wysłać, gdy feed jest widziany pierwszy raz. Pozostałe są tylko oznaczane jako widziane. Feed, który nie ma jeszcze wpisów (nowy blog, repozytorium bez wydań), dostaje swoje pierwsze wpisy wysłane. |
 | `Filters`      | obiekt                 | –         | Filtr wpisów, patrz [2.3](#23-filters-filtrowanie-wpisów). |
 | `Ping`         | ID roli albo obiekt    | –         | Wzmianka roli, osób albo @everyone nad postem na Discordzie, patrz [2.4](#24-ping-wzmianki). |
 | `OgImage`      | `true` / `false`       | `false`   | Wpis bez obrazka dostaje ten, który jego strona artykułu podaje dla podglądów linków (`og:image`, inaczej `twitter:image`). Jedno zapytanie na artykuł (tylko adresy publiczne, pierwsze 256 KB, najwyżej 8 s), zapamiętane na 6 godzin. Także w `ChannelDefaults`. |

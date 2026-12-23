@@ -1380,6 +1380,7 @@ pub fn parse_xml(url: &str, body: &Body) -> Vec<Value> {
         );
         return Vec::new();
     };
+    let steam = url.starts_with("https://store.steampowered.com/feeds/");
     let items: Vec<Value> = entries
         .into_iter()
         .map(|e| {
@@ -1436,6 +1437,11 @@ pub fn parse_xml(url: &str, body: &Body) -> Vec<Value> {
                 raw
             };
             let raw = without_drupal_byline(raw);
+            let raw = if steam {
+                crate::steam_events::leftover_bbcode(raw)
+            } else {
+                raw
+            };
             // `<image>URL</image>` in an item (Bungie, Godot): not standard,
             // but the cover picture.
             let plain_image = || {

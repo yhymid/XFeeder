@@ -980,6 +980,11 @@ section below as its description.
   again if it comes back.
 - A post cut inside a code block ends the block. Without its end Discord showed three backticks and
   the code as plain text (Arch Linux's advisories, developer.chrome.com).
+- Posts from Steam's store RSS (`/feeds/news/app/…`) no longer show parts of their BBCode: the store
+  writes a post as HTML there, but leaves the tags it does not know (`[h5]`, `[c]`, `[color=#33FFDD]`,
+  `[expand type=details]`) and now and then a whole post, and turns the address inside of a `[url=…]`
+  into a link of its own. 77 of 2,035 posts of 205 games. A backslash, which Steam writes twice, is
+  one again, in the events JSON too: `C:\Program Files (x86)\Steam`.
 - Small things in post texts: a table's own colons ("**Version:**: 7.4", kernel.org), HTML in an
   author's name ("Adam Harvey &#38; Walter Pearce"), and two headings with nothing under them
   before the "…" of a cut text.

@@ -114,6 +114,68 @@ fn clan_url(text: &str) -> String {
 /// Steam's BBCode as simple HTML for the shared HTML→text path. Returns the
 /// HTML and the first image of the body.
 pub fn bbcode_to_html(body: &str) -> (String, Option<String>) {
+    let text = literals_aside(body)
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    // Steam shows a line break in a post body as a line break. In HTML it
+    // would be a space, which glued "· fix one\n· fix two" lists into one line.
+    let text = text.replace("\r\n", "\n").replace('\n', "<br>");
+    let mut first_image = None;
+    let text = IMG.replace_all(&text, |c: &Captures| {
+        if first_image.is_none() {
+            let src = c.get(1).map_or_else(|| c[2].trim(), |m| m.as_str().trim());
+            let src = clan_url(&src.replace("&amp;", "&"));
+            if src.starts_with("http") {
+                first_image = Some(src);
+            }
+        }
+        ""
+    });
+    (tags_to_html(&text, |_| true), first_image)
+}
+
+/// A post of Steam's store RSS is its BBCode as HTML, except for what the
+/// store does not turn into HTML there: tags it does not know in a feed
+/// (`[h5]`, `[c]`, `[color]`, `[expand]`), now and then a whole post, and the
+/// backslash of a literal bracket. In 13 % of the posts of 205 games
+/// (2026-12-23).
+pub fn leftover_bbcode(html: String) -> String {
+    // The store made links of the addresses inside of tags as well.
+    static ADDRESS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)(\[(?:url|img|dynamiclink|previewyoutube)\b[^\]<>]*\]?)<a\s[^>]*>([^<]*)</a>",
+        )
+        .unwrap()
+    });
+    if !["[/", "\\[", r"\\"].iter().any(|sign| html.contains(sign)) {
+        return html;
+    }
+    let text = literals_aside(&html);
+    let text = ADDRESS.replace_all(&text, "$1$2");
+    let text = IMG.replace_all(&text, |c: &Captures| {
+        let src = c.get(1).map_or_else(|| c[2].trim(), |m| m.as_str().trim());
+        format!(r#"<img src="{src}">"#)
+    });
+    // A tag has an end, "[E] to open" and "[i] of the menu" have none.
+    let ends = text.to_lowercase();
+    tags_to_html(&text, |tag| match tag {
+        "*" => ends.contains("[/list]") || ends.contains("[/olist]"),
+        "hr" => ends.contains("[/hr]"),
+        tag => ends.contains(&format!("[/{tag}]")),
+    })
+}
+
+/// Steam writes a bracket that is no tag as `\[`, `\]` and a backslash as
+/// `\\`: set aside until the tags are read.
+fn literals_aside(text: &str) -> String {
+    text.replace(r"\\", "\u{E002}")
+        .replace("\\[", "\u{E000}")
+        .replace("\\]", "\u{E001}")
+}
+
+/// The tags `is_tag` agrees to, as HTML.
+fn tags_to_html(text: &str, is_tag: impl Fn(&str) -> bool) -> String {
     static URL_OPEN: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"(?i)\[url=\s*["']*([^"'\]\s]+)["']*[^\]]*\]"#).unwrap());
     // `[url]EA.com[/url]`: the text is the address.
@@ -143,29 +205,16 @@ pub fn bbcode_to_html(body: &str) -> (String, Option<String>) {
         Regex::new(r"(?i)\[(/?)(p|b|i|u|strike|spoiler|h1|h2|h3|h4|h5|list|olist|\*|quote|code|c|hr|table|tr|th|td)(?:[= ][^\]]*)?\]")
             .unwrap()
     });
-    // `\[` and `\]` are literal brackets; keep them out of the tag pass.
-    let text = body.replace("\\[", "\u{E000}").replace("\\]", "\u{E001}");
-    let text = text
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;");
-    // Steam shows a line break in a post body as a line break. In HTML it
-    // would be a space, which glued "· fix one\n· fix two" lists into one line.
-    let text = text.replace("\r\n", "\n").replace('\n', "<br>");
-    let mut first_image = None;
-    let text = IMG.replace_all(&text, |c: &Captures| {
-        if first_image.is_none() {
-            let src = c.get(1).map_or_else(|| c[2].trim(), |m| m.as_str().trim());
-            let src = clan_url(&src.replace("&amp;", "&"));
-            if src.starts_with("http") {
-                first_image = Some(src);
-            }
-        }
-        ""
-    });
-    let text = YOUTUBE.replace_all(&text, "<p>https://youtu.be/$1</p>");
+    let text = YOUTUBE.replace_all(text, "<p>https://youtu.be/$1</p>");
     let text = DYNAMIC.replace_all(&text, "<p>$1</p>");
-    let text = DROP.replace_all(&text, "");
+    let text = DROP.replace_all(&text, |c: &Captures| {
+        let tag = c.get(1).map(|tag| tag.as_str().to_lowercase());
+        if tag.is_none_or(|tag| is_tag(&tag)) {
+            String::new()
+        } else {
+            c[0].to_string()
+        }
+    });
     let text = URL_BARE.replace_all(&text, |c: &Captures| {
         let href = if c[1].contains("://") {
             c[1].to_string()
@@ -179,6 +228,9 @@ pub fn bbcode_to_html(body: &str) -> (String, Option<String>) {
     let text = TAG.replace_all(&text, |c: &Captures| {
         let close = &c[1] == "/";
         let tag = c[2].to_lowercase();
+        if !is_tag(&tag) {
+            return c[0].to_string();
+        }
         let html = match tag.as_str() {
             "*" => return if close { String::new() } else { "<li>".into() },
             "hr" => return if close { String::new() } else { "<hr>".into() },
@@ -194,8 +246,11 @@ pub fn bbcode_to_html(body: &str) -> (String, Option<String>) {
         };
         format!("<{}{html}>", if close { "/" } else { "" })
     });
-    let html = text.replace('\u{E000}', "[").replace('\u{E001}', "]");
-    (clan_url(&html), first_image)
+    let html = text
+        .replace('\u{E000}', "[")
+        .replace('\u{E001}', "]")
+        .replace('\u{E002}', "\\");
+    clan_url(&html)
 }
 
 pub fn parse(url: &str, body: &Body) -> Vec<Value> {
@@ -320,6 +375,52 @@ mod tests {
         assert_eq!(items[0]["categories"][0], json!("Beta"));
         assert_eq!(items[1]["categories"][0], json!("Patch"));
         assert_eq!(items[2]["categories"][0], json!("Patch"));
+    }
+
+    #[test]
+    fn what_the_store_rss_leaves_of_the_tags() {
+        let rich = |html: &str| crate::text::html_to_rich(&leftover_bbcode(html.to_string()));
+        // Abiotic Factor, Battlefield Portal, Mount & Blade: tags a feed does
+        // not know, and the brackets of a text.
+        assert_eq!(
+            rich(
+                "[h5]<b>[color=#33FFDD]Greetings![/color]</b>[/h5]<br><br>Text [c]mod_storage[/c].<br>\\[ MISC ]<br>Fixed it"
+            ),
+            "**Greetings!**\nText mod\\_storage.\n[ MISC ]\nFixed it"
+        );
+        assert_eq!(
+            rich(
+                r#"[expand type=notes expanded=false]<br><b>Changes</b><ul class="bb_ul"><li>One</li></ul>[/expand]"#
+            ),
+            "**Changes**\n• One"
+        );
+        // The store's own link inside of a tag.
+        assert_eq!(
+            rich(
+                r#"<p class="bb_paragraph">\[[url="<a class="bb_link" href="https://steamcommunity.com/linkfilter/?u=https%3A%2F%2Fx.com%2FGame" target="_blank" rel=" noopener" >https://x.com/Game</a>"]TWITTER/X[/url]]</p>"#
+            ),
+            "[[TWITTER/X](https://x.com/Game)]"
+        );
+        // A post that was not touched at all (Subnautica 2, Terraria).
+        let raw = r#"[p][img src="{STEAM_CLAN_IMAGE}/1/a.jpg"][/img][/p][p][b]Dates[/b][/p][list][*][p]One[/p][/*][*][p]Two[/p][/*][/list]"#;
+        assert_eq!(rich(raw), "**Dates**\n• One\n• Two");
+        assert_eq!(
+            crate::text::first_image_in_html(&leftover_bbcode(raw.into())).as_deref(),
+            Some("https://clan.fastly.steamstatic.com/images/1/a.jpg")
+        );
+        // 7 Days to Die: a backslash before a tag.
+        let raw = r"[p]Folder: Saves\\MyWorld\\[/p][p]\[b] is text[/p]";
+        let shown = r"Folder: Saves\\MyWorld\\".to_string() + "\n[b] is text";
+        assert_eq!(rich(raw), shown);
+        assert_eq!(crate::text::html_to_rich(&bbcode_to_html(raw).0), shown);
+        // Brackets that are no tags stay as they are.
+        for plain in [
+            "Press [E] to open, [C] to close, [I] for the inventory",
+            "[Event] December [/s] <b>[center]</b>",
+            "[*] marked, [hr] not",
+        ] {
+            assert_eq!(leftover_bbcode(plain.into()), plain);
+        }
     }
 
     #[test]

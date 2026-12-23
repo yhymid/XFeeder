@@ -12,7 +12,7 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 - ❌: brak użytecznego oficjalnego źródła; zapasowe jest w wierszu w podlinkowanym pliku.
 - ❓: jeszcze niezbadane.
 
-298 wierszy.
+298 wierszy. Strony do czytania są ułożone tematami w [reading/](reading/polish.pl.md) i tu się nie powtarzają.
 
 | Nazwa | Plik | Źródło | XFeeder dziś |
 |---|---|---|---|

@@ -12,7 +12,7 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 - ❌: no usable official source; see the row in the linked file for the fallback.
 - ❓: not researched yet.
 
-298 rows.
+298 rows. The sites to read are sorted by topic in [reading/](reading/polish.md) and not repeated here.
 
 | Name | File | Source | XFeeder today |
 |---|---|---|---|

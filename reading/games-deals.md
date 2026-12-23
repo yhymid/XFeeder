@@ -1,0 +1,120 @@
+# Game news, deals and bundles
+
+[← Index](../README.md) · [Polski](games-deals.pl.md)
+
+Game news, bundles and price drops. Free games of the shops themselves (Epic, Steam, GOG, Game Pass) are on [free-stuff.md](../free-stuff.md), patch notes on [games/](../games/steam.md).
+
+The other pages of this section: [Polish sites](polish.md) · [Technology](tech.md) · [Programming](programming.md) · [Science and curiosities](curiosities.md) · [YouTube](youtube.md).
+
+Checked **2026-12-23** with Beta 9dd0a9d: 19 feeds, two entries of each went all the way to the finished Discord post (sent to a stand-in for Discord).
+
+- ⭐: worth starting with.
+- **Posts**: how often the site wrote in the last four weeks (or in the time its feed covers).
+- **Channel**: channel settings that make the posts whole. `FullText` takes the text of the article's page where the feed has only a title or a sentence, `OgImage` its picture. Both leave entries alone that have their own, so they can be on for a whole channel.
+- A feed works in XFeeder with nothing else, unless a note under the tables says so.
+
+## Game news
+
+| | Source | Feed | Posts | Channel | About |
+|---|---|---|---|---|---|
+| ⭐ | Digital Foundry | https://www.digitalfoundry.net/feed | 2 a day | — | How games run and look, measured |
+| ⭐ | Rock Paper Shotgun | https://www.rockpapershotgun.com/feed | 7 a day | — | PC games, with character |
+| ⭐ | Time Extension | https://www.timeextension.com/feeds/latest | 7 a day | — | Retro games and their history |
+| ⭐ | Game File | https://www.gamefile.news/feed | 3 a week | — | The industry, by an experienced reporter (part is paid) |
+|  | Aftermath | https://aftermath.site/feed | 2 a day | — | Games and work, by independent journalists |
+|  | PC Gamer | https://www.pcgamer.com/rss/ | 18 a day | — | News and guides, many posts |
+|  | Eurogamer | https://www.eurogamer.net/feed | 7 a day | `FullText` | News, reviews |
+|  | Ars Technica: games | https://feeds.arstechnica.com/arstechnica/gaming | 2 a week | — | Few posts, long texts |
+
+## Bundles and discounts on games
+
+| | Source | Feed | Posts | Channel | About |
+|---|---|---|---|---|---|
+| ⭐ | Indie Game Bundles | https://www.indiegamebundles.com/feed/ | 2 a day | `FullText`, `OgImage` | Every new bundle and most giveaways |
+| ⭐ | GG.deals: news | https://gg.deals/news/feed/ | 19 a day | — | Free games, bundles, sales, with the price history on the site |
+|  | HotUKDeals: gaming | https://www.hotukdeals.com/rss/tag/gaming | 250 a day | — | Games and hardware in British shops |
+|  | Pepper: games | https://www.pepper.pl/rss/grupa/gry | 70 a day | — | The same community in Poland |
+|  | Pepper: Steam | https://www.pepper.pl/rss/grupa/steam | 18 a day | — | Only what is for Steam (in Polish) |
+
+## Deals on everything
+
+| | Source | Feed | Posts | Channel | About |
+|---|---|---|---|---|---|
+| ⭐ | Pepper: hot (PL) | https://www.pepper.pl/rss/hot | 180 a day | — | Poland |
+|  | mydealz: hot (DE) | https://www.mydealz.de/rss/hot | 220 a day | — | Germany |
+|  | HotUKDeals: hot (UK) | https://www.hotukdeals.com/rss/hot | 210 a day | — | Great Britain |
+|  | Dealabs: hot (FR) | https://www.dealabs.com/rss/hot | 190 a day | — | France |
+|  | Slickdeals: front page (US) | https://slickdeals.net/newsearch.php?mode=frontpage&searcharea=deals&searchin=first&rss=1 | 140 a day | — | The United States |
+|  | 9to5Toys (US) | https://9to5toys.com/feed/ | 30 a day | — | Electronics and Apple, many posts |
+
+## Only the really hot deals
+
+Pepper, mydealz, HotUKDeals and Dealabs run on the same software: `/rss/hot` has 180 to 220 deals a day with their temperature in the title, and a filter keeps the best. A deal below it is not lost: it is posted when it gets that far, as long as it is among the feed's last 30 (two to three hours; hence `TimeChecker` 10).
+
+```json
+{ "RSS": ["https://www.pepper.pl/rss/hot"], "TimeChecker": 10,
+  "Filters": { "Include": ["/^(?:[4-9]\\d\\d|\\d{4,})°/"], "Fields": ["title"] } }
+```
+
+Highest temperatures at one moment of 22.12.2026: Pepper 489°, mydealz 385°, Dealabs 363°, HotUKDeals 195°, so each needs its own number.
+
+## Notes
+
+- Shops' own free games come without news sites: [free-stuff.md](../free-stuff.md).
+- **GG.deals**: the feed is open, the pages ask for proof of being human, so `FullText` gets nothing there.
+- Links of Slickdeals and 9to5Toys lead through the site's own counter; XFeeder leaves them as they are.
+
+## Ready to paste: the ⭐ ones
+
+The webhook addresses go into `.env`; leave out a channel you do not want.
+
+```json
+{
+  "channels": {
+    "game-news": {
+      "Webhook": "${DISCORD_WEBHOOK_GAME_NEWS}",
+      "RSS": [
+        "https://www.digitalfoundry.net/feed",
+        "https://www.rockpapershotgun.com/feed",
+        "https://www.timeextension.com/feeds/latest",
+        "https://www.gamefile.news/feed"
+      ]
+    },
+    "bundles": {
+      "Webhook": "${DISCORD_WEBHOOK_BUNDLES}",
+      "RSS": [
+        "https://www.indiegamebundles.com/feed/",
+        "https://gg.deals/news/feed/"
+      ],
+      "FullText": true,
+      "OgImage": true
+    },
+    "deals-hot": {
+      "Webhook": "${DISCORD_WEBHOOK_DEALS}",
+      "RSS": [
+        "https://www.pepper.pl/rss/hot"
+      ],
+      "TimeChecker": 10,
+      "Filters": {
+        "Include": [
+          "/^(?:[4-9]\\d\\d|\\d{4,})°/"
+        ],
+        "Fields": [
+          "title"
+        ]
+      }
+    }
+  }
+}
+```
+
+How many posts that is: Game news: about 17 a day, Bundles and discounts on games: about 20 a day.
+
+## Checked and left out
+
+| Site | Why (2026-12-23) |
+|---|---|
+| itch.io (sales, featured) | challenge (403) from a cloud machine |
+| Humble Bundle blog | no new posts since August; bundles are in Indie Game Bundles and GG.deals |
+| Fanatical, camelcamelcamel | no feed, 403 |
+| r/GameDeals | Reddit has no feeds without signing in |

@@ -1,12 +1,12 @@
-# Źródła XFeedera: skąd brać aktualizacje gier, sterowników i aplikacji
+# Źródła XFeedera: skąd brać aktualizacje gier, sterowników i aplikacji i co warto czytać
 
 [English](README.md) · **Polski**
 
-W tej gałęzi **nie ma kodu bota**. Jest tu posegregowana baza linków do śledzenia aktualizacji: patch notes, sterowniki, darmowe gry, listy zmian silników i narzędzi AI. Przy każdym wpisie są: skąd pochodzą dane, w jakim formacie, jak je filtrować i czy działały przy ostatnim sprawdzeniu.
+W tej gałęzi **nie ma kodu bota**. Jest tu posegregowana baza linków do śledzenia aktualizacji: patch notes, sterowniki, darmowe gry, listy zmian silników i narzędzi AI, a od grudnia 2026 także strony warte czytania. Przy każdym wpisie są: skąd pochodzą dane, w jakim formacie, jak je filtrować i czy działały przy ostatnim sprawdzeniu.
 
 Kod bota jest w gałęziach [`main`](https://github.com/yhymid/XFeeder/tree/main) i [`Beta`](https://github.com/yhymid/XFeeder/tree/Beta).
 
-Szczegółowe pliki są po angielsku, bo adresy, pola i formaty i tak są angielskie. Ten plik to polski spis treści.
+Każdy plik ma wersję polską i angielską.
 
 ## Spis treści
 
@@ -19,7 +19,13 @@ Szczegółowe pliki są po angielsku, bo adresy, pola i formaty i tak są angiel
 | [ai.pl.md](ai.pl.md) | Claude, ChatGPT / OpenAI, Gemini, GitHub Copilot, Cursor, Ollama, OpenClaw, Grok, Artificial Analysis | 17 źródeł |
 | [game-dev.pl.md](game-dev.pl.md) | Unreal Engine, Unity, Roblox, Blender, OBS Studio, Godot (4.x / 3.x, stabilne / testowe), s&box | 7 narzędzi |
 | [tracked.pl.md](tracked.pl.md) | Co XFeeder śledzi na produkcji: polskie newsy, darmowe gry, repozytoria, YouTube, Steam (ze SteamDB) | 49 feedów |
-| [index.pl.md](index.pl.md) | Wszystko powyżej od A do Z, z informacją, czy XFeeder czyta to już dziś (test z 2026-11-23) | 298 wierszy |
+| [reading/polish.pl.md](reading/polish.pl.md) | Strony po polsku: bezpieczeństwo, technologia, gry, przeceny, nauka, ciekawostki | 69 feedów |
+| [reading/tech.pl.md](reading/tech.pl.md) | Wiadomości o technologii, Linux i Steam Deck, sprzęt, bezpieczeństwo, własny serwer | 73 feedy |
+| [reading/programming.pl.md](reading/programming.pl.md) | Rust, inżynieria oprogramowania, AI, tworzenie gier, sieć WWW | 70 feedów |
+| [reading/games-deals.pl.md](reading/games-deals.pl.md) | Newsy o grach, pakiety, przeceny i jak dostawać tylko naprawdę gorące okazje | 19 feedów |
+| [reading/curiosities.pl.md](reading/curiosities.pl.md) | Nauka, kosmos, historia, sztuka i osobliwości | 44 feedy |
+| [reading/youtube.pl.md](reading/youtube.pl.md) | Kanały YouTube, po polsku i po angielsku | 46 kanałów |
+| [index.pl.md](index.pl.md) | Wszystkie gry, narzędzia, sterowniki i sklepy od A do Z, z informacją, czy XFeeder czyta to już dziś (test z 2026-11-23) | 298 wierszy |
 | [notes/feed-quirks.pl.md](notes/feed-quirks.pl.md) | Dziwactwa prawdziwych feedów: formaty, daty, blokady, limity odpytywania | — |
 
 ## Zasady bazy
@@ -59,6 +65,6 @@ Każda gra ze Steama działa tak samo, przez RSS sklepu: `https://store.steampow
 
 ## Aktualizowanie
 
-- Ostatnie pełne sprawdzenie: **2026-11-23**.
+- Ostatnie pełne sprawdzenie: **2026-11-23**; strony z `reading/`: **2026-12-23**, po dwa posty z każdej aż do formatu Discorda.
 - Gdy link przestanie działać, dopisz w jego wierszu nowy status i datę zamiast go kasować. Dzięki temu widać historię.
 - Przy nowym źródle zapisz: adres, format, jak odróżnić łatki od innych postów, stały identyfikator do rozpoznawania duplikatów, otrzymany kod HTTP i źródło zapasowe.

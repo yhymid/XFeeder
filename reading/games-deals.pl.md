@@ -1,0 +1,120 @@
+# Newsy o grach, przeceny i pakiety
+
+[← Spis](../README.pl.md) · [English](games-deals.md)
+
+Newsy o grach, pakiety i przeceny. Darmowe gry samych sklepów (Epic, Steam, GOG, Game Pass) są w [free-stuff.pl.md](../free-stuff.pl.md), opisy zmian w [games/](../games/steam.pl.md).
+
+Inne strony tego działu: [Polskie strony](polish.pl.md) · [Technologia](tech.pl.md) · [Programowanie](programming.pl.md) · [Nauka i ciekawostki](curiosities.pl.md) · [YouTube](youtube.pl.md).
+
+Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 19 feedów, po dwa wpisy z każdego przeszły całą drogę do gotowego posta (wysłanego do atrapy Discorda).
+
+- ⭐: od tych warto zacząć.
+- **Wpisy**: jak często strona pisała przez ostatnie cztery tygodnie (albo przez czas, który obejmuje jej feed).
+- **Kanał**: ustawienia kanału, z którymi posty są całe. `FullText` bierze tekst ze strony artykułu, gdy feed ma sam tytuł albo jedno zdanie, a `OgImage` jej obrazek. Oba nie ruszają wpisów, które mają własne, więc można je włączyć dla całego kanału.
+- Feed działa w XFeederze bez niczego więcej, chyba że uwaga pod tabelami mówi inaczej.
+
+## Newsy o grach
+
+| | Źródło | Feed | Wpisy | Kanał | O czym |
+|---|---|---|---|---|---|
+| ⭐ | Digital Foundry | https://www.digitalfoundry.net/feed | 2 dziennie | — | Jak gry działają i wyglądają, z pomiarami |
+| ⭐ | Rock Paper Shotgun | https://www.rockpapershotgun.com/feed | 7 dziennie | — | Gry na PC, z charakterem |
+| ⭐ | Time Extension | https://www.timeextension.com/feeds/latest | 7 dziennie | — | Retro i historia gier |
+| ⭐ | Game File | https://www.gamefile.news/feed | 3 w tygodniu | — | Branża okiem doświadczonego reportera (część płatna) |
+|  | Aftermath | https://aftermath.site/feed | 2 dziennie | — | Gry i praca, od niezależnych dziennikarzy |
+|  | PC Gamer | https://www.pcgamer.com/rss/ | 18 dziennie | — | Newsy i poradniki, dużo wpisów |
+|  | Eurogamer | https://www.eurogamer.net/feed | 7 dziennie | `FullText` | Newsy, recenzje |
+|  | Ars Technica: gry | https://feeds.arstechnica.com/arstechnica/gaming | 2 w tygodniu | — | Mało wpisów, długie teksty |
+
+## Pakiety i przeceny gier
+
+| | Źródło | Feed | Wpisy | Kanał | O czym |
+|---|---|---|---|---|---|
+| ⭐ | Indie Game Bundles | https://www.indiegamebundles.com/feed/ | 2 dziennie | `FullText`, `OgImage` | Każdy nowy pakiet i większość rozdawnictw |
+| ⭐ | GG.deals: newsy | https://gg.deals/news/feed/ | 19 dziennie | — | Darmowe gry, pakiety, promocje; historia cen na stronie |
+|  | HotUKDeals: gry | https://www.hotukdeals.com/rss/tag/gaming | 250 dziennie | — | Gry i sprzęt w brytyjskich sklepach |
+|  | Pepper: gry | https://www.pepper.pl/rss/grupa/gry | 70 dziennie | — | Ta sama społeczność w Polsce |
+|  | Pepper: Steam | https://www.pepper.pl/rss/grupa/steam | 18 dziennie | — | Tylko to, co na Steam |
+
+## Okazje na wszystko
+
+| | Źródło | Feed | Wpisy | Kanał | O czym |
+|---|---|---|---|---|---|
+| ⭐ | Pepper: gorące (PL) | https://www.pepper.pl/rss/hot | 180 dziennie | — | Polska |
+|  | mydealz: gorące (DE) | https://www.mydealz.de/rss/hot | 220 dziennie | — | Niemcy |
+|  | HotUKDeals: gorące (UK) | https://www.hotukdeals.com/rss/hot | 210 dziennie | — | Wielka Brytania |
+|  | Dealabs: gorące (FR) | https://www.dealabs.com/rss/hot | 190 dziennie | — | Francja |
+|  | Slickdeals: strona główna (US) | https://slickdeals.net/newsearch.php?mode=frontpage&searcharea=deals&searchin=first&rss=1 | 140 dziennie | — | Stany Zjednoczone |
+|  | 9to5Toys (US) | https://9to5toys.com/feed/ | 30 dziennie | — | Elektronika i Apple, dużo wpisów |
+
+## Tylko naprawdę gorące okazje
+
+Pepper, mydealz, HotUKDeals i Dealabs działają na tym samym oprogramowaniu: `/rss/hot` ma od 180 do 220 okazji dziennie z temperaturą w tytule, a filtr zostawia najlepsze. Okazja poniżej progu nie przepada: przyjdzie, gdy tyle uzbiera, o ile jest jeszcze wśród ostatnich 30 w feedzie (dwie-trzy godziny; stąd `TimeChecker` 10).
+
+```json
+{ "RSS": ["https://www.pepper.pl/rss/hot"], "TimeChecker": 10,
+  "Filters": { "Include": ["/^(?:[4-9]\\d\\d|\\d{4,})°/"], "Fields": ["title"] } }
+```
+
+Najwyższe temperatury w jednej chwili 22.12.2026: Pepper 489°, mydealz 385°, Dealabs 363°, HotUKDeals 195°, więc każdy potrzebuje własnego progu.
+
+## Uwagi
+
+- Darmowe gry prosto ze sklepów, bez portali: [free-stuff.pl.md](../free-stuff.pl.md).
+- **GG.deals**: feed jest otwarty, strony proszą o potwierdzenie, że nie jest się robotem, więc `FullText` nic tam nie dostanie.
+- Linki Slickdeals i 9to5Toys prowadzą przez licznik strony; XFeeder ich nie zmienia.
+
+## Gotowe do wklejenia: te z ⭐
+
+Adresy webhooków idą do `.env`; kanał, którego nie chcesz, po prostu usuń.
+
+```json
+{
+  "channels": {
+    "game-news": {
+      "Webhook": "${DISCORD_WEBHOOK_GAME_NEWS}",
+      "RSS": [
+        "https://www.digitalfoundry.net/feed",
+        "https://www.rockpapershotgun.com/feed",
+        "https://www.timeextension.com/feeds/latest",
+        "https://www.gamefile.news/feed"
+      ]
+    },
+    "bundles": {
+      "Webhook": "${DISCORD_WEBHOOK_BUNDLES}",
+      "RSS": [
+        "https://www.indiegamebundles.com/feed/",
+        "https://gg.deals/news/feed/"
+      ],
+      "FullText": true,
+      "OgImage": true
+    },
+    "deals-hot": {
+      "Webhook": "${DISCORD_WEBHOOK_DEALS}",
+      "RSS": [
+        "https://www.pepper.pl/rss/hot"
+      ],
+      "TimeChecker": 10,
+      "Filters": {
+        "Include": [
+          "/^(?:[4-9]\\d\\d|\\d{4,})°/"
+        ],
+        "Fields": [
+          "title"
+        ]
+      }
+    }
+  }
+}
+```
+
+Ile to wpisów: Newsy o grach: około 17 dziennie, Pakiety i przeceny gier: około 20 dziennie.
+
+## Sprawdzone i pominięte
+
+| Strona | Powód (23.12.2026) |
+|---|---|
+| itch.io (sales, featured) | wyzwanie (403) z maszyny w chmurze |
+| Humble Bundle blog | bez nowych wpisów od sierpnia; pakiety są w Indie Game Bundles i GG.deals |
+| Fanatical, camelcamelcamel | brak feedu, 403 |
+| r/GameDeals | Reddit bez logowania nie daje feedów |

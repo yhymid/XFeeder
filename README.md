@@ -1,8 +1,8 @@
-# XFeeder sources: where game, driver and app updates come from
+# XFeeder sources: where game, driver and app updates come from, and what is worth reading
 
 **English** · [Polski](README.pl.md)
 
-This branch holds **no bot code**. It is a sorted database of links for following updates: patch notes, driver releases, free games, engine and AI tool changelogs. Each entry says where the data comes from, in what format, how to filter it, and whether it worked when it was last checked.
+This branch holds **no bot code**. It is a sorted database of links for following updates: patch notes, driver releases, free games, engine and AI tool changelogs, and, since December 2026, sites worth reading. Each entry says where the data comes from, in what format, how to filter it, and whether it worked when it was last checked.
 
 The code of the bot is on the [`main`](https://github.com/yhymid/XFeeder/tree/main) and [`Beta`](https://github.com/yhymid/XFeeder/tree/Beta) branches.
 
@@ -17,7 +17,13 @@ The code of the bot is on the [`main`](https://github.com/yhymid/XFeeder/tree/ma
 | [ai.md](ai.md) | Claude, ChatGPT / OpenAI, Gemini, GitHub Copilot, Cursor, Ollama, OpenClaw, Grok, Artificial Analysis | 17 sources |
 | [game-dev.md](game-dev.md) | Unreal Engine, Unity, Roblox, Blender, OBS Studio, Godot (4.x / 3.x, stable / pre-release), s&box | 7 tools |
 | [tracked.md](tracked.md) | What XFeeder tracks in production: Polish news, free games, repos, YouTube, Steam (with SteamDB) | 49 feeds |
-| [index.md](index.md) | Everything above, A–Z, with whether XFeeder can read it today (tested 2026-11-23) | 298 rows |
+| [reading/polish.md](reading/polish.md) | Sites in Polish: security, technology, games, deals, science, curiosities | 69 feeds |
+| [reading/tech.md](reading/tech.md) | Technology news, Linux and the Steam Deck, hardware, security, self-hosting | 73 feeds |
+| [reading/programming.md](reading/programming.md) | Rust, software engineering, AI, making games, the web | 70 feeds |
+| [reading/games-deals.md](reading/games-deals.md) | Game news, bundles, price drops, and how to get only the really hot deals | 19 feeds |
+| [reading/curiosities.md](reading/curiosities.md) | Science, space, history, art and oddities | 44 feeds |
+| [reading/youtube.md](reading/youtube.md) | YouTube channels, in Polish and English | 46 channels |
+| [index.md](index.md) | All games, tools, drivers and stores, A–Z, with whether XFeeder can read them today (tested 2026-11-23) | 298 rows |
 | [notes/feed-quirks.md](notes/feed-quirks.md) | Odd behaviour found in real feeds (formats, dates, blocking, polling limits) | — |
 
 ## Rules for this database
@@ -57,6 +63,6 @@ The JSON, HTML and Markdown sources are documented here so the planned XFeeder t
 
 ## Keeping it up to date
 
-- Last full check: **2026-11-23**.
+- Last full check: **2026-11-23**; the sites in `reading/`: **2026-12-23**, two posts of each all the way to Discord's format.
 - When a link breaks, add the new status and date to its row instead of deleting it, so the history stays visible.
 - When adding a source, write down: the URL, the format, how to tell patches from other posts, the stable id to dedupe on, the status code you got, and a fallback.

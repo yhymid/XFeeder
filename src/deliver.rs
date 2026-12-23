@@ -273,9 +273,10 @@ fn http_url(value: &Value) -> Option<String> {
     let text = value.as_str()?;
     let parsed = url::Url::parse(text).ok()?;
     // `https:/example.com/a` is one for a browser, which writes it in full.
-    let whole = text
-        .split_once("://")
-        .is_some_and(|(_, rest)| !rest.starts_with(['/', '\\']))
+    let rest = text.trim_start().get(parsed.scheme().len()..);
+    let whole = rest
+        .and_then(|rest| rest.strip_prefix("://"))
+        .is_some_and(|rest| !rest.starts_with(['/', '\\']))
         && !text.contains(char::is_control);
     matches!(parsed.scheme(), "http" | "https").then(|| match whole {
         true => text.to_string(),
@@ -4177,6 +4178,10 @@ mod pacing_tests {
         ] {
             assert_eq!(takes(bad, 512), None, "{bad}");
         }
+        assert_eq!(
+            takes("https:/example.com/a,https://example.com/b", 512).as_deref(),
+            Some("https://example.com/a,https://example.com/b")
+        );
         assert_eq!(
             takes(" https://example.com/a b.png\n", 512).as_deref(),
             Some("https://example.com/a%20b.png")

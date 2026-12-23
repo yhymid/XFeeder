@@ -66,6 +66,8 @@ struct Download {
     error: Option<String>,
     /// Where the request ended, when it was redirected.
     address: Option<String>,
+    /// The same, when every redirect was permanent.
+    moved: Option<String>,
 }
 
 impl Download {
@@ -746,10 +748,12 @@ impl Ctx<'_> {
             .await;
         }
         let allow = !public_only && allow_scrapling;
-        if let Ok(response) = &result
-            && let Some(end) = response.redirect.as_ref().filter(|end| end.permanent)
-        {
-            moved_permanently(url, &end.to);
+        let end = result.as_ref().ok().and_then(|r| r.redirect.as_ref());
+        let moved = end
+            .filter(|end| end.permanent && end.to != url)
+            .map(|end| end.to.clone());
+        if let Some(to) = moved.as_deref().filter(|_| !http::guessing()) {
+            moved_permanently(url, to);
         }
         match result {
             Ok(response) => {
@@ -759,6 +763,7 @@ impl Ctx<'_> {
                         status: Some(304),
                         headers: response.headers,
                         not_modified: true,
+                        moved,
                         ..Default::default()
                     });
                 }
@@ -803,6 +808,7 @@ impl Ctx<'_> {
                     ok: true,
                     status: Some(response.status),
                     address: response.redirect.map(|end| end.to),
+                    moved,
                     headers: response.headers,
                     data: response.body,
                     checked: true,
@@ -1607,6 +1613,9 @@ impl Pipeline<'_> {
             }
         }
         // A web page instead of a feed: follow the feed it advertises.
+        if via.is_none() && fetch_url == url && dl.is_feed() {
+            self.state.set_moved(url, dl.moved.as_deref());
+        }
         let mut unread_feed = false;
         if via.is_none() && dl.ok && !dl.is_feed() {
             let ended = dl.address.as_deref().unwrap_or(&fetch_url);
@@ -2171,12 +2180,10 @@ fn rsshub_problem(url: &str, problem: &str) {
 fn moved_permanently(url: &str, target: &str) {
     static TOLD: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> =
         std::sync::LazyLock::new(Default::default);
-    if url == target
-        || http::guessing()
-        || !TOLD
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(format!("{url} {target}"))
+    if !TOLD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(format!("{url} {target}"))
     {
         return;
     }

@@ -1,7 +1,7 @@
 //! Worker: channel runner, round-robin scheduler (sequential or bounded
 //! concurrent), config hot reload, graceful shutdown.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -181,6 +181,9 @@ pub struct App {
     /// A changed config is taken in when no check runs any more, and none is
     /// started until then: channels of it have exchanged their keys.
     waits_for_checks: AtomicBool,
+    /// The channels that were looked through for corrected addresses since
+    /// the config was loaded (`keep_corrected`).
+    corrected: Mutex<HashSet<String>>,
     /// The bytes of `config.json` and `.env` the last load read: `refresh`
     /// (every 2 s) loads again only when one of them changed. It parsed,
     /// resolved and serialized the whole config each time to compare digests
@@ -354,6 +357,7 @@ impl App {
             bucket_keys: Mutex::new(HashMap::new()),
             checking: Mutex::new(HashMap::new()),
             waits_for_checks: AtomicBool::new(false),
+            corrected: Mutex::default(),
             loaded_from: Mutex::new(None),
             problems: Mutex::new(Vec::new()),
             first_seen: Mutex::new(HashMap::new()),
@@ -476,8 +480,9 @@ impl App {
                 if trade {
                     self.bucket_keys.lock().expect("lock").clear();
                 }
-                self.forget_channels(&next);
                 self.keep_feeds(&next);
+                self.forget_channels(&next);
+                self.corrected.lock().expect("lock").clear();
                 true
             }
             Err(error) => {
@@ -719,13 +724,14 @@ impl App {
             .iter()
             .map(|channel| !keys.contains_key(&channel.cache_key))
             .collect();
+        let left = self.state.lately_left(now_ms());
         // Before the history is locked: a feed's state may be read from it.
         let names: Vec<histories::Names> = config
             .channels
             .iter()
             .zip(&new)
             .map(|(channel, new)| match new {
-                true => self.history_names(channel),
+                true => self.history_names(channel, &left),
                 false => Vec::new(),
             })
             .collect();
@@ -766,8 +772,10 @@ impl App {
     }
 
     /// The names under which the histories of the channel's sources can be.
-    /// A page's is kept under the feed it led to.
-    fn history_names(&self, channel: &Channel) -> histories::Names {
+    /// A page's is kept under the feed it led to, one whose address was
+    /// corrected under the old one. `left`: the feeds that left the config.
+    fn history_names(&self, channel: &Channel, left: &[String]) -> histories::Names {
+        let now = now_ms();
         let mut names: histories::Names = channel
             .feeds
             .iter()
@@ -776,6 +784,10 @@ impl App {
                 std::iter::once(url.clone())
                     .chain(found)
                     .chain(crate::feed::page_feed(url))
+                    .chain({
+                        let is = |old: &&String| self.state.is_corrected(old, url, now);
+                        left.iter().filter(is).cloned()
+                    })
                     .flat_map(|source| history_keys(&source))
                     .collect()
             })
@@ -1290,6 +1302,90 @@ impl App {
             sanitize_url(source),
             sanitize_url(&former)
         );
+        if !self.dry_run {
+            self.state.delivery.save().await?;
+        }
+        Ok(())
+    }
+
+    /// Feeds of the channel whose address was corrected in config.json
+    /// (`State::is_corrected`): their histories and saved entries go on under
+    /// the new one, so that nothing is posted again or lost.
+    async fn keep_corrected(&self, channel: &Channel, bucket_key: &str) -> Result<(), Stop> {
+        let key = channel.cache_key.clone();
+        if !self.corrected.lock().expect("lock").insert(key) {
+            return Ok(());
+        }
+        let source = |name: &String| {
+            let kinds = Target::ALL.iter().map(|t| format!("::{}", t.kind()));
+            let mut kinds = kinds.filter_map(|kind| name.strip_suffix(&kind).map(str::to_string));
+            kinds.next().unwrap_or_else(|| name.clone())
+        };
+        let known: HashSet<String> = self.state.delivery.read(|root| {
+            let bucket = root.get(bucket_key).and_then(Value::as_object);
+            bucket.into_iter().flat_map(Map::keys).map(source).collect()
+        });
+        // Every address a feed of the channel has its history under.
+        let feeds: Vec<(&String, Vec<String>)> = channel
+            .feeds
+            .iter()
+            .map(|feed| {
+                let found = self.state.found_feed(feed);
+                let found = found
+                    .into_iter()
+                    .flat_map(|found| [found.url, found.former]);
+                let page = crate::feed::page_feed(feed);
+                (
+                    feed,
+                    std::iter::once(feed.clone())
+                        .chain(found)
+                        .chain(page)
+                        .collect(),
+                )
+            })
+            .collect();
+        let mut gone: Vec<&String> = known
+            .iter()
+            .filter(|old| !feeds.iter().any(|(_, addresses)| addresses.contains(old)))
+            .collect();
+        let new = feeds
+            .iter()
+            .filter(|(_, addresses)| !addresses.iter().any(|a| known.contains(a)));
+        let mut moves: Vec<(&String, &String)> = Vec::new();
+        for (feed, _) in new {
+            let old = gone
+                .iter()
+                .position(|old| self.state.is_corrected(old, feed, now_ms()));
+            if let Some(old) = old {
+                moves.push((gone.swap_remove(old), feed));
+            }
+        }
+        if moves.is_empty() {
+            return Ok(());
+        }
+        self.state.delivery.with(|root| {
+            let Some(bucket) = root.get_mut(bucket_key).and_then(Value::as_object_mut) else {
+                return;
+            };
+            for (old, new) in &moves {
+                for (from, to) in history_keys(old).into_iter().zip(history_keys(new)) {
+                    if let Some(ids) = bucket.shift_remove(&from) {
+                        bucket.insert(to, histories::readdressed(ids, old, new));
+                    }
+                }
+            }
+        })?;
+        for (old, new) in moves {
+            self.state.copy_feed_items(old, new);
+            crate::sent::readdress(bucket_key, old, new);
+            crate::info!(
+                "Channel",
+                "{}: {} is {} at a corrected address; its history goes on",
+                channel.label(),
+                sanitize_url(new),
+                sanitize_url(old)
+            );
+        }
         if !self.dry_run {
             self.state.delivery.save().await?;
         }
@@ -2069,6 +2165,7 @@ impl App {
         // took as much memory again as its history (25 MB for 102 feeds with
         // 2,000 ids each), and every send copied it again.
         self.state.delivery.with(|_| ())?;
+        self.keep_corrected(channel, &bucket_key).await?;
         let mut failure: Option<String> = None;
 
         let discord_key = format!("{}|discord", channel.cache_key);

@@ -935,6 +935,11 @@ section below as its description.
   - with `MaxConcurrentChannels` above 1, a channel edited while it was posting started under
     its new key at once, and both posted the rest (6 of 20 entries twice in the test). The new
     one waits for the old one's check to end.
+- **A corrected address keeps the feed's history** (also in 3.0 and 3.1). The log says "… has moved
+  permanently to …: put the new address in config.json", which was a new feed then: an entry that
+  came in since the last check was lost, and with `FirstRunSend` the newest one was posted again. In
+  the live run 30 of 666 feeds had that line. A feed whose old address led to the new one, or
+  that differs from it only in `http`, `www.` or the last slash, now goes on where it was.
 - **A page whose feed gets a new address keeps its history.** With a site's address in `RSS` the
   history belongs to the feed the page leads to. When that moved (`/feed/` → `/rss.xml`) the feed
   started anew: an entry that came in meanwhile was lost, with `FirstRunSend` the newest was posted

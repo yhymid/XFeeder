@@ -450,6 +450,17 @@ impl FeedStore {
         })
     }
 
+    /// Gives a feed that has no entries those of another one.
+    pub fn copy_entries(&self, from: &str, to: &str) {
+        self.with(|feeds| {
+            let Some(entries) = feeds.get(from).and_then(|feed| feed.entries.clone()) else {
+                return;
+            };
+            let feed = feeds.entry(to.to_string()).or_default();
+            feed.entries.get_or_insert(entries);
+        });
+    }
+
     /// Puts these entries into the feed's record, with what `change` makes of
     /// the rest of it. Returns whether they are other entries, and whether
     /// anything else changed.

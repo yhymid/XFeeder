@@ -82,6 +82,10 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
   `FirstRunSend` (by date, among entries the filter accepts). Every listed
   entry is recorded, also those the filter hides. A feed that lists nothing yet
   gets a mark with the time (`first-check:<ms>`), so its first entries are new.
+- A feed whose address was corrected keeps its history (`App::keep_corrected`):
+  `movedTo` in its record of `cache.feeds.json` says where a permanent redirect led,
+  and `unusedSince` that it left the config within the last 24 hours. Its lists move to
+  the new address, its saved entries are copied there.
 - Editing a list channel, or renaming a named channel or a group, changes the
   cache key. `__xfeeder.channelKeys` in `cache.json` keeps the keys of the last
   config by place (`<group>#<position>`), `formerKeys` those that went out of use

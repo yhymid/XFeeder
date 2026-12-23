@@ -374,8 +374,10 @@ Channels live in keys whose name starts with `channels` (`channels`, `channels2`
 > nothing is posted twice or lost: channels can be edited, renamed, moved, merged and split, a
 > list can become named channels. This works for 24 hours after a channel
 > left the config; one that comes back later in another form starts anew (`FirstRunSend`), as
-> it would otherwise post everything its feeds published since. Two things always start a new
-> history for a feed: a new address, and adding it to a channel that has a history already.
+> it would otherwise post everything its feeds published since. Two things start a new history
+> for a feed: another address, and adding it to a channel that has a history already. An address
+> that is only corrected is not another one: the one the log names after a permanent redirect
+> ("has moved permanently to …"), or `https` for `http`, `www.` and the last slash more or less.
 > A fixed key of your own can be set with `ID` / `CacheKey` (see below).
 
 Shorthands: instead of an object, a channel can be just a URL or a list of URLs. Then all

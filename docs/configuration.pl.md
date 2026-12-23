@@ -375,8 +375,10 @@ Kanały są w kluczach, których nazwa zaczyna się od `channels` (`channels`, `
 > im nazwy, przestawiać, łączyć i dzielić, a listę zamienić na kanały z nazwami. Działa to
 > przez 24 godziny od zniknięcia kanału z configu; kanał, który wróci później w innej postaci,
 > zaczyna od nowa (`FirstRunSend`), bo inaczej wysłałby wszystko, co jego feedy opublikowały
-> w międzyczasie. Nową historię feedu zawsze zaczynają dwie rzeczy: nowy adres i dodanie go do
-> kanału, który ma już swoją historię. Własny stały klucz można ustawić parametrem `ID` /
+> w międzyczasie. Nową historię feedu zaczynają dwie rzeczy: inny adres i dodanie go do
+> kanału, który ma już swoją historię. Adres tylko poprawiony nie jest inny: ten, który log
+> podaje po stałym przekierowaniu („has moved permanently to …”), albo `https` zamiast `http`,
+> `www.` i ostatni ukośnik mniej lub więcej. Własny stały klucz można ustawić parametrem `ID` /
 > `CacheKey` (patrz niżej).
 
 Skróty: zamiast obiektu kanał może być samym adresem albo listą adresów. Wtedy wszystkie

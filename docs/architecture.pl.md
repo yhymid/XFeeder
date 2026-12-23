@@ -82,6 +82,10 @@ Układ `cache.json` (bez zmian od 2.x):
   przepuszczonych przez filtr). Zapisywany jest każdy wpis z listy, także ukryty filtrem.
   Feed, który nic jeszcze nie wymienia, dostaje znacznik z czasem (`first-check:<ms>`), więc
   jego pierwsze wpisy są nowe.
+- Feed z poprawionym adresem zachowuje historię (`App::keep_corrected`): `movedTo` w jego
+  rekordzie w `cache.feeds.json` mówi, dokąd prowadziło stałe przekierowanie, a `unusedSince`,
+  że wyszedł z configu w ostatnich 24 godzinach. Jego listy przechodzą pod nowy adres, a zapisane
+  wpisy są tam kopiowane.
 - Edycja kanału z listy albo zmiana nazwy kanału lub grupy zmienia klucz cache.
   `__xfeeder.channelKeys` w `cache.json` trzyma klucze ostatniego configu według miejsca
   (`<grupa>#<pozycja>`), a `formerKeys` te, które wyszły z użycia w ostatnich 24 godzinach.

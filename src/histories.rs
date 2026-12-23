@@ -346,6 +346,30 @@ pub fn follow(
     Some(packed.then(|| packed_copy(&list)).flatten().unwrap_or(list))
 }
 
+/// The history of the feed `old`, whose address is `new` now. An entry with no
+/// link of its own is known by the feed's: `old` or `old#<something>`.
+pub fn readdressed(ids: Value, old: &str, new: &str) -> Value {
+    let [old, new] = [old, new].map(crate::text::normalize_link);
+    let own = |id: &str| {
+        id.strip_prefix(old.as_str())
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('#'))
+    };
+    let packed = ids.is_string();
+    let Value::Array(mut list) = unpacked(&ids) else {
+        return ids;
+    };
+    if !list.iter().filter_map(Value::as_str).any(own) {
+        return ids;
+    }
+    for id in &mut list {
+        if let Some(text) = id.as_str().filter(|id| own(id)) {
+            *id = json!(format!("{new}{}", &text[old.len()..]));
+        }
+    }
+    let list = Value::Array(list);
+    packed.then(|| packed_copy(&list)).flatten().unwrap_or(list)
+}
+
 /// Adds the ids of another history to a list that may have some: what either
 /// channel sent counts as sent.
 fn add(list: &mut Value, others: Value) {
@@ -811,6 +835,29 @@ mod tests {
         let packed = follow(&packed, &none, false, &listed(&["3"]), 9).unwrap();
         assert!(packed.is_string());
         assert_eq!(unpacked(&packed), old);
+    }
+
+    #[test]
+    fn ids_made_of_the_address_follow_it() {
+        let (old, new) = ("http://a.example/feed", "https://a.example/feed/");
+        let ids = json!([
+            "https://a.example/1",
+            "http://a.example/feed#x1",
+            "http://a.example/feed",
+            "http://a.example/feeds"
+        ]);
+        let then = json!([
+            "https://a.example/1",
+            "https://a.example/feed/#x1",
+            "https://a.example/feed/",
+            "http://a.example/feeds"
+        ]);
+        assert_eq!(readdressed(ids.clone(), old, new), then);
+        let packed = readdressed(packed_copy(&ids).unwrap(), old, new);
+        assert!(packed.is_string());
+        assert_eq!(unpacked(&packed), then);
+        let other = json!(["https://a.example/1"]);
+        assert_eq!(readdressed(other.clone(), old, new), other);
     }
 
     /// A key of XFeeder 2.x is used on, and taken over like any other.

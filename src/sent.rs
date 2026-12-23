@@ -258,6 +258,18 @@ pub fn rename(keys: &std::collections::HashMap<String, String>) {
     }
 }
 
+/// A feed of the channel is at another address now.
+pub fn readdress(channel: &str, from: &str, to: &str) {
+    let mut guard = STORE.lock().expect("sent lock");
+    let Some(store) = guard.as_mut() else { return };
+    for Kept { head, .. } in &mut store.records {
+        if head.channel == channel && head.source == from {
+            head.source = to.to_string();
+            store.dirty = true;
+        }
+    }
+}
+
 /// Store the entry a message now shows (after an edit).
 pub fn update_entry(message_id: &str, entry: &Value) {
     let mut guard = STORE.lock().expect("sent lock");

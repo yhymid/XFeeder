@@ -715,8 +715,34 @@ impl Changed {
     }
 }
 
-/// How long the state of a feed is kept that is in no channel any more.
+/// How long the state of a feed is kept that is in no channel any more, and
+/// the field that says since when it is in none.
 const UNUSED_MS: u64 = 30 * 24 * 60 * 60 * 1000;
+const UNUSED_SINCE: &str = "unusedSince";
+
+fn left_lately(state: &Value, now: u64) -> bool {
+    const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+    let since = state[UNUSED_SINCE].as_u64();
+    since.is_some_and(|since| now.saturating_sub(since) < DAY_MS)
+}
+
+/// Whether two addresses differ at most in `http`, `www.` and the last slash.
+fn same_address(a: &str, b: &str) -> bool {
+    let plain = |address: &str| {
+        let mut url = url::Url::parse(address).ok()?;
+        let host = url.host_str()?.trim_start_matches("www.").to_string();
+        let path = url.path().trim_end_matches('/').to_string();
+        url.set_path(&path);
+        Some((
+            host,
+            url.port(),
+            url.path().to_string(),
+            url.query().map(str::to_string),
+            url.fragment().map(str::to_string),
+        ))
+    };
+    a == b || plain(a).is_some_and(|a| Some(a) == plain(b))
+}
 
 /// `Settings.FeedsSaveMinutes` (1 to 60): the feed store is written that often
 /// at most, whatever its size. Not set: by its size.
@@ -946,6 +972,48 @@ impl StateStore {
         }
     }
 
+    /// Remembers where a feed's address leads for good (`None`: nowhere else).
+    pub fn set_moved(&self, url: &str, to: Option<&str>) {
+        const FIELD: &str = "movedTo";
+        let changed = self.feeds.with(|feeds| match to {
+            Some(to) => {
+                let fields = feeds.entry(url.to_string()).or_default().fields();
+                let new = json!(to);
+                fields.insert(FIELD.into(), new.clone()) != Some(new)
+            }
+            None => feeds
+                .get_mut(url)
+                .is_some_and(|feed| feed.fields().remove(FIELD).is_some()),
+        });
+        if changed {
+            self.feeds_changed(Changed::Validators);
+        }
+    }
+
+    /// Whether `old`, a feed that left the config less than a day ago, is the
+    /// same as `new` at a corrected address: one of the two leads to the
+    /// other for good, or only `http`, `www.` or the last slash differ.
+    pub fn is_corrected(&self, old: &str, new: &str, now: u64) -> bool {
+        let leads = |from: &str, to: &str| {
+            let moved = |state: &Value| state["movedTo"].as_str().map(str::to_string);
+            self.with_feed_state(from, moved)
+                .is_some_and(|moved| same_address(&moved, to))
+        };
+        self.with_feed_state(old, |state| left_lately(state, now))
+            && (same_address(old, new) || leads(old, new) || leads(new, old))
+    }
+
+    /// The feeds that left the config less than a day ago.
+    pub fn lately_left(&self, now: u64) -> Vec<String> {
+        self.feeds_where(|_, state| left_lately(state, now))
+    }
+
+    /// The entries saved from `old` are those of `new`, too.
+    pub fn copy_feed_items(&self, old: &str, new: &str) {
+        self.feeds.copy_entries(old, new);
+        self.feeds_changed(Changed::Entries);
+    }
+
     /// The feeds whose saved state `pick` accepts (address, state).
     pub fn feeds_where(&self, pick: impl Fn(&str, &Value) -> bool) -> Vec<String> {
         self.feeds.with(|feeds| {
@@ -962,19 +1030,18 @@ impl StateStore {
     /// feed that comes back posts nothing twice.) `used`: the feeds of the
     /// config that is now in use.
     pub fn keep_feeds(&self, used: &std::collections::HashSet<&str>, now: u64) {
-        const SINCE: &str = "unusedSince";
         let changed = self.feeds.with(|feeds| {
             let mut changed = false;
             feeds.retain(|url, feed| {
                 let fields = feed.fields();
-                let since = fields.get(SINCE).and_then(Value::as_u64);
+                let since = fields.get(UNUSED_SINCE).and_then(Value::as_u64);
                 let keep = match since {
                     _ if used.contains(url.as_str()) => {
-                        changed |= fields.remove(SINCE).is_some();
+                        changed |= fields.remove(UNUSED_SINCE).is_some();
                         return true;
                     }
                     None => {
-                        fields.insert(SINCE.into(), json!(now));
+                        fields.insert(UNUSED_SINCE.into(), json!(now));
                         changed = true;
                         true
                     }
@@ -1170,6 +1237,31 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn addresses_that_are_the_same() {
+        for (a, b) in [
+            ("http://a.example/feed", "https://a.example/feed"),
+            ("https://www.a.example/feed", "https://a.example/feed/"),
+            ("https://a.example/", "http://www.a.example"),
+            (
+                "https://a.example/%7Eme/?x=1",
+                "https://a.example/%7Eme?x=1",
+            ),
+        ] {
+            assert!(same_address(a, b) && same_address(b, a), "{a} {b}");
+        }
+        for (a, b) in [
+            ("https://a.example/feed", "https://a.example/feed.xml"),
+            ("https://a.example/feed", "https://b.example/feed"),
+            ("https://a.example/feed", "https://a.example/feed?tag=x"),
+            ("https://a.example/app/1#sales", "https://a.example/app/1"),
+            ("https://a.example:81/feed", "https://a.example/feed"),
+            ("rsshub://a/b", "https://a.example/b"),
+        ] {
+            assert!(!same_address(a, b), "{a} {b}");
+        }
     }
 
     #[test]

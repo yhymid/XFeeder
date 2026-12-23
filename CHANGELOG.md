@@ -1087,6 +1087,11 @@ section below as its description.
 - Every post of Slashdot had Twitter's icon as its picture: the first one in the text belongs to a
   share button. Pictures in a link to a share button, "Get it on Flathub" and the like, a site's
   favicon and avatars are not taken from a text any more.
+- An Atom feed with "youtu" anywhere in its address (The Verge's `/rss/youtube/index.xml`, a blog's
+  `/tag/youtube/feed/atom/`, `r/youtube`) was read as one of YouTube's: its entries had no text, no
+  picture and no categories, and where an entry has several links, the address of the feed for a
+  link. Only YouTube's own feeds are read so now, and those of a relay that have videos in them.
+  What was posted is known: nothing comes again (tried with three older versions).
 - Entries of an RSS 1.0 feed (Slashdot, Hatena, GIGAZINE, FreshPorts) have categories: its
   `<dc:subject>`, for `Filters` and `{categories}`.
 - Posts of blog.google with two authors were by "[object Object],[object Object]". Several authors

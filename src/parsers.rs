@@ -1179,19 +1179,44 @@ fn without_title(text: &str, title: &str) -> String {
 
 // --------------------------------------------------------------- YouTube --
 
+/// Whether an Atom document is YouTube's: by its address, or it comes from a
+/// relay whose address names YouTube and has videos. The name alone says
+/// little: theverge.com/rss/youtube/index.xml lists articles.
+fn is_youtube(url: &str, doc: &Value) -> bool {
+    url.contains("youtu")
+        && (on_youtube(url)
+            || as_list(path(doc, &["feed", "entry"]))
+                .into_iter()
+                .any(|e| truthy(get(e, "yt:videoId"))))
+}
+
+/// Whether an address is on YouTube, and not one that only mentions it.
+pub(crate) fn on_youtube(url: &str) -> bool {
+    url::Url::parse(url).ok().is_some_and(|url| {
+        matches!(url.host_str(), Some(host) if host == "youtube.com"
+            || host.ends_with(".youtube.com")
+            || host == "youtu.be")
+    })
+}
+
 pub fn parse_youtube(url: &str, body: &Body) -> Vec<Value> {
     let now = std::cell::OnceCell::new();
-    if !url.contains("youtube.com/feeds/") && !url.contains("youtu") {
+    if !url.contains("youtu") {
         return Vec::new();
     }
     let Some(doc) = xml_doc(body) else {
-        crate::warn!(
-            "YouTube Parser",
-            "Error fetching {}: invalid XML",
-            crate::diag::sanitize_url(url)
-        );
+        if on_youtube(url) {
+            crate::warn!(
+                "YouTube Parser",
+                "Error fetching {}: invalid XML",
+                crate::diag::sanitize_url(url)
+            );
+        }
         return Vec::new();
     };
+    if !is_youtube(url, doc) {
+        return Vec::new();
+    }
     let entries = as_list(path(doc, &["feed", "entry"]));
     let items: Vec<Value> = entries
         .into_iter()
@@ -1392,12 +1417,12 @@ fn atom_link(links: &Value, id: &Value) -> Value {
 }
 
 pub fn parse_atom(url: &str, body: &Body) -> Vec<Value> {
-    if url.contains("youtube.com") || url.contains("yt:") {
-        return Vec::new();
-    }
     let Some(doc) = xml_doc(body) else {
         return Vec::new();
     };
+    if is_youtube(url, doc) {
+        return Vec::new();
+    }
     let feed = get(doc, "feed");
     as_list(get(feed, "entry"))
         .into_iter()
@@ -1461,7 +1486,12 @@ pub fn parse_atom(url: &str, body: &Body) -> Vec<Value> {
                 .map_or(Value::Null, Value::String);
             let guid = or(&[get(e, "id"), &link, &json!(title.clone())]).clone();
             let categories = category_list(get(e, "category"));
-            with_text(
+            // Until 3.1 any address with "youtu" in it was read as YouTube's,
+            // and an entry with several links had the feed's (`is_youtube`).
+            let former = (url.contains("youtu") && links.is_array())
+                .then(|| js::to_string_or_empty(&guid))
+                .map(|guid| format!("{}#{}", crate::text::normalize_link(url), guid.trim()));
+            let mut item = with_text(
                 entry(
                     title,
                     link,
@@ -1474,7 +1504,11 @@ pub fn parse_atom(url: &str, body: &Body) -> Vec<Value> {
                 ),
                 &full,
                 url,
-            )
+            );
+            if let Some(former) = former {
+                item["formerIdentity"] = json!(former);
+            }
+            item
         })
         .filter(|item| truthy(&item["link"]) || truthy(&item["title"]))
         .collect()
@@ -2207,11 +2241,15 @@ fn whole_entries(
         .collect();
     xml.push_str(&close);
     let parser: Parser = match atom {
-        true if url.contains("youtu") => parse_youtube,
         true => parse_atom,
         false => parse_xml,
     };
-    let mut read = parser(url, &Body::new(xml)).into_iter();
+    let body = Body::new(xml);
+    let mut read = match parser(url, &body) {
+        read if read.is_empty() && atom => parse_youtube(url, &body),
+        read => read,
+    }
+    .into_iter();
     if read.len() != good.iter().filter(|good| **good).count() {
         return vec![None; blocks.len()];
     }
@@ -4253,6 +4291,48 @@ mod tests {
             "https://a.example/x.avif",
         ] {
             assert!(crate::text::is_shown_format(shown), "{shown}");
+        }
+    }
+
+    #[test]
+    fn a_feed_about_youtube_is_not_youtubes() {
+        let atom = |entries: &str| {
+            Body::new(format!(
+                r#"<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015">{entries}</feed>"#
+            ))
+        };
+        let post = |n: u32| {
+            format!(
+                r#"<entry><author><name>Ann</name></author><title>Post {n}</title><link rel="alternate" type="text/html" href="https://a.example/{n}"/><link rel="replies" href="https://a.example/{n}#comments"/><id>https://a.example/?p={n}</id><updated>2026-12-2{n}T10:00:00Z</updated><category term="Video"/><content type="html">&lt;p&gt;Its text.&lt;/p&gt;&lt;img src="https://a.example/{n}.png"&gt;</content></entry>"#
+            )
+        };
+        let url = "https://a.example/tag/youtube/feed/atom/";
+        let body = atom(&format!("{}{}", post(1), post(2)));
+        assert!(parse_youtube(url, &body).is_empty());
+        let items = finish(url, parse_atom(url, &body));
+        assert_eq!(items[0]["link"], "https://a.example/1");
+        assert_eq!(items[0]["contentSnippet"], "Its text.");
+        assert_eq!(items[0]["author"], "Ann");
+        assert_eq!(items[0]["enclosure"], "https://a.example/1.png");
+        assert_eq!(items[0]["categories"], json!(["Video"]));
+        // What such an entry was known by until 3.1.
+        assert_eq!(
+            items[0]["formerIdentity"],
+            "https://a.example/tag/youtube/feed/atom/#https://a.example/?p=1"
+        );
+        let elsewhere = finish(
+            "https://a.example/atom",
+            parse_atom("https://a.example/atom", &body),
+        );
+        assert!(elsewhere[0].get("formerIdentity").is_none());
+
+        let video = r#"<entry><id>yt:video:abcdefghijk</id><yt:videoId>abcdefghijk</yt:videoId><title>V</title><link rel="alternate" href="https://www.youtube.com/watch?v=abcdefghijk"/><published>2026-12-23T10:00:00+00:00</published></entry>"#;
+        for relay in [
+            "https://relay.example/youtube?channel=UC1",
+            "https://www.youtube.com/feeds/videos.xml?channel_id=UC1",
+        ] {
+            assert_eq!(parse_youtube(relay, &atom(video)).len(), 1, "{relay}");
+            assert!(parse_atom(relay, &atom(video)).is_empty(), "{relay}");
         }
     }
 

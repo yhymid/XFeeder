@@ -7,6 +7,14 @@ section below as its description.
 
 ### Added
 
+- **What changed in a Steam game, in words** (`Settings.SteamPics.Details`, off by default). A
+  changelist named Steam's keys ("Changed: review_percentage"). Now it can say what SteamDB's
+  History page does: "Reviews: 86% → 85%", "Systems: Windows → Windows, macOS", "Rating: Very
+  Positive → Mostly Positive", names, release state and date, Steam Deck, languages, genres,
+  features, DLC, depots, developers and which pictures. It stands in the post of the build that
+  came with it, or with `Changelists` in one of its own. Looked through with the changes of 296
+  games in 40 minutes: of the 108 where Steam showed something, 41 were builds, 43 new pictures and
+  16 a new share of good reviews.
 - **Every free weekend and giveaway on Steam** (`steampics://free`, `src/steam_free.rs`). A free
   weekend was found only for games in a list (`IStoreBrowseService`), giveaways by the store's list.
   To Steam both are packages with a start and an end, which SteamDB reads, too, and which change

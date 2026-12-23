@@ -45,6 +45,7 @@
 //!   "Command": "/usr/games/steamcmd",
 //!   "MinIntervalMinutes": 10, "TimeoutSeconds": 180,
 //!   "IgnoreBranches": "^dprp?$", "RawLog": true, "Changelists": false,
+//!   "Details": false,
 //!   "Login": "${STEAMCMD_LOGIN}", "Password": "${STEAMCMD_PASSWORD}" } }
 //! ```
 //!
@@ -70,6 +71,7 @@ use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
 use crate::js;
+use crate::steam_changes;
 use crate::steam_free::{self, Offer};
 use crate::steam_net::{Steam, Stream};
 
@@ -122,6 +124,7 @@ struct Settings {
     ignore: Option<Regex>,
     raw_log: bool,
     changelists: bool,
+    details: bool,
     login: Option<String>,
     password: Option<String>,
     live: bool,
@@ -173,6 +176,7 @@ fn settings(root: &Value) -> Settings {
         ignore,
         raw_log: section.get("RawLog") != Some(&Value::Bool(false)),
         changelists: section.get("Changelists") == Some(&Value::Bool(true)),
+        details: section.get("Details") == Some(&Value::Bool(true)),
         login: login_name(section.get("Login")),
         password: login_password(section.get("Password")),
         live: section.get("Live") == Some(&Value::Bool(true)),
@@ -807,6 +811,19 @@ fn changelist(
     entry
 }
 
+/// Puts what else changed (`steam_changes`) into an entry.
+fn tell(entry: &mut Value, lines: &[(String, String)]) {
+    if lines.is_empty() {
+        return;
+    }
+    entry["steamPics"]["details"] = json!(lines);
+    let mut text = entry["contentSnippet"].as_str().unwrap_or("").to_string();
+    for (what, values) in lines {
+        text.push_str(&format!("\n{what}: {values}"));
+    }
+    entry["contentSnippet"] = json!(text);
+}
+
 pub fn diff(
     appid: u32,
     change: u64,
@@ -963,6 +980,8 @@ struct Runner {
     /// `login` (the last two SteamCMD's).
     mode: String,
     login_blocked_until: Option<Instant>,
+    /// `Details`.
+    details: bool,
     /// `steampics://free`: the change number up to which the packages were
     /// looked through, the entries for each country, and when that was.
     free_since: u32,
@@ -1150,6 +1169,11 @@ impl Runner {
                     d.events
                         .push(changelist(app.appid, app.change, &app.flat, &d.raw, now));
                 }
+                if self.details
+                    && let Some(event) = d.events.first_mut()
+                {
+                    tell(event, &steam_changes::lines(&d.raw, old, compare_with));
+                }
                 // Logged even with no visible change: for apps whose depots
                 // anonymous Steam hides (only `common`), a bare change number
                 // bump may be the only trace of a new build.
@@ -1195,6 +1219,7 @@ impl Runner {
         let unknown: Vec<u32> = apps.iter().filter(|a| !a.known).map(|a| a.appid).collect();
         let asked = apps.len();
         let now = chrono::Utc::now().timestamp();
+        self.details = watch.cfg.details;
         let log = self.apply(apps, watch.cfg.ignore.as_ref(), watch.cfg.changelists, now);
         crate::diag::expert(
             "steampics.run",
@@ -2742,6 +2767,48 @@ pub(crate) mod tests {
         runner.apply(next, None, true, 50);
         let newest = runner.items(730).remove(0);
         assert_eq!(newest["steamPics"]["keys"], "review_percentage");
+        assert!(newest["steamPics"]["details"].is_null(), "off by default");
+    }
+
+    #[test]
+    fn details_say_what_changed() {
+        let mut runner = Runner {
+            details: true,
+            ..Default::default()
+        };
+        let apps = parse_output(&fixture());
+        runner.apply(apps.clone(), None, true, 10);
+        let set = |app: &mut App, name: &str, value: &str| {
+            app.flat.insert(name.into(), value.into());
+        };
+        let mut next = apps;
+        next[0].change += 1;
+        set(&mut next[0], "common/review_percentage", "12");
+        runner.apply(next.clone(), None, true, 20);
+        let post = runner.items(730).remove(0);
+        assert_eq!(
+            post["steamPics"]["details"],
+            json!([["Reviews", "85% → 12%"]])
+        );
+        assert!(
+            post["contentSnippet"]
+                .as_str()
+                .unwrap()
+                .ends_with("Changed: review_percentage\nReviews: 85% → 12%")
+        );
+        // With a build it is told in the build's post, not in every branch's.
+        next[0].change += 1;
+        set(&mut next[0], "common/oslist", "windows");
+        set(&mut next[0], "depots/branches/public/buildid", "26900000");
+        set(&mut next[0], "depots/branches/new/buildid", "26900000");
+        runner.apply(next, None, true, 30);
+        let posts = runner.items(730);
+        assert_eq!(posts[1]["categories"][0], "Build");
+        assert_eq!(
+            posts[1]["steamPics"]["details"],
+            json!([["Systems", "Windows, Linux → Windows"]])
+        );
+        assert!(posts[0]["steamPics"]["details"].is_null());
     }
 
     #[test]

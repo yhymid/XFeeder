@@ -621,11 +621,23 @@ fn steam_pics_text(p: &Value) -> (String, String, Option<u32>) {
         "Changelist" => (clean(s("keys")), Some(0xFEE75C)),
         other => (clean(other.to_string()), None),
     };
+    let details: Vec<String> = get(p, "details")
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|line| Some((line.get(0)?.as_str()?, line.get(1)?.as_str()?)))
+        .map(|(what, values)| {
+            let values = crate::text::escape_markdown(&values.replace('\n', " "));
+            format!("{what}: **{values}**")
+        })
+        .collect();
     let mut lines = Vec::new();
     lines.push(format!("Changelist {}", s("change")));
-    if !what.is_empty() {
+    // The lines say more than the names of what changed.
+    if !what.is_empty() && (details.is_empty() || s("kind") != "Changelist") {
         lines.push(format!("Changed: **{what}**"));
     }
+    lines.extend(details);
     (name, lines.join("\n"), accent)
 }
 
@@ -3668,6 +3680,25 @@ mod tests {
         );
         // A bare changelist: yellow, no "Changed" line.
         let mut bare = entry.clone();
+        // What else changed, line by line (`SteamPics.Details`).
+        let mut told = entry.clone();
+        told["steamPics"]["details"] =
+            json!([["Systems", "Windows → Windows, macOS"], ["Name", "A*B*"]]);
+        let (payload, _) = webhook_payload(&told);
+        let text = payload["embeds"][0]["description"].as_str().unwrap();
+        assert!(
+            text.ends_with(
+                "/26798866/))**\nSystems: **Windows → Windows, macOS**\nName: **A\\*B\\***"
+            ),
+            "{text}"
+        );
+        told["steamPics"]["kind"] = json!("Changelist");
+        told["steamPics"]["keys"] = json!("oslist, name");
+        let (payload, _) = webhook_payload(&told);
+        assert_eq!(
+            payload["embeds"][0]["description"],
+            "Changelist 41339549\nSystems: **Windows → Windows, macOS**\nName: **A\\*B\\***"
+        );
         bare["steamPics"]["kind"] = json!("Changelist");
         let (payload_bare, _) = webhook_payload(&bare);
         assert_eq!(payload_bare["embeds"][0]["color"], 0xFEE75C);

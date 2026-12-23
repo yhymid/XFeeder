@@ -77,6 +77,7 @@ mod scrapling;
 mod sent;
 mod solver;
 mod state;
+mod steam_changes;
 mod steam_events;
 mod steam_free;
 mod steam_merge;

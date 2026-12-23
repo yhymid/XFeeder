@@ -738,6 +738,7 @@ question and about a second.
 | `MinIntervalMinutes` | `10` | Without live mode: how often Steam is asked, at most. |
 | `IgnoreBranches` | `^dprp?$` | Branches that are not posted (regex). The default are Valve's internal ones; `""` = none. |
 | `Changelists` | `false` | `true` also posts every change number that has no new build or branch, with the names of what changed (category `Changelist`). |
+| `Details` | `false` | `true` says in the post what else changed, in words, as SteamDB's History page does: `Reviews: 86% → 85%`, `Systems: Windows → Windows, macOS`, `Steam Deck: Playable → Verified`, `Languages added: Polish`, `Pictures: header, logo`. In a new build's post, or with `Changelists` in a post of its own, in place of Steam's names (`review_percentage`). |
 | `RawLog` | `true` | Every change of a game, noise included, goes to `steam_pics.changes.jsonl` next to `cache.json`; it rotates at 20 MB. |
 | `Command` | `/usr/games/steamcmd` if it exists, else `steamcmd` | SteamCMD. |
 | `TimeoutSeconds` | `180` | How long a SteamCMD run may take; the first of the day updates SteamCMD itself. |

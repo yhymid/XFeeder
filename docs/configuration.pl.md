@@ -738,6 +738,7 @@ innego programu i bez konta. Wszystkie gry z configu to jedno pytanie i około s
 | `MinIntervalMinutes` | `10` | Bez trybu na żywo: jak często najwyżej pytany jest Steam. |
 | `IgnoreBranches` | `^dprp?$` | Gałęzie, które nie są wysyłane (regex). Domyślnie wewnętrzne gałęzie Valve; `""` = żadne. |
 | `Changelists` | `false` | `true` wysyła też każdy numer zmiany bez nowego buildu i gałęzi, z nazwami tego, co się zmieniło (kategoria `Changelist`). |
+| `Details` | `false` | `true` pisze w poście słowami, co jeszcze się zmieniło, tak jak strona History w SteamDB: `Reviews: 86% → 85%`, `Systems: Windows → Windows, macOS`, `Steam Deck: Playable → Verified`, `Languages added: Polish`, `Pictures: header, logo`. W poście o nowym buildzie, a z `Changelists` we własnym poście, zamiast nazw Steama (`review_percentage`). |
 | `RawLog` | `true` | Każda zmiana gry, łącznie z szumem, trafia do `steam_pics.changes.jsonl` obok `cache.json`; rotacja przy 20 MB. |
 | `Command` | `/usr/games/steamcmd`, jeśli istnieje, inaczej `steamcmd` | SteamCMD. |
 | `TimeoutSeconds` | `180` | Ile może trwać przebieg SteamCMD; pierwszy w ciągu dnia aktualizuje sam SteamCMD. |

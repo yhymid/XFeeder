@@ -7,6 +7,10 @@ section below as its description.
 
 ### Added
 
+- **The deals on the front page of Steam's store** (`IStoreMarketingService/GetItemsToFeature` with
+  `#sales`): the daily deals and the best-selling discounts that Valve shows there, as the same
+  entries as other sales, each game once. Tried on Steam: ten discounts. The daily deals were empty
+  during the winter sale, so their list is read only as Steam's own definitions describe it.
 - **Hidden Steam games without an account** (`Settings.SteamPics.Tokens`, `xfeeder steam-tokens`,
   `src/steam_tokens.rs`). Steam shows builds and branches of some games (Deadlock, Risk of Rain 2)
   only to owners, so SteamCMD had to be signed in with an account on the server. An owner's Steam

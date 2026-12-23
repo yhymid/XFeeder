@@ -23,6 +23,13 @@
 //! https://store.steampowered.com/app/1245620/ELDEN_RING/?cc=pl#sales=30
 //! ```
 //!
+//! What Valve puts on the store's front page (daily deals, the best discounts)
+//! is a list of its own:
+//!
+//! ```text
+//! https://api.steampowered.com/IStoreMarketingService/GetItemsToFeature/v1/?input_json={"context":{"language":"english","country_code":"PL","steam_realm":1},"data_request":{"include_assets":true,"include_basic_info":true},"include_dailydeals":true,"include_top_specials_count":10}#sales
+//! ```
+//!
 //! Otherwise only offers that are free **and** normally paid become entries:
 //! sales, demos and free-to-play games are left out. Every entry carries `offer`
 //! (`status`, `starts`, `until`, `price`), shown as a "Free until …" line, and
@@ -56,7 +63,8 @@ fn store(url: &str) -> Option<Store> {
         ("store-site-backend-static.ak.epicgames.com", "/freeGamesPromotions") => Some(Store::Epic),
         ("api.steampowered.com", p)
             if p.starts_with("/IStoreQueryService/Query/")
-                || p.starts_with("/IStoreBrowseService/GetItems/") =>
+                || p.starts_with("/IStoreBrowseService/GetItems/")
+                || p.starts_with("/IStoreMarketingService/GetItemsToFeature/") =>
         {
             Some(Store::Steam)
         }
@@ -514,7 +522,7 @@ fn steam_link(item: &Value, appid: i64) -> String {
     }
 }
 
-fn steam_image(item: &Value) -> Option<String> {
+pub(crate) fn steam_image(item: &Value) -> Option<String> {
     let assets = get(item, "assets");
     js::trimmed_str(get(assets, "asset_url_format"))
         .zip(
@@ -608,11 +616,23 @@ fn steam_sale(item: &Value, now: i64, least: i64) -> Option<Value> {
 }
 
 fn steam(json: &Value, now: i64, least: Option<i64>) -> Vec<Value> {
-    let Some(items) = path(json, &["response", "store_items"]).as_array() else {
-        return Vec::new();
-    };
-    items
-        .iter()
+    let answer = get(json, "response");
+    let list = |name: &str| get(answer, name).as_array().into_iter().flatten();
+    // What the store's front page shows has the game inside.
+    let featured = ["daily_deals", "spotlights", "specials"]
+        .into_iter()
+        .flat_map(list)
+        .map(|shown| js::or(&[get(shown, "item"), get(shown, "associated_item")]));
+    let mut seen = std::collections::HashSet::new();
+    list("store_items")
+        .chain(featured)
+        // (A daily deal is one of the best discounts, too.)
+        .filter(|item| {
+            let id = get(item, "id")
+                .as_i64()
+                .or_else(|| get(item, "appid").as_i64());
+            id.is_none_or(|id| seen.insert((get(item, "item_type").as_i64(), id)))
+        })
         .filter_map(|item| {
             let option = get(item, "best_purchase_option");
             if let Some(weekend) = steam_free_weekend(item, now) {
@@ -1030,6 +1050,17 @@ mod tests {
         assert_eq!(half.len(), 1);
         assert_eq!(half[0]["title"], again["title"]);
         assert!(steam(&json, 1_799_085_600, Some(1)).is_empty());
+        // The front page has the same games, each inside a capsule and some
+        // twice (`GetItemsToFeature`).
+        let games = &json["response"]["store_items"];
+        let shown = |game: usize| json!({ "item_id": {}, "item": games[game] });
+        let front = json!({ "response": {
+            "daily_deals": [shown(0)],
+            "spotlights": [{ "associated_item": games[1], "spotlight_title": "x" }, { "spotlight_title": "y" }],
+            "specials": [shown(0), shown(1), shown(2)],
+            "purchase_recommendations": [shown(3)],
+        } });
+        assert_eq!(steam(&front, now, Some(1)), items);
     }
 
     #[test]
@@ -1037,6 +1068,9 @@ mod tests {
         assert!(is_api(EPIC));
         assert!(is_api(
             "https://api.steampowered.com/IStoreQueryService/Query/v1/?input_json={}"
+        ));
+        assert!(is_api(
+            "https://api.steampowered.com/IStoreMarketingService/GetItemsToFeature/v1/?input_json={}#sales"
         ));
         assert!(is_api("https://catalog.gog.com/v1/catalog?limit=48"));
         assert!(is_api("https://www.gamerpower.com/api/filter?platform=pc"));

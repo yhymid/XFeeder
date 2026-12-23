@@ -31,6 +31,26 @@ How a change to XFeeder is shown to change nothing it should not.
   entry with another identity, no entry from a document that is not a feed.
 - It found more than it was meant to: a property test for recognised answers flagged malformed
   documents, and behind them was the bug that posted whole feeds again.
+- **Ask what the receiver would say**, not only whether the program is still there. Every message
+  made from a wounded feed goes through a check of Discord's and Telegram's rules: lengths, empty
+  parts, tags in order, addresses in full. In 1.5 million wounded feeds the program stopped at none and
+  yet sent six kinds of messages that would have been refused, or a placeholder in place of a code
+  block. A refused post comes back at every check, so each was a post that never arrives.
+- **Real documents, not made-up ones.** 600,000 texts put together from the same awkward pieces
+  found nothing; the same pieces put into 517 real feeds found the first thing within a minute. A
+  real feed has the structure in which a stray `<pre>` matters: a heading, a link, a table.
+- Where almost nothing at random is valid, as with dates (1 % of three million strings), fill in
+  forms instead: day, month, year, time and zone each from a list with the ends of their ranges.
+  That found, in the next three million, the one date that stopped the program.
+- A release build does ten times as many cases. For the test it needs `panic = "unwind"`, to go on
+  after a finding, and `overflow-checks = true`, since sums that overflow are silent otherwise; both
+  can be set for one build with `CARGO_PROFILE_RELEASE_…`.
+- A small version belongs into the repository, with the same seeds at every run: `src/broken_tests.rs`
+  takes a few seconds, and `XFEEDER_BROKEN=2000` as long as one likes. Tools that watch which code a
+  case reaches ([cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)) go deeper into one parser;
+  they need a nightly compiler and a function per target. For "everything from the answer to the
+  message" a few lines that cut, copy and insert were enough, without a dependency.
+- **What this cannot find** is a message that keeps every rule and is wrong: only looking helps.
 
 ## A replayed internet
 
@@ -45,6 +65,11 @@ How a change to XFeeder is shown to change nothing it should not.
 ## Failure on demand
 
 - Local servers that hang up before, in and after the answer tell "not sent" from "nobody knows".
+- A server on a bare socket can answer in every wrong way: random bytes, headers twice or without a
+  colon, a length that is not true, compressed data cut off, 150 MB of spaces in 150 KB, redirects to
+  `file:` or to themselves, 300 early hints. 22 such answers around one good feed: what counts is
+  that the good one is still posted, in time, and how much memory it took (45 runs: always; 306 MB
+  with several bombs at once, the 16 MB limit for each answer times what is read side by side).
 - Full disks and failing `fsync` with `LD_PRELOAD`
   ([topic](https://users.rust-lang.org/t/140017)); a library that fails one call by its file name
   needs no change in the program.
@@ -57,4 +82,6 @@ How a change to XFeeder is shown to change nothing it should not.
   update parses everything once.
 - `--release`, the same target as in production (musl and glibc differ in the allocator), and
   `black_box` around the inputs ([topic](https://users.rust-lang.org/t/140697)).
+- Two checkouts must not share a target folder for tests: cargo tells what is fresh by the time of
+  the files, and one of them runs the other's code without a word.
 - A result that is too good is a mistake until it is explained.

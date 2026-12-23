@@ -15,9 +15,30 @@ Wszystko, co czyta worker feedów, napisał ktoś inny, i dużo z tego ma błęd
   zatrzymać workera. Od tamtej pory cechy, których nikt nie używa, są wyłączone.
 - **Rozmiar.** Skompresowane odpowiedzi rosną; licz bajty po rozpakowaniu.
 - **Panika** w workerze z `panic = "abort"` to jego koniec. Żadnego `unwrap` na czymś z zewnątrz,
-  żadnego indeksu z liczby z danych, żadnego cięcia po wyliczonej pozycji.
+  żadnego indeksu z liczby z danych, żadnego cięcia po wyliczonej pozycji. A także kilka takich, które
+  na panikę nie wyglądają: `+` i `-` przy datach i `Instant` (`checked_add`, `checked_sub_signed`) oraz
+  `Duration::from_secs_f64` dla liczb ujemnych, NaN i zbyt dużych
+  ([opisane](https://doc.rust-lang.org/std/time/struct.Duration.html#method.from_secs_f64);
+  `try_from_secs_f64`). „31 Dec 262142 23:59:59 HST” jest dla chrono datą, a dziesięć godzin później
+  już nie.
 - **Praca kwadratowa.** Przeszukiwanie reszty dokumentu dla każdego otwartego znacznika albo
   kompilowanie wzorca dla każdego wpisu jest w porządku przy 20 wpisach, a przy 5000 trwa minuty.
+
+## Gdy mimo to się zatrzyma
+
+- systemd uruchamia workera ponownie, ten czyta ten sam feed i znowu się kończy: jeden feed
+  zatrzymuje wysyłanie wszystkich innych, a komunikat paniki nie mówi, który.
+- `panic = "unwind"` i `catch_unwind` wokół pracy nad feedem zamknęłyby to w miejscu. XFeeder byłby od
+  tego o 1,4 MB (10 %) większy, a panika gdzie indziej znaczyłaby co innego: task tokio, który
+  spanikował, to dla czekającego tylko `Err(JoinError)`, łatwy do przeoczenia, i kanał milczy już
+  zawsze. Lepszy jest koniec, który każdy zauważy.
+- Dlatego program nadal się kończy, ale mówi, przy którym feedzie: praca nad nim odbywa się w
+  zasięgu `tokio::task_local!`, a hook paniki, który działa na tym samym wątku, zanim cokolwiek
+  zostanie rozebrane, może to odczytać. Zapisuje adres do pliku i następny start omija ten feed przez
+  kilka godzin (`src/stopper.rs`).
+- W hooku `writeln!(io::stderr(), …)`, a nie `eprintln!`, które samo panikuje, gdy stderr jest
+  zamknięte, i żadnej blokady, którą może trzymać ten, kto spanikował.
+- Koniec stosu albo pamięci nie woła żadnego hooka. Na to pomagają tylko limity.
 
 ## Zepsuty XML, który ludzie naprawdę publikują
 

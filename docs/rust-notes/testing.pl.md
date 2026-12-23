@@ -32,6 +32,29 @@ Jak pokazać, że zmiana w XFeederze nie zmienia niczego, czego nie powinna.
   wpisu z inną tożsamością, żadnego wpisu z dokumentu, który nie jest feedem.
 - Znalazło to więcej, niż miało: test własności dla rozpoznanych odpowiedzi wskazał zepsute
   dokumenty, a za nimi stał błąd, przez który całe feedy szły drugi raz.
+- **Pytaj, co powiedziałby odbiorca**, a nie tylko, czy program jeszcze działa. Każda wiadomość ze
+  zranionego feedu przechodzi przez sprawdzenie reguł Discorda i Telegrama: długości, puste części,
+  kolejność znaczników, pełne adresy. Na 1,5 miliona zranionych feedów program nie zatrzymał się na
+  żadnym, a mimo to wysyłał sześć rodzajów wiadomości, które zostałyby odrzucone albo miały znacznik
+  zamiast bloku kodu. Odrzucony post wraca przy każdym sprawdzeniu, więc każdy taki to post, który
+  nigdy nie dociera.
+- **Prawdziwe dokumenty, nie wymyślone.** 600 000 tekstów złożonych z tych samych kłopotliwych kawałków
+  nie znalazło nic; te same kawałki włożone w 517 prawdziwych feedów znalazły pierwszą rzecz w ciągu
+  minuty. Prawdziwy feed ma budowę, w której zabłąkane `<pre>` coś znaczy: nagłówek, link, tabelę.
+- Gdzie prawie nic losowego nie jest poprawne, jak przy datach (1 % z trzech milionów napisów),
+  wypełniaj formularze: dzień, miesiąc, rok, godzina i strefa, każde z listy z krańcami zakresu. W
+  następnych trzech milionach znalazło to tę jedną datę, która zatrzymywała program.
+- Wersja release robi dziesięć razy więcej przypadków. Do testu potrzebuje `panic = "unwind"`, żeby po
+  znalezisku iść dalej, i `overflow-checks = true`, bo inaczej przepełnione sumy milczą; jedno i drugie
+  da się ustawić dla jednej kompilacji przez `CARGO_PROFILE_RELEASE_…`.
+- Mała wersja ma swoje miejsce w repozytorium, z tymi samymi ziarnami za każdym razem:
+  `src/broken_tests.rs` zajmuje kilka sekund, a `XFEEDER_BROKEN=2000` tyle, ile się chce. Narzędzia,
+  które patrzą, do jakiego kodu dociera przypadek
+  ([cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)), wchodzą głębiej w jeden parser; potrzebują
+  kompilatora nightly i osobnej funkcji na każdy cel. Dla „wszystkiego od odpowiedzi do wiadomości”
+  wystarczyło kilkadziesiąt linii, które tną, kopiują i wstawiają, bez zależności.
+- **Czego to nie znajdzie**, to wiadomość, która trzyma się wszystkich reguł i jest błędna: tu pomaga
+  tylko patrzenie.
 
 ## Odtwarzany internet
 
@@ -47,6 +70,12 @@ Jak pokazać, że zmiana w XFeederze nie zmienia niczego, czego nie powinna.
 
 - Lokalne serwery, które rozłączają się przed odpowiedzią, w jej trakcie i po niej, odróżniają
   „niewysłane” od „nikt nie wie”.
+- Serwer na gołym gnieździe umie odpowiadać na wszystkie złe sposoby: losowe bajty, nagłówki podwójne
+  albo bez dwukropka, nieprawdziwa długość, ucięte dane skompresowane, 150 MB spacji w 150 KB,
+  przekierowania na `file:` albo na siebie, 300 wczesnych wskazówek. 22 takie odpowiedzi wokół jednego
+  dobrego feedu: liczy się, czy ten dobry i tak wychodzi, czy na czas i ile to wzięło pamięci (45
+  przebiegów: zawsze; 306 MB przy kilku bombach naraz, czyli limit 16 MB na odpowiedź razy to, co
+  czytane jest jednocześnie).
 - Pełny dysk i nieudany `fsync` przez `LD_PRELOAD` ([wątek](https://users.rust-lang.org/t/140017));
   biblioteka, która psuje jedno wywołanie po nazwie pliku, nie wymaga zmian w programie.
 
@@ -58,4 +87,6 @@ Jak pokazać, że zmiana w XFeederze nie zmienia niczego, czego nie powinna.
   sprawdzenie po aktualizacji parsuje wszystko jeden raz.
 - `--release`, ten sam cel co na produkcji (musl i glibc różnią się alokatorem) i `black_box` wokół
   danych wejściowych ([wątek](https://users.rust-lang.org/t/140697)).
+- Dwie kopie repozytorium nie mogą dzielić katalogu `target` przy testach: cargo poznaje, co świeże, po
+  czasie plików i jedna z nich bez słowa uruchamia kod drugiej.
 - Wynik zbyt dobry jest pomyłką, dopóki się go nie wyjaśni.

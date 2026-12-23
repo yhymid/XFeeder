@@ -15,9 +15,30 @@ Everything a feed worker reads was written by somebody else, and much of it is n
   the worker. Features nobody uses are switched off since then.
 - **Size.** Compressed answers grow; count bytes after decompression.
 - **Panics** in a worker with `panic = "abort"` end it. No `unwrap` on something from outside, no
-  index from a number in the input, no slicing by a computed offset.
+  index from a number in the input, no slicing by a computed offset. And some that do not look like
+  one: `+` and `-` with dates and instants (`checked_add`, `checked_sub_signed`) and
+  `Duration::from_secs_f64`, for negative numbers, NaN and too large ones
+  ([documented](https://doc.rust-lang.org/std/time/struct.Duration.html#method.from_secs_f64);
+  `try_from_secs_f64`). "31 Dec 262142 23:59:59 HST" is a date for chrono, and ten hours later is
+  none.
 - **Quadratic work.** Searching the rest of the document for each opening tag, or compiling a
   pattern per item, is fine for 20 items and minutes for 5,000.
+
+## When it stops nevertheless
+
+- systemd starts the worker again, it reads the same feed and ends again: one feed keeps all the
+  others from being posted, and the panic's message does not say which one.
+- `panic = "unwind"` and a `catch_unwind` around the work on a feed would contain it. That makes
+  XFeeder 1.4 MB (10 %) bigger, and it changes what a panic elsewhere does: a tokio task that
+  panics is only an `Err(JoinError)` for whoever waits for it, easily passed over, and then a channel
+  is silent for ever. An end that everybody notices is better.
+- So the program still ends, but says at which feed: the work on it runs in a scope of
+  `tokio::task_local!`, and a panic hook, which runs on the thread that panicked before anything is
+  taken apart, can read it. It writes the address to a file, and the next start leaves that feed
+  alone for some hours (`src/stopper.rs`).
+- In the hook `writeln!(io::stderr(), …)`, not `eprintln!`, which panics itself when stderr is closed,
+  and no lock that the one who panicked may hold.
+- Running out of stack or memory calls no hook. Against those only limits help.
 
 ## Broken XML that people really publish
 

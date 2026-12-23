@@ -208,7 +208,9 @@ section below as its description.
   link "slickdeals.net/…".
 
   The space that an editor put inside a link's end (`<a>głosować </a>tradycyjnie`) parts it from
-  the next word again (57 posts read "[głosować](…)tradycyjnie").
+  the next word again (57 posts read "[głosować](…)tradycyjnie"). A large first letter in a
+  paragraph of its own joins its word (every text of nfsec.pl began "W⏎ykryto poważną lukę"), and
+  a line of three stars or dashes between two parts is no text (five or more were none before).
 
   Of 13,309 entries in 529 saved feeds 2,918 texts of 144 sites changed, and no identity.
 - Larger pictures from more sites, asked for before a post goes out as for the others: Pepper,

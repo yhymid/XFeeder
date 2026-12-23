@@ -929,6 +929,17 @@ fn rich_from(input: &str, tidy: bool) -> String {
             continue;
         };
         let line = if quoted { format!("> {line}") } else { line };
+        // A large first letter in a paragraph of its own (nfsec.pl).
+        if tidy
+            && line.starts_with(char::is_lowercase)
+            && let Some(letter) = out.last_mut()
+            && let capital = letter.trim_matches('*')
+            && capital.chars().count() == 1
+            && capital.starts_with(char::is_uppercase)
+        {
+            *letter = format!("{capital}{line}");
+            continue;
+        }
         let heading = line.starts_with("**") && line.ends_with("**");
         let after_text = out
             .last()
@@ -1711,9 +1722,14 @@ fn rich_line_body(line: &str, tidy: bool) -> Option<String> {
         std::borrow::Cow::Borrowed(line)
     };
     let line = without_sites.as_ref();
-    // Decorative rules ("______", "=====") are not text.
+    // Decorative rules ("______", "=====", "* * *") are not text.
     static RULE: OnceLock<Regex> = OnceLock::new();
-    if re(&RULE, r"^\s*[_\-=~*]{5,}\s*$").is_match(line) {
+    static STARS: OnceLock<Regex> = OnceLock::new();
+    let rule = match tidy {
+        true => re(&STARS, r"^\s*(?:[_\-=~*#+•·★☆✦⋆—–]\s*){3,}$"),
+        false => re(&RULE, r"^\s*[_\-=~*]{5,}\s*$"),
+    };
+    if rule.is_match(line) {
         return None;
     }
     // Bold the author wrote around whole phrases, links included
@@ -3039,6 +3055,20 @@ pub(crate) mod tests {
         );
         assert_eq!(r("<p>a ** b</p>"), "a \\*\\* b");
         assert_eq!(r("<p>______________________________</p><p>x</p>"), "x");
+        for rule in ["***", "* * *", "---", "—---------", "•••", "=="] {
+            let html = format!("<p>a</p><p>{rule}</p><p>b</p>");
+            let kept = rule == "==";
+            assert_eq!(r(&html), if kept { "a\n==\nb" } else { "a\nb" }, "{rule}");
+            let before = rich_from(&html, false);
+            assert_eq!(before.lines().count(), 3, "{rule}: {before}");
+        }
+        // A large first letter.
+        for cap in ["<p>W</p>", "<p><b>W</b></p>"] {
+            let html = format!("{cap}<p>ykryto <b>lukę</b></p>");
+            assert_eq!(r(&html), "Wykryto lukę");
+        }
+        assert_eq!(r("<p>A</p><p>B</p><p>x</p>"), "A\nBx");
+        assert_eq!(r("<p>Plan A</p><p>x</p>"), "Plan A\nx");
         assert_eq!(
             r("<p>1. Back up saves</p><p>2. Right-click</p>"),
             "1\\. Back up saves\n2\\. Right-click"

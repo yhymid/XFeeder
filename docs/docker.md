@@ -78,8 +78,14 @@ Approve the login in the Steam Mobile app within about a minute. The session is 
 and exits (`stop_grace_period: 45s`). The `scrapling` and `full` images run under `tini`,
 which also stops Chromium's processes.
 
+## Is it well?
+
+`docker ps` shows the worker as `healthy` or `unhealthy`: the images run `xfeeder health` once a
+minute, which says whether the worker has written its state in the last minute, can save it, and
+gets on (`docker compose exec worker /usr/local/bin/xfeeder health --config /data/config.json`
+prints it). Docker only shows it; it starts a container again when it ends, not when it is unhealthy.
+
 ## Not covered yet
 
 - Images on ghcr.io: planned for the next release; until then build them yourself.
-- Healthcheck: `slim` has no shell, so there is none. Check `docker compose logs`.
 - arm64 is not tested; `full` cannot run on arm64.

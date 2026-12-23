@@ -40,6 +40,8 @@ VOLUME ["/data"]
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/local/bin/xfeeder"]
 CMD ["run", "--config", "/data/config.json", "--cache", "/data/cache.json"]
+HEALTHCHECK --interval=60s --timeout=5s --start-period=60s \
+  CMD ["/usr/local/bin/xfeeder", "health", "--config", "/data/config.json"]
 
 # ---------- scrapling: + Python, Scrapling and its Chromium (Cloudflare pages) ----------
 FROM docker.io/library/python:3.14-slim-trixie AS scrapling
@@ -69,6 +71,8 @@ STOPSIGNAL SIGTERM
 # tini reaps Chromium's child processes.
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/xfeeder"]
 CMD ["run", "--config", "/data/config.json", "--cache", "/data/cache.json"]
+HEALTHCHECK --interval=60s --timeout=5s --start-period=60s \
+  CMD ["/usr/local/bin/xfeeder", "health", "--config", "/data/config.json"]
 
 # ---------- full: + SteamCMD for steampics:// (linux/amd64 only: SteamCMD is 32-bit x86) ----------
 FROM scrapling AS full

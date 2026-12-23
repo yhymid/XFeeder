@@ -99,6 +99,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const HELP: &str = "Usage: xfeeder [run] [options]
        xfeeder dashboard [--data-dir DIR]
+       xfeeder health [--config PATH]   whether the worker of this config.json gets on (exit code 0 or 1)
        xfeeder preview <URL>... [--profile NAME] [--bench N]   (see xfeeder preview --help)
        xfeeder rerender [--channel NAME] [--hours N] [--apply]   rebuild sent Discord posts in the current layout
 
@@ -155,6 +156,26 @@ fn main() -> ExitCode {
     if args.iter().any(|a| a == "--version" || a == "-V") {
         crate::out!("xfeeder {VERSION}");
         return ExitCode::SUCCESS;
+    }
+    if args.first().map(String::as_str) == Some("health") {
+        let config = match args.get(1..).unwrap_or_default() {
+            [] => "./config.json",
+            [flag, path] if flag == "--config" => path,
+            _ => {
+                crate::err!("Usage: xfeeder health [--config PATH]");
+                return ExitCode::from(2);
+            }
+        };
+        return match alive::health(std::path::Path::new(config)) {
+            Ok(line) => {
+                crate::out!("{line}");
+                ExitCode::SUCCESS
+            }
+            Err(problem) => {
+                crate::out!("{problem}");
+                ExitCode::FAILURE
+            }
+        };
     }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -452,6 +473,7 @@ async fn run_worker(options: Options) -> ExitCode {
         };
     }
 
+    alive::round();
     let systemd = alive::Systemd::from_env().map(Arc::new);
     if let Some(systemd) = &systemd {
         systemd.say("READY=1");

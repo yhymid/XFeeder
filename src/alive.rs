@@ -1,4 +1,5 @@
-//! Whether the worker gets on, told to systemd.
+//! Whether the worker gets on, told to systemd and to who asks
+//! (`xfeeder health`, for Docker and monitors).
 //!
 //! A unit with `Type=notify` and `WatchdogSec=` (deploy/systemd) hears
 //! `READY=1` once the worker has started, a line for `systemctl status`, and
@@ -7,11 +8,16 @@
 //! scheduler stands still, or when channels are being checked and for half an
 //! hour nothing at all has happened: no request, no answer, no post.
 //!
-//! Without such a unit there is no `NOTIFY_SOCKET`, and nothing is done.
+//! Without such a unit there is no `NOTIFY_SOCKET`, and nothing is said.
+//! `xfeeder health` reads what the worker writes next to `config.json` every
+//! few seconds (`telemetry.rs`), so it can run in the same container.
 use std::os::unix::net::{SocketAddr, UnixDatagram};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
+
+use serde_json::Value;
 
 /// No check takes this long without a single event.
 const STUCK_MS: u64 = 30 * 60_000;
@@ -58,6 +64,39 @@ fn stuck(now: u64, checking: u64, last_event: u64, last_round: u64) -> Option<St
     } else {
         None
     }
+}
+
+/// What is wrong with this worker now, if anything.
+pub fn problem() -> Option<String> {
+    let last = |at: &AtomicU64| at.load(Ordering::Relaxed);
+    let (checking, _) = crate::telemetry::status();
+    stuck(now(), checking, last(&LAST_EVENT), last(&LAST_ROUND))
+}
+
+/// How old the worker's last word may be; it writes every four seconds.
+const SILENT_S: i64 = 60;
+
+/// `xfeeder health`: how the worker of this `config.json` is, in a line.
+pub fn health(config: &Path) -> Result<String, String> {
+    let path = crate::telemetry::runtime_path(config);
+    let text = std::fs::read_to_string(&path)
+        .map_err(|_| format!("no worker runs (no {})", path.display()))?;
+    let said: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+    let at = said["updatedAt"].as_str().unwrap_or("");
+    let age = chrono::DateTime::parse_from_rfc3339(at)
+        .map(|at| (chrono::Utc::now() - at.to_utc()).num_seconds())
+        .map_err(|_| "the worker's file has no time".to_string())?;
+    if age > SILENT_S {
+        return Err(format!("the worker has said nothing for {age} s"));
+    }
+    if let Some(problem) = said["problem"].as_str() {
+        return Err(problem.to_string());
+    }
+    if said["workerReady"] != serde_json::json!(true) {
+        return Err("the worker is stopping, has no channels or cannot save its state".into());
+    }
+    let status = said["status"].as_str().unwrap_or("");
+    Ok(format!("ok: {status}").trim_end_matches([':', ' ']).into())
 }
 
 pub struct Systemd {
@@ -112,14 +151,14 @@ impl Systemd {
     pub async fn run(self: Arc<Self>) {
         let half = self.watchdog.map_or(EVERY, |watchdog| watchdog / 2);
         let every = half.clamp(Duration::from_millis(100), EVERY);
-        round();
         let mut told = false;
         loop {
-            let (checking, status) = crate::telemetry::status();
-            let last = |at: &AtomicU64| at.load(Ordering::Relaxed);
-            let problem = stuck(now(), checking, last(&LAST_EVENT), last(&LAST_ROUND));
+            let problem = problem();
             match &problem {
-                None => self.say(&format!("WATCHDOG=1\nSTATUS={status}")),
+                None => {
+                    let (_, status) = crate::telemetry::status();
+                    self.say(&format!("WATCHDOG=1\nSTATUS={status}"));
+                }
                 Some(problem) => self.say(&format!("STATUS=Stuck: {problem}")),
             }
             if let Some(problem) = problem.filter(|_| !std::mem::replace(&mut told, true)) {
@@ -152,6 +191,36 @@ mod tests {
         );
         let said = stuck(300 * minute, 0, 300 * minute, 280 * minute).unwrap();
         assert!(said.contains("stood still for 20 min"), "{said}");
+    }
+
+    #[test]
+    fn health_of_a_worker() {
+        let dir = std::env::temp_dir().join(format!("xfeeder-health-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = dir.join("config.json");
+        let file = crate::telemetry::runtime_path(&config);
+        std::fs::remove_file(&file).ok();
+        assert!(health(&config).unwrap_err().starts_with("no worker runs"));
+        let of = |seconds: i64, more: Value| {
+            let at = chrono::Utc::now() - chrono::Duration::seconds(seconds);
+            let mut said = serde_json::json!({
+                "updatedAt": crate::text::iso(at), "workerReady": true, "status": "2 channels" });
+            for (key, value) in more.as_object().unwrap() {
+                said[key] = value.clone();
+            }
+            std::fs::write(&file, said.to_string()).unwrap();
+            health(&config)
+        };
+        let json = |text: &str| serde_json::from_str::<Value>(text).unwrap();
+        assert_eq!(of(4, json("{}")).unwrap(), "ok: 2 channels");
+        assert!(of(90, json("{}")).unwrap_err().contains("nothing for 9"));
+        assert_eq!(
+            of(4, json(r#"{"problem":"it hangs"}"#)).unwrap_err(),
+            "it hangs"
+        );
+        assert!(of(4, json(r#"{"workerReady":false}"#)).is_err());
+        assert!(of(4, json(r#"{"updatedAt":null}"#)).is_err());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test(flavor = "multi_thread")]

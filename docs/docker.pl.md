@@ -79,8 +79,15 @@ wolumenie `steam-home`.
 zamyka (`stop_grace_period: 45s`). Obrazy `scrapling` i `full` działają pod `tini`, który
 zamyka też procesy Chromium.
 
+## Czy wszystko działa?
+
+`docker ps` pokazuje workera jako `healthy` albo `unhealthy`: obrazy co minutę uruchamiają
+`xfeeder health`, które mówi, czy worker zapisał swój stan w ostatniej minucie, czy może go zapisywać
+i czy robi postępy (`docker compose exec worker /usr/local/bin/xfeeder health --config
+/data/config.json` wypisuje to). Docker tylko to pokazuje; uruchamia kontener od nowa, gdy ten się
+skończy, a nie gdy jest `unhealthy`.
+
 ## Czego jeszcze nie ma
 
 - Obrazy na ghcr.io: planowane przy następnym wydaniu; do tego czasu buduj je sam.
-- Healthcheck: `slim` nie ma powłoki, więc go nie ma. Sprawdzaj `docker compose logs`.
 - arm64 nie jest sprawdzone; `full` na arm64 nie zadziała.

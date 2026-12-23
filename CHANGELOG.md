@@ -13,6 +13,9 @@ section below as its description.
   when the scheduler stands still for ten minutes, or when channels are being checked and for half an
   hour nothing has happened: no request, no answer, no post. `systemctl status xfeeder` shows a line
   with the channels being checked and the feeds and posts since the start. Without a new dependency.
+- **`xfeeder health`** says in a line whether the worker of a `config.json` gets on (exit code 0 or
+  1): for monitors and for Docker, whose images had no health check, since `slim` has no shell. Now
+  they ask once a minute and `docker ps` shows the worker as `healthy` or not.
 - **New versions from registries that have no feed** (`src/registries.rs`): Flathub, the AUR, Arch's
   own packages, npm, Firefox add-ons, the App Store, Open VSX, Modrinth and endoflife.date (some 400
   products from the Linux kernel to PostgreSQL), and the new models of a Hugging Face account. The

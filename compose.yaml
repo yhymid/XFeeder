@@ -40,6 +40,9 @@ services:
     <<: *xfeeder
     profiles: ["dashboard"]
     command: ["dashboard", "--data-dir", "/data"]
+    healthcheck:
+      # The image asks about the worker, which is the other container.
+      disable: true
     environment:
       XFEEDER_DASHBOARD_HOST: "0.0.0.0"
       XFEEDER_DASHBOARD_PORT: "3000"

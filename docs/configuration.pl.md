@@ -1021,6 +1021,7 @@ TRAWL), uruchomiona osobno (zwykle w Dockerze).
 xfeeder [run] [--dry-run] [--once] [--check-config] [--debug-expert]
               [--config ŚCIEŻKA] [--cache ŚCIEŻKA]
 xfeeder dashboard [--data-dir FOLDER]
+xfeeder health [--config ŚCIEŻKA]
 xfeeder preview <URL>... [--profile NAZWA] [--items N] [--bench N] [--json]
 xfeeder rerender [--channel NAZWA] [--hours N] [--limit N] [--apply]
 xfeeder --version | --help
@@ -1035,6 +1036,7 @@ xfeeder --version | --help
 | `--config`, `--cache` | Inne położenie `config.json` i `cache.json` (domyślnie bieżący folder). |
 | `preview <URL>` | Pokazuje, co XFeeder odczyta z feedu (tytuł, autor, data, obrazek, link, tekst) i ile trwa pobranie, parsowanie i sprawdzenie obrazka. Nic nie wysyła i nie zapisuje; używa Scraplinga, solvera i proxy z `config.json`. `--bench 10` mierzy 10 razy (min/mediana/p95/max), `--profile news` sprawdza wszystkie feedy profilu, `--json` daje wynik dla skryptów. |
 | `rerender` | Przebudowuje wysłane już posty Discorda w aktualnym wyglądzie, edytując wiadomości przez ich webhook (nic nowego nie wysyła). Korzysta z `sent.json` (obok `cache.json`, zapisywany od tej wersji: ID wiadomości i treść wpisu, bez adresów webhooków), więc starsze posty zostają bez zmian, tak samo posty z wiadomości Discorda (adresy ich obrazków wygasają). Bez `--apply` tylko wypisuje, co by zmienił. `--channel channels11#11` ogranicza do kanału, `--hours 24` do ostatnich godzin, `--limit` (50) do najnowszych postów. |
+| `health` | Mówi w jednym wierszu, czy worker tego `config.json` działa: `ok: …` i kod wyjścia 0 albo co jest nie tak i 1 (nie ma workera, milczy od minuty, nie może zapisać stanu, sprawdzanie, w którym nic się nie dzieje). Dla Dockera (obrazy pytają co minutę), monitora albo skryptu. |
 | `dashboard --data-dir` | Uruchamia panel WWW dla folderu z `config.json`. Domyślnie `http://127.0.0.1:3000`. Po angielsku albo po polsku: przełącznik EN · PL w prawym górnym rogu (zapamiętywany w ciasteczku). Steruje tylko workerem, którego sam uruchomił; worker z systemd obsługuje `systemctl`. Wszystkie strony: [przewodnik po dashboardzie](dashboard.pl.md). |
 
 ```sh

@@ -416,6 +416,8 @@ impl Publisher {
             "updatedAt": null,
             "configSignature": network_signature(&config),
             "workerReady": ready,
+            "status": status().1,
+            "problem": crate::alive::problem(),
             "metrics": network_metrics(stopping),
             "github": GITHUB.lock().expect("lock").map(|(remaining, limit, reset)| {
                 json!({ "remaining": remaining, "limit": limit, "reset": reset })

@@ -110,6 +110,14 @@ fn with_summary(entry: &Value) -> String {
     if crate::text::tidy() {
         text = crate::text::without_cut_tag(&text).into_owned();
     }
+    // All of it only said how long the article is or led to it ("Comments").
+    if crate::text::tidy()
+        && get(entry, "contentText")
+            .as_str()
+            .is_some_and(|kept| kept.trim().is_empty())
+    {
+        text.clear();
+    }
     if crate::text::tidy()
         && let Some((before, last)) = text.trim_end().rsplit_once('\n')
         && let Some(title) = get(entry, "title").as_str()
@@ -4040,6 +4048,17 @@ mod pacing_tests {
         // So is one a sentence leads to.
         let fest = json!({ "title": "Steam Auto-Battler RPG Fest", "contentSnippet": "Hello!\nJoin us now through November 23rd for Steam Auto-Battler RPG Fest!" });
         assert!(with_summary(&fest).contains("Join us"));
+    }
+
+    #[test]
+    fn a_text_that_said_nothing_is_left_out() {
+        // Hacker News' own feed on a question: the text led to the post.
+        let ask = json!({ "title": "Ask HN: Best book?", "contentSnippet": "Comments", "contentText": "" });
+        assert_eq!(with_summary(&ask), "");
+        assert_eq!(post_body(&ask), "");
+        // A source without the longer text shows what it has.
+        let short = json!({ "title": "T", "contentSnippet": "Comments" });
+        assert_eq!(post_body(&short), "Comments");
     }
 
     #[test]

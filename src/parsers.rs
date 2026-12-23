@@ -601,9 +601,46 @@ fn is_tag_line(line: &str, link: &str) -> bool {
     links > 0 && letters(&rest).chars().count() <= 25
 }
 
+/// A text without its first lines that say what a post shows below: the
+/// author, the date, how long it takes to read ("3 min read"). Not a name
+/// that the entry does not have, or another day.
+fn without_byline(text: &str, entry: &serde_json::Map<String, Value>) -> String {
+    static LINK: OnceLock<Regex> = OnceLock::new();
+    let link = re(&LINK, r"\[([^\[\]]*)\]\(https?://[^()\s]*\)");
+    let known = |found: &crate::byline::Byline| {
+        let day = entry.get("isoDate").and_then(Value::as_str).unwrap_or("");
+        let day = crate::text::parse_date_str(day);
+        let near = |date: &chrono::DateTime<chrono::Utc>| {
+            day.is_some_and(|day| (*date - day).num_hours().abs() <= 36)
+        };
+        let author = entry.get("author").unwrap_or(&Value::Null);
+        let author = letters(&crate::deliver::author_name(author));
+        let shown = |word: &str| {
+            matches!(word, "and" | "i" | "oraz") || author.split(' ').any(|name| name == word)
+        };
+        let named = |name: &String| letters(name).split(' ').all(shown);
+        found.dates.iter().all(near) && found.names.iter().all(named)
+    };
+    let mut rest = text;
+    for _ in 0..3 {
+        let (line, after) = rest.split_once('\n').unwrap_or((rest, ""));
+        if line.len() > 500 {
+            break;
+        }
+        let plain = link.replace_all(line, "$1").replace(['*', '\\'], "");
+        if !plain.trim().is_empty()
+            && !crate::byline::read(&plain).is_some_and(|found| known(&found))
+        {
+            break;
+        }
+        rest = after;
+    }
+    js::trim(rest).to_string()
+}
+
 /// A post text without the lines that only lead back to the post
 /// ([`without_home_lines`]), around its site ([`is_tag_line`]) or say when
-/// it is from ([`without_dateline`]).
+/// it is from and by whom ([`without_dateline`], [`without_byline`]).
 pub(crate) fn without_edges(text: &str, entry: &serde_json::Map<String, Value>) -> String {
     let field = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or("").trim();
     let link = field("link");
@@ -613,7 +650,8 @@ pub(crate) fn without_edges(text: &str, entry: &serde_json::Map<String, Value>) 
     {
         text = without_home_lines(before, link, field("guid"), field("title"));
     }
-    without_dateline(&without_cut_mark(&text, link), field("isoDate"))
+    let text = without_dateline(&without_cut_mark(&text, link), field("isoDate"));
+    without_byline(&text, entry)
 }
 
 /// Whether the last line of a plain text only names the post again, as
@@ -2982,6 +3020,41 @@ mod tests {
             without_dateline("Dec 22, 2026\nTekst.", ""),
             "Dec 22, 2026\nTekst."
         );
+    }
+
+    #[test]
+    fn first_lines_that_say_what_a_post_shows_below() {
+        let entry = json!({
+            "author": "Jane Doe", "isoDate": "2026-12-22T18:30:00.000Z",
+            "link": "https://news.example/2026/12/moon", "title": "To the Moon and back again",
+        });
+        let kept = |text: &str| without_byline(text, entry.as_object().unwrap());
+        for line in [
+            "3 min read",
+            "**3 min read**",
+            "By Jane Doe",
+            "By [Jane Doe](https://news.example/author/jane) · 3 min read",
+            "Published on 22 December 2026, 5320 words, 20 minutes to read",
+            "Jane Doe | 22 December 2026\n\nCzas czytania: 5 minut",
+        ] {
+            assert_eq!(
+                kept(&format!("{line}\nText.\nMore.")),
+                "Text.\nMore.",
+                "{line}"
+            );
+        }
+        // A text that says nothing else (naukawpolsce.pl).
+        assert_eq!(kept("3 minuty"), "");
+        for text in [
+            "By John Smith\nText.",
+            "20 December 2026\nText.",
+            "Winter Update – 22 December 2026\nText.",
+            "5 Minutes With Jane Doe\nText.",
+            "By Jane Doe, who was there.\nText.",
+            "Text.\n3 min read",
+        ] {
+            assert_eq!(kept(text), text);
+        }
     }
 
     #[test]

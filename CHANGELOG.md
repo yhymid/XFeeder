@@ -176,7 +176,10 @@ section below as its description.
     address. They are known by where their links lead, not by their words; a line that says more,
     leads elsewhere or is the only one stays. On Telegram a last line that only names the post;
   - first lines that are only the post's date and time ("December 22, 2026", "04:25 PM"), which
-    Discord shows by itself;
+    Discord shows by itself, how long the article takes to read ("3 min read" on nasa.gov) or its
+    author ("By Jane Doe · 5 min read"), when the post has the same one below. A text that says
+    nothing else is left out: naukawpolsce.pl's "3 minuty", the word "Comments" under a question
+    of Hacker News' own feed;
   - links with nothing to read. A picture that leads to its large version printed that address
     into the post (3,920 such links in 39 of 529 feeds), a share button its own;
   - a heading's `¶`, footnote numbers ("Python1", and "a factor of 1000" with its footnote 2 read

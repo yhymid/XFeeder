@@ -11,6 +11,7 @@ mod amd;
 mod app;
 mod blizzard;
 mod bluesky;
+mod byline;
 mod clearance;
 mod config;
 mod config_check;

@@ -21,6 +21,7 @@ use scraper::{ElementRef, Html, Node, Selector};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
+use crate::byline::is_byline;
 use crate::http;
 use crate::js;
 
@@ -916,77 +917,6 @@ impl Piece {
     fn text(&self) -> String {
         crate::text::strip_html(&self.html)
     }
-}
-
-/// Whether a line only says when the article is from, who wrote it or how
-/// long it takes to read: "Published on 2026-12-21, 5320 words, 20 minutes to
-/// read", "przez Radek Kosarzycki", "22 December 2026 · 2 min".
-fn is_byline(line: &str) -> bool {
-    static LENGTH: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
-            r"(?i)[,·•|]?\s*\b\d{1,3}(?:[., ]?\d{3})*\s?(?:words|słów|min(?:utes?|\.)?(?:\s(?:to\s)?read)?|min(?:ut[ay]?|\.)?\sczytania)\b\.?",
-        )
-        .expect("static")
-    });
-    static LABEL: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
-            r"(?ix)^(?:
-                (?:last\s)?(?:published|posted|updated|modified|written|edited|added)(?:\s(?:on|at|by))?
-                | release\sdate | date | by | authors? | (?:words|text|graphics|photos?|illustrations?)\sby
-                | przez | autor(?:ka|zy)? | opublikowan[oey] | dodan[oey] | zaktualizowan[oey]
-                | aktualizacja | data(?:\spublikacji)? | czas\sczytania | reading\stime
-            )(?:\s*:\s*|\s+|$)",
-        )
-        .expect("static")
-    });
-    let line = js::collapse_ws(line);
-    let line = line.trim_matches([' ', '•', '|', '·', '-', '–', '—']);
-    if line.is_empty() || line.chars().count() > 120 {
-        return false;
-    }
-    let timed = LENGTH.replace_all(line, "");
-    let mut rest = timed.trim();
-    let mut labelled = rest.len() < line.len();
-    while let Some(label) = LABEL.find(rest) {
-        labelled = true;
-        rest = rest[label.end()..].trim_start();
-    }
-    let is_date = |text: &str| {
-        text.contains(|c: char| c.is_ascii_digit())
-            && crate::text::parse_date_str(text.trim_end_matches(" r.")).is_some()
-    };
-    // Up to ten words that end no sentence: names.
-    let names = |text: &str, most: usize| {
-        !text.ends_with(['.', '!', '?', ':', ',', ';', '…', '"', '”'])
-            && !text.contains(|c: char| c.is_ascii_digit())
-            && text.starts_with(char::is_uppercase)
-            && text.split(' ').count() <= most
-    };
-    // The day of the article and of its last change, with nothing between.
-    let half = rest.len() / 2;
-    let twice = rest.len().is_multiple_of(2)
-        && rest.is_char_boundary(half)
-        && rest[..half] == rest[half..]
-        && is_date(&rest[..half]);
-    if rest.is_empty() || is_date(rest) || twice {
-        return labelled || !rest.is_empty();
-    }
-    if labelled && names(rest, 10) {
-        return true;
-    }
-    let mut parts = rest
-        .split(['|', '·', '•', '—', '–'])
-        .flat_map(|part| part.split(" by "))
-        .flat_map(|part| part.split(" przez "))
-        .map(str::trim);
-    let (mut dates, mut others) = (0, 0);
-    parts.all(|part| {
-        let date = is_date(part);
-        dates += usize::from(date);
-        others += usize::from(!date);
-        date || part.is_empty() || names(part, 4)
-    }) && dates > 0
-        && others <= 2
 }
 
 /// Leaves out what stands between an article's title and its text: labels of

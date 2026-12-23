@@ -1086,7 +1086,8 @@ section below as its description.
   identity stays. A digest on Telegram with a link of a thousand `&` was cut inside the link and
   refused, too: that title goes without its link. These and the code blocks were found by breaking
   517 saved feeds at random and checking every message against Discord's and Telegram's rules
-  (100,000 broken feeds, 300,000 entries; none of them made a parser panic or hang).
+  (1.5 million broken feeds, 4.7 million entries; none of them made a parser panic or hang). The
+  tests do a small part of that at every run (`src/broken_tests.rs`).
 - A worker started right after another one was killed could stop with "another XFeeder worker is
   already using …": the system may close the files of a killed process a moment after it is gone. It
   waits up to two seconds for the lock now. Found by a test that kills the worker at random (once in

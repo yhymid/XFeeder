@@ -11,6 +11,8 @@ mod amd;
 mod app;
 mod blizzard;
 mod bluesky;
+#[cfg(test)]
+mod broken_tests;
 mod byline;
 mod clearance;
 mod config;

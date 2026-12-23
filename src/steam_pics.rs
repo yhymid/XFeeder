@@ -2446,7 +2446,8 @@ pub(crate) mod tests {
             ],
             "the last hours"
         );
-        package(1_919_031, giveaway(844_890));
+        let offer = giveaway(844_890);
+        package(1_919_031, offer.clone());
         fetch(&root, &dir, url, true, &cancel).await;
         assert!(asked().is_empty(), "not again before MinIntervalMinutes");
         RUNNER.lock().await.free_checked = None;
@@ -2461,7 +2462,7 @@ pub(crate) mod tests {
         // After a restart it goes on where it was.
         let elsewhere = std::env::temp_dir();
         RUNNER.lock().await.load(&elsewhere.join("nothing.json"));
-        package(1_919_031, giveaway(844_890));
+        package(1_919_031, offer);
         let again = fetch(&root, &dir, url, true, &cancel).await;
         assert_eq!(
             asked(),

@@ -219,6 +219,10 @@ pub async fn with_text(
         .filter(|l| l.starts_with("https://") || l.starts_with("http://"))?;
     let (text, snippet) = lookup(link, cancel).await?;
     let mut entry = entry.clone();
+    let text = match entry.as_object() {
+        Some(fields) if crate::text::tidy() => crate::parsers::without_edges(&text, fields),
+        _ => text,
+    };
     entry["contentText"] = Value::String(text);
     entry["contentSnippet"] = Value::String(snippet);
     Some(entry)

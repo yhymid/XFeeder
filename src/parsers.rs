@@ -479,6 +479,53 @@ fn without_home_lines(text: &str, link: &str, guid: &str, title: &str) -> String
     js::trim(&lines.join("\n")).to_string()
 }
 
+/// First lines that are only the date of the post ("Oct 7, 2026", "22 grudnia
+/// 2026, 14:30") or, after one, a time: posts show both in their last line.
+fn without_dateline(text: &str, iso: &str) -> String {
+    static TIME: OnceLock<Regex> = OnceLock::new();
+    let Ok(date) = chrono::DateTime::parse_from_rfc3339(iso) else {
+        return text.to_string();
+    };
+    let time = re(
+        &TIME,
+        r"(?i)^[0-9]{1,2}[:.][0-9]{2}(?:[:.][0-9]{2})?(?:\s*[ap]\.?m\.?)?(?:\s+[a-z]{2,4})?$",
+    );
+    let mut rest = text;
+    let mut dated = false;
+    for _ in 0..3 {
+        let (line, after) = rest.split_once('\n').unwrap_or((rest, ""));
+        let said = line.trim_matches(|c: char| {
+            c.is_whitespace() || matches!(c, '•' | '*' | '|' | '·' | '-' | '–' | '—')
+        });
+        let near = || {
+            said.len() <= 40
+                && said.contains(|c: char| c.is_ascii_digit())
+                && crate::text::parse_date_str(said)
+                    .is_some_and(|d| (d.timestamp() - date.timestamp()).abs() <= 36 * 3600)
+        };
+        // An empty line, or one of these; never the only line.
+        if after.trim().is_empty() || !(said.is_empty() || (dated && time.is_match(said)) || near())
+        {
+            break;
+        }
+        dated |= !said.is_empty();
+        rest = after;
+    }
+    if dated {
+        js::trim(rest).to_string()
+    } else {
+        text.to_string()
+    }
+}
+
+/// A post text without the lines that only lead back to the post
+/// ([`without_home_lines`]) or say when it is from ([`without_dateline`]).
+pub(crate) fn without_edges(text: &str, entry: &serde_json::Map<String, Value>) -> String {
+    let field = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or("").trim();
+    let text = without_home_lines(text, field("link"), field("guid"), field("title"));
+    without_dateline(&text, field("isoDate"))
+}
+
 /// Whether the last line of a plain text only names the post again, as
 /// WordPress ends it ("Artykuł X pochodzi z serwisu Y."): a word or a few,
 /// the title (or the start of it, where the text was cut), a few words more.
@@ -694,22 +741,16 @@ pub fn finish(url: &str, mut items: Vec<Value>) -> Vec<Value> {
             map.insert("sourceLink".into(), json!(link));
             map.insert("link".into(), json!(absolute));
         }
-        let address = |key: &str| {
-            map.get(key)
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim()
-                .to_string()
-        };
-        let (link, guid) = (address("link"), address("guid"));
         if crate::text::tidy()
-            && let Some(Value::String(text)) = map.get_mut("contentText")
-            && !text.is_empty()
+            && let Some(kept) = map
+                .get("contentText")
+                .and_then(Value::as_str)
+                .filter(|text| !text.is_empty())
+                .map(|text| (text.len(), without_edges(text, map)))
+                .filter(|(before, kept)| kept.len() != *before)
+                .map(|(_, kept)| kept)
         {
-            let kept = without_home_lines(text, &link, &guid, &title);
-            if kept.len() != text.len() {
-                *text = kept;
-            }
+            map.insert("contentText".into(), json!(kept));
         }
         // A TIFF or an SVG would be a broken picture in the post.
         let shown = |image: &Value| image.as_str().is_none_or(crate::text::is_shown_format);
@@ -725,11 +766,12 @@ pub fn finish(url: &str, mut items: Vec<Value>) -> Vec<Value> {
             // the feed may come from another host (feeds.kottke.org, a
             // blog that moved). Some feeds mean their own address: both
             // are guesses then, checked before sending.
-            let by_page = resolve_url(&link, &image);
+            let page = map.get("link").and_then(Value::as_str).unwrap_or("");
+            let by_page = resolve_url(page, &image);
             let by_feed = resolve_url(url, &image);
             let guess = by_page.is_some() && by_feed.is_some() && by_page != by_feed;
-            if let (true, Some(page)) = (guess, &by_page) {
-                map.insert("enclosure".into(), json!(page));
+            if guess {
+                map.insert("enclosure".into(), json!(by_page));
                 map.insert("imageFallback".into(), json!(by_feed));
                 map.insert("imageFallbackCheck".into(), json!(true));
             } else {
@@ -2681,6 +2723,34 @@ mod tests {
         assert_eq!(
             without_home_lines("https://a.example/", "", "guid 1", "T"),
             "https://a.example/"
+        );
+    }
+
+    #[test]
+    fn first_lines_that_are_the_date_go() {
+        let iso = "2026-12-22T21:32:06.000Z";
+        for text in [
+            "Dec 22, 2026\nTekst.\nWięcej.",
+            "**22 grudnia 2026**\n\nTekst.\nWięcej.",
+            "• December 22, 2026\n• 05:32 PM\nTekst.\nWięcej.",
+            "22.12.2026, 22:32\nTekst.\nWięcej.",
+            "\n23 December 2026\nTekst.\nWięcej.",
+        ] {
+            assert_eq!(without_dateline(text, iso), "Tekst.\nWięcej.", "{text}");
+        }
+        for text in [
+            // Another day, more than a date, the only line, a time first.
+            "Dec 12, 2026\nTekst.",
+            "22 grudnia 2026 wyszła wersja 2.\nTekst.",
+            "Dec 22, 2026",
+            "21:32\nTekst.",
+            "2026\nTekst.",
+        ] {
+            assert_eq!(without_dateline(text, iso), text);
+        }
+        assert_eq!(
+            without_dateline("Dec 22, 2026\nTekst.", ""),
+            "Dec 22, 2026\nTekst."
         );
     }
 

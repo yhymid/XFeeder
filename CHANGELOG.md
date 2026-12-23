@@ -24,6 +24,8 @@ section below as its description.
     serwisu Y."), "[Read full story](…)", "[Comments](…)", and first lines with the post's own
     address. They are known by where their links lead, not by their words; a line that says more,
     leads elsewhere or is the only one stays. On Telegram a last line that only names the post;
+  - first lines that are only the post's date and time ("December 22, 2026", "04:25 PM"), which
+    Discord shows by itself;
   - links with nothing to read. A picture that leads to its large version printed that address
     into the post (3,920 such links in 39 of 529 feeds), a share button its own;
   - a heading's `¶`, footnote numbers ("Python1", and "a factor of 1000" with its footnote 2 read

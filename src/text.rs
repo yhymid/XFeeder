@@ -2523,7 +2523,7 @@ fn only_announces(last: &str, before: &str) -> bool {
 }
 
 /// The line as it is shown: links without their addresses.
-fn without_addresses(line: &str) -> std::borrow::Cow<'_, str> {
+pub fn without_addresses(line: &str) -> std::borrow::Cow<'_, str> {
     static LINK: OnceLock<Regex> = OnceLock::new();
     re(&LINK, r"\[([^\[\]]*)\]\([^()\s]*\)").replace_all(line, "$1")
 }
@@ -2945,6 +2945,27 @@ pub fn normalize_link(input: &str) -> String {
     url.to_string()
 }
 
+/// Whether a title is only the start of the text, cut off ("As an em-dash
+/// (and parenthetical and footnoting and..."): the text says all of it.
+pub fn is_cut_start(title: &str, text: &str) -> bool {
+    const SHORTEST: usize = 10;
+    let title = title.trim_end_matches([' ', ']', ')']);
+    let Some(said) = title
+        .strip_suffix('…')
+        .or_else(|| title.strip_suffix("..."))
+    else {
+        return false;
+    };
+    let letters = |text: &str| -> Vec<char> {
+        let letters = text.chars().filter(|c| c.is_alphanumeric());
+        letters.flat_map(char::to_lowercase).collect()
+    };
+    let said = letters(said);
+    let shown = without_addresses(text);
+    let start = shown.chars().take(said.len() * 3 + 40).collect::<String>();
+    said.len() >= SHORTEST && letters(&start).starts_with(&said)
+}
+
 /// Delivery identity: `identityKey` (set by `parsers::finish` for entries
 /// that share a link) > link > guid > stable content hash.
 pub fn entry_identity(entry: &Value, discord: bool) -> String {
@@ -3297,6 +3318,38 @@ pub(crate) mod tests {
         );
         // Plain text keeps the words only.
         assert_eq!(html_to_text("<blockquote><p>q</p></blockquote>"), "q");
+    }
+
+    #[test]
+    fn titles_that_are_the_start_of_a_text() {
+        // Kottke, a newsletter, and titles that are not the start of a text.
+        for (title, text, start) in [
+            (
+                "As an em-dash (and parenthetical and footnoting and...",
+                "As an em-dash (and parenthetical and footnoting and ellipsis) person, [this tracks](https://a.example/x): “non-em",
+                true,
+            ),
+            (
+                "I’ve been stalling sending out […]",
+                "I’ve been stalling\nsending out an email.",
+                true,
+            ),
+            (
+                "[Mastodon](https://a.example) is getting…",
+                "[Mastodon](https://b.example/longer) is getting a grant",
+                false,
+            ),
+            (
+                "Mastodon is getting…",
+                "[Mastodon](https://b.example/longer) is getting a grant",
+                true,
+            ),
+            ("What comes next", "What comes next is unknown.", false),
+            ("Wait...", "Wait... what", false),
+            ("And now for something else…", "Another text", false),
+        ] {
+            assert_eq!(is_cut_start(title, text), start, "{title}");
+        }
     }
 
     #[test]

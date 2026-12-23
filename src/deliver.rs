@@ -269,6 +269,41 @@ fn one_line_title(title: &Value) -> String {
 }
 
 /// The title as Discord markdown that shows it literally.
+/// Whether the body of a post starts with all of its title, which is cut off
+/// (`text::is_cut_start`), and in words: the heading says nothing then.
+fn says_title(title: &Value, body: &str) -> bool {
+    let words = body
+        .chars()
+        .next()
+        .is_some_and(|c| !c.is_whitespace() && !"*_~`>#•◦▪-|".contains(c));
+    words
+        && crate::text::tidy()
+        && title
+            .as_str()
+            .is_some_and(|title| crate::text::is_cut_start(title, body))
+}
+
+/// The first line of a body and the rest, when the line is the title with
+/// links in it (a hashtag of a Mastodon post): the heading then has them.
+fn linked_title(title: &Value, body: &str) -> Option<(String, String)> {
+    let (line, rest) = body.split_once('\n').unwrap_or((body, ""));
+    let title = title.as_str().filter(|_| crate::text::tidy())?;
+    let plain = |text: &str| -> String {
+        let text = text
+            .chars()
+            .filter(|c| !"\\*".contains(*c))
+            .collect::<String>();
+        js::collapse_ws(&text).trim().to_lowercase()
+    };
+    let shown = crate::text::without_addresses(line);
+    (line.contains("](") && !title.trim().is_empty() && plain(&shown) == plain(title)).then(|| {
+        (
+            line.replace("**", ""),
+            rest.trim_start_matches('\n').to_string(),
+        )
+    })
+}
+
 fn post_title(title: &Value) -> String {
     let title = js::or(&[title, &json!("New entry")]).clone();
     crate::text::escape_markdown(&one_line_title(&title))
@@ -808,7 +843,11 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
             .filter(|text| !text.is_empty());
         let texts = match &templated {
             Some(text) => vec![text.clone()],
-            None => vec![heading, body],
+            None if says_title(title, &body) => vec![format!("📰 {body}")],
+            None => match linked_title(title, &body) {
+                Some((line, rest)) => vec![format!("📰 **{line}**"), rest],
+                None => vec![heading, body],
+            },
         };
         if avatar {
             c.section(texts, image);
@@ -2192,7 +2231,11 @@ pub fn telegram_text(entry: &Value) -> Result<String, String> {
         attachments.push(enclosure);
     }
     let offer = offer_line(entry, true).unwrap_or_default();
-    let mut parts: Vec<String> = [format!("<b>{title}</b>"), offer, meta, snippet]
+    let title = match says_title(get(entry, "title"), &with_summary(entry)) {
+        true => String::new(),
+        false => format!("<b>{title}</b>"),
+    };
+    let mut parts: Vec<String> = [title, offer, meta, snippet]
         .into_iter()
         .filter(|p| !p.is_empty())
         .collect();
@@ -3165,6 +3208,56 @@ mod tests {
         assert_eq!(label, "Minecraft 26.4 Pre-Release 1");
         assert!(!text.contains("\"style\":5"), "no link button: {text}");
         assert!(text.contains("launchercontent.mojang.com/v2/images/a.jpg"));
+    }
+
+    /// A heading that the text says as well is not there twice.
+    #[test]
+    fn headings_that_are_the_start_of_the_text() {
+        let texts = |title: &str, text: &str| {
+            let entry = json!({ "title": title, "link": "https://a.example/1", "contentText": text,
+                "contentSnippet": crate::text::without_addresses(text) });
+            let (payload, _) = webhook_payload(&entry);
+            let shown = payload["components"][0]["components"].as_array().unwrap();
+            let shown = shown.iter().filter_map(|c| c["content"].as_str());
+            let shown: Vec<String> = shown
+                .take_while(|text| !text.starts_with("🌐"))
+                .map(str::to_string)
+                .collect();
+            (shown, telegram_text(&entry).unwrap())
+        };
+        // Kottke's posts without a title.
+        let whole = "As an em-dash (and parenthetical and ellipsis) person, [this tracks](https://b.example/x).";
+        let (discord, telegram) = texts("As an em-dash (and parenthetical and...", whole);
+        assert_eq!(discord, [format!("📰 {whole}")]);
+        assert!(telegram.contains("As an em-dash (and parenthetical and ellipsis)"));
+        assert!(!telegram.contains("<b>"), "{telegram}");
+        // Hashtags of a Mastodon post.
+        let (discord, _) = texts(
+            "We finally released #Mastodon 5.0!",
+            "We finally released [#Mastodon](https://b.example/tags/Mastodon) 5.0!\nIt is easier to learn.",
+        );
+        assert_eq!(
+            discord,
+            [
+                "📰 **We finally released [#Mastodon](https://b.example/tags/Mastodon) 5.0!**",
+                "It is easier to learn."
+            ]
+        );
+        // A quote or a list needs a line of its own, and most titles say more.
+        for (title, text) in [
+            (
+                "As an em-dash (and…",
+                "> As an em-dash (and parenthetical) person",
+            ),
+            ("As an em-dash person", "As an em-dash person I like them."),
+        ] {
+            let (discord, telegram) = texts(title, text);
+            assert_eq!(discord, [format!("📰 **{title}**"), text.to_string()]);
+            assert!(
+                telegram.starts_with(&format!("<b>{title}</b>")),
+                "{telegram}"
+            );
+        }
     }
 
     /// A layout goes by where an entry comes from, not by a word in it.

@@ -1093,6 +1093,9 @@ section below as its description.
 - Every post of Slashdot had Twitter's icon as its picture: the first one in the text belongs to a
   share button. Pictures in a link to a share button, "Get it on Flathub" and the like, a site's
   favicon and avatars are not taken from a text any more.
+- A heading that the text says again is there once: posts whose title is only the start of the text,
+  cut off ("As an em-dash (and parenthetical and footnoting and…", 43 of 60 of kottke.org) are the
+  text alone, and a title that the text repeats with links in it has those links.
 - Pictures and videos that Cursor's changelog escapes twice (`<p>&lt;img src=…&gt;</p>`) are in its
   posts: 17 of its 50 entries get a picture by that and 4 a video. An entry whose elements name a
   YouTube video (Steam Deck HQ) has its still.

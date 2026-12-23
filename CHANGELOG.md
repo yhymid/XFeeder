@@ -1120,6 +1120,12 @@ section below as its description.
 
 ### Fixed
 
+- **Links in Discord posts showed backslashes** ("j\_asava", "Starship \| Flight 16"). In the text of
+  a link Discord takes no escapes, and a text with an address in it (`www.mesa3d.org`) makes no link
+  at all, so the reader saw the brackets and the address. A sign that formats nothing now stands
+  there as it is, one that would is replaced by one that looks like it, and an address loses its
+  `www.` or `https://`. Found in the code of SteamDB's author for GitHub posts. In 11,481 texts of
+  526 feeds 139 had such a link. `TidyPosts: false` = as before.
 - **Feeds whose texts are written as elements, not escaped, have their texts** (Atom's
   `type="xhtml"`): every activity feed of GitLab (gitlab.com, gitlab.gnome.org, KDE, Debian), planets
   and some blogs posted a title and nothing else. The same for a description whose author forgot to

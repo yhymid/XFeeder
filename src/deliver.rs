@@ -478,6 +478,10 @@ fn fit(components: &mut [Value]) {
     }
 }
 
+fn text_display(text: &str) -> Value {
+    json!({ "type": 10, "content": crate::text::link_labels(text) })
+}
+
 /// Components of a message and the text length used so far.
 struct Container(Vec<Value>, usize);
 
@@ -493,7 +497,7 @@ impl Container {
         let content = safe_text(&value.into(), room);
         if !content.is_empty() {
             self.1 += len16(&content);
-            self.0.push(json!({ "type": 10, "content": content }));
+            self.0.push(text_display(&content));
         }
     }
     fn media(&mut self, items: Vec<(Value, Value)>) {
@@ -525,7 +529,7 @@ impl Container {
             let t = safe_text(&json!(t), room);
             if !t.is_empty() {
                 self.1 += len16(&t);
-                texts_out.push(json!({ "type": 10, "content": t }));
+                texts_out.push(text_display(&t));
             }
         }
         let texts = texts_out;
@@ -2844,7 +2848,7 @@ pub async fn send_webhook_digest(
 ) -> Result<(), SendError> {
     let url = webhook_url(webhook, thread, None)?;
     let payload = json!({ "flags": COMPONENTS_V2,
-        "components": [{ "type": 17, "components": [{ "type": 10, "content": text }] }] });
+        "components": [{ "type": 17, "components": [text_display(text)] }] });
     let payload = quietly(with_mention(payload, mention, true), silent);
     let name = text.lines().next().unwrap_or("").replace('*', "");
     let payload = crate::forum::named(payload, &name, tags);

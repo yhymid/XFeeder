@@ -2398,6 +2398,88 @@ pub fn markdown_url(url: &str) -> std::borrow::Cow<'_, str> {
         .into()
 }
 
+/// `text` with the texts of its links as Discord reads them. A `\` escapes
+/// nothing there: the reader saw it ("j\_asava"). And a text that holds an
+/// address (`www.` is enough) makes no link: the reader saw the brackets.
+/// Both as the author of SteamDB found out for his GitHub posts
+/// (xPaw/GitHub-WebHook, commits 42480b4 and 59b7924).
+pub fn link_labels(text: &str) -> std::borrow::Cow<'_, str> {
+    static LINK: OnceLock<Regex> = OnceLock::new();
+    if !tidy() || !text.contains("](http") {
+        return text.into();
+    }
+    let link = re(&LINK, r"\[((?:\\.|[^\[\]\\\n])+)\]\(https?://");
+    let mut out = String::new();
+    let mut last = 0;
+    for found in link.captures_iter(text) {
+        let label = found.get(1).expect("a label");
+        let before = &text[..label.start() - 1];
+        // The bracket itself is escaped, or all of it stands in code.
+        let slashes = before.len() - before.trim_end_matches('\\').len();
+        let line = before.rsplit('\n').next().unwrap_or("");
+        if slashes % 2 == 1
+            || before.matches("```").count() % 2 == 1
+            || line.replace("\\`", "").matches('`').count() % 2 == 1
+        {
+            continue;
+        }
+        let shown = link_label(label.as_str());
+        if shown != label.as_str() {
+            out.push_str(&text[last..label.start()]);
+            out.push_str(&shown);
+            last = label.end();
+        }
+    }
+    if last == 0 {
+        return text.into();
+    }
+    (out + &text[last..]).into()
+}
+
+/// The text of a link without `\`: a sign that would format is one that
+/// looks like it, any other stands for itself.
+fn link_label(label: &str) -> String {
+    static ADDRESS: OnceLock<Regex> = OnceLock::new();
+    let mut signs = Vec::with_capacity(label.len());
+    let mut chars = label.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => signs.push((chars.next().unwrap_or('\\'), true)),
+            c => signs.push((c, false)),
+        }
+    }
+    let count = |sign: char| signs.iter().filter(|(c, _)| *c == sign).count();
+    let (stars, ticks, lines) = (count('*'), count('`'), count('_'));
+    let shown = signs.iter().enumerate().map(|(at, &(c, escaped))| {
+        let near = |at: usize| signs.get(at).map_or(' ', |(c, _)| *c);
+        let (before, after) = (near(at.wrapping_sub(1)), near(at + 1));
+        let twin = before == c || after == c;
+        // (Letters as JavaScript's `\w` has them.)
+        let inside = before.is_ascii_alphanumeric() && after.is_ascii_alphanumeric();
+        match c {
+            _ if !escaped => c,
+            '*' if stars > 1 => '∗',
+            '_' if lines > 1 && !inside => '＿',
+            '`' if ticks > 1 => 'ˋ',
+            '~' if twin => '∼',
+            '|' if twin => '∣',
+            '[' => '(',
+            ']' => ')',
+            '<' => '‹',
+            c => c,
+        }
+    });
+    let shown: String = shown.collect();
+    if !shown.contains("//") && !shown.contains("www.") {
+        return shown;
+    }
+    let address = re(
+        &ADDRESS,
+        r"(?i)(?:(?:https?:)?//(?:www\.)?|\bwww\.)([\w\u{a1}-\u{ffff}-]+\.)",
+    );
+    address.replace_all(&shown, "$1").into_owned()
+}
+
 /// A line that is only a URL becomes a short named link.
 fn named_url(line: &str) -> Option<String> {
     let url = Url::parse(line).ok()?;
@@ -4215,6 +4297,82 @@ pub(crate) mod tests {
         // One of several short lines, not a heading.
         let names = format!("{body}\nMatterhorn Raceway\nSilver Lake{rest}");
         assert!(cut_text(&names, 360).ends_with("Raceway\nSilver Lake\n…"));
+    }
+
+    #[test]
+    fn the_text_of_a_link_has_no_escapes() {
+        for (text, shown) in [
+            (
+                "by [j\\_asava](https://x.example/a) \\_ and",
+                "by [j_asava](https://x.example/a) \\_ and",
+            ),
+            (
+                "[Starship \\| Flight 16](https://x.example)",
+                "[Starship | Flight 16](https://x.example)",
+            ),
+            (
+                "[5\\* hotel](https://x.example)",
+                "[5* hotel](https://x.example)",
+            ),
+            (
+                "[\\~10,000+ pages](https://x.example)",
+                "[~10,000+ pages](https://x.example)",
+            ),
+            (
+                "[C:\\\\dir](https://x.example)",
+                "[C:\\dir](https://x.example)",
+            ),
+            // What would format is a sign that looks like it.
+            (
+                "[C\\*\\*\\*p](https://x.example)",
+                "[C∗∗∗p](https://x.example)",
+            ),
+            (
+                "[**new** 5\\*](https://x.example)",
+                "[**new** 5∗](https://x.example)",
+            ),
+            (
+                "[\\_a\\_ \\_\\_init\\_\\_ b\\_c](https://x.example)",
+                "[＿a＿ ＿＿init＿＿ b_c](https://x.example)",
+            ),
+            (
+                "[\\~\\~old\\~\\~ \\|\\|a\\|\\|](https://x.example)",
+                "[∼∼old∼∼ ∣∣a∣∣](https://x.example)",
+            ),
+            (
+                "[\\`a\\` \\[b\\] \\<@1>](https://x.example)",
+                "[ˋaˋ (b) ‹@1>](https://x.example)",
+            ),
+            // An address in it would leave the reader with the brackets.
+            (
+                "[www.mesa3d.org](https://www.mesa3d.org)",
+                "[mesa3d.org](https://www.mesa3d.org)",
+            ),
+            (
+                "[See https://www.x.example/a now](https://x.example)",
+                "[See x.example/a now](https://x.example)",
+            ),
+            (
+                "[and www](https://x.example)",
+                "[and www](https://x.example)",
+            ),
+            // Not links: escaped, in code, or without an address.
+            (
+                "\\[a\\_b](https://x.example)",
+                "\\[a\\_b](https://x.example)",
+            ),
+            (
+                "`[a\\_b](https://x.example)` [a\\_b](https://x.example)",
+                "`[a\\_b](https://x.example)` [a_b](https://x.example)",
+            ),
+            (
+                "```\n[a\\_b](https://x.example)\n```",
+                "```\n[a\\_b](https://x.example)\n```",
+            ),
+            ("[a\\_b](c) a\\_b", "[a\\_b](c) a\\_b"),
+        ] {
+            assert_eq!(link_labels(text), shown);
+        }
     }
 
     #[test]

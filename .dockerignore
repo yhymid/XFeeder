@@ -8,7 +8,11 @@ CLAUDE.md
 *.env
 !.env.example
 config.json
+config.json.bak
+config.json.*-runtime.json*
 cache.json*
+cache.*.json*
+clearance.json
 sent.json*
 steam_pics*
 # compose keeps the real data and secrets in ./data
@@ -16,6 +20,7 @@ data
 **/.env
 **/*.env
 **/cache.json*
+**/cache.*.json*
 **/sent.json*
 *.jsonl
 scrapling/.venv

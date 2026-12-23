@@ -15,6 +15,7 @@ sent.json
 /cache.json
 *.feeds.json
 *.sending.json
+*.stopped.json
 *.corrupt-*
 /http-meta.json
 /src/workshop/workshop-cache.json

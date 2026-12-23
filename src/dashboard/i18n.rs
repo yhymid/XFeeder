@@ -255,6 +255,10 @@ const EXACT: &[(&str, &str)] = &[
         "Wysyłaj wpis raz, gdy mają go dwa feedy jednego kanału",
     ),
     (
+        "Leave a feed alone for some hours when XFeeder itself stopped at it",
+        "Pomiń na kilka godzin feed, przy którym zatrzymał się sam XFeeder",
+    ),
+    (
         "Note each post before it goes out, so that a crash cannot repeat it",
         "Zapisuj każdy post, zanim wyjdzie, żeby awaria nie mogła go powtórzyć",
     ),

@@ -22,6 +22,15 @@ section below as its description.
   when the scheduler stands still for ten minutes, or when channels are being checked and for half an
   hour nothing has happened: no request, no answer, no post. `systemctl status xfeeder` shows a line
   with the channels being checked and the feeds and posts since the start. Without a new dependency.
+- **A feed that makes XFeeder itself stop no longer stops the others** (`Settings.SkipCrashingFeeds`,
+  on by default; `false` = as before). An error in the program that a feed causes, a panic, ends it.
+  Started again by systemd or Docker it read the same feed and ended again: one feed, and nothing
+  was posted any more. The message did not say which one it was, either. Now the log names the feed,
+  `cache.stopped.json` keeps its address, and the next start leaves it alone for 6 hours, then for
+  12, then for a day, which its page in the dashboard shows and can end. Tried with a program built
+  to stop at one title: 4 feeds, one of them bad, all entries of the others posted, none twice; with
+  `false` the feeds after the bad one never got their turn. (Catching panics instead would add
+  1.4 MB to the 13.7 MB of the program.)
 - **`xfeeder health`** says in a line whether the worker of a `config.json` gets on (exit code 0 or
   1): for monitors and for Docker, whose images had no health check, since `slim` has no shell. Now
   they ask once a minute and `docker ps` shows the worker as `healthy` or not.

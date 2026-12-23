@@ -79,6 +79,7 @@ mod state;
 mod steam_events;
 mod steam_merge;
 mod steam_pics;
+mod stopper;
 mod subject;
 mod telegram_channel;
 mod telemetry;
@@ -402,6 +403,10 @@ async fn run_worker(options: Options) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if !options.dry_run && stopper::enabled(&app.config().root) {
+        stopper::watch(&options.cache);
+        app.leave_stoppers_alone(&options.cache);
+    }
     let diagnostics_task = match diagnostics::Options::from_settings(
         app.config().settings(),
         &app.base,

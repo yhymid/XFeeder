@@ -399,6 +399,23 @@ impl App {
         Ok(app)
     }
 
+    /// The feeds that ended an earlier worker (`stopper`) are read later.
+    pub fn leave_stoppers_alone(&self, cache: &Path) {
+        for (url, stop) in crate::stopper::left_alone(cache, now_ms()) {
+            Circuit::leave_alone(&self.state, &url, stop.until());
+            let until = chrono::DateTime::from_timestamp_millis(stop.until() as i64);
+            crate::warn!(
+                "Feed pipeline",
+                "{} is left alone until {}: XFeeder stopped while working on it ({}). \"Settings\": {{ \"SkipCrashingFeeds\": false }} reads it anyway",
+                sanitize_url(&url),
+                until.map_or(String::new(), |at| at
+                    .format("%Y-%m-%d %H:%M UTC")
+                    .to_string()),
+                stop.error
+            );
+        }
+    }
+
     pub fn config(&self) -> Arc<Config> {
         self.config.read().expect("lock").clone()
     }
@@ -2453,9 +2470,8 @@ impl App {
                     "channel.feed.begin",
                     json!({ "channel": label, "url": url }),
                 );
-                let outcome = pipeline
-                    .fetch(url, known.as_ref().map(|s| s.body))
-                    .await;
+                let settled = known.as_ref().map(|s| s.body);
+                let outcome = crate::stopper::on(url, pipeline.fetch(url, settled)).await;
                 (url, known, outcome, now_ms())
             })
         });
@@ -2590,7 +2606,7 @@ impl App {
                 };
                 Ok(())
             };
-            ahead.during(take).await?;
+            ahead.during(crate::stopper::on(url, take)).await?;
         }
         if let Some(due) = digest {
             digest_order(&mut digested.entries);
@@ -3138,6 +3154,7 @@ async fn apply_requests(
                 }
             }
             crate::requests::Request::Enable { feed } => {
+                crate::stopper::forget(&feed);
                 crate::info!(
                     "Requests",
                     "{} {} (dashboard)",

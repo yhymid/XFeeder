@@ -1082,6 +1082,18 @@ impl Circuit {
         }
     }
 
+    /// Not fetched before `until`.
+    pub fn leave_alone(state: &StateStore, url: &str, until: u64) {
+        let health = state.with_feed_state(url, health_of);
+        if health.next_retry_at < until {
+            let paused = Health {
+                next_retry_at: until,
+                ..health
+            };
+            Self::store(state, url, paused);
+        }
+    }
+
     /// Fetched again from the next check on: a disabled feed is enabled, a
     /// paused one retried. `false` when it was neither.
     pub fn enable(state: &StateStore, url: &str) -> bool {

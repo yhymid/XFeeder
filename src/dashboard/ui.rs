@@ -51,7 +51,7 @@ const SWITCHES: [(&str, &str, &str); 3] = [
 
 /// Switches of the whole installation the settings page shows: key, field,
 /// default, label.
-const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 11] = [
+const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 12] = [
     (
         "TidyPosts",
         "tidy_posts",
@@ -117,6 +117,12 @@ const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 11] = [
         "retry_unconfirmed",
         false,
         "Post again when no answer came (it can then be there twice)",
+    ),
+    (
+        "SkipCrashingFeeds",
+        "skip_crashing_feeds",
+        true,
+        "Leave a feed alone for some hours when XFeeder itself stopped at it",
     ),
 ];
 

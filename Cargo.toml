@@ -27,6 +27,9 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "toki
 bytes = "1.12.1"
 chrono = "0.4.45"
 encoding_rs = "0.8.35"
+# Packs the feeds' saved entries in memory. In the build anyway: reqwest
+# unpacks gzip with it.
+flate2 = "1.1.11"
 hex = "0.4.3"
 libc = "0.2.191"
 quick-xml = "0.41.0"

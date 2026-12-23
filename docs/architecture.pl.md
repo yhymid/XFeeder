@@ -38,7 +38,8 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `filter.rs` | `Filters` kanału (include/exclude, regex, pola, maksymalny wiek). |
 | `scrapling.rs` | Opcjonalny worker w Pythonie (`scrapling/browser_worker.py`, wbudowany w plik) rozmawiający JSON-em linia po linii; analiza sygnałów anty-bot i wybór trybu. |
 | `deliver.rs` | Payloady webhooków Discorda (Components V2), obsługa 429; wiadomości HTML na Telegram; odczyt kanału Discorda jako źródła; edycja wysłanych wiadomości. |
-| `state.rs` | Magazyny JSON z atomowym zapisem, kwarantanną uszkodzonych plików i blokadą „unsafe”; stan feedów (walidatory, zrzuty, zdrowie). |
+| `state.rs` | `cache.json` (historia dostaw) z atomowym zapisem, kwarantanną uszkodzonych plików i blokadą „unsafe”; zmiany stanu feedów i kiedy są zapisywane. |
+| `feed_store.rs` | `cache.feeds.json` (walidatory, zdrowie, zapisane wpisy): wpisy spakowane w pamięci, plik czytany i zapisywany feed po feedzie; jego odczyt dla dashboardu. |
 | `diagnostics.rs` | Opcjonalny stały rejestrator: pliki zdarzeń JSON-lines i okresowy raport opóźnień w Markdown (`Settings.Diagnostics`). |
 | `telemetry.rs` | Ograniczone, pseudonimizowane zdarzenia aktywności i metryki, publikowane co 2 s dla dashboardu (pliki bez zmian co 4 s). |
 | `dashboard.rs` | API JSON, sesje z hasłem, sprawdzanie Host/Origin, rewizje `If-Match`, sterowanie workerem. |

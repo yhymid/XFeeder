@@ -9,9 +9,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::Deserialize as _;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::feed_store::{Feed, FeedStore, Keep};
 use crate::js::Obj;
 
 pub const META_KEY: &str = "__xfeeder";
@@ -34,11 +35,6 @@ pub struct JsonStore {
     /// Serializes writers; each takes its snapshot while holding it, so an
     /// older snapshot never overwrites a newer one.
     write_lock: tokio::sync::Mutex<u64>,
-    /// The feed store: compact JSON, each snapshot's `items` kept as its text
-    /// (`compact_items`, `feeds_json`). `cache.json` is indented, people read
-    /// it. The worker can go on without what the feed store holds, so a
-    /// damaged file or a failed write does not stop it.
-    feeds: bool,
     /// The delivery store keeps its history buckets packed (`pack`) and
     /// writes them back as the arrays they stand for (`history_json`).
     packed: std::sync::atomic::AtomicBool,
@@ -62,7 +58,7 @@ fn sync_dir(dir: &Path) -> std::io::Result<()> {
 /// Copies a state file that cannot be parsed to `<path>.corrupt-<sha256>`.
 /// Named after its content, so restarts never multiply copies; the original
 /// is left alone.
-fn put_aside(path: &Path, content: &[u8]) -> Result<PathBuf, String> {
+pub fn put_aside(path: &Path, content: &[u8]) -> Result<PathBuf, String> {
     use std::os::unix::fs::OpenOptionsExt;
     let copy = PathBuf::from(format!(
         "{}.corrupt-{}",
@@ -89,6 +85,15 @@ fn put_aside(path: &Path, content: &[u8]) -> Result<PathBuf, String> {
 
 /// Atomic replace: exclusive temp file (0600), fsync, rename, fsync dir.
 pub fn write_atomic(path: &Path, content: &[u8], mode: u32) -> std::io::Result<()> {
+    replace(path, mode, |file| file.write_all(content))
+}
+
+/// [`write_atomic`] for a file that `fill` writes itself.
+pub fn replace(
+    path: &Path,
+    mode: u32,
+    fill: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     let dir = path
         .parent()
@@ -106,7 +111,7 @@ pub fn write_atomic(path: &Path, content: &[u8], mode: u32) -> std::io::Result<(
             .create_new(true)
             .mode(mode)
             .open(&temp)?;
-        file.write_all(content)?;
+        fill(&mut file)?;
         file.sync_all()?;
         drop(file);
         std::fs::rename(&temp, path)?;
@@ -128,31 +133,16 @@ impl JsonStore {
     /// is parsed (`PackedRoot`), so the whole history never exists as
     /// `Value`s.
     fn open_history(path: &Path, packed: bool) -> Result<Self, UnsafeState> {
-        Ok(Self::new(
-            path,
-            Self::load(path, packed, false)?,
-            packed,
-            false,
-        ))
-    }
-
-    /// `cache.feeds.json`.
-    fn open_feeds(path: &Path) -> Result<Self, UnsafeState> {
-        Ok(Self::new(path, Self::load(path, false, true)?, false, true))
-    }
-
-    fn new(path: &Path, data: Obj, packed: bool, feeds: bool) -> Self {
-        Self {
+        Ok(Self {
             path: path.to_path_buf(),
-            data: Mutex::new(data),
+            data: Mutex::new(Self::load(path, packed)?),
             blocked: Mutex::new(None),
             write_lock: tokio::sync::Mutex::new(0),
-            feeds,
             packed: std::sync::atomic::AtomicBool::new(packed),
-        }
+        })
     }
 
-    fn load(path: &Path, packed: bool, feeds: bool) -> Result<Obj, UnsafeState> {
+    fn load(path: &Path, packed: bool) -> Result<Obj, UnsafeState> {
         let display = path.display();
         let original = match std::fs::read(path) {
             Ok(bytes) => bytes,
@@ -170,7 +160,7 @@ impl JsonStore {
                     .flatten()
                     .flatten()
                     .any(|entry| entry.file_name().to_string_lossy().starts_with(&prefix));
-                if quarantined && !feeds {
+                if quarantined {
                     return Err(UnsafeState(format!(
                         "Missing {display} with quarantined state present; restore a verified cache before restarting."
                     )));
@@ -198,28 +188,13 @@ impl JsonStore {
         };
         match parsed {
             Some(map) => Ok(map),
-            None => {
-                let kept = put_aside(path, &original);
-                if feeds {
-                    crate::warn!(
-                        "Cache",
-                        "Invalid {display}: every feed is downloaded once in full, nothing is posted again. {}",
-                        match kept {
-                            Ok(copy) =>
-                                format!("The damaged file was copied to {}.", copy.display()),
-                            Err(error) => format!("The damaged file is replaced ({error})."),
-                        }
-                    );
-                    return Ok(Obj::new());
-                }
-                Err(UnsafeState(match kept {
-                    Ok(copy) => format!(
-                        "Invalid {display}; original retained and quarantined at {}. Restore a verified cache before restarting; delivery is blocked to prevent duplicates.",
-                        copy.display()
-                    ),
-                    Err(error) => format!("Invalid {display}; {error}. Startup blocked."),
-                }))
-            }
+            None => Err(UnsafeState(match put_aside(path, &original) {
+                Ok(copy) => format!(
+                    "Invalid {display}; original retained and quarantined at {}. Restore a verified cache before restarting; delivery is blocked to prevent duplicates.",
+                    copy.display()
+                ),
+                Err(error) => format!("Invalid {display}; {error}. Startup blocked."),
+            })),
         }
     }
 
@@ -246,9 +221,7 @@ impl JsonStore {
 
     fn snapshot(&self) -> Vec<u8> {
         let data = self.data.lock().expect("lock");
-        if self.feeds {
-            feeds_json(&data)
-        } else if self.packs() {
+        if self.packs() {
             history_json(&data)
         } else {
             serde_json::to_vec_pretty(&*data).unwrap_or_default()
@@ -276,10 +249,6 @@ impl JsonStore {
             tokio::task::spawn_blocking(move || write_atomic(&path, &snapshot, 0o600)).await;
         match result {
             Ok(Ok(())) => Ok(()),
-            Ok(Err(e)) if self.feeds => Err(UnsafeState(format!(
-                "Cannot save {}: {e}",
-                self.path.display()
-            ))),
             Ok(Err(e)) => Err(self.block(format!("Cannot persist {}; delivery state is now unsafe. Refusing further operation. ({e})", self.path.display()))),
             Err(e) => Err(self.block(format!("Cannot persist {}: {e}", self.path.display()))),
         }
@@ -294,28 +263,6 @@ impl JsonStore {
                 self.path.display()
             ))
         })
-    }
-}
-
-/// A feed snapshot's entries are kept as their compact JSON text: a tree of
-/// `Value`s took 2.4 times the text (15.9 MB for the 6.5 MB feed store of
-/// the 102-feed test corpus, 18.12), and every `feed_state` call cloned it
-/// whole. Written back as the same array, so the file is byte for byte what
-/// it was. For values read from a file: anything but an array is no entries.
-fn compact_items(snapshot: &mut Value) {
-    if let Some(items) = snapshot.get_mut("items") {
-        let text = items.is_array().then(|| serde_json::to_string(items));
-        *items = Value::String(text.and_then(Result::ok).unwrap_or_else(|| "[]".into()));
-    }
-}
-
-/// The entries of a snapshot, from their text (or an array, as a 2.x
-/// `cache.json` still holds them).
-fn snapshot_items(snapshot: &Value) -> Vec<Value> {
-    match snapshot.get("items") {
-        Some(Value::String(text)) => serde_json::from_str(text).unwrap_or_default(),
-        Some(Value::Array(items)) => items.clone(),
-        _ => Vec::new(),
     }
 }
 
@@ -498,34 +445,6 @@ fn room(map: &Obj) -> usize {
         .sum()
 }
 
-/// `cache.feeds.json`, byte for byte what `serde_json::to_vec` writes, with
-/// each snapshot's `items` text copied as the JSON it is. (As a `RawValue`
-/// all of it was parsed again for every write.)
-fn feeds_json(root: &Obj) -> Vec<u8> {
-    // root → __xfeeder → feedSnapshots → <url> → items
-    fn object(out: &mut Vec<u8>, map: &Obj, depth: u8) {
-        out.push(b'{');
-        for (at, (key, value)) in map.iter().enumerate() {
-            if at > 0 {
-                out.push(b',');
-            }
-            json_into(out, key);
-            out.push(b':');
-            match (depth, key.as_str(), value) {
-                (0, META_KEY, Value::Object(inner))
-                | (1, "feedSnapshots", Value::Object(inner))
-                | (2, _, Value::Object(inner)) => object(out, inner, depth + 1),
-                (3, "items", Value::String(text)) => out.extend_from_slice(text.as_bytes()),
-                _ => json_into(out, value),
-            }
-        }
-        out.push(b'}');
-    }
-    let mut out = Vec::with_capacity(room(root));
-    object(&mut out, root, 0);
-    out
-}
-
 /// `cache.json` read with each history bucket packed as it is parsed (what
 /// `StateStore::pack_history` does after a plain parse): the channels'
 /// arrays of strings become packed strings without a `Value` per id, so the
@@ -687,7 +606,7 @@ pub fn feed_state_path(cache_path: &Path) -> PathBuf {
 
 pub struct StateStore {
     pub delivery: JsonStore,
-    pub feeds: JsonStore,
+    feeds: FeedStore,
     pub persist: bool,
     /// Feed snapshots and health changed since the feed store was written.
     feeds_dirty: std::sync::atomic::AtomicBool,
@@ -770,33 +689,21 @@ const FEEDS_SAVE_EVERY: std::time::Duration = std::time::Duration::from_secs(60)
 /// write costs a download or a parse.
 const FEEDS_TOUCHED_SAVE_EVERY: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
-fn snapshots_mut(map: &mut Obj) -> &mut Obj {
-    let meta = map
-        .entry(META_KEY)
-        .or_insert_with(|| Value::Object(Map::new()));
-    if !meta.is_object() {
-        *meta = Value::Object(Map::new());
-    }
-    let snaps = meta
-        .as_object_mut()
-        .expect("object")
-        .entry("feedSnapshots")
-        .or_insert_with(|| Value::Object(Map::new()));
-    if !snaps.is_object() {
-        *snaps = Value::Object(Map::new());
-    }
-    snaps.as_object_mut().expect("object")
-}
-
 impl StateStore {
     pub fn open(cache_path: &Path, persist: bool) -> Result<Self, UnsafeState> {
-        Self::open_with(cache_path, persist, false)
+        Self::open_with(cache_path, persist, false, Keep::Plain)
     }
 
     /// `packed`: `cache.json`'s history is packed while it is read, as
     /// `pack_history` would pack it after a plain read
-    /// (`Settings.PackedLoad`, with `Settings.CompactHistory`).
-    pub fn open_with(cache_path: &Path, persist: bool, packed: bool) -> Result<Self, UnsafeState> {
+    /// (`Settings.PackedLoad`, with `Settings.CompactHistory`). `entries`:
+    /// how the feeds' saved entries are kept in memory.
+    pub fn open_with(
+        cache_path: &Path,
+        persist: bool,
+        packed: bool,
+        entries: Keep,
+    ) -> Result<Self, UnsafeState> {
         let feeds_path = feed_state_path(cache_path);
         if crate::config::absolute(cache_path) == crate::config::absolute(&feeds_path) {
             return Err(UnsafeState(
@@ -805,18 +712,13 @@ impl StateStore {
         }
         let store = Self {
             delivery: JsonStore::open_history(cache_path, packed)?,
-            feeds: JsonStore::open_feeds(&feeds_path)?,
+            feeds: FeedStore::open(&feeds_path, entries)?,
             persist,
             feeds_dirty: std::sync::atomic::AtomicBool::new(false),
             feeds_touched: std::sync::atomic::AtomicBool::new(false),
             feeds_saved: Mutex::new(std::time::Instant::now()),
             body_keys: Mutex::new(std::collections::HashMap::new()),
         };
-        store.feeds.with(|map| {
-            for snapshot in snapshots_mut(map).values_mut() {
-                compact_items(snapshot);
-            }
-        })?;
         store.migrate_legacy_snapshots()?;
         store.load_body_keys();
         if persist {
@@ -838,22 +740,11 @@ impl StateStore {
                 .cloned()
         });
         let Some(legacy) = legacy else { return Ok(()) };
-        if !self.persist {
-            return Ok(());
+        let mut added = false;
+        for (url, snapshot) in legacy {
+            added |= self.feeds.adopt(url, snapshot);
         }
-        let added = self.feeds.with(|feeds| {
-            let target = snapshots_mut(feeds);
-            let mut added = false;
-            for (url, mut snapshot) in legacy {
-                if !target.contains_key(&url) {
-                    compact_items(&mut snapshot);
-                    target.insert(url, snapshot);
-                    added = true;
-                }
-            }
-            added
-        })?;
-        if added {
+        if added && self.persist {
             self.feeds.save_blocking()?;
         }
         self.delivery.with(|map| {
@@ -864,7 +755,10 @@ impl StateStore {
                 }
             }
         })?;
-        self.delivery.save_blocking()
+        if self.persist {
+            self.delivery.save_blocking()?;
+        }
+        Ok(())
     }
 
     /// Keep the delivery history packed from now on (`pack`); off by
@@ -889,38 +783,27 @@ impl StateStore {
     }
 
     pub fn usable(&self) -> bool {
-        self.delivery.check().is_ok() && self.feeds.check().is_ok()
+        self.delivery.check().is_ok()
     }
 
+    /// A feed's saved state without its entries (`Null`: none).
     pub fn feed_state(&self, url: &str) -> Value {
         self.with_feed_state(url, Value::clone)
     }
 
-    /// Reads the feed's saved state (`Null`: none) without copying it: its
-    /// entries can be hundreds of kilobytes of text.
-    pub fn with_feed_state<R>(&self, url: &str, read: impl Fn(&Value) -> R) -> R {
-        let lookup = |map: &Obj| {
-            map.get(META_KEY)
-                .and_then(|m| m.get("feedSnapshots"))
-                .and_then(|s| s.get(url))
-                .map(|state| state.is_object().then(|| read(state)))
-        };
+    /// Reads the feed's saved state without copying it.
+    pub fn with_feed_state<R>(&self, url: &str, read: impl FnOnce(&Value) -> R) -> R {
+        let none = Value::Null;
         self.feeds
-            .read(lookup)
-            .or_else(|| self.delivery.read(lookup))
-            .flatten()
-            .unwrap_or_else(|| read(&Value::Null))
+            .with(|feeds| read(feeds.get(url).map_or(&none, |feed| &feed.state)))
     }
 
-    pub async fn set_feed_state(&self, url: &str, value: Value) -> Result<(), UnsafeState> {
-        self.feeds.with(|map| {
-            snapshots_mut(map).insert(url.to_string(), value);
-        })?;
-        if self.persist {
-            self.feeds_dirty
-                .store(true, std::sync::atomic::Ordering::SeqCst);
-        }
-        Ok(())
+    /// Replaces the feed's saved state; its entries stay.
+    pub fn set_feed_state(&self, url: &str, state: Value) {
+        self.feeds
+            .with(|feeds| feeds.entry(url.to_string()).or_default().state = state);
+        self.feeds_dirty
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Writes the feed store when it changed and the last write is at least
@@ -962,7 +845,11 @@ impl StateStore {
     }
 
     pub fn feed_items(&self, url: &str) -> Vec<Value> {
-        snapshot_items(&self.feed_state(url))
+        self.feeds.entries(url)
+    }
+
+    pub fn has_feed_items(&self, url: &str) -> bool {
+        self.feeds.has_entries(url)
     }
 
     /// The feed that the saved entries of the page `url` came from.
@@ -978,28 +865,25 @@ impl StateStore {
     /// Keeps what the page `url` led to. The entries saved from another feed
     /// go: they must never be replayed as this one's, whose history does not
     /// know them.
-    pub fn set_found_feed(&self, url: &str, found: &FoundFeed) -> Result<(), UnsafeState> {
-        let (changed, another) = self.feeds.with(|map| {
-            let snapshot = snapshots_mut(map)
-                .entry(url)
-                .or_insert_with(|| Value::Object(Map::new()));
-            let Some(snapshot) = snapshot.as_object_mut() else {
-                return (false, false);
-            };
-            let new = json!(found.after(snapshot.get("feed")));
-            let old = snapshot.insert("feed".into(), new.clone());
+    pub fn set_found_feed(&self, url: &str, found: &FoundFeed) {
+        let (changed, another) = self.feeds.with(|feeds| {
+            let feed = feeds.entry(url.to_string()).or_default();
+            let fields = feed.fields();
+            let new = json!(found.after(fields.get("feed")));
+            let old = fields.insert("feed".into(), new.clone());
             let another = old
                 .as_ref()
                 .and_then(|old| old["url"].as_str())
                 .unwrap_or("")
                 != found.url;
             if another {
-                for field in ["items", "etag", "lastModified", "bodyKey", "bodyKeyBuild"] {
-                    snapshot.remove(field);
+                for field in ["etag", "lastModified", "bodyKey", "bodyKeyBuild"] {
+                    fields.remove(field);
                 }
+                feed.clear();
             }
             (old != Some(new), another)
-        })?;
+        });
         if another {
             self.body_keys
                 .lock()
@@ -1010,18 +894,14 @@ impl StateStore {
             self.feeds_touched
                 .store(true, std::sync::atomic::Ordering::SeqCst);
         }
-        Ok(())
     }
 
     /// The feeds whose saved state `pick` accepts (address, state).
     pub fn feeds_where(&self, pick: impl Fn(&str, &Value) -> bool) -> Vec<String> {
-        self.feeds.read(|map| {
-            map.get(META_KEY)
-                .and_then(|m| m.get("feedSnapshots"))
-                .and_then(Value::as_object)
-                .into_iter()
-                .flatten()
-                .filter(|(url, state)| pick(url, state))
+        self.feeds.with(|feeds| {
+            feeds
+                .iter()
+                .filter(|(url, feed)| pick(url, &feed.state))
                 .map(|(url, _)| url.clone())
                 .collect()
         })
@@ -1034,15 +914,12 @@ impl StateStore {
         let Some(build) = body_key_build() else {
             return;
         };
-        let keys: Vec<(String, BodyKey)> = self.feeds.read(|map| {
-            map.get(META_KEY)
-                .and_then(|m| m.get("feedSnapshots"))
-                .and_then(Value::as_object)
-                .into_iter()
-                .flatten()
-                .filter(|(_, snapshot)| snapshot["bodyKeyBuild"].as_str() == Some(build.as_str()))
-                .filter_map(|(url, snapshot)| {
-                    let key = snapshot["bodyKey"].as_str().filter(|k| k.len() == 16)?;
+        let keys: Vec<(String, BodyKey)> = self.feeds.with(|feeds| {
+            feeds
+                .iter()
+                .filter(|(_, feed)| feed.state["bodyKeyBuild"].as_str() == Some(build.as_str()))
+                .filter_map(|(url, feed)| {
+                    let key = feed.state["bodyKey"].as_str().filter(|k| k.len() == 16)?;
                     Some((url.clone(), BodyKey::from_str_radix(key, 16).ok()?))
                 })
                 .collect()
@@ -1064,14 +941,9 @@ impl StateStore {
 
     /// The validators of an answer whose body the snapshot was already parsed
     /// from; its entries stay as they are.
-    pub fn set_validators(
-        &self,
-        url: &str,
-        etag: &str,
-        last_modified: &str,
-    ) -> Result<(), UnsafeState> {
-        let changed = self.feeds.with(|map| {
-            let Some(Value::Object(snapshot)) = snapshots_mut(map).get_mut(url) else {
+    pub fn set_validators(&self, url: &str, etag: &str, last_modified: &str) {
+        let changed = self.feeds.with(|feeds| {
+            let Some(snapshot) = feeds.get_mut(url).map(Feed::fields) else {
                 return false;
             };
             let mut changed = false;
@@ -1093,12 +965,11 @@ impl StateStore {
                 }
             }
             changed
-        })?;
+        });
         if changed {
             self.feeds_touched
                 .store(true, std::sync::atomic::Ordering::SeqCst);
         }
-        Ok(())
     }
 
     /// Store a 200 response snapshot, keeping health metadata.
@@ -1106,7 +977,7 @@ impl StateStore {
     /// known). It is kept with the snapshot (and in memory, `same_body`) only
     /// when there are items; any other snapshot drops the key it replaces.
     /// `found`: the feed that the page `url` led to, when `items` are its.
-    pub async fn set_feed_snapshot(
+    pub fn set_feed_snapshot(
         &self,
         url: &str,
         etag: &str,
@@ -1114,7 +985,7 @@ impl StateStore {
         items: &[Value],
         body_key: Option<BodyKey>,
         found: Option<&FoundFeed>,
-    ) -> Result<(), UnsafeState> {
+    ) {
         let body_key = body_key.filter(|_| !items.is_empty());
         {
             let mut keys = self
@@ -1126,55 +997,40 @@ impl StateStore {
                 None => keys.remove(url),
             };
         }
-        let old = self.feed_state(url);
-        let mut next = old.as_object().cloned().unwrap_or_default();
-        let found = found.map(|found| found.after(old.get("feed")));
-        let through_page = found.as_ref().is_some_and(|found| found.at > 0);
-        let own = |validator| if through_page { "" } else { validator };
-        next.insert("etag".into(), json!(own(etag)));
-        next.insert("lastModified".into(), json!(own(last_modified)));
-        match found {
-            Some(found) if through_page => next.insert(
-                "feed".into(),
-                json!(FoundFeed {
-                    etag: etag.to_string(),
-                    last_modified: last_modified.to_string(),
-                    ..found
-                }),
-            ),
-            Some(found) => next.insert("feed".into(), json!(found)),
-            None => next.remove("feed"),
-        };
-        next.remove("bodyKey");
-        next.remove("bodyKeyBuild");
-        if let (Some(key), Some(build)) = (body_key, body_key_build()) {
-            next.insert("bodyKey".into(), json!(format!("{key:016x}")));
-            next.insert("bodyKeyBuild".into(), json!(build));
-        }
-        let text = serde_json::to_string(items).unwrap_or_else(|_| "[]".into());
-        let same_items = match old.get("items") {
-            Some(Value::String(old_text)) => *old_text == text,
-            Some(Value::Array(list)) => list.as_slice() == items,
-            _ => items.is_empty(),
-        };
-        let recognised = |state: &Map<String, Value>| {
-            ["etag", "lastModified", "bodyKey", "bodyKeyBuild", "feed"]
-                .map(|name| state.get(name).cloned())
-        };
-        next.insert("items".into(), Value::String(text));
-        if !same_items {
-            return self.set_feed_state(url, Value::Object(next)).await;
-        }
-        // The same entries under another key or date: kept, but not worth
-        // writing the store for.
-        if old.as_object().map(recognised) != Some(recognised(&next)) {
-            self.feeds.with(|map| {
-                snapshots_mut(map).insert(url.to_string(), Value::Object(next));
-            })?;
+        let (other_entries, changed) = self.feeds.put(url, items, |state| {
+            let found = found.map(|found| found.after(state.get("feed")));
+            let through_page = found.as_ref().is_some_and(|found| found.at > 0);
+            let own = |validator| if through_page { "" } else { validator };
+            state.insert("etag".into(), json!(own(etag)));
+            state.insert("lastModified".into(), json!(own(last_modified)));
+            match found {
+                Some(found) if through_page => state.insert(
+                    "feed".into(),
+                    json!(FoundFeed {
+                        etag: etag.to_string(),
+                        last_modified: last_modified.to_string(),
+                        ..found
+                    }),
+                ),
+                Some(found) => state.insert("feed".into(), json!(found)),
+                None => state.remove("feed"),
+            };
+            state.remove("bodyKey");
+            state.remove("bodyKeyBuild");
+            if let (Some(key), Some(build)) = (body_key, body_key_build()) {
+                state.insert("bodyKey".into(), json!(format!("{key:016x}")));
+                state.insert("bodyKeyBuild".into(), json!(build));
+            }
+        });
+        // The same entries under another key or date are kept, but are not
+        // worth writing the store for.
+        if other_entries {
+            self.feeds_dirty
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        } else if changed {
             self.feeds_touched
                 .store(true, std::sync::atomic::Ordering::SeqCst);
         }
-        Ok(())
     }
 
     pub async fn flush(&self) -> Result<(), UnsafeState> {
@@ -1363,50 +1219,6 @@ mod tests {
     }
 
     #[test]
-    fn the_feed_store_is_written_as_serde_json_writes_it() {
-        let snapshot = |items: Value| json!({ "etag": "\"a\\b\"", "items": items, "health": { "items": "x", "failures": 3 } });
-        let list =
-            json!([{ "title": "\"zażółć\" \\ \n\u{1}", "categories": ["a", "b"], "n": 1.5 }, null]);
-        let store = |first: Value, second: Value| -> Obj {
-            serde_json::from_value(json!({
-                "other": { "feedSnapshots": { "u": { "items": "text" } } },
-                META_KEY: {
-                    "version": 3,
-                    "feedSnapshots": {
-                        "https://a/\"feed\"": first,
-                        "https://b/feed": second,
-                        "https://c/feed": { "etag": "" },
-                        "https://d/feed": "odd",
-                        "https://e/feed": {},
-                    },
-                },
-            }))
-            .unwrap()
-        };
-        let mut compact = store(snapshot(list.clone()), snapshot(json!([])));
-        for snapshot in snapshots_mut(&mut compact).values_mut() {
-            compact_items(snapshot);
-        }
-        assert!(snapshots_mut(&mut compact)["https://a/\"feed\""]["items"].is_string());
-        assert_eq!(
-            String::from_utf8(feeds_json(&compact)).unwrap(),
-            serde_json::to_string(&store(snapshot(list), snapshot(json!([])))).unwrap()
-        );
-        // Entries that are no list would make the file unreadable: none.
-        for odd in [json!("text"), json!(""), json!(null), json!({ "a": 1 })] {
-            let mut root = store(snapshot(odd), json!({}));
-            for snapshot in snapshots_mut(&mut root).values_mut() {
-                compact_items(snapshot);
-            }
-            let read: Value = serde_json::from_slice(&feeds_json(&root)).unwrap();
-            assert_eq!(
-                read[META_KEY]["feedSnapshots"]["https://a/\"feed\""]["items"],
-                json!([])
-            );
-        }
-    }
-
-    #[test]
     fn a_packed_store_saves_the_same_file() {
         let dir = temp_dir("packed");
         let cache = dir.join("cache.json");
@@ -1459,7 +1271,7 @@ mod tests {
         std::fs::write(&cache, &original).unwrap();
         let after = StateStore::open(&cache, true).unwrap();
         after.pack_history().unwrap();
-        let during = StateStore::open_with(&cache, true, true).unwrap();
+        let during = StateStore::open_with(&cache, true, true, Keep::Plain).unwrap();
         assert!(during.delivery.packs());
         assert_eq!(
             during.delivery.read(Obj::clone),
@@ -1478,9 +1290,9 @@ mod tests {
         drop((after, during));
         // A broken file is still refused and kept aside, never read as empty.
         std::fs::write(&cache, b"{\"channels:abc\": {\"x\": [\"a\",").unwrap();
-        assert!(StateStore::open_with(&cache, true, true).is_err());
+        assert!(StateStore::open_with(&cache, true, true, Keep::Plain).is_err());
         std::fs::write(&cache, b"[1, 2]").unwrap();
-        assert!(StateStore::open_with(&cache, true, true).is_err());
+        assert!(StateStore::open_with(&cache, true, true, Keep::Plain).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1577,7 +1389,7 @@ mod tests {
         std::fs::remove_file(&feeds).unwrap();
         let store = StateStore::open(&cache, true).unwrap();
         let etag = json!({ "etag": "1" });
-        store.set_feed_state("https://a", etag).await.unwrap();
+        store.set_feed_state("https://a", etag);
 
         // A write that fails is tried again; the history's is final.
         let away = dir.with_extension("away");
@@ -1614,14 +1426,8 @@ mod tests {
                 .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
                 .is_some_and(|v| v[META_KEY]["feedSnapshots"].get(url).is_some())
         };
-        store
-            .set_feed_state("https://a", json!({ "etag": "1" }))
-            .await
-            .unwrap();
-        store
-            .set_feed_state("https://b", json!({ "etag": "2" }))
-            .await
-            .unwrap();
+        store.set_feed_state("https://a", json!({ "etag": "1" }));
+        store.set_feed_state("https://b", json!({ "etag": "2" }));
         // Not written per change, and not before FEEDS_SAVE_EVERY.
         assert!(!on_disk("https://a"));
         store.save_feeds_if_due().await.unwrap();
@@ -1631,10 +1437,7 @@ mod tests {
         store.save_feeds_if_due().await.unwrap();
         assert!(on_disk("https://a") && on_disk("https://b"));
         // The final flush writes what is left.
-        store
-            .set_feed_state("https://c", json!({ "etag": "3" }))
-            .await
-            .unwrap();
+        store.set_feed_state("https://c", json!({ "etag": "3" }));
         store.flush().await.unwrap();
         assert!(on_disk("https://c"));
         assert_eq!(store.feed_state("https://c")["etag"], json!("3"));
@@ -1653,23 +1456,20 @@ mod tests {
             ("2", &one, 2, false),
             ("3", &two, 2, true),
         ] {
-            store
-                .set_feed_snapshot("https://d", tag, "", items, Some(key), None)
-                .await
-                .unwrap();
+            store.set_feed_snapshot("https://d", tag, "", items, Some(key), None);
             due(FEEDS_SAVE_EVERY);
             store.save_feeds_if_due().await.unwrap();
             assert_eq!(etag() == json!(tag), written, "{tag} {key}");
             assert_eq!(store.saved_body("https://d"), Some(key));
         }
-        store.set_validators("https://d", "4", "").unwrap();
+        store.set_validators("https://d", "4", "");
         due(FEEDS_SAVE_EVERY);
         store.save_feeds_if_due().await.unwrap();
         assert_eq!(etag(), json!("3"));
         due(FEEDS_TOUCHED_SAVE_EVERY);
         store.save_feeds_if_due().await.unwrap();
         assert_eq!(etag(), json!("4"));
-        store.set_validators("https://d", "5", "").unwrap();
+        store.set_validators("https://d", "5", "");
         store.flush().await.unwrap();
         assert_eq!(etag(), json!("5"));
     }
@@ -1702,25 +1502,22 @@ mod tests {
             at: 5,
             ..Default::default()
         };
-        state
-            .set_feed_snapshot(page, "e1", "m1", &items, Some(7), Some(&found))
-            .await
-            .unwrap();
+        state.set_feed_snapshot(page, "e1", "m1", &items, Some(7), Some(&found));
         // Nothing to send to the page, also by an older XFeeder.
         assert_eq!(state.validator(page), Some((String::new(), String::new())));
         let kept = state.found_feed(page).unwrap();
         assert_eq!((kept.at, kept.etag.as_str()), (5, "e1"));
         assert_eq!(kept.last_modified, "m1");
-        state.set_validators(page, "e2", "m1").unwrap();
+        state.set_validators(page, "e2", "m1");
         assert_eq!(state.found_feed(page).unwrap().etag, "e2");
         // Without validators nothing changes from check to check.
-        state.set_validators(page, "", "").unwrap();
+        state.set_validators(page, "", "");
         let kept = state.found_feed(page).unwrap();
         assert_eq!(state.feed_state(page)["feed"], json!(kept));
         assert_eq!(state.validator(page).unwrap().0, "");
         // The page was read again and leads to the same feed.
         let again = FoundFeed { at: 9, ..kept };
-        state.set_found_feed(page, &again).unwrap();
+        state.set_found_feed(page, &again);
         assert_eq!(state.found_feed(page), Some(again));
         assert_eq!(state.feed_items(page).len(), 1);
         assert_eq!(state.saved_body(page), Some(7));
@@ -1729,7 +1526,7 @@ mod tests {
             url: "https://a/new".into(),
             ..Default::default()
         };
-        state.set_found_feed(page, &other).unwrap();
+        state.set_found_feed(page, &other);
         assert!(state.feed_items(page).is_empty());
         assert_eq!(state.saved_body(page), None);
         // The one before is remembered, whoever writes the record next.
@@ -1737,20 +1534,17 @@ mod tests {
         assert_eq!(former(), "https://a/feed");
         // A feed whose address the page's own tells (`at` 0): the validators
         // are the snapshot's, as for any feed.
-        state
-            .set_feed_snapshot(page, "e3", "", &items, None, Some(&other))
-            .await
-            .unwrap();
+        state.set_feed_snapshot(page, "e3", "", &items, None, Some(&other));
         assert_eq!(former(), "https://a/feed");
         assert_eq!(state.validator(page).unwrap().0, "e3");
-        state.set_validators(page, "e4", "").unwrap();
+        state.set_validators(page, "e4", "");
         assert_eq!(state.validator(page).unwrap().0, "e4");
         // A search in vain is kept too, and nothing is saved for it.
         let none = FoundFeed {
             search_at: 3,
             ..Default::default()
         };
-        state.set_found_feed("https://b/", &none).unwrap();
+        state.set_found_feed("https://b/", &none);
         assert_eq!(state.found_feed("https://b/"), None);
         assert_eq!(state.feed_search("https://b/"), Some(none));
         assert_eq!(state.feed_search("https://c/"), None);
@@ -1764,24 +1558,15 @@ mod tests {
         let store = StateStore::open(&cache, true).unwrap();
         let items = vec![json!({ "title": "a", "link": "https://f/1" })];
         let key = 0x0707_0000_0000_0001;
-        store
-            .set_feed_snapshot("https://f", "e", "", &items, Some(key), None)
-            .await
-            .unwrap();
-        store
-            .set_feed_snapshot("https://g", "", "", &items, None, None)
-            .await
-            .unwrap();
-        store
-            .set_feed_snapshot("https://h", "", "", &[], Some(9), None)
-            .await
-            .unwrap();
+        store.set_feed_snapshot("https://f", "e", "", &items, Some(key), None);
+        store.set_feed_snapshot("https://g", "", "", &items, None, None);
+        store.set_feed_snapshot("https://h", "", "", &[], Some(9), None);
         assert_eq!(store.saved_body("https://f"), Some(key));
         assert_eq!(store.saved_body("https://g"), None);
         assert_eq!(store.saved_body("https://h"), None, "no items, no key");
         // New validators of the same body: the entries and the key stay.
-        store.set_validators("https://f", "e1", "lm").unwrap();
-        store.set_validators("https://unknown", "e1", "lm").unwrap();
+        store.set_validators("https://f", "e1", "lm");
+        store.set_validators("https://unknown", "e1", "lm");
         assert_eq!(
             store.validator("https://f"),
             Some(("e1".into(), "lm".into()))
@@ -1804,17 +1589,11 @@ mod tests {
         assert_eq!(record["bodyKeyBuild"], json!(build));
         assert!(again.feed_state("https://h").get("bodyKey").is_none());
         // A snapshot without a key drops the old one, in memory and on disk.
-        again
-            .set_feed_snapshot("https://f", "e2", "", &items, None, None)
-            .await
-            .unwrap();
+        again.set_feed_snapshot("https://f", "e2", "", &items, None, None);
         assert_eq!(again.saved_body("https://f"), None);
         assert!(again.feed_state("https://f").get("bodyKey").is_none());
         // The keys of another build are not trusted.
-        again
-            .set_feed_snapshot("https://f", "e", "", &items, Some(key), None)
-            .await
-            .unwrap();
+        again.set_feed_snapshot("https://f", "e", "", &items, Some(key), None);
         again.flush().await.unwrap();
         drop(again);
         let path = feed_state_path(&cache);
@@ -1824,54 +1603,6 @@ mod tests {
         let other = StateStore::open(&cache, true).unwrap();
         assert_eq!(other.saved_body("https://f"), None);
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[tokio::test]
-    async fn snapshots_are_kept_as_text_and_written_as_before() {
-        let dir = temp_dir("rawitems");
-        let cache = dir.join("cache.json");
-        let items = vec![
-            json!({ "title": "Zażółć \"gęślą\" \\ jaźń \u{1F600}", "link": "https://a/1?x=1&y=<2>",
-                    "n": 1.5, "big": 12345678901234567890u64, "neg": -3, "none": null,
-                    "nested": { "b": [1, "2", { "c": true }], "a": "" }, "categories": [] }),
-            json!({ "title": "</script>\u{2028}", "contentText": "line\nbreak\ttab" }),
-        ];
-        // The file as 3.1 wrote it: the whole tree through serde_json.
-        let tree = json!({ META_KEY: { "feedSnapshots": {
-            "https://f": { "etag": "e", "lastModified": "", "items": items, "health": { "ok": 1 } },
-            "https://g": { "etag": "", "items": [] },
-            "https://h": { "health": { "fails": 2 } },
-        } } });
-        let old_bytes = serde_json::to_vec(&tree).unwrap();
-        std::fs::write(dir.join("cache.feeds.json"), &old_bytes).unwrap();
-        let store = StateStore::open(&cache, true).unwrap();
-        assert_eq!(store.feed_items("https://f"), items);
-        assert!(store.feed_items("https://h").is_empty());
-        assert!(store.feed_state("https://f")["items"].is_string());
-        // Written back byte for byte.
-        store.feeds.save().await.unwrap();
-        assert_eq!(
-            std::fs::read(dir.join("cache.feeds.json")).unwrap(),
-            old_bytes
-        );
-        // A new snapshot: same file as serde_json writes for the array.
-        store
-            .set_feed_snapshot("https://g", "e2", "lm", &items[1..], None, None)
-            .await
-            .unwrap();
-        store.flush().await.unwrap();
-        let mut expected = tree.clone();
-        expected[META_KEY]["feedSnapshots"]["https://g"] =
-            json!({ "etag": "e2", "items": items[1..], "lastModified": "lm" });
-        let written: Value =
-            serde_json::from_slice(&std::fs::read(dir.join("cache.feeds.json")).unwrap()).unwrap();
-        assert_eq!(written, expected);
-        // Reopened: the same entries.
-        drop(store);
-        let again = StateStore::open(&cache, true).unwrap();
-        assert_eq!(again.feed_items("https://g"), items[1..].to_vec());
-        assert_eq!(again.feed_items("https://f"), items);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

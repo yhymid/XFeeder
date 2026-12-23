@@ -6,7 +6,7 @@
 //! origin (checked by the caller) and carry the config revision they were
 //! rendered from, so a concurrent edit is never overwritten.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -22,6 +22,7 @@ use super::{
 };
 use crate::config;
 use crate::diag::sanitize_text;
+use crate::feed_store::Keep;
 use crate::js;
 
 const STYLES: &str = include_str!("styles.css");
@@ -1012,7 +1013,7 @@ fn steam_status_html(server: &Server) -> String {
 fn failing_feeds_html(server: &Server) -> String {
     let disable_after = crate::feed::disable_after(&read_json(&server.paths.config));
     let mut rows = String::new();
-    for (url, snapshot) in feed_snapshots(server) {
+    for (url, snapshot) in feed_snapshots(server, |_| Keep::Nothing) {
         let health = &snapshot["health"];
         let failures = health["consecutiveFailures"].as_u64().unwrap_or(0);
         let feedless = is_feedless(&snapshot);
@@ -1075,8 +1076,9 @@ fn feed_page(server: &Server, req: &Req) -> Response {
         );
     }
     let config = read_json(&server.paths.config);
-    let snapshots = feed_snapshots(server);
-    let snapshot = snapshots.get(url).cloned().unwrap_or(Value::Null);
+    let snapshot = feed_snapshots(server, keep_of(Keep::Plain, [url]))
+        .remove(url)
+        .unwrap_or(Value::Null);
     let channels: Vec<config::Channel> = config::load(&server.paths.config)
         .map(|c| c.channels)
         .unwrap_or_default()
@@ -2478,7 +2480,8 @@ fn channel_history_page(server: &Server, req: &Req) -> Response {
         .collect();
     // Titles for remembered ids: sent posts and the saved feed entries.
     let mut titles: HashMap<String, String> = HashMap::new();
-    for snapshot in feed_snapshots(server).values() {
+    let feeds = keep_of(Keep::Plain, channel.feeds.iter().map(String::as_str));
+    for snapshot in feed_snapshots(server, feeds).values() {
         for item in snapshot["items"].as_array().into_iter().flatten() {
             let title = js::to_string_or_empty(&item["title"]);
             for field in ["link", "guid"] {
@@ -2641,7 +2644,8 @@ async fn channel_page(server: &Server, req: &Req<'_>) -> Response {
         );
     };
     let q = format!("group={}&amp;key={}", esc(&enc(group)), esc(&enc(key)));
-    let snapshots = feed_snapshots(server);
+    let feeds = keep_of(Keep::Dates, channel.feeds.iter().map(String::as_str));
+    let snapshots = feed_snapshots(server, feeds);
     let history = channel_history(server, &channel);
     let keys = [
         Some(channel.cache_key.as_str()),
@@ -2818,13 +2822,26 @@ fn delivery_key(server: &Server, group: &str, key: &str) -> Option<String> {
     })
 }
 
-/// Saved snapshot (last entries, health) of every feed.
-fn feed_snapshots(server: &Server) -> Map<String, Value> {
-    let path = server.paths.cache.with_file_name("cache.feeds.json");
-    read_json(&path)["__xfeeder"]["feedSnapshots"]
-        .as_object()
-        .cloned()
-        .unwrap_or_default()
+/// The saved state (health, last entries) of every feed, the entries as far
+/// as `keep` asks for them: they are nearly all of the file.
+fn feed_snapshots(server: &Server, keep: impl Fn(&str) -> Keep) -> BTreeMap<String, Value> {
+    let path = crate::state::feed_state_path(&server.paths.cache);
+    crate::feed_store::feeds_of(&path, keep)
+        .into_iter()
+        .map(|(url, feed)| (url, feed.whole()))
+        .collect()
+}
+
+/// `what` of the entries of these feeds, nothing of the others'.
+fn keep_of<'a>(what: Keep, feeds: impl IntoIterator<Item = &'a str>) -> impl Fn(&str) -> Keep {
+    let feeds: HashSet<&str> = feeds.into_iter().collect();
+    move |feed| {
+        if feeds.contains(feed) {
+            what
+        } else {
+            Keep::Nothing
+        }
+    }
 }
 
 /// Current check interval of a feed (AdaptivePolling) and why.
@@ -2906,11 +2923,14 @@ async fn channels(server: &Server, req: &Req<'_>) -> Response {
         entries.len()
     );
     body.push_str("<table><thead><tr><th>Channel</th><th>Sources</th><th>Destination</th><th>Checked every</th><th>Last post</th><th>Status</th><th></th></tr></thead><tbody>");
-    let snapshots = feed_snapshots(server);
-    let posts = recent_posts(server, 2000);
     let resolved = config::load(&server.paths.config)
         .map(|c| c.channels)
         .unwrap_or_default();
+    // `AdaptivePolling` takes a feed's interval from its entries' dates.
+    let adaptive = resolved.iter().filter(|c| c.adaptive.is_some());
+    let feeds = adaptive.flat_map(|c| c.feeds.iter().map(String::as_str));
+    let snapshots = feed_snapshots(server, keep_of(Keep::Dates, feeds));
+    let posts = recent_posts(server, 2000);
     let hooks = webhook_infos(resolved.iter().map(|c| c.webhook.clone()).collect()).await;
     for (group, key, raw) in &entries {
         let runtime = {

@@ -438,6 +438,23 @@ section below as its description.
 
 ### Changed
 
+- **Half the memory with many feeds** (`Settings.CompactFeeds`, on by default; `false` = the entries as
+  text, as before). The feeds' saved entries (`cache.feeds.json`) were in memory as text, twice while
+  the file was written, and as a tree of values and a text while it was read. The running worker now
+  keeps them deflated, a third of their size; the file, plain JSON as before, is read and written
+  feed by feed. 524 real feeds with 25 MB of entries, static build:
+
+  ```text
+                              before    after
+  running                      57 MB    34 MB
+  the same after a restart     55 MB    27 MB
+  peak while writing           81 MB    55 MB
+  peak at a start              85 MB    39 MB
+  a page of the dashboard     119 MB    18 MB   (its own process; 134 -> 53 ms)
+  ```
+
+  A start takes 0.35 s more CPU for all of these feeds, a changed feed 0.4 ms. `--once` keeps the
+  text (same CPU as before). `flate2` is named in `Cargo.toml` for it; reqwest had it in already.
 - `--once` checks as many channels at a time as `Settings.MaxConcurrentChannels` says; it went
   one by one whatever the setting. With the default (1) nothing changes. For cron jobs: 321
   channels with a feed each, two posts a feed, took 476 s one by one and 75 s with 6.

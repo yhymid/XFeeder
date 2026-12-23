@@ -15,6 +15,7 @@ use crate::config::{self, Channel, Config};
 use crate::deliver::{self, SendError};
 use crate::diag::{expert, sanitize_text, sanitize_url};
 use crate::feed::{Circuit, Pipeline, Stop};
+use crate::feed_store::Keep;
 use crate::histories;
 use crate::http::net;
 use crate::in_flight::{Journal, Note, Post};
@@ -291,11 +292,23 @@ pub fn apply_settings(config: &Config) {
 }
 
 impl App {
+    #[cfg(test)]
     pub fn new(
         config_path: &Path,
         cache_path: &Path,
         dry_run: bool,
         debug_expert: bool,
+    ) -> Result<Arc<Self>, String> {
+        Self::start(config_path, cache_path, dry_run, debug_expert, true)
+    }
+
+    /// `stays`: for a worker that goes on, not for one check.
+    pub fn start(
+        config_path: &Path,
+        cache_path: &Path,
+        dry_run: bool,
+        debug_expert: bool,
+        stays: bool,
     ) -> Result<Arc<Self>, String> {
         let config = config::load(config_path)?;
         // `Settings.CompactHistory` (on unless `false`, read at start) packs the
@@ -304,8 +317,16 @@ impl App {
         let settings = crate::js::get(&config.root, "Settings");
         let compact = crate::js::get(settings, "CompactHistory") != &json!(false);
         let packed_load = compact && crate::js::get(settings, "PackedLoad") != &json!(false);
-        let state =
-            StateStore::open_with(cache_path, !dry_run, packed_load).map_err(|e| e.to_string())?;
+        // `Settings.CompactFeeds` (on unless `false`, read at start) packs the
+        // feeds' saved entries of a worker that stays; one check
+        // (`--once`) is over before that pays.
+        let entries = if stays && crate::js::get(settings, "CompactFeeds") != &json!(false) {
+            Keep::Packed
+        } else {
+            Keep::Plain
+        };
+        let state = StateStore::open_with(cache_path, !dry_run, packed_load, entries)
+            .map_err(|e| e.to_string())?;
         if compact && !packed_load {
             state.pack_history().map_err(|e| e.to_string())?;
         }
@@ -2756,22 +2777,17 @@ async fn apply_requests(
                 }
             }
             crate::requests::Request::Enable { feed } => {
-                match crate::feed::Circuit::enable(&app.state, &feed).await {
-                    Ok(changed) => {
-                        crate::info!(
-                            "Requests",
-                            "{} {} (dashboard)",
-                            if changed {
-                                "Enabled again:"
-                            } else {
-                                "Already enabled:"
-                            },
-                            sanitize_text(&feed)
-                        );
-                        crate::requests::done(&path);
-                    }
-                    Err(error) => crate::error!("Requests", "Cannot enable the feed: {error}"),
-                }
+                crate::info!(
+                    "Requests",
+                    "{} {} (dashboard)",
+                    if Circuit::enable(&app.state, &feed) {
+                        "Enabled again:"
+                    } else {
+                        "Already enabled:"
+                    },
+                    sanitize_text(&feed)
+                );
+                crate::requests::done(&path);
             }
         }
     }

@@ -975,7 +975,7 @@ impl Circuit {
         }
     }
 
-    async fn store(state: &StateStore, url: &str, health: Health) -> Result<(), UnsafeState> {
+    fn store(state: &StateStore, url: &str, health: Health) {
         let mut record = state
             .feed_state(url)
             .as_object()
@@ -985,10 +985,10 @@ impl Circuit {
             "health".into(),
             serde_json::to_value(health).unwrap_or_default(),
         );
-        state.set_feed_state(url, Value::Object(record)).await
+        state.set_feed_state(url, Value::Object(record));
     }
 
-    async fn succeeded(state: &StateStore, url: &str, quick: bool) -> Result<(), UnsafeState> {
+    fn succeeded(state: &StateStore, url: &str, quick: bool) {
         let health = state.with_feed_state(url, health_of);
         if health.consecutive_failures == 0
             && health.browser_failures == 0
@@ -996,7 +996,7 @@ impl Circuit {
             && health.scrapling_cooldown_until == 0
             && health.disabled_at == 0
         {
-            return Ok(());
+            return;
         }
         let updated = Health {
             consecutive_failures: 0,
@@ -1008,23 +1008,22 @@ impl Circuit {
             last_success_at: now_ms(),
             last_failure_at: health.last_failure_at,
         };
-        Self::store(state, url, updated).await?;
+        Self::store(state, url, updated);
         expert(
             "feed.circuit.recovered",
             json!({ "url": url, "status": "Healthy" }),
         );
         if quick && health.failing_since > 0 {
-            Self::wake_host(state, url, health.failing_since).await?;
+            Self::wake_host(state, url, health.failing_since);
         }
-        Ok(())
     }
 
     /// End the pauses of `url`'s host for the feeds whose failures began
     /// with this one's: the outage is over. Their failures stay counted, so
     /// one that is really gone pauses again after its next failure.
-    async fn wake_host(state: &StateStore, url: &str, since: u64) -> Result<(), UnsafeState> {
+    fn wake_host(state: &StateStore, url: &str, since: u64) {
         let Some(host) = host_of(url) else {
-            return Ok(());
+            return;
         };
         let now = now_ms();
         let paused = state.feeds_where(|other, saved| {
@@ -1039,7 +1038,7 @@ impl Circuit {
                 next_retry_at: 0,
                 ..state.with_feed_state(other, health_of)
             };
-            Self::store(state, other, health).await?;
+            Self::store(state, other, health);
         }
         if !paused.is_empty() {
             crate::info!(
@@ -1052,15 +1051,14 @@ impl Circuit {
                 json!({ "host": host, "feeds": paused.len() }),
             );
         }
-        Ok(())
     }
 
     /// Fetched again from the next check on: a disabled feed is enabled, a
     /// paused one retried. `false` when it was neither.
-    pub async fn enable(state: &StateStore, url: &str) -> Result<bool, UnsafeState> {
+    pub fn enable(state: &StateStore, url: &str) -> bool {
         let health = state.with_feed_state(url, health_of);
         if health.disabled_at == 0 && health.next_retry_at == 0 {
-            return Ok(false);
+            return false;
         }
         let updated = Health {
             consecutive_failures: 0,
@@ -1069,18 +1067,12 @@ impl Circuit {
             failing_since: 0,
             ..health
         };
-        Self::store(state, url, updated).await?;
+        Self::store(state, url, updated);
         expert("feed.circuit.enabled", json!({ "url": url }));
-        Ok(true)
+        true
     }
 
-    async fn failed(
-        state: &StateStore,
-        url: &str,
-        reason: &str,
-        scrapling: bool,
-        root: &Value,
-    ) -> Result<(), UnsafeState> {
+    fn failed(state: &StateStore, url: &str, reason: &str, scrapling: bool, root: &Value) {
         let health = state.with_feed_state(url, health_of);
         let at = now_ms();
         let disable_after = disable_after(root);
@@ -1129,7 +1121,7 @@ impl Circuit {
             failing_since,
             ..health
         };
-        Self::store(state, url, updated).await?;
+        Self::store(state, url, updated);
         if disabled_now {
             crate::warn!(
                 "Feed pipeline",
@@ -1151,7 +1143,6 @@ impl Circuit {
             "feed.circuit.failed",
             json!({ "url": url, "streak": streak }),
         );
-        Ok(())
     }
 }
 
@@ -1233,11 +1224,11 @@ impl Pipeline<'_> {
         outcome.source = discovered;
         match report {
             Some((reason, scrapling)) => {
-                Circuit::failed(self.state, url, &reason, scrapling, &self.config.root).await?
+                Circuit::failed(self.state, url, &reason, scrapling, &self.config.root)
             }
             None => {
                 let quick = quick_recovery(&self.config.root);
-                Circuit::succeeded(self.state, url, quick).await?
+                Circuit::succeeded(self.state, url, quick)
             }
         }
         Ok(outcome)
@@ -1266,7 +1257,7 @@ impl Pipeline<'_> {
             PAGE_AGAIN_MS
         };
         // A page that has shown entries of its own is broken in another way.
-        let own_entries = before.url.is_empty() && !self.state.feed_items(url).is_empty();
+        let own_entries = before.url.is_empty() && self.state.has_feed_items(url);
         if own_entries || now_ms().saturating_sub(before.search_at) < again {
             return Ok(None);
         }
@@ -1274,7 +1265,7 @@ impl Pipeline<'_> {
             search_at: now_ms(),
             ..before
         };
-        self.state.set_found_feed(url, &searched)?;
+        self.state.set_found_feed(url, &searched);
         let plan = crate::find_feed::plan(ended, html);
         let mut asked: Vec<String> = Vec::new();
         let mut others = plan.others;
@@ -1443,16 +1434,14 @@ impl Pipeline<'_> {
             }
         }
         if dl.ok && dl.status != Some(304) && self.state.persist {
-            self.state
-                .set_feed_snapshot(
-                    url,
-                    &header(&dl.headers, "etag"),
-                    &header(&dl.headers, "last-modified"),
-                    &items,
-                    dl.body_key,
-                    found,
-                )
-                .await?;
+            self.state.set_feed_snapshot(
+                url,
+                &header(&dl.headers, "etag"),
+                &header(&dl.headers, "last-modified"),
+                &items,
+                dl.body_key,
+                found,
+            );
         }
         // (Dry runs never persist snapshots.)
         Ok(items)
@@ -1683,7 +1672,7 @@ impl Pipeline<'_> {
             && !self.reads_page(url)
             && let Some(found) = self.search(&ctx, url, &fetch_url, "").await?
         {
-            self.state.set_found_feed(url, &found)?;
+            self.state.set_found_feed(url, &found);
             return Box::pin(self.fetch_core(url, allow_scrapling, settled, discovered, false))
                 .await;
         }
@@ -1741,7 +1730,7 @@ impl Pipeline<'_> {
                         .unwrap_or_default(),
                     ..found.clone()
                 },
-            )?;
+            );
         }
         if dl.ok && dl.not_modified {
             let body = known.and_then(|_| self.state.saved_body(url));
@@ -1789,7 +1778,7 @@ impl Pipeline<'_> {
                     url,
                     &header(&dl.headers, "etag"),
                     &header(&dl.headers, "last-modified"),
-                )?;
+                );
                 return Ok((
                     Outcome {
                         items,
@@ -2127,7 +2116,7 @@ impl Pipeline<'_> {
                     }
                 };
                 if let Some(found) = found {
-                    self.state.set_found_feed(url, &found)?;
+                    self.state.set_found_feed(url, &found);
                     return Box::pin(self.fetch_core(
                         url,
                         allow_scrapling,
@@ -2267,22 +2256,16 @@ mod tests {
         // without one drops the key, and the next body is parsed.
         let mut marked = first.items.clone();
         marked[0]["title"] = json!("From the snapshot");
-        state
-            .set_feed_snapshot(&url, "", "", &marked, None, None)
-            .await
-            .unwrap();
+        state.set_feed_snapshot(&url, "", "", &marked, None, None);
         assert_ne!(state.saved_body(&url), Some(body_key(&config, &url, ONE)));
-        state
-            .set_feed_snapshot(
-                &url,
-                "",
-                "",
-                &marked,
-                Some(body_key(&config, &url, ONE)),
-                None,
-            )
-            .await
-            .unwrap();
+        state.set_feed_snapshot(
+            &url,
+            "",
+            "",
+            &marked,
+            Some(body_key(&config, &url, ONE)),
+            None,
+        );
         let (second, _) = pipeline
             .fetch_core(&url, false, None, &mut found, true)
             .await
@@ -2577,9 +2560,7 @@ mod tests {
         let gone = feed(9);
         for url in [&feed(1), &feed(2), &feed(3), &elsewhere, &gone] {
             for _ in 0..3 {
-                Circuit::failed(&state, url, "HTTP 404", false, &root)
-                    .await
-                    .unwrap();
+                Circuit::failed(&state, url, "HTTP 404", false, &root);
             }
         }
         // This one has been gone for a month.
@@ -2587,13 +2568,13 @@ mod tests {
             failing_since: now_ms() - 30 * 86_400_000,
             ..health_of(&state.feed_state(&gone))
         };
-        Circuit::store(&state, &gone, old).await.unwrap();
+        Circuit::store(&state, &gone, old);
         let paused = |url: &str| health_of(&state.feed_state(url)).next_retry_at > now_ms();
         assert!(paused(&feed(1)) && paused(&feed(2)) && paused(&elsewhere) && paused(&gone));
         // The old way: only the feed itself.
-        Circuit::succeeded(&state, &feed(3), false).await.unwrap();
+        Circuit::succeeded(&state, &feed(3), false);
         assert!(!paused(&feed(3)) && paused(&feed(2)));
-        Circuit::succeeded(&state, &feed(1), true).await.unwrap();
+        Circuit::succeeded(&state, &feed(1), true);
         assert!(!paused(&feed(1)) && !paused(&feed(2)));
         assert!(paused(&elsewhere) && paused(&gone));
         // Its failures stay counted: one more and it pauses again.
@@ -2601,9 +2582,7 @@ mod tests {
             health_of(&state.feed_state(&feed(2))).consecutive_failures,
             3
         );
-        Circuit::failed(&state, &feed(2), "HTTP 404", false, &root)
-            .await
-            .unwrap();
+        Circuit::failed(&state, &feed(2), "HTTP 404", false, &root);
         assert!(paused(&feed(2)));
         assert_eq!(health_of(&state.feed_state(&feed(1))).failing_since, 0);
         assert!(!quick_recovery(
@@ -2632,14 +2611,10 @@ mod tests {
         let state = StateStore::open(&dir.join("cache.json"), true).unwrap();
         let (circuit, cancel) = (Circuit::new(), CancellationToken::new());
         for _ in 0..2 {
-            Circuit::failed(&state, &url, "HTTP 500", false, &on.root)
-                .await
-                .unwrap();
+            Circuit::failed(&state, &url, "HTTP 500", false, &on.root);
         }
         assert_eq!(health_of(&state.feed_state(&url)).disabled_at, 0);
-        Circuit::failed(&state, &url, "HTTP 500", false, &on.root)
-            .await
-            .unwrap();
+        Circuit::failed(&state, &url, "HTTP 500", false, &on.root);
         let health = health_of(&state.feed_state(&url));
         assert!(health.disabled_at > 0);
         assert!(health.next_retry_at > 0, "the backoff still runs");
@@ -2652,9 +2627,7 @@ mod tests {
                 next_retry_at: 0,
                 ..health
             },
-        )
-        .await
-        .unwrap();
+        );
         let pipeline = Pipeline {
             config: &on,
             state: &state,
@@ -2667,8 +2640,8 @@ mod tests {
         assert_eq!(health_of(&state.feed_state(&url)).consecutive_failures, 3);
         // Enabled from the dashboard: fetched again, and a success clears
         // the rest.
-        assert!(Circuit::enable(&state, &url).await.unwrap());
-        assert!(!Circuit::enable(&state, &url).await.unwrap());
+        assert!(Circuit::enable(&state, &url));
+        assert!(!Circuit::enable(&state, &url));
         let health = health_of(&state.feed_state(&url));
         assert_eq!(
             (
@@ -2687,9 +2660,7 @@ mod tests {
                 consecutive_failures: 1,
                 ..health
             },
-        )
-        .await
-        .unwrap();
+        );
         let plain = Pipeline {
             config: &off,
             state: &state,
@@ -2703,9 +2674,7 @@ mod tests {
         assert_eq!((health.disabled_at, health.consecutive_failures), (0, 0));
         // Never disabled without the setting.
         for _ in 0..5 {
-            Circuit::failed(&state, &url, "HTTP 500", false, &off.root)
-                .await
-                .unwrap();
+            Circuit::failed(&state, &url, "HTTP 500", false, &off.root);
         }
         assert_eq!(health_of(&state.feed_state(&url)).disabled_at, 0);
         // Paused; and paused by a clock that was an hour ahead.
@@ -2717,7 +2686,7 @@ mod tests {
                 next_retry_at: failed + 1_800_000,
                 ..Default::default()
             };
-            Circuit::store(&state, &url, health).await.unwrap();
+            Circuit::store(&state, &url, health);
             let outcome = plain.fetch(&url, None).await.unwrap();
             assert_eq!(outcome.items.len(), items);
         }

@@ -3185,6 +3185,7 @@ dependencies = [
  "bytes",
  "chrono",
  "encoding_rs",
+ "flate2",
  "hex",
  "libc",
  "quick-xml",

@@ -20,6 +20,7 @@ mod ea_news;
 mod epic_news;
 mod essence;
 mod feed;
+mod feed_store;
 mod filter;
 mod find_feed;
 mod free_games;
@@ -342,11 +343,12 @@ async fn run_worker(options: Options) -> ExitCode {
         }
     };
 
-    let app = match app::App::new(
+    let app = match app::App::start(
         &options.config,
         &options.cache,
         options.dry_run,
         options.expert,
+        queue,
     ) {
         Ok(app) => app,
         Err(error) => {

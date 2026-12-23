@@ -38,7 +38,8 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `filter.rs` | Channel `Filters` (include/exclude, regex, fields, max age). |
 | `scrapling.rs` | Optional Python worker (`scrapling/browser_worker.py`, embedded) speaking line-delimited JSON; anti-bot signal analysis and mode selection. |
 | `deliver.rs` | Discord Components V2 webhook payloads, 429 handling; Telegram HTML messages; Discord-channel source reader. |
-| `state.rs` | JSON stores with atomic writes, corrupt-file quarantine and an "unsafe" latch; feed state (validators, snapshots, health). |
+| `state.rs` | `cache.json` (delivery history) with atomic writes, corrupt-file quarantine and an "unsafe" latch; what changes in the feeds' state and when it is saved. |
+| `feed_store.rs` | `cache.feeds.json` (validators, health, saved entries): entries packed in memory, the file read and written feed by feed; the dashboard's reader of it. |
 | `diagnostics.rs` | Optional always-on recorder: JSON-lines event files and a periodic Markdown latency report (`Settings.Diagnostics`). |
 | `telemetry.rs` | Bounded, pseudonymised activity events and metrics, published every 2 s for the dashboard (unchanged files every 4 s). |
 | `dashboard.rs` | JSON API, password sessions, Host/Origin checks, `If-Match` revisions, worker control. |

@@ -2549,8 +2549,8 @@ fn digest_who(entry: &Value) -> String {
     http_url(get(entry, "link"))
         .and_then(|l| url::Url::parse(&l).ok())
         .and_then(|u| {
-            u.host_str()
-                .map(|h| h.trim_start_matches("www.").to_string())
+            let host = u.host_str()?.trim_start_matches("www.");
+            Some(js::prefix16(host, 60).to_string())
         })
         .unwrap_or_default()
 }
@@ -3285,6 +3285,11 @@ mod tests {
         let many = format!("https://a.example/?{}", "&".repeat(900));
         let many = json!({ "title": "T", "link": many });
         assert_eq!(digest_line_telegram(&many), "• T · a.example");
+        let host = json!({ "title": "T", "link": format!("https://{}/", "a&".repeat(2000)) });
+        assert_eq!(
+            digest_line_telegram(&host),
+            format!("• T · {}", "a&amp;".repeat(30))
+        );
         // `[{title}]({link})` in a template keeps its link too.
         let mut entry = wiki.clone();
         entry[crate::template::FIELD] = json!({ "Discord": "[{title}]({link})" });

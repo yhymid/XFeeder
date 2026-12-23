@@ -711,6 +711,29 @@ pub fn html_to_rich(input: &str) -> String {
     rich_from(input, tidy())
 }
 
+/// A feed that cuts its HTML by length can end inside a tag ("…</str..."),
+/// which would be shown as text.
+pub(crate) fn without_cut_tag(html: &str) -> std::borrow::Cow<'_, str> {
+    const LONGEST: usize = 600;
+    let trimmed = html.trim_end();
+    let Some(at) = trimmed.rfind('<') else {
+        return html.into();
+    };
+    let tag = &trimmed[at + 1..];
+    let name = tag.trim_end_matches(['.', '…']);
+    let begins_a_tag = name.strip_prefix('/').unwrap_or(name);
+    let begins_a_tag = name.len() < tag.len()
+        && (begins_a_tag.is_empty() || begins_a_tag.starts_with(|c: char| c.is_ascii_alphabetic()));
+    if tag.contains('>') || tag.len() > LONGEST || !begins_a_tag {
+        return html.into();
+    }
+    let kept = trimmed[..at].trim_end();
+    match kept.ends_with(['.', '…']) {
+        true => kept.into(),
+        false => format!("{kept}…").into(),
+    }
+}
+
 fn rich_from(input: &str, tidy: bool) -> String {
     static HEADING: OnceLock<Regex> = OnceLock::new();
     static BOLD_LINE: OnceLock<Regex> = OnceLock::new();
@@ -727,7 +750,11 @@ fn rich_from(input: &str, tidy: bool) -> String {
     } else {
         input.into()
     };
-    let input = cleaned.as_ref();
+    let input = match tidy {
+        true => without_cut_tag(cleaned.as_ref()),
+        false => cleaned.as_ref().into(),
+    };
+    let input = input.as_ref();
     // Code keeps its lines and indent and is not escaped: each `<pre>` is
     // set aside and comes back as a fenced block.
     static PRE: OnceLock<Regex> = OnceLock::new();
@@ -1981,8 +2008,8 @@ fn cut_end(text: &str, max: usize) -> String {
     for _ in 0..2 {
         if let Some(body) = out.strip_suffix("\n…")
             && let Some((before, last)) = body.trim_end().rsplit_once('\n')
-            && last.starts_with("**")
-            && last.ends_with("**")
+            && (last.starts_with("**") && last.ends_with("**")
+                || tidy() && only_announces(last, before))
             && !before.trim().is_empty()
         {
             out = format!("{}\n…", before.trim_end());
@@ -1996,6 +2023,47 @@ fn cut_end(text: &str, max: usize) -> String {
         return format!("{}{rest}", &body[..body.len() - 1]);
     }
     out
+}
+
+/// Whether the last line of a cut text only announces what was cut off: "This
+/// update includes:", a heading in capitals, in a quote, or a few words under
+/// a paragraph, a number or picture character by itself.
+fn only_announces(last: &str, before: &str) -> bool {
+    let last = last.trim_start_matches(['>', ' ']);
+    if last.starts_with("```") {
+        return false;
+    }
+    if last.starts_with("**") && last.ends_with("**") {
+        return true;
+    }
+    let shown = |line: &str| -> String {
+        let line = without_addresses(line);
+        line.chars().filter(|c| !"*_~`\\".contains(*c)).collect()
+    };
+    let item = list_item(last);
+    let text = shown(item.map_or(last, |(_, text)| text));
+    let text = text.trim();
+    let long = text.chars().count();
+    // "This update includes:", a question of an interview.
+    if text.ends_with(':') || text.ends_with('?') && item.is_none() {
+        return long <= 160;
+    }
+    if !text.contains(char::is_alphabetic) {
+        return long <= 12;
+    }
+    if text.contains(char::is_lowercase) {
+        // In a run of short lines it is one of them; a link by itself is content.
+        let above = shown(before.rsplit('\n').next().unwrap_or(""));
+        return item.is_none()
+            && long <= 60
+            && text.ends_with(char::is_alphabetic)
+            && !text.contains(|c: char| c.is_ascii_digit())
+            && !text.contains("://")
+            && !text.contains(" · ")
+            && !(last.starts_with('[') && last.ends_with(')'))
+            && above.chars().count() > 60;
+    }
+    long <= 80 && text.chars().filter(|c| c.is_uppercase()).count() >= 4
 }
 
 /// The line as it is shown: links without their addresses.
@@ -3340,6 +3408,56 @@ pub(crate) mod tests {
             cut_text("one two three four five six", 15),
             "one two three…"
         );
+    }
+
+    #[test]
+    fn a_cut_text_does_not_end_with_an_announcement() {
+        let body =
+            "Text of the post that goes on for a while, more than sixty characters. ".repeat(3);
+        let rest = format!("\n{}", "Cut off. ".repeat(40));
+        let cut = |last: &str| cut_text(&format!("{body}\n{last}{rest}"), 340);
+        let without = format!("{}\n…", body.trim_end());
+        for last in [
+            "LESS BORDERS, MORE LANDS",
+            "This update includes:",
+            "• **Weapons**:",
+            "> **Credits**",
+            "02",
+            "💡",
+            "Weekly Clear Rewards",
+            "[Felipe](https://thisweek.gnome.org/x) reports",
+            "PAP: Gdybyśmy przy jednym stole posadzili Polaka i Litwina, wszyscy czuliby się jak u siebie?",
+        ] {
+            assert_eq!(cut(last), without, "{last}");
+        }
+        for last in [
+            "• Fixed a crash",
+            "• Who sets the limit?",
+            "The final line.",
+            "[YouTube video](https://youtu.be/x)",
+            "https://a.example/x",
+            "99 zł",
+        ] {
+            assert_eq!(cut(last), format!("{body}\n{last}\n…"), "{last}");
+        }
+        // One of several short lines, not a heading.
+        let names = format!("{body}\nMatterhorn Raceway\nSilver Lake{rest}");
+        assert!(cut_text(&names, 360).ends_with("Raceway\nSilver Lake\n…"));
+    }
+
+    #[test]
+    fn a_tag_that_was_cut_off_is_no_text() {
+        for (html, expected) in [
+            ("weg zu dem Preis...</str...", "weg zu dem Preis..."),
+            ("für <strong>24,99€</stron...", "für 24,99€…"),
+            ("Deal<...", "Deal…"),
+            (r#"mehr <a href="https://www.example.com/a?b=c..."#, "mehr…"),
+            ("a <b>b</b> c...", "a b c..."),
+            ("5 < 6...", "5 < 6..."),
+        ] {
+            assert_eq!(rich_from(html, true), expected, "{html}");
+        }
+        assert_eq!(without_cut_tag("the end <br"), "the end <br", "not cut");
     }
 
     #[test]

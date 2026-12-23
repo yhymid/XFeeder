@@ -138,6 +138,11 @@ section below as its description.
   on a line of its own: Intel's driver table 70 lines, now 15. 84 of 11,970 saved posts changed and
   take a fifth less room on a phone, the longest 36 rows instead of 66.
 
+  And ends: a shortened text no longer stops at a line that only announces what was cut off ("This
+  update includes:", "LESS BORDERS, MORE LANDS", an interviewer's question, a lone "02"; bold
+  headings went before), as 143 of 3,616 shortened texts did, and a feed that is cut inside a tag
+  no longer ends in "…</str..." (mydealz).
+
   Of 13,309 entries in 529 saved feeds 2,918 texts of 144 sites changed, and no identity.
 - Larger pictures from more sites, asked for before a post goes out as for the others: Pepper,
   hotukdeals and mydealz 150 -> 1024 px, WP.pl's dobreprogramy and benchmark.pl 308 -> 1280,

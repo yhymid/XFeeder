@@ -105,8 +105,11 @@ fn with_summary(entry: &Value) -> String {
         get(entry, "contentSnippet"),
         get(entry, "content"),
     ]));
-    // The snippet stays as the feed has it (entries are known by it); its
-    // last line may only name the post again.
+    // The snippet stays as the feed has it (entries are known by it); it may
+    // end inside a tag, and its last line may only name the post again.
+    if crate::text::tidy() {
+        text = crate::text::without_cut_tag(&text).into_owned();
+    }
     if crate::text::tidy()
         && let Some((before, last)) = text.trim_end().rsplit_once('\n')
         && let Some(title) = get(entry, "title").as_str()

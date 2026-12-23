@@ -1302,9 +1302,16 @@ fn players(html: &str) -> std::borrow::Cow<'_, str> {
         &PLAYER,
         r"(?is)<iframe\s[^>]*>|<(?:video|audio)\s[^>]*/>|<video(?-u:\b)[^>]*>.*?</video\s*>|<audio(?-u:\b)[^>]*>.*?</audio\s*>|<canvas(?-u:\b)[^>]*>.*?</canvas\s*>|<svg(?-u:\b)[^>]*>.*?</svg\s*>",
     );
+    // The clock of Ghost's own player: "0:00 / 1:08", under each video.
+    static CLOCK: OnceLock<Regex> = OnceLock::new();
+    let clock = re(
+        &CLOCK,
+        r#"(?is)<(?:span|div)\s+class=["']kg-(?:video|audio)-(?:current-)?time["'][^>]*>.*?</(?:span|div)\s*>"#,
+    );
+    let html = replace_if(html.contains("kg-"), clock, html, |_| Some(" ".into()));
     // One for the phone and one for the computer are one.
     let mut files = std::collections::HashSet::new();
-    replace_matches(player, html, |whole| {
+    let shown = replace_matches(player, &html, |whole| {
         let (open, inner) = tag_parts(whole);
         if open[1..].to_ascii_lowercase().starts_with("iframe") {
             return embedded_video(open).map(|url| format!("<p>{url}</p>"));
@@ -1327,7 +1334,11 @@ fn players(html: &str) -> std::borrow::Cow<'_, str> {
             let href = file.replace('&', "&amp;").replace(['"', '\''], "%22");
             format!("<p><a href=\"{href}\">{label}</a></p>")
         }))
-    })
+    });
+    match shown {
+        std::borrow::Cow::Borrowed(_) => html,
+        std::borrow::Cow::Owned(shown) => shown.into(),
+    }
 }
 
 /// The file a `<video>` or `<audio>` plays, when it is a web address: its
@@ -3750,6 +3761,15 @@ pub(crate) mod tests {
                 .collect();
             assert_eq!(text, lines.join("\n"), "{html}");
         }
+        // Ghost puts its player's clock into the feed (It's FOSS, 404 Media).
+        let card = r#"<figure class="kg-card kg-video-card"><div class="kg-video-container"><video src="https://a.example/1.mp4"></video><div class="kg-video-player"><button class="kg-video-play-icon"><svg></svg></button><span class="kg-video-current-time">0:00</span>
+<div class="kg-video-time">
+  /<span class="kg-video-duration">1:08</span>
+</div><button class="kg-video-playback-rate">1&times;</button></div></div><figcaption><p><span>The screenshot tool</span></p></figcaption></figure><p>It has delays.</p>"#;
+        assert_eq!(
+            rich(card),
+            "[Video](https://a.example/1.mp4)\nThe screenshot tool\nIt has delays."
+        );
         // The same one for small screens again.
         let twice = r#"<video src="https://a.example/1.mp4"></video>"#.repeat(2);
         assert_eq!(rich(&twice), "[Video](https://a.example/1.mp4)");

@@ -703,6 +703,12 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
                         ),
                         ("author", author.trim().to_string()),
                         ("site", site),
+                        (
+                            "subject",
+                            crate::text::escape_markdown(
+                                js::trimmed_str(get(entry, "subject")).unwrap_or(""),
+                            ),
+                        ),
                         ("date", date),
                         ("categories", crate::text::escape_markdown(&categories)),
                         ("offer", offer_line(entry, false).unwrap_or_default()),
@@ -746,11 +752,17 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
         {
             c.text(line);
         }
-        // Who wrote it, or else which site it is from (feeds like Steam,
-        // SteamDB and onet name no author), and when.
+        // Who wrote it and what it is about, or else which site it is from
+        // (feeds like Steam, SteamDB and onet name no author), and when.
         let author = author_name(get(entry, "author"));
+        let about = js::trimmed_str(get(entry, "subject")).map(|subject| {
+            let sign = crate::subject::sign(link);
+            format!("{sign} {}", crate::text::escape_markdown(subject))
+        });
         let who = if !author.is_empty() {
             Some(format!("👤 {}", crate::text::escape_markdown(&author)))
+        } else if about.is_some() {
+            None
         } else {
             link.as_str()
                 .and_then(|l| url::Url::parse(l).ok())
@@ -764,7 +776,7 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
             .then(|| discord_time(&js::to_string(get(entry, "isoDate"))))
             .filter(|t| !t.is_empty())
             .map(|t| format!("🕒 {t}"));
-        let meta: Vec<String> = [who, when].into_iter().flatten().collect();
+        let meta: Vec<String> = [who, about, when].into_iter().flatten().collect();
         if templated.is_none() && !meta.is_empty() {
             c.text(meta.join(" • "));
         }
@@ -1851,12 +1863,7 @@ fn telegram_long(entry: &Value) -> Option<Vec<String>> {
     }
     let title = escape_limited(js::or(&[get(entry, "title"), &json!("New entry")]), 480);
     let author = escape_limited(&json!(author_name(get(entry, "author"))), 300);
-    let date = telegram_time(get(entry, "isoDate"));
-    let meta = [author, date]
-        .into_iter()
-        .filter(|p| !p.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ");
+    let meta = telegram_meta(author, entry);
     let offer = offer_line(entry, true).unwrap_or_default();
     let head = [format!("<b>{title}</b>"), offer, meta]
         .into_iter()
@@ -1978,6 +1985,7 @@ fn telegram_template(entry: &Value) -> Option<String> {
                 escape_limited(&json!(author_name(get(entry, "author"))), 300),
             ),
             ("site", escape_html(&site)),
+            ("subject", escape_limited(get(entry, "subject"), 100)),
             ("date", telegram_time(get(entry, "isoDate"))),
             ("categories", escape_html(&categories)),
             ("offer", offer_line(entry, true).unwrap_or_default()),
@@ -1985,6 +1993,17 @@ fn telegram_template(entry: &Value) -> Option<String> {
         true,
     );
     (!text.is_empty() && len16(&text) <= TELEGRAM_TEXT_MAX).then_some(text)
+}
+
+/// Who wrote it, what it is about and when.
+fn telegram_meta(author: String, entry: &Value) -> String {
+    let about = escape_limited(get(entry, "subject"), 100);
+    let date = telegram_time(get(entry, "isoDate"));
+    let parts = [author, about, date].into_iter();
+    parts
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 pub fn telegram_text(entry: &Value) -> Result<String, String> {
@@ -1995,12 +2014,7 @@ pub fn telegram_text(entry: &Value) -> Result<String, String> {
     let title = escape_limited(js::or(&[get(entry, "title"), &json!("New entry")]), 480);
     let snippet = escape_limited_lines(&json!(with_summary(entry)), TELEGRAM_SNIPPET_MAX);
     let author = escape_limited(&json!(author_name(get(entry, "author"))), 300);
-    let date = telegram_time(get(entry, "isoDate"));
-    let meta = [author, date]
-        .into_iter()
-        .filter(|p| !p.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ");
+    let meta = telegram_meta(author, entry);
     let link = http_url(get(entry, "link"));
     let mut attachments: Vec<String> = get(entry, "attachments")
         .as_array()
@@ -2464,8 +2478,12 @@ async fn telegram_post(
 
 // ------------------------------------------------------------------ Digest --
 
-/// Who an entry is from, for a digest line: its author, else its site.
+/// Who an entry is from, for a digest line: what it is about, its author,
+/// else its site.
 fn digest_who(entry: &Value) -> String {
+    if let Some(subject) = js::trimmed_str(get(entry, "subject")) {
+        return subject.to_string();
+    }
     let author = author_name(get(entry, "author"));
     if !author.is_empty() {
         return js::prefix16(&author, 60).to_string();
@@ -3383,6 +3401,38 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("Anonymous"));
+    }
+
+    #[test]
+    fn a_post_says_which_game_or_repository_it_is_about() {
+        let entry = |author: &str, subject: Option<&str>| {
+            json!({ "title": "Update 2.11.0", "author": author, "subject": subject,
+                "link": "https://store.steampowered.com/news/app/1808500/view/1",
+                "isoDate": "2026-11-19T12:58:18.000Z" })
+        };
+        let game = entry("", Some("ARC *Raiders*"));
+        let discord = |entry: &Value| webhook_payload(entry).0.to_string();
+        let text = discord(&game);
+        assert!(
+            text.contains(r"🎮 ARC \\*Raiders\\* • 🕒 <t:1795093098:f>"),
+            "{text}"
+        );
+        assert!(!text.contains("🌐"));
+        assert!(discord(&entry("", None)).contains("🌐 store.steampowered.com • 🕒"));
+        assert!(
+            telegram_text(&game)
+                .unwrap()
+                .contains("ARC *Raiders* · <tg-time")
+        );
+        assert_eq!(digest_who(&game), "ARC *Raiders*");
+        let mut commit = entry("Ann", Some("yhymid/XFeeder"));
+        commit["link"] = json!("https://github.com/yhymid/XFeeder/commit/1");
+        assert!(discord(&commit).contains("👤 Ann • 📦 yhymid/XFeeder • 🕒"));
+        assert!(
+            telegram_text(&commit)
+                .unwrap()
+                .contains("Ann · yhymid/XFeeder · ")
+        );
     }
 
     #[test]

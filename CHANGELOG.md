@@ -7,6 +7,16 @@ section below as its description.
 
 ### Added
 
+- **A post says which game or repository it is about** (`Settings.PostSubject`, on by default; `false`
+  = as before, with a switch on the dashboard). "Store Update 2.11.0" or "2.10.1.1 hotfix" from
+  `store.steampowered.com` could be any of two hundred games: Steam's feeds have only the game's
+  number, even as their own title. The line under a Steam post now has the game's name
+  (`🎮 ARC Raiders • 🕒 …`) in place of the site's, that of a commit or a release the repository next
+  to its author (`👤 yhymid • 📦 yhymid/XFeeder`), unless the title says it; also for GitLab, Codeberg
+  and other forges and for PyPI, whose titles are only a version. A game's name is asked for once,
+  right before the first post about it (3 KB), and found in `sent.json` after a restart. Also in
+  digests, on Telegram, Slack and Mattermost, for `JsonWebhook` (`subject`), in templates
+  (`{subject}`) and when a post is edited later.
 - **A site's address is enough** (`Settings.FindFeeds`, on by default; `false` = as before). People
   put `https://example.com/` where the feed's address belongs, and unless the page named its feed
   in the `<head>`, the channel stayed silent with "No data from feed" in the log. Now:

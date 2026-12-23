@@ -9,9 +9,9 @@
 //! ```
 //!
 //! Placeholders: `{title}`, `{text}` (the post text the layout would show),
-//! `{link}`, `{author}`, `{site}` (the link's host), `{date}` (shown in each
-//! reader's time zone), `{categories}` and `{offer}` (the line of a free
-//! game offer). The values are escaped for the destination (Discord
+//! `{link}`, `{author}`, `{site}` (the link's host), `{subject}` (the game or
+//! repository it is about, `subject.rs`), `{date}` (shown in each reader's
+//! time zone), `{categories}` and `{offer}` (the line of a free game offer). The values are escaped for the destination (Discord
 //! markdown, Telegram HTML), so a title cannot change the layout. A line
 //! whose placeholders are all empty is left out ("👤 {author}" for an entry
 //! without an author). Other text, and an unknown `{word}`, stays as
@@ -175,12 +175,13 @@ fn loose_tags(line: &str) -> (String, String) {
     (closers, openers)
 }
 
-const NAMES: [&str; 8] = [
+const NAMES: [&str; 9] = [
     "title",
     "text",
     "link",
     "author",
     "site",
+    "subject",
     "date",
     "categories",
     "offer",

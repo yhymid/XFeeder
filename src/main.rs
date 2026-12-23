@@ -73,6 +73,7 @@ mod state;
 mod steam_events;
 mod steam_merge;
 mod steam_pics;
+mod subject;
 mod telegram_channel;
 mod telemetry;
 mod template;

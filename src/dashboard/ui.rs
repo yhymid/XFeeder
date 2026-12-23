@@ -51,12 +51,18 @@ const SWITCHES: [(&str, &str, &str); 3] = [
 
 /// Switches of the whole installation the settings page shows: key, field,
 /// default, label.
-const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 10] = [
+const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 11] = [
     (
         "TidyPosts",
         "tidy_posts",
         true,
         "Leave out lines and links that only lead back to the article",
+    ),
+    (
+        "PostSubject",
+        "post_subject",
+        true,
+        "Name the game or the repository a post is about",
     ),
     (
         "DropBrokenImages",

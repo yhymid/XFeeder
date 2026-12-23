@@ -32,6 +32,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `moved.rs` | Co ostatnia lista feedu mówi o nowej, zanim ta ją zastąpi: wpisy, których adres się zmienił (`Settings.MovedEntries`), stare wpisy listy, która się wydłużyła (`Settings.SkipOldEntries`). |
 | `ahead.rs` | Czyta kilka feedów kanału naraz (`Settings.MaxConcurrentFeeds`) i oddaje je w ich kolejności; czytanie trwa dalej, gdy wychodzą posty jednego feedu. |
 | `once.rs` | Wpis, który mają dwa feedy kanału, albo darmowa gra, którą podają dwa źródła (`free_games::giveaway`), jest wysyłany raz (`Settings.OncePerChannel`): który feed co wysłał, z pamięci, z `__xfeeder.posted` w `cache.json` (100 ostatnich postów, zapisywane z każdym postem) i z `sent.json`. |
+| `subject.rs` | Czego dotyczy post, gdy nie mówi tego tytuł (`Settings.PostSubject`): nazwa gry ze Steama, o którą XFeeder pyta raz; repozytorium albo pakiet z linku. |
 | `in_flight.rs` | Post w drodze (`Settings.SendJournal`): zapisany w `cache.sending.json` przed zapytaniem, rozliczany przy następnym starcie, gdy XFeeder skończył w trakcie. |
 | `find_feed.rs` | Gdzie może być feed strony internetowej (`Settings.FindFeeds`): feedy, które wskazuje, linki, które na feed wyglądają, blog serwisu, typowe adresy. Tylko czyta stronę; o adresy pyta `feed.rs`. |
 | `pages.rs` | Strony, których feed wynika z ich adresu (pakiet, gra na Steamie, tag), i takie, które mają go w swoich danych. |

@@ -222,6 +222,7 @@ const SETTINGS: &[&str] = &[
     "HtmlLists",
     "DropBrokenImages",
     "TidyPosts",
+    "PostSubject",
     "DiscordPacing",
     "SendJournal",
     "RetryUnconfirmed",

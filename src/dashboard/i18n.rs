@@ -231,6 +231,10 @@ const EXACT: &[(&str, &str)] = &[
         "Pomijaj wiersze i linki, które tylko prowadzą z powrotem do artykułu",
     ),
     (
+        "Name the game or the repository a post is about",
+        "Podawaj grę albo repozytorium, których dotyczy post",
+    ),
+    (
         "Where a site refuses the browser's name, ask once more as XFeeder",
         "Gdy strona odmawia przeglądarce, zapytaj jeszcze raz jako XFeeder",
     ),

@@ -24,8 +24,8 @@
 //! disabled hook) make the destination unreachable for the rest of the run.
 //!
 //! `JsonWebhook` POSTs the entry as JSON (`title`, `link`, `date`, `author`,
-//! `summary`, `image`, `categories`, `feed`, `channel`) for anything else
-//! (n8n, Home Assistant, a script); any 2xx is a delivery.
+//! `subject`, `summary`, `image`, `categories`, `feed`, `channel`) for
+//! anything else (n8n, Home Assistant, a script); any 2xx is a delivery.
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
@@ -164,8 +164,11 @@ pub fn chat_payload(hook: &ChatHook, entry: &Value, source: &str) -> Value {
         attachment["text"] = json!(shown(snippet, 1_000));
     }
     let author = crate::deliver::author_name(get(entry, "author"));
-    if !author.is_empty() {
-        attachment["author_name"] = json!(shown(&author, 100));
+    let subject = js::trimmed_str(get(entry, "subject")).unwrap_or("");
+    let from = [author.as_str(), subject].map(|name| shown(name, 100));
+    let from: Vec<String> = from.into_iter().filter(|name| !name.is_empty()).collect();
+    if !from.is_empty() {
+        attachment["author_name"] = json!(from.join(" · "));
     }
     if let Some(image) = http_url(get(entry, "enclosure")) {
         attachment["image_url"] = json!(image);
@@ -190,6 +193,7 @@ pub fn json_payload(entry: &Value, source: &str, channel: &str) -> Value {
         "link": http_url(get(entry, "link")),
         "date": js::trimmed_str(get(entry, "isoDate")),
         "author": js::trimmed_str(get(entry, "author")),
+        "subject": js::trimmed_str(get(entry, "subject")),
         "summary": js::trimmed_str(get(entry, "contentSnippet")),
         "image": http_url(get(entry, "enclosure")),
         "categories": get(entry, "categories").as_array().cloned().unwrap_or_default(),

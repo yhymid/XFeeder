@@ -1,6 +1,7 @@
 //! Worker: channel runner, round-robin scheduler (sequential or bounded
 //! concurrent), config hot reload, graceful shutdown.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -187,6 +188,8 @@ pub struct App {
     corrected: Mutex<HashSet<String>>,
     /// What was posted while the worker runs (`Settings.OncePerChannel`).
     posted: crate::once::Posted,
+    /// Names of the games posts are about (`Settings.PostSubject`).
+    subjects: crate::subject::Subjects,
     /// The bytes of `config.json` and `.env` the last load read: `refresh`
     /// (every 2 s) loads again only when one of them changed. It parsed,
     /// resolved and serialized the whole config each time to compare digests
@@ -376,6 +379,7 @@ impl App {
             waits_for_checks: AtomicBool::new(false),
             corrected: Mutex::default(),
             posted,
+            subjects: Default::default(),
             loaded_from: Mutex::new(None),
             problems: Mutex::new(Vec::new()),
             first_seen: Mutex::new(HashMap::new()),
@@ -1286,6 +1290,18 @@ impl App {
         true
     }
 
+    /// The entry with the game, repository or package it is about, when its
+    /// title does not say it (`Settings.PostSubject`).
+    async fn with_subject(&self, source: &str, entry: &Value) -> Option<Value> {
+        if self.dry_run {
+            return None;
+        }
+        let root = &self.config().root;
+        self.subjects
+            .attach(root, source, entry, &self.cancel)
+            .await
+    }
+
     /// Diagnostics: publication → first fetch → Discord for one delivery.
     fn observe_sent(
         &self,
@@ -1953,6 +1969,7 @@ impl App {
                 let alias = aliases.get(identity.as_str());
                 let title = crate::js::to_string_or_empty(crate::js::get(entry, "title"));
                 let listed = vec![(source, identity.as_str(), alias)];
+                let named = self.with_subject(source, entry).await;
                 let note = self.note(&bucket_key, &label, target, &title, listed);
                 let delivery = self.deliver(
                     &channel.cache_key,
@@ -1961,7 +1978,7 @@ impl App {
                     source,
                     target,
                     targets,
-                    entry,
+                    named.as_ref().unwrap_or(entry),
                 );
                 let delivered = match &note {
                     Some(note) => note.during(delivery).await,
@@ -2087,7 +2104,13 @@ impl App {
             if wanted.len() < 2 {
                 continue;
             }
-            let entries: Vec<&Value> = wanted.iter().map(|listed| &listed[0].entry).collect();
+            let mut entries: Vec<Cow<Value>> = Vec::new();
+            for listed in &wanted {
+                let entry = &listed[0].entry;
+                let named = self.with_subject(&listed[0].source, entry).await;
+                entries.push(named.map_or(Cow::Borrowed(entry), Cow::Owned));
+            }
+            let entries: Vec<&Value> = entries.iter().map(AsRef::as_ref).collect();
             let messages = match target {
                 Target::Webhook => deliver::digest_discord(&entries),
                 _ => deliver::digest_telegram(&entries),

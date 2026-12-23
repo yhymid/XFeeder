@@ -1,0 +1,296 @@
+//! What a post is about where its title does not say it
+//! (`Settings.PostSubject`): the game of a Steam post, the repository of a
+//! commit or a release, the package of a new version.
+//!
+//! "Store Update 2.11.0" from store.steampowered.com could be any of two
+//! hundred games: Steam's feeds have only the game's number, also in their
+//! own title. Its name is asked for once, right before the first post about
+//! the game, and is found in `sent.json` after a restart. A repository and a
+//! package stand in the entry's link.
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+use url::Url;
+
+use crate::js::{self, get};
+
+/// The entry field that carries it to the layouts.
+pub const FIELD: &str = "subject";
+
+const STEAM: &str = "https://store.steampowered.com";
+/// A post does not wait longer than this for its game's name.
+const TIMEOUT_MS: u64 = 5_000;
+/// When Steam is asked again after it gave no name.
+const AGAIN: Duration = Duration::from_secs(60 * 60);
+/// Characters of a name that are shown.
+const LONGEST: usize = 80;
+
+/// On unless `false`.
+pub fn enabled(root: &Value) -> bool {
+    get(get(root, "Settings"), "PostSubject") != &json!(false)
+}
+
+/// The number of the game that a Steam announcement belongs to.
+pub fn steam_app(link: &str) -> Option<u32> {
+    let url = Url::parse(link).ok()?;
+    let parts: Vec<&str> = url.path_segments()?.collect();
+    let app = match (url.host_str()?, parts.as_slice()) {
+        ("store.steampowered.com", ["news", "app", app, ..])
+        | ("steamcommunity.com", ["games" | "app" | "ogg", app, ..]) => app,
+        _ => return None,
+    };
+    app.parse().ok()
+}
+
+/// The repository or the package in an entry's link.
+fn in_link(link: &str) -> Option<String> {
+    const PARTS: [&str; 13] = [
+        "releases",
+        "tag",
+        "tags",
+        "commit",
+        "commits",
+        "compare",
+        "issues",
+        "pull",
+        "pulls",
+        "discussions",
+        "security",
+        "tree",
+        "wiki",
+    ];
+    let url = Url::parse(link).ok()?;
+    let host = url.host_str()?;
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    let parts: Vec<&str> = url.path_segments()?.filter(|s| !s.is_empty()).collect();
+    // GitLab: `/group/project/-/releases/v1`.
+    if let Some(end) = parts.iter().position(|part| *part == "-") {
+        return (end >= 2).then(|| parts[..end].join("/"));
+    }
+    let forge = ["github.com", "codeberg.org"].contains(&host)
+        || ["git.", "gitea.", "forgejo."]
+            .iter()
+            .any(|start| host.starts_with(start));
+    match (host, parts.as_slice()) {
+        ("pypi.org", ["project", name, ..]) => Some(name.to_string()),
+        (_, [owner, name, part, ..]) if forge && *owner != "orgs" && PARTS.contains(part) => {
+            Some(format!("{owner}/{name}"))
+        }
+        _ => None,
+    }
+}
+
+/// Whether the title has the name, or of a repository the last part, as
+/// words of its own.
+fn says(title: &str, name: &str) -> bool {
+    let words = crate::once::words;
+    let name = words(name.rsplit('/').next().unwrap_or(name));
+    format!(" {} ", words(title)).contains(&format!(" {name} "))
+}
+
+/// The sign in front of it.
+pub fn sign(link: &Value) -> &'static str {
+    match link.as_str().and_then(steam_app) {
+        Some(_) => "🎮",
+        None => "📦",
+    }
+}
+
+#[derive(Default)]
+pub struct Subjects {
+    /// Names of Steam games; `None` with the time when there was none.
+    games: Mutex<HashMap<u32, (Option<String>, Instant)>>,
+}
+
+impl Subjects {
+    /// The entry with what it is about, when that is known and not said.
+    pub async fn attach(
+        &self,
+        root: &Value,
+        source: &str,
+        entry: &Value,
+        cancel: &CancellationToken,
+    ) -> Option<Value> {
+        let link = get(entry, "link").as_str()?;
+        if !enabled(root) || js::truthy(get(entry, FIELD)) {
+            return None;
+        }
+        let subject = match steam_app(link) {
+            Some(app) => self.game(STEAM, app, source, cancel).await?,
+            None => {
+                let title = js::to_string_or_empty(get(entry, "title"));
+                in_link(link).filter(|name| !says(&title, name))?
+            }
+        };
+        let mut entry = entry.clone();
+        entry[FIELD] = json!(crate::text::cut_text(&subject, LONGEST));
+        Some(entry)
+    }
+
+    async fn game(
+        &self,
+        steam: &str,
+        app: u32,
+        source: &str,
+        cancel: &CancellationToken,
+    ) -> Option<String> {
+        if let Some((name, at)) = self.games.lock().expect("lock").get(&app)
+            && (name.is_some() || at.elapsed() < AGAIN)
+        {
+            return name.clone();
+        }
+        let name = match posted_before(source, app) {
+            Some(name) => Some(name),
+            None => ask(steam, app, cancel).await,
+        };
+        if name.is_some() || !cancel.is_cancelled() {
+            let known = (name.clone(), Instant::now());
+            self.games.lock().expect("lock").insert(app, known);
+        }
+        name
+    }
+}
+
+/// The name in an earlier post about the game.
+fn posted_before(source: &str, app: u32) -> Option<String> {
+    crate::sent::select(|record| record.source == source)
+        .iter()
+        .rev()
+        .filter(|record| get(&record.entry, "link").as_str().and_then(steam_app) == Some(app))
+        .find_map(|record| js::trimmed_str(get(&record.entry, FIELD)).map(str::to_string))
+}
+
+async fn ask(steam: &str, app: u32, cancel: &CancellationToken) -> Option<String> {
+    let url = format!("{steam}/api/appdetails?appids={app}&filters=basic");
+    let answer = crate::http::get(crate::http::Get {
+        url: &url,
+        headers: vec![("Accept".into(), "application/json".into())],
+        cancel,
+        timeout_ms: Some(TIMEOUT_MS),
+        first: None,
+    })
+    .await;
+    let name = answer.ok().and_then(|answer| {
+        let answer: Value = serde_json::from_str(&answer.body).ok()?;
+        let game = js::path(&answer, &[&app.to_string(), "data", "name"]);
+        js::trimmed_str(game).map(js::collapse_ws)
+    });
+    crate::diag::expert(
+        "delivery.subject",
+        json!({ "app": app, "found": name.is_some() }),
+    );
+    name
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_link_is_about() {
+        let steam = "https://store.steampowered.com/news/app/251570/view/553543412010189339";
+        assert_eq!(steam_app(steam), Some(251570));
+        assert_eq!(
+            steam_app("https://steamcommunity.com/games/730/announcements/detail/1"),
+            Some(730)
+        );
+        assert_eq!(steam_app("https://steamcommunity.com/games/CSGO/a"), None);
+        // A free game's page: its title is the name.
+        assert_eq!(steam_app("https://store.steampowered.com/app/730/x"), None);
+        for (link, name) in [
+            (
+                "https://github.com/yhymid/Operator/commit/c4cdce78",
+                "yhymid/Operator",
+            ),
+            ("https://github.com/a/b/releases/tag/v1.2", "a/b"),
+            ("https://github.com/a/b", ""),
+            ("https://github.com/orgs/community/discussions/1", ""),
+            ("https://github.blog/a/b/releases", ""),
+            (
+                "https://gitlab.freedesktop.org/mesa/mesa/-/releases/mesa-26.3.3",
+                "mesa/mesa",
+            ),
+            (
+                "https://gitlab.com/group/sub/app/-/tags/v1",
+                "group/sub/app",
+            ),
+            (
+                "https://codeberg.org/forgejo/forgejo/releases/tag/v14",
+                "forgejo/forgejo",
+            ),
+            ("https://pypi.org/project/ruff/0.17.8/", "ruff"),
+            ("https://blog.example/a/b/releases", ""),
+            ("not a link", ""),
+        ] {
+            assert_eq!(in_link(link).unwrap_or_default(), name, "{link}");
+        }
+        assert_eq!(sign(&json!(steam)), "🎮");
+        assert_eq!(sign(&json!("https://pypi.org/project/ruff/1/")), "📦");
+    }
+
+    #[tokio::test]
+    async fn only_what_the_title_leaves_out() {
+        let (subjects, cancel) = (Subjects::default(), CancellationToken::new());
+        let about = async |root: Value, title: &str, link: &str| {
+            let entry = json!({ "title": title, "link": link });
+            let named = subjects.attach(&root, "s", &entry, &cancel).await;
+            named.map(|entry| entry[FIELD].as_str().unwrap().to_string())
+        };
+        let commit = "https://github.com/yhymid/XFeeder/commit/1";
+        assert_eq!(
+            about(json!({}), "Fix a typo", commit).await.as_deref(),
+            Some("yhymid/XFeeder")
+        );
+        assert_eq!(
+            about(json!({}), "yhymid pushed XFeeder", commit).await,
+            None
+        );
+        assert_eq!(
+            about(json!({}), "XFeeders of the world", commit)
+                .await
+                .as_deref(),
+            Some("yhymid/XFeeder")
+        );
+        let off = json!({ "Settings": { "PostSubject": false } });
+        assert_eq!(about(off, "Fix a typo", commit).await, None);
+        assert_eq!(about(json!({}), "News", "https://a.example/1").await, None);
+    }
+
+    #[tokio::test]
+    async fn a_games_name_is_asked_for_once() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let steam = format!("http://{}", server.local_addr().unwrap());
+        let asked = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let log = asked.clone();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = server.accept().await {
+                let mut buffer = vec![0; 4096];
+                let n = stream.read(&mut buffer).await.unwrap_or(0);
+                let line = String::from_utf8_lossy(&buffer[..n]);
+                let path = line.split(' ').nth(1).unwrap_or("").to_string();
+                let body = match path.contains("appids=730&") {
+                    true => r#"{"730":{"success":true,"data":{"name":"Counter-Strike  2"}}}"#,
+                    false => r#"{"999":{"success":false}}"#,
+                };
+                log.lock().unwrap().push(path);
+                let answer = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(answer.as_bytes()).await;
+            }
+        });
+        let (subjects, cancel) = (Subjects::default(), CancellationToken::new());
+        for _ in 0..2 {
+            let name = subjects.game(&steam, 730, "subject-test", &cancel).await;
+            assert_eq!(name.as_deref(), Some("Counter-Strike 2"));
+            let none = subjects.game(&steam, 999, "subject-test", &cancel).await;
+            assert_eq!(none, None);
+        }
+        assert_eq!(asked.lock().unwrap().len(), 2, "{asked:?}");
+    }
+}

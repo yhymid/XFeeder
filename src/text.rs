@@ -775,6 +775,10 @@ fn rich_from(input: &str, tidy: bool) -> String {
         let text = tag_parts(whole).1;
         Some(format!("<p>{HEAD_OPEN}{text}{HEAD_CLOSE}</p>"))
     });
+    let html = match plain_bold(&html) {
+        Some(plain) => plain.into(),
+        None => html,
+    };
     // The bold text is `[^<]{1,100}`, checked after the match (see
     // [`bounded_matches`]).
     let bold = re(
@@ -881,6 +885,121 @@ fn rich_from(input: &str, tidy: bool) -> String {
         out.push(line);
     }
     out.join("\n")
+}
+
+/// Bold text as the rule for bold lines (`bold_lines`) knows it: `<b>`
+/// without attributes and without other formatting in or around it
+/// (`<strong class="x"><u>Balance</u></strong>`), neighbours joined, breaks
+/// and invisible characters outside. Such formatting is not shown in a post,
+/// so the text stays the same. `None`: there is no bold text.
+fn plain_bold(html: &str) -> Option<String> {
+    static BOLD: OnceLock<Regex> = OnceLock::new();
+    static FORMAT: OnceLock<Regex> = OnceLock::new();
+    let bold = re(&BOLD, r"(?i)</?(?:b|strong)(?:\s[^>]*)?>");
+    let format = re(
+        &FORMAT,
+        r"(?i)</?(?:em|i|u|font|small|big|mark|ins|span)(?:\s[^>]*)?>",
+    );
+    let first = bold.find(html)?;
+    // Steam's spoilers are spans.
+    let spans = !html.contains("bb_spoiler");
+    let formatting = |tag: &str| {
+        format
+            .find(tag)
+            .is_some_and(|found| found.start() == 0 && found.end() == tag.len())
+            && (spans || !tag.trim_start_matches(['<', '/']).starts_with("span"))
+    };
+    let unseen = |c: char| matches!(c, '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}');
+    let mut out = String::with_capacity(html.len());
+    out.push_str(&html[..first.start()]);
+    let mut last = first.start();
+    let mut open = false;
+    for tag in bold.find_iter(&html[first.start()..]) {
+        let (start, end) = (first.start() + tag.start(), first.start() + tag.end());
+        // Skipped after the bold text before it.
+        if start < last {
+            continue;
+        }
+        let text = &html[last..start];
+        last = end;
+        if !tag.as_str().starts_with("</") {
+            out.push_str(text);
+            // One in another; past a tag the first was never closed.
+            if open && !text.contains('<') {
+                continue;
+            }
+            // `<em><b>`, `<br></span><b>`: the formatting around it goes.
+            loop {
+                let kept = out.trim_end();
+                let end = kept.len();
+                match kept.ends_with('>').then(|| kept.rfind('<')).flatten() {
+                    Some(at) if formatting(&kept[at..]) => out.replace_range(at..end, ""),
+                    _ => break,
+                }
+            }
+            // `<b>New</b> <b>maps</b>` is one.
+            let kept = out.trim_end().len();
+            if out[..kept].ends_with("</b>") {
+                let gap = out[kept..].to_string();
+                out.truncate(kept - "</b>".len());
+                out.push_str(&gap);
+            } else {
+                out.push_str("<b>");
+            }
+            open = true;
+            continue;
+        }
+        if !std::mem::take(&mut open) {
+            out.push_str(text);
+            continue;
+        }
+        let inner = replace_matches(format, text, |tag| formatting(tag).then(String::new));
+        // Breaks and what cannot be seen go behind it.
+        let mut content = inner.as_ref();
+        loop {
+            let shorter = content.trim_end_matches(|c: char| c.is_whitespace() || unseen(c));
+            let shorter = shorter.strip_suffix("&nbsp;").unwrap_or(shorter);
+            let shorter = match shorter.ends_with('>').then(|| shorter.rfind('<')).flatten() {
+                Some(at) if is_break(&shorter[at..]) => &shorter[..at],
+                _ => shorter,
+            };
+            if shorter.len() == content.len() {
+                break;
+            }
+            content = shorter;
+        }
+        out.push_str(content);
+        out.push_str("</b>");
+        out.push_str(&inner[content.len()..].replace("&nbsp;", " "));
+        // `</b></em>`, `</b> <em>`, `</b>&nbsp;`, `</b>&zwj;`.
+        loop {
+            let rest = &html[last..];
+            let seen = rest.trim_start_matches(|c: char| c.is_whitespace() || unseen(c));
+            let next = match (seen.strip_prefix("&nbsp;"), seen.find('>')) {
+                (Some(next), _) => next,
+                (None, Some(at)) if seen.starts_with('<') && formatting(&seen[..=at]) => {
+                    &seen[at + 1..]
+                }
+                _ => break,
+            };
+            let gap = &rest[..rest.len() - seen.len()];
+            out.extend(gap.chars().filter(|c| !unseen(*c)));
+            if seen.starts_with('&') {
+                out.push(' ');
+            }
+            last = html.len() - next.len();
+        }
+        last = html.len() - html[last..].trim_start_matches(unseen).len();
+    }
+    out.push_str(&html[last..]);
+    Some(out)
+}
+
+fn is_break(tag: &str) -> bool {
+    let name = tag
+        .trim_start_matches('<')
+        .trim_end_matches(['>', '/', ' ']);
+    name.eq_ignore_ascii_case("br")
 }
 
 /// Embedded YouTube and Vimeo players as a line with the video's address
@@ -2972,6 +3091,53 @@ pub(crate) mod tests {
             ),
             "• Paper"
         );
+    }
+
+    #[test]
+    fn a_bold_line_is_a_heading_whatever_formats_it() {
+        let zwj = '\u{200d}';
+        for html in [
+            "<p>Text</p><p><b>Balance</b></p><p>More</p>",
+            "<p>Text</p><p><strong class='x' id=y>Balance</strong></p><p>More</p>",
+            "<p>Text</p><p><strong><span style=\"color:red\"><u>Balance</u></span></strong></p><p>More</p>",
+            "<p>Text</p><p><i></i><em><b>Balance</b> </em></p><p>More</p>",
+            // Substack: the break before it closes in another span.
+            "<p>Text<br></span><strong><span>Balance</span></strong></p><p>More</p>",
+            // Webflow (discord.com) and Import AI: the break inside.
+            "<p>Text</p><p><strong>Balance<br/></strong>More</p>",
+            "<p>Text</p><p><b>Balance&nbsp;<br></b><i><br>More</i></p>",
+            &format!("<p>Text</p><p><b>Balance</b>{zwj}</p><p>More</p>"),
+            "<p>Text</p><p><b>Balance</b>&nbsp;</p><p>More</p>",
+            "<p>Text</p><p><b>Bal</b><strong>ance</strong><b> </b></p><p>More</p>",
+            "<p>Text</p><p><b><strong>Balance</strong></b></p><p>More</p>",
+        ] {
+            assert_eq!(rich_from(html, true), "Text\n\n**Balance**\nMore", "{html}");
+        }
+        // The words and the spaces between them stay.
+        for (html, text) in [
+            (
+                "<p>A <em><b>bold</b></em> <b>word</b> in <i>a</i> line</p>",
+                "A bold word in a line",
+            ),
+            (
+                "<div class=\"bb_h3\"><b><i>The Old Guard</i></b><u> <i>by</i> <b><i>silver</i></b></u></div>",
+                "**The Old Guard by silver**",
+            ),
+            ("<p><b>Name:</b> value</p>", "Name: value"),
+            ("<p>x<b></b>y</p>", "xy"),
+            ("<p><b>open", "open"),
+            (
+                "<p><b>never closed</p><p><b>[Notice]</b></p><p>x</p>",
+                "never closed\n\n**[Notice]**\nx",
+            ),
+            ("<p>a</b> b</p>", "a b"),
+            (
+                "<p><b>It was <span class=\"bb_spoiler\">him</span></b></p>",
+                "It was ||him||",
+            ),
+        ] {
+            assert_eq!(rich_from(html, true), text, "{html}");
+        }
     }
 
     #[test]

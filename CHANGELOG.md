@@ -865,6 +865,10 @@ section below as its description.
   - a picture's `<noscript>` copy stood in the post as raw `<img …>`.
 
   A page takes 3.1 ms of CPU instead of 2.7.
+- A line that is only bold is a heading in the post also when something else formats it:
+  `<strong><span>…</span></strong>`, `<b><u>…</u></b>`, `<strong class="x">`, a break or an invisible
+  character at its end (discord.com's blog, Import AI, MIT's Download, The Funcom sale notes).
+  129 of 13,309 entries of 15 sites; nothing else in the texts changed.
 - **A list ends where it ends in the post**: a list whose last item is one word, or only an icon,
   swallowed the paragraph or heading after it ("• Duplicate Automated status updates are…",
   "• Concrete Voice over"), and a heading next to a list or inside a `<div>` was not bold. On 529

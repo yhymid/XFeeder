@@ -49,6 +49,19 @@ pub(crate) fn at_most_chars(text: &str, max: usize) -> bool {
     text.len() <= max || text.chars().count() <= max
 }
 
+/// [`replace_matches`] where there may be one (`has`).
+fn replace_if<'a>(
+    has: bool,
+    regex: &Regex,
+    text: &'a str,
+    replacement: impl FnMut(&str) -> Option<String>,
+) -> std::borrow::Cow<'a, str> {
+    match has {
+        true => replace_matches(regex, text, replacement),
+        false => text.into(),
+    }
+}
+
 /// `regex.replace_all` for a replacement that needs only the matched text:
 /// asking for capture groups costs a second search over every match. The
 /// matches are the same; `None` keeps a match as it is.
@@ -225,8 +238,9 @@ fn is_relative(href: &str) -> bool {
 pub fn absolute_hrefs<'a>(html: &'a str, base: &Url) -> std::borrow::Cow<'a, str> {
     static ANCHOR: OnceLock<Regex> = OnceLock::new();
     // Most texts have none that is relative.
-    let relative = html.match_indices("href").any(|(at, name)| {
-        let value = html[at + name.len()..].trim_start().strip_prefix('=');
+    static NAME: OnceLock<Regex> = OnceLock::new();
+    let relative = re(&NAME, "href").find_iter(html).any(|name| {
+        let value = html[name.end()..].trim_start().strip_prefix('=');
         let value = value.and_then(|value| value.trim_start().strip_prefix(['"', '\'']));
         value.is_some_and(|value| is_relative(value.split(['"', '\'']).next().unwrap_or("")))
     });
@@ -590,11 +604,12 @@ pub fn html_to_text(input: &str) -> String {
         // …&gt;`) is left after one decode; a line of only such tags goes.
         // Text like `<DmgType>` is not a known tag and stays.
         static LEFTOVER: OnceLock<Regex> = OnceLock::new();
-        if re(
-            &LEFTOVER,
-            r"(?i)^(?:\s*</?(?:figure|figcaption|video|audio|source|track|img|iframe|picture|div|p|span|br)(?-u:\b)[^<>]*>)+\s*$",
-        )
-        .is_match(line)
+        if line.starts_with('<')
+            && re(
+                &LEFTOVER,
+                r"(?i)^(?:\s*</?(?:figure|figcaption|video|audio|source|track|img|iframe|picture|div|p|span|br)(?-u:\b)[^<>]*>)+\s*$",
+            )
+            .is_match(line)
         {
             continue;
         }
@@ -814,18 +829,6 @@ fn with_apostrophes(line: &str) -> Option<String> {
 /// sentence stays, and one that is or holds a link. `None`: there are none.
 fn without_controls(html: &str) -> Option<String> {
     static TAG: OnceLock<Regex> = OnceLock::new();
-    // Few texts have one: told by the first letters of each tag.
-    let has = html.match_indices('<').any(|(at, _)| {
-        let name = html.as_bytes()[at + 1..].iter().take(3);
-        let name: [u8; 3] = std::array::from_fn({
-            let mut name = name.map(u8::to_ascii_lowercase);
-            move |_| name.next().unwrap_or(0)
-        });
-        matches!(&name, b"nav" | b"but" | b"sel" | b"svg")
-    });
-    if !has {
-        return None;
-    }
     let tag = re(&TAG, r"(?i)<(/?)(nav|button|select|svg)(?:\s[^>]*)?>");
     let mut out = String::new();
     let mut last = 0;
@@ -877,6 +880,52 @@ fn without_controls(html: &str) -> Option<String> {
     Some(out)
 }
 
+/// Which elements an HTML may have, by the first letters of its tags: one
+/// look at each `<` instead of one search of the whole text for every step
+/// of [`rich_from`] that most texts do not need.
+#[derive(Default)]
+struct Tags {
+    control: bool,
+    pre: bool,
+    player: bool,
+    quote: bool,
+    heading: bool,
+    bold: bool,
+    strike: bool,
+    link: bool,
+    table: bool,
+}
+
+impl Tags {
+    fn of(html: &str) -> Self {
+        let mut tags = Self::default();
+        let bytes = html.as_bytes();
+        for (at, _) in html.match_indices('<') {
+            let letter = |n: usize| bytes.get(at + n).map_or(0, u8::to_ascii_lowercase);
+            match [letter(1), letter(2), letter(3)] {
+                [b'n', b'a', b'v'] | [b's', b'e', b'l'] | [b'b', b'u', b't'] => tags.control = true,
+                [b's', b'v', b'g'] => (tags.control, tags.player) = (true, true),
+                [b'p', b'r', b'e'] => tags.pre = true,
+                [b'i', b'f', b'r']
+                | [b'v', b'i', b'd']
+                | [b'c', b'a', b'n']
+                | [b'a', b'u', b'd'] => {
+                    tags.player = true;
+                }
+                [b'b', b'l', b'o'] => tags.quote = true,
+                [b'h', b'1'..=b'6', _] => tags.heading = true,
+                [b's', b't', b'r'] => (tags.bold, tags.strike) = (true, true),
+                [b'b', next, _] if !next.is_ascii_alphanumeric() => tags.bold = true,
+                [b's', b'>', _] | [b'd', b'e', b'l'] => tags.strike = true,
+                [b'a', next, _] if !next.is_ascii_alphanumeric() => tags.link = true,
+                [b't', b'a', b'b'] => tags.table = true,
+                _ => {}
+            }
+        }
+        tags
+    }
+}
+
 fn rich_from(input: &str, tidy: bool) -> String {
     static HEADING: OnceLock<Regex> = OnceLock::new();
     static BOLD_LINE: OnceLock<Regex> = OnceLock::new();
@@ -897,7 +946,11 @@ fn rich_from(input: &str, tidy: bool) -> String {
         true => without_cut_tag(cleaned.as_ref()),
         false => cleaned.as_ref().into(),
     };
-    let input = match tidy.then(|| without_controls(&input)).flatten() {
+    let tags = Tags::of(&input);
+    let input = match (tidy && tags.control)
+        .then(|| without_controls(&input))
+        .flatten()
+    {
         Some(rest) => rest.into(),
         None => input,
     };
@@ -909,7 +962,7 @@ fn rich_from(input: &str, tidy: bool) -> String {
     // GitHub commit messages are prose in `<pre style="white-space:pre-wrap">`;
     // they stay text.
     let pre = re(&PRE, r"(?is)<pre(?-u:\b)([^>]*)>(.*?)</pre\s*>");
-    let input = replace_matches(pre, input, |whole| {
+    let input = replace_if(tags.pre, pre, input, |whole| {
         let (open, inner) = tag_parts(whole);
         // `<pre` is four bytes, the attributes run to the `>`.
         if open[4..open.len() - 1]
@@ -921,7 +974,10 @@ fn rich_from(input: &str, tidy: bool) -> String {
         code.push(code_text(inner));
         Some(format!("<p>{CODE_MARK}{}{CODE_MARK}</p>", code.len() - 1))
     });
-    let input = if tidy { players(&input) } else { input };
+    let input = match tidy && tags.player {
+        true => players(&input),
+        false => input,
+    };
     let input = match tidy.then(|| without_captions(&input)).flatten() {
         Some(rest) => rest.into(),
         None => input,
@@ -932,7 +988,7 @@ fn rich_from(input: &str, tidy: bool) -> String {
         &QUOTE,
         r"(?is)<blockquote(?-u:\b)[^>]*>(.*?)</blockquote\s*>",
     );
-    let input = replace_matches(quote, &input, |whole| {
+    let input = replace_if(tags.quote, quote, &input, |whole| {
         let inner = tag_parts(whole).1;
         Some(format!(
             "<div>{QUOTE_OPEN}</div>{inner}<div>{QUOTE_CLOSE}</div>"
@@ -945,11 +1001,12 @@ fn rich_from(input: &str, tidy: bool) -> String {
         &HEADING,
         r#"(?is)<h[1-6](?-u:\b)[^>]*>(.*?)</h[1-6]\s*>|<div\s+class=["']bb_h[1-6]["'][^>]*>([^<]*(?:<(?:[^d/]|/[^d])[^<]*)*?)</div\s*>"#,
     );
-    let html = replace_matches(heading, input, |whole| {
+    let headings = tags.heading || input.contains("bb_h");
+    let html = replace_if(headings, heading, input, |whole| {
         let text = tag_parts(whole).1;
         Some(format!("<p>{HEAD_OPEN}{text}{HEAD_CLOSE}</p>"))
     });
-    let html = match plain_bold(&html) {
+    let html = match tags.bold.then(|| plain_bold(&html)).flatten() {
         Some(plain) => plain.into(),
         None => html,
     };
@@ -960,10 +1017,11 @@ fn rich_from(input: &str, tidy: bool) -> String {
         r"(?is)(^|<br\s*/?>|<p(?-u:\b)[^>]*>|</(?:p|ul|ol|div|blockquote)>|<div(?-u:\b)[^>]*>|\n)\s*<(?:b|strong)>([^<]+)</(?:b|strong)>\s*(<br\s*/?>|</p>|</div>|<[uo]l(?-u:\b)[^>]*>|\n|$)",
     );
     // Twice: two bold lines in a row share the break between them.
-    let mut html = html.into_owned();
+    let mut html = html;
     for _ in 0..2 {
-        if let Some(marked) = bold_lines(bold, &html) {
-            html = marked;
+        match tags.bold.then(|| bold_lines(bold, &html)).flatten() {
+            Some(marked) => html = marked.into(),
+            None => break,
         }
     }
     // Spoilers stay hidden, struck-through text stays struck through.
@@ -973,21 +1031,19 @@ fn rich_from(input: &str, tidy: bool) -> String {
         &SPOILER,
         r#"(?is)<span\s+class=["']bb_spoiler["'][^>]*>(.*?)</span\s*>"#,
     );
-    let html = replace_matches(spoiler, &html, |whole| {
+    let html = replace_if(html.contains("bb_spoiler"), spoiler, &html, |whole| {
         Some(format!(
             "{SPOILER_MARK}{}{SPOILER_MARK}",
             tag_parts(whole).1
         ))
-    })
-    .into_owned();
+    });
     let strike = re(
         &STRIKE,
         r"(?is)<(?:s|strike|del)>(.*?)</(?:s|strike|del)\s*>",
     );
-    let html = replace_matches(strike, &html, |whole| {
+    let html = replace_if(tags.strike, strike, &html, |whole| {
         Some(format!("{STRIKE_MARK}{}{STRIKE_MARK}", tag_parts(whole).1))
-    })
-    .into_owned();
+    });
     let anchor = re(
         &ANCHOR,
         r#"(?is)<a(?-u:\b)[^>]*?(?-u:\b)href\s*=\s*["'][^"']+["'][^>]*>.*?</a\s*>"#,
@@ -1022,18 +1078,31 @@ fn rich_from(input: &str, tidy: bool) -> String {
             "{before}{LINK_OPEN}{text}{LINK_MID}{href}{LINK_CLOSE}{after}"
         ))
     };
-    let mut linked = String::with_capacity(html.len());
+    let mut linked = String::new();
     let mut last = 0;
-    for whole in anchor.find_iter(&html) {
+    for whole in tags
+        .link
+        .then(|| anchor.find_iter(&html))
+        .into_iter()
+        .flatten()
+    {
         if let Some(link) = shown(whole) {
             linked.push_str(&html[last..whole.start()]);
             linked.push_str(&link);
             last = whole.end();
         }
     }
-    linked.push_str(&html[last..]);
-    let html = linked;
-    let html = render_tables(&html, tidy);
+    let html = match last {
+        0 => html,
+        _ => {
+            linked.push_str(&html[last..]);
+            linked.into()
+        }
+    };
+    let html = match tags.table {
+        true => render_tables(&html, tidy).into(),
+        false => html,
+    };
     let text = html_to_text(&html);
     // An empty line before a heading that follows text sets sections apart.
     let mut out: Vec<String> = Vec::new();

@@ -954,6 +954,12 @@ section below as its description.
   a full disk (`>> xfeeder.log`, systemd's `StandardOutput=append:`), or when the program that read
   it was gone (`xfeeder | tee`, a closed terminal), the next log line aborted XFeeder: Rust's
   `println!` panics when its output fails. Lines that cannot be written are now dropped.
+- **A clock that is set back no longer stops the checks** (also in 3.0 and 3.1). When the machine's
+  clock ran ahead and was put right (a Raspberry Pi without a battery, a restored virtual machine),
+  every channel's next check stayed at its old time: with the clock an hour ahead nothing was read
+  for that hour. The next checks now move along with the clock, and so does the time until which a
+  failing feed is left alone. In the test six of six entries were posted 63 s after the change, before
+  none in 200 s.
 - **When Discord asks for a long pause, it gets one** (also in 3.0 and 3.1). `Retry-After: 3600`,
   what its firewall answers to a machine that has asked too much, was read as 3.6 seconds, and any
   wait was cut to 15. Every waiting entry of every channel then asked four times, which is what

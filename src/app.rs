@@ -618,8 +618,9 @@ impl App {
                     && let Some(source) = name.strip_suffix(&format!("::{}", post.target))
                     && let Some(id) = ids.first()
                 {
+                    let entry = json!({ "title": post.title });
                     self.posted
-                        .note(&post.channel, &post.target, source, id, &post.title);
+                        .note(&post.channel, &post.target, source, id, &entry);
                 }
                 self.persist(&post.channel, &added).await?;
             }
@@ -1224,16 +1225,16 @@ impl App {
     ) -> bool {
         let mut any = false;
         pending.retain(|(identity, entry)| {
-            let title = crate::js::to_string_or_empty(crate::js::get(entry, "title"));
             let targets = Self::pending(cache, source, identity, kinds);
             let mut left = targets.len();
             for target in targets {
                 let kind = target.kind();
                 let key = &channel.cache_key;
                 let posted = &self.posted;
-                if !posted.by_another(key, kind, source, identity, &title) {
+                if !posted.by_another(key, kind, source, identity, entry) {
                     continue;
                 }
+                let title = crate::js::to_string_or_empty(crate::js::get(entry, "title"));
                 crate::info!(
                     "Channel",
                     "{}: {} of {} was posted from another feed of the channel (Settings.OncePerChannel)",
@@ -1951,7 +1952,7 @@ impl App {
                 }
                 if out {
                     self.posted
-                        .note(&channel.cache_key, target.kind(), source, identity, &title);
+                        .note(&channel.cache_key, target.kind(), source, identity, entry);
                 }
                 if delivered == Sent::Unconfirmed {
                     targets.mark_unreachable(target);

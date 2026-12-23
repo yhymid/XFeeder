@@ -78,6 +78,13 @@ section below as its description.
   each posted its copy. Also the commits of two branches, once one is merged into the other. Now the
   second copy counts as sent when address and title are the same, also after a restart or a crash.
   Among 12,949 entries of 532 saved feeds 293 were in two of them, all with the same title.
+- **A free game that a store and GamerPower list is posted once** (part of `Settings.OncePerChannel`).
+  The two have other addresses and titles: "Vampire Party" from Steam came again 45 minutes later as
+  "Vampire Party (Steam) Giveaway". Now the store (Epic, Steam, GOG) and the game's name tell, for 30
+  days; the first of the two is posted. An add-on may be named with or without its game ("The Holiday
+  Express", "Train Simulator Classic: The Holiday Express"). Keys that a site hands out are another
+  offer, and other stores' giveaways come as before. GamerPower's add-ons have the category `DLC`,
+  too, like those of the stores.
 - **A site that changes its addresses no longer gets its feed posted again** (`Settings.MovedEntries`,
   on by default; `false` = as before). An entry is known by its link, so https, a new domain, other
   permalinks or one corrected slug made old entries look new (Mesa's 494 releases on 25.11.2026).

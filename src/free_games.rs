@@ -27,9 +27,8 @@
 //! sales, demos and free-to-play games are left out. Every entry carries `offer`
 //! (`status`, `starts`, `until`, `price`), shown as a "Free until …" line, and
 //! the categories `Free now` or `Upcoming` plus the store (GamerPower: its
-//! platforms, e.g. `Epic Games Store`, `Itch.io`). A channel that reads both
-//! the Epic backend and GamerPower can drop GamerPower's copies of Epic offers
-//! with `"Filters": { "Exclude": ["/^Epic Games Store$/"], "Fields": ["categories"] }`.
+//! platforms, e.g. `Epic Games Store`, `Itch.io`). A channel that reads a
+//! store and GamerPower posts a giveaway once (`giveaway`, `once.rs`).
 //!
 //! The entry id includes the offer's start (Epic, Steam) so a game that is
 //! free again months later is posted again.
@@ -161,6 +160,50 @@ fn with_dlc(mut categories: Vec<String>, dlc: bool) -> Vec<String> {
         categories.push("DLC".into());
     }
     categories
+}
+
+/// What a giveaway has in common with the same one of another source: its
+/// store (and whether it is an add-on), and the words of the game's name.
+/// Steam's "Vampire Party" is "Vampire Party (Steam) Giveaway" at GamerPower.
+///
+/// Nothing for keys that a site hands out while they last: the store's own
+/// offer is another. Nor for a game of several stores at once.
+pub fn giveaway(entry: &Value) -> Option<(String, String)> {
+    const STORES: [(&str, [&str; 2]); 3] = [
+        ("epic", ["epic games store", "epic games"]),
+        ("steam", ["steam store", "steam"]),
+        ("gog", ["gog com", "gog"]),
+    ];
+    if !matches!(
+        get(get(entry, "offer"), "status").as_str()?,
+        "Free now" | "Upcoming"
+    ) {
+        return None;
+    }
+    let categories: Vec<String> = get(entry, "categories")
+        .as_array()?
+        .iter()
+        .map(|category| crate::once::words(&text(category)))
+        .collect();
+    let mut stores = STORES
+        .iter()
+        .filter(|(_, names)| categories.iter().any(|c| names.contains(&c.as_str())));
+    let (store, names) = stores.next().filter(|_| stores.next().is_none())?;
+    let title = crate::once::words(&text(get(entry, "title")));
+    let mut game = title.as_str();
+    if let Some(short) = game.strip_suffix(" giveaway") {
+        let last = short.rsplit(' ').next()?;
+        if matches!(last, "key" | "keys" | "code" | "codes") {
+            return None;
+        }
+        game = short.strip_suffix(" dlc").unwrap_or(short);
+        let named = |name: &&str| game.strip_suffix(*name)?.strip_suffix(' ');
+        game = names.iter().find_map(named).unwrap_or(game);
+    }
+    let dlc = categories.iter().any(|c| c == "dlc");
+    game = game.strip_suffix(" dlc").unwrap_or(game);
+    let kind = if dlc { " dlc" } else { "" };
+    (!game.is_empty()).then(|| (format!("giveaway {store}{kind}"), game.to_string()))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -675,6 +718,7 @@ fn gamerpower(json: &Value) -> Vec<Value> {
                     .filter(|p| !p.is_empty())
                     .map(str::to_string),
             );
+            let categories = with_dlc(categories, text(get(g, "type")) == "DLC");
             // The claim steps ("1. Click …\r\n2. …") as a numbered list.
             let esc = |t: &str| {
                 t.replace('&', "&amp;")
@@ -726,6 +770,67 @@ mod tests {
     fn offer(start: &str, end: &str, pct: i64) -> Value {
         json!({ "promotionalOffers": [{ "startDate": start, "endDate": end,
                 "discountSetting": { "discountType": "PERCENTAGE", "discountPercentage": pct } }] })
+    }
+
+    #[test]
+    fn giveaways_by_store_and_game() {
+        let of = |title: &str, categories: &[&str]| {
+            giveaway(&json!({
+                "title": title, "categories": categories, "offer": { "status": categories[0] },
+            }))
+            .map(|(kind, game)| format!("{kind}: {game}"))
+        };
+        let game = |title: &str, store: &str| of(title, &["Free now", "PC", store]).unwrap();
+        for (title, store, is) in [
+            ("Vampire Party", "Steam", "giveaway steam: vampire party"),
+            (
+                "Vampire Party (Steam) Giveaway",
+                "Steam",
+                "giveaway steam: vampire party",
+            ),
+            (
+                "3on3 FreeStyle: Memory Pack Steam Giveaway",
+                "Steam",
+                "giveaway steam: 3on3 freestyle memory pack",
+            ),
+            ("Fullsteam Giveaway", "Steam", "giveaway steam: fullsteam"),
+            (
+                "Dungeon Clawler (Epic Games) Giveaway",
+                "Epic Games Store",
+                "giveaway epic: dungeon clawler",
+            ),
+            (
+                "Dungeon Clawler",
+                "Epic Games",
+                "giveaway epic: dungeon clawler",
+            ),
+            ("SOMA (GOG.com) Giveaway", "GOG", "giveaway gog: soma"),
+        ] {
+            assert_eq!(game(title, store), is);
+        }
+        assert_eq!(
+            of(
+                "Endless Space 2 - Untold Tales DLC (Steam) Giveaway",
+                &["Free now", "Steam", "DLC"]
+            )
+            .unwrap(),
+            "giveaway steam dlc: endless space 2 untold tales"
+        );
+        assert!(of("Dungeon Clawler", &["Upcoming", "Epic Games"]).is_some());
+        for (title, categories) in [
+            ("Dwarven Realms (Steam) Key Giveaway", ["Free now", "Steam"]),
+            ("Everwind Pack Steam Key Giveaway", ["Free now", "Steam"]),
+            ("Rulebound (itch.io) Giveaway", ["Free now", "Itch.io"]),
+            ("ELDEN RING −35%: 161,85 zł", ["Sale", "Steam"]),
+            ("ELDEN RING", ["Free weekend", "Steam"]),
+        ] {
+            assert_eq!(of(title, &categories), None, "{title}");
+        }
+        assert_eq!(
+            of("DungeonLoot", &["Free now", "Steam", "Epic Games Store"]),
+            None
+        );
+        assert_eq!(giveaway(&json!({ "title": "News" })), None);
     }
 
     #[test]

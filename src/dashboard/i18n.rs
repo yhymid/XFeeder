@@ -1104,6 +1104,11 @@ fn plural<'a>(n: u64, one: &'a str, few: &'a str, many: &'a str) -> &'a str {
 
 type Rule = (Regex, fn(&regex::Captures) -> String);
 
+/// What an optional first group matched.
+fn before<'a>(found: &'a regex::Captures) -> &'a str {
+    found.get(1).map_or("", |part| part.as_str())
+}
+
 fn word(value: &str) -> String {
     match value {
         "unlimited" => "bez limitu".into(),
@@ -1313,6 +1318,42 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         rule("^(.+): \"(.+)\" is not an address of a feed\\.$", |c| {
             format!("{}: „{}” to nie jest adres feedu.", &c[1], &c[2])
         }),
+        // `pages::no_feed`: a problem of the config or a hint of a feed's test.
+        rule(r"^(.+: )?(\S+) has no feeds(\.?)$", |c| {
+            format!("{}{} nie ma feedów{}", before(c), &c[2], &c[3])
+        }),
+        rule(
+            r"^(.+: )?(\S+) has no feeds; with an RSSHub of your own: (\S+) \(Settings\.RssHub\)(\.?)$",
+            |c| {
+                format!(
+                    "{}{} nie ma feedów; z własnym RSSHubem: {} (Settings.RssHub){}",
+                    before(c),
+                    &c[2],
+                    &c[3],
+                    &c[4]
+                )
+            },
+        ),
+        rule(
+            r"^(.+: )?reddit\.com ended its feeds in November 2026(\.?)$",
+            |c| {
+                format!(
+                    "{}reddit.com wyłączył swoje feedy w listopadzie 2026{}",
+                    before(c),
+                    &c[2]
+                )
+            },
+        ),
+        rule(
+            "^(.+: )?a Discord channel is read with \"Discord\" in the channel, not with RSS(\\.?)$",
+            |c| {
+                format!(
+                    "{}kanał Discorda czyta się przez „Discord” w kanale, a nie przez RSS{}",
+                    before(c),
+                    &c[2]
+                )
+            },
+        ),
         rule(r"^(.+) is read nowhere: did you mean (\w+)\?$", |c| {
             format!("Nic nie czyta {}: chodziło o {}?", &c[1], &c[2])
         }),
@@ -1860,6 +1901,14 @@ mod tests {
             "a: Webhook is not the whole address of a Discord webhook (discord.com/api/webhooks/number/token).",
             "a: \"x.pl/feed\" is not an address: write \"https://x.pl/feed\".",
             "a: \"x\" is not an address of a feed.",
+            "a: tiktok.com has no feeds.",
+            "a: x.com has no feeds; with an RSSHub of your own: rsshub://twitter/user/nasa (Settings.RssHub).",
+            "a: reddit.com ended its feeds in November 2026.",
+            "a: a Discord channel is read with \"Discord\" in the channel, not with RSS.",
+            "tiktok.com has no feeds",
+            "x.com has no feeds; with an RSSHub of your own: rsshub://twitter/user/nasa (Settings.RssHub)",
+            "reddit.com ended its feeds in November 2026",
+            "a Discord channel is read with \"Discord\" in the channel, not with RSS",
             "Settings.Log is read nowhere: did you mean Logs?",
             "Logs is read nowhere: it belongs in Settings.",
             "Settings.RSS is read nowhere: it belongs in a channel or ChannelDefaults.",

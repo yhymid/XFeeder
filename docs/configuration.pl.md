@@ -464,6 +464,10 @@ Wymagania kanału (sprawdza je `--check-config`):
 | Nowe wersje z rejestrów bez feedu | Ich strony: `https://flathub.org/apps/com.discordapp.Discord`, `https://aur.archlinux.org/packages/yay`, `https://archlinux.org/packages/extra/x86_64/mesa/`, `https://www.npmjs.com/package/vite` (to, co daje `npm install`, bez `beta` i `canary`), `https://addons.mozilla.org/firefox/addon/ublock-origin/`, `https://apps.apple.com/pl/app/discord/id985746746`, `https://open-vsx.org/extension/rust-lang/rust-analyzer`, `https://modrinth.com/mod/sodium`, `https://endoflife.date/linux` (najnowsza wersja każdej wciąż wspieranej linii, dla około 400 produktów), a także `https://huggingface.co/Qwen`: nowe modele danego konta. Za każdym razem to jedno małe zapytanie do API samego rejestru; jego adres też działa i tam kilka pakietów mieści się w jednym: `https://aur.archlinux.org/rpc/v5/info?arg[]=yay&arg[]=paru`, `https://itunes.apple.com/lookup?id=1,2&country=pl`, `https://huggingface.co/api/datasets?author=…`. Post to nazwa i wersja („mesa 1:26.3.3-1”) oraz co nowego, jeśli rejestr to podaje. Kategorie do filtrowania: `Rebuild` (Arch i AUR: ta sama wersja zbudowana jeszcze raz), `Pre-release`, loader i wersja gry dla modów (`fabric`, `26.4`), `LTS`, a dla modeli zrobionych z innego `quantized` albo `finetune`. |
 | Aktualizacje przedmiotu z Warsztatu Steam (mod, mapa) | Jego strona: `https://steamcommunity.com/sharedfiles/filedetails/?id=2009463077`. XFeeder czyta informacje o zmianach, które nie mają feedu: jeden post na aktualizację z tym, co napisał autor, z nazwą gry i kategorią `Workshop`. Aktualizacja często nie ma opisu; wtedy post mówi tylko, że jest. |
 
+X (Twitter), Instagram, Facebook, Threads, TikTok, LinkedIn, Twitch i Spotify nie mają feedów,
+a Reddit wyłączył swoje w listopadzie 2026. Mówi o tym `--check-config`, dashboard i test feedu.
+Część z nich czyta własny [RSSHub](https://docs.rsshub.app/) (`rsshub://`, `Settings.RssHub`).
+
 Przykład pełnego kanału:
 
 ```json

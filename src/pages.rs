@@ -229,6 +229,33 @@ fn stack(site: &str) -> bool {
     STACKS.contains(&site) || site.ends_with(".stackexchange.com")
 }
 
+/// A site whose addresses lead to no feed, whatever is tried: what to say
+/// about `page`.
+pub fn no_feed(page: &str) -> Option<String> {
+    let url = Url::parse(page).ok()?;
+    let host = url.host_str()?.to_ascii_lowercase();
+    let mut parts = url.path_segments()?.filter(|s| !s.is_empty());
+    let site = ["www.", "m.", "old."]
+        .iter()
+        .find_map(|start| host.strip_prefix(start))
+        .unwrap_or(&host);
+    match site {
+        "x.com" | "twitter.com" => {
+            let name = parts.next().unwrap_or("name");
+            Some(format!(
+                "{site} has no feeds; with an RSSHub of your own: rsshub://twitter/user/{name} (Settings.RssHub)"
+            ))
+        }
+        "discord.com" if parts.next() == Some("channels") => Some(
+            "a Discord channel is read with \"Discord\" in the channel, not with RSS".to_string(),
+        ),
+        "instagram.com" | "facebook.com" | "threads.com" | "threads.net" | "tiktok.com"
+        | "linkedin.com" | "twitch.tv" | "open.spotify.com" => Some(format!("{site} has no feeds")),
+        "reddit.com" => Some("reddit.com ended its feeds in November 2026".to_string()),
+        _ => None,
+    }
+}
+
 /// The feed that the page itself has somewhere in its data, not as a link: a
 /// podcast at Apple, a musician at SoundCloud.
 pub fn feed_in_page(page: &str, html: &str) -> Option<String> {
@@ -451,6 +478,33 @@ mod tests {
             assert_eq!(feed_url(page).unwrap_or_default(), feed, "{page}");
             // What it leads to is a feed, not another page.
             assert_eq!(feed_url(feed), None, "{feed}");
+        }
+    }
+
+    #[test]
+    fn sites_without_feeds() {
+        for (page, said) in [
+            (
+                "https://x.com/nasa",
+                "x.com has no feeds; with an RSSHub of your own: rsshub://twitter/user/nasa (Settings.RssHub)",
+            ),
+            (
+                "https://www.instagram.com/nasa/",
+                "instagram.com has no feeds",
+            ),
+            (
+                "https://old.reddit.com/r/rust/.rss",
+                "reddit.com ended its feeds in November 2026",
+            ),
+            (
+                "https://discord.com/channels/1/2",
+                "a Discord channel is read with \"Discord\" in the channel, not with RSS",
+            ),
+            ("https://discord.com/blog", ""),
+            ("https://notx.com/a", ""),
+            ("rsshub://twitter/user/nasa", ""),
+        ] {
+            assert_eq!(no_feed(page).unwrap_or_default(), said, "{page}");
         }
     }
 

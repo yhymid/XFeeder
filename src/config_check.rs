@@ -440,7 +440,7 @@ fn is_discord_webhook(text: &str) -> bool {
         if id.bytes().all(|b| b.is_ascii_digit()) && !id.is_empty() && !token.is_empty())
 }
 
-fn addresses(channel: &Channel, out: &mut Vec<String>) {
+fn addresses(root: &Value, channel: &Channel, out: &mut Vec<String>) {
     let label = channel.label();
     let raw = |name| js::get(&channel.raw, name);
     let webhook = channel.webhook.as_str();
@@ -473,6 +473,12 @@ fn addresses(channel: &Channel, out: &mut Vec<String>) {
     for feed in &channel.feeds {
         let own = feed.starts_with("steampics://") || crate::rsshub::is_url(feed);
         if own || is_address(feed) {
+            // Unless its pages are read as lists (`HtmlLists`).
+            if let Some(said) = crate::pages::no_feed(feed)
+                && crate::html_list::options(root, feed).is_none()
+            {
+                out.push(format!("{label}: {said}."));
+            }
             continue;
         }
         let with_scheme = format!("https://{feed}");
@@ -491,7 +497,7 @@ pub fn problems(shape: &Value, channels: &[Channel], env: &Env) -> Vec<String> {
     let mut out = Vec::new();
     variables(shape, "", env, &mut out);
     for channel in channels {
-        addresses(channel, &mut out);
+        addresses(shape, channel, &mut out);
     }
     for (name, value) in shape.as_object().into_iter().flatten() {
         if value.is_object() {
@@ -651,6 +657,29 @@ mod tests {
             .collect();
         let channels = config::collect_channels(&config::resolve_env(config, &env));
         problems(config, &channels, &env)
+    }
+
+    #[test]
+    fn sites_that_have_no_feeds() {
+        let config = |settings: Value| {
+            json!({
+                "Settings": settings,
+                "channels": { "a": {
+                    "RSS": ["https://x.com/nasa", "https://www.tiktok.com/@nasa", "https://example.com/"],
+                    "Webhook": "https://discord.com/api/webhooks/1/x",
+                } },
+            })
+        };
+        assert_eq!(
+            found(&config(json!({})), &[]),
+            [
+                "a: x.com has no feeds; with an RSSHub of your own: rsshub://twitter/user/nasa (Settings.RssHub).",
+                "a: tiktok.com has no feeds.",
+            ]
+        );
+        // Read as a list of links after all.
+        let lists = json!({ "HtmlLists": { "https://www.tiktok.com/": { "Item": "a" } } });
+        assert_eq!(found(&config(lists), &[]).len(), 1);
     }
 
     #[test]

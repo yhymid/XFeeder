@@ -463,6 +463,10 @@ Channel requirements (checked by `--check-config`):
 | New versions from registries without a feed | Their pages: `https://flathub.org/apps/com.discordapp.Discord`, `https://aur.archlinux.org/packages/yay`, `https://archlinux.org/packages/extra/x86_64/mesa/`, `https://www.npmjs.com/package/vite` (what `npm install` gives, no `beta` or `canary`), `https://addons.mozilla.org/firefox/addon/ublock-origin/`, `https://apps.apple.com/pl/app/discord/id985746746`, `https://open-vsx.org/extension/rust-lang/rust-analyzer`, `https://modrinth.com/mod/sodium`, `https://endoflife.date/linux` (the latest version of every line of some 400 products that is still looked after), and `https://huggingface.co/Qwen`: the new models of an account. Each is one small request to the registry's own API; its address works, too, and there several packages share one: `https://aur.archlinux.org/rpc/v5/info?arg[]=yay&arg[]=paru`, `https://itunes.apple.com/lookup?id=1,2&country=pl`, `https://huggingface.co/api/datasets?author=…`. A post is the name and the version ("mesa 1:26.3.3-1") with what is new, where the registry says it. Categories to filter by: `Rebuild` (Arch and AUR: the same version built again), `Pre-release`, a mod's loader and game version (`fabric`, `26.4`), `LTS`, and `quantized` or `finetune` for models made from another. |
 | Updates of a Steam Workshop item (a mod, a map) | Its page: `https://steamcommunity.com/sharedfiles/filedetails/?id=2009463077`. XFeeder reads the item's change notes, which have no feed: a post per update with what the author wrote, the game's name and the category `Workshop`. An update often has no notes; then the post only says that there is one. |
 
+X (Twitter), Instagram, Facebook, Threads, TikTok, LinkedIn, Twitch and Spotify have no feeds, and
+Reddit ended its own in November 2026. `--check-config`, the dashboard and the test of a feed say so.
+An [RSSHub](https://docs.rsshub.app/) of your own reads some of them (`rsshub://`, `Settings.RssHub`).
+
 A complete channel:
 
 ```json

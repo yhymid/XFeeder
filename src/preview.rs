@@ -256,12 +256,14 @@ fn line(label: &str, value: &Value) -> String {
 }
 
 /// Things worth knowing before adding the feed to a channel.
-fn hints(items: &[Value]) -> Vec<String> {
+fn hints(url: &str, items: &[Value]) -> Vec<String> {
     let mut out = Vec::new();
     let count = |field: &str| items.iter().filter(|i| js::truthy(get(i, field))).count();
     let n = items.len();
     if n == 0 {
-        return vec!["no entries".into()];
+        out.push("no entries".into());
+        out.extend(crate::pages::no_feed(url));
+        return out;
     }
     for (field, what) in [
         ("isoDate", "date"),
@@ -351,7 +353,7 @@ fn print_text(url: &str, runs: &[Run], items_shown: usize) {
         first.interval.0,
         first.interval.1
     );
-    for hint in hints(&first.items) {
+    for hint in hints(url, &first.items) {
         crate::out!("  · {hint}");
     }
     for (index, item) in first.items.iter().take(items_shown).enumerate() {
@@ -414,7 +416,7 @@ fn print_json(url: &str, runs: &[Run], items_shown: usize, payload: bool) {
             "parse": col(|t| t.parse_ms.unwrap_or(0)),
             "imageCheck": col(|t| t.image_ms),
         },
-        "hints": hints(&first.items),
+        "hints": hints(url, &first.items),
         "adaptiveMinutes": first.interval.0,
         "adaptiveReason": first.interval.1,
         "items": items,
@@ -519,10 +521,15 @@ mod tests {
             json!({ "title": "a", "isoDate": "x", "enclosure": "https://i", "imageFallback": "https://s" }),
             json!({ "title": "b", "isoDate": "x" }),
         ];
-        let h = hints(&items);
+        let h = hints("https://a/feed", &items);
         assert!(h.contains(&"image: 1/2 entries".to_string()));
         assert!(h.contains(&"author: 0/2 entries".to_string()));
         assert!(h.contains(&"larger image used for 1/2 entries".to_string()));
+        assert_eq!(hints("https://a/feed", &[]), ["no entries"]);
+        assert_eq!(
+            hints("https://www.tiktok.com/@nasa", &[]),
+            ["no entries", "tiktok.com has no feeds"]
+        );
     }
 
     #[test]

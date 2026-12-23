@@ -81,7 +81,10 @@ section below as its description.
     notes;
   - `"DropBrokenImages": "false"`: a text, which counts as on;
   - `${HOOK}` that is not in `.env`, `$HOOK`, and `${TOKEN}` inside a longer text;
-  - a webhook without `https://` or without its token, a feed's address without `https://`.
+  - a webhook without `https://` or without its token, a feed's address without `https://`;
+  - an address of a site that has no feeds (X, Instagram, Facebook, Threads, TikTok, LinkedIn,
+    Twitch, Spotify, Reddit since November 2026) or of a Discord channel. For X it names the
+    `rsshub://` address. `xfeeder preview` and the dashboard's test of a feed say it too.
 
   A save in the dashboard stops only at warnings the config did not have before.
 - **Public Telegram channels as a source**: `https://t.me/durov` in `RSS`, no account, no bot. The

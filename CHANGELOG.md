@@ -31,6 +31,12 @@ section below as its description.
   under a spoiler stays hidden, categories mark forwarded posts, replies, videos, files and polls for
   `Filters`, `?q=%23tag` reads only posts with a hashtag. New views and reactions alone do not make
   the page count as changed. Tried with 25 channels.
+- **Discounts of the games you choose** (Steam, GOG): `#sales` at the end of an address that XFeeder
+  reads for free games also gives discounts, `#sales=50` those from 50 %. One Steam game is its store
+  page: `https://store.steampowered.com/app/1245620/ELDEN_RING/?cc=pl#sales`. One post per sale with
+  the price of your country, the regular one and the end: "ELDEN RING −35%: 161,85 zł". Where Steam
+  hides the percent in the EU because the game was as cheap in the last 30 days, the post says so.
+  Category `Sale`; without `#sales` nothing changes.
 - **A site that changes its addresses no longer gets its feed posted again** (`Settings.MovedEntries`,
   on by default; `false` = as before). An entry is known by its link, so https, a new domain, other
   permalinks or one corrected slug made old entries look new (Mesa's 494 releases on 25.11.2026).

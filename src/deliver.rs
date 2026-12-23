@@ -771,11 +771,11 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
             ));
             c.buttons(&[("Open", link), ("SteamDB", get(merged, "link"))]);
         } else if truthy(get(get(entry, "offer"), "status"))
-            // An upcoming offer cannot be claimed yet, a free weekend at all.
-            && !matches!(
-                get(get(entry, "offer"), "status").as_str(),
-                Some("Upcoming" | "Free weekend")
-            )
+            // An upcoming offer cannot be claimed yet, a free weekend and a
+            // discounted game at all.
+            && get(get(entry, "offer"), "status").as_str().is_none_or(|status| {
+                !matches!(status, "Upcoming" | "Free weekend") && !on_sale(status)
+            })
         {
             c.button("Claim", link);
         } else {
@@ -1722,6 +1722,11 @@ fn telegram_time(value: &Value) -> String {
     }
 }
 
+/// The `offer` of a discount (`free_games.rs`), not of a free game.
+fn on_sale(status: &str) -> bool {
+    status.starts_with("Sale")
+}
+
 /// The "Free until …" line of a free game (`offer`, see `free_games.rs`):
 /// Discord timestamps (every reader's own time zone, plus "in 5 days") or
 /// Telegram's `<tg-time>`, and the normal price struck through.
@@ -1740,7 +1745,8 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
     let (icon, when) = if status == "Upcoming" {
         ("⏳", time("starts").map(|t| format!("from {t}")))
     } else {
-        ("🎁", time("until").map(|t| format!("until {t}")))
+        let icon = if on_sale(status) { "🏷️" } else { "🎁" };
+        (icon, time("until").map(|t| format!("until {t}")))
     };
     let price = js::trimmed_str(get(offer, "price")).map(|p| {
         if telegram {
@@ -3242,6 +3248,20 @@ mod tests {
         let text = webhook_payload(&weekend).0.to_string();
         assert!(
             text.contains("🎁 **Free weekend** · until <t:1796666400:f> (<t:1796666400:R>)"),
+            "{text}"
+        );
+        assert!(
+            !text.contains(r#""label":"Claim""#) && text.contains(r#""label":"Open""#),
+            "{text}"
+        );
+        // A discount: still to be paid for.
+        let sale = json!({ "title": "X −35%: 161,85 zł", "link": "https://store.steampowered.com/app/1/X/",
+            "offer": { "status": "Sale −35%", "until": "2026-12-07T18:00:00.000Z", "price": "249,00 zł" } });
+        let text = webhook_payload(&sale).0.to_string();
+        assert!(
+            text.contains(
+                "🏷️ **Sale −35%** · until <t:1796666400:f> (<t:1796666400:R>) · ~~249,00 zł~~"
+            ),
             "{text}"
         );
         assert!(

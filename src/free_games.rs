@@ -15,8 +15,16 @@
 //! The last one watches chosen Steam games for free weekends (the game stays
 //! paid: `Free weekend`, not `Free now`).
 //!
-//! Only offers that are free **and** normally paid become entries: sales,
-//! demos and free-to-play games are left out. Every entry carries `offer`
+//! With `#sales` at the end of a Steam or GOG address discounts are entries,
+//! too (`#sales=50`: of at least 50 %; the server never sees the `#…`), and a
+//! game's store page is enough for one game:
+//!
+//! ```text
+//! https://store.steampowered.com/app/1245620/ELDEN_RING/?cc=pl#sales=30
+//! ```
+//!
+//! Otherwise only offers that are free **and** normally paid become entries:
+//! sales, demos and free-to-play games are left out. Every entry carries `offer`
 //! (`status`, `starts`, `until`, `price`), shown as a "Free until …" line, and
 //! the categories `Free now` or `Upcoming` plus the store (GamerPower: its
 //! platforms, e.g. `Epic Games Store`, `Itch.io`). A channel that reads both
@@ -45,6 +53,7 @@ fn store(url: &str) -> Option<Store> {
         return None;
     }
     match (u.host_str()?, u.path()) {
+        ("store.steampowered.com", _) => sale_page(url).map(|_| Store::Steam),
         ("store-site-backend-static.ak.epicgames.com", "/freeGamesPromotions") => Some(Store::Epic),
         ("api.steampowered.com", p)
             if p.starts_with("/IStoreQueryService/Query/")
@@ -58,6 +67,47 @@ fn store(url: &str) -> Option<Store> {
         }
         _ => None,
     }
+}
+
+/// The smallest discount, in percent, that an address asks for (`#sales`).
+fn sales(url: &str) -> Option<i64> {
+    let (_, fragment) = url.split_once('#')?;
+    match fragment.split_once('=') {
+        None => (fragment == "sales").then_some(1),
+        Some(("sales", percent)) => percent.parse().ok().filter(|p| (1..=100).contains(p)),
+        Some(_) => None,
+    }
+}
+
+/// What to ask for the sales of one game, named by its page in Steam's store
+/// (`…/app/<id>/…#sales`). Prices are those of the country `cc` (US without
+/// one), texts in the language `l`.
+pub fn sale_page(url: &str) -> Option<String> {
+    sales(url)?;
+    let page = url::Url::parse(url).ok()?;
+    if page.scheme() != "https" || page.host_str() != Some("store.steampowered.com") {
+        return None;
+    }
+    let mut parts = page.path_segments()?;
+    let id: u32 = (parts.next()? == "app")
+        .then(|| parts.next())??
+        .parse()
+        .ok()?;
+    let asked = |name: &str, default: &str| {
+        page.query_pairs()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.into_owned())
+            .filter(|value| !value.is_empty() && value.bytes().all(|b| b.is_ascii_alphabetic()))
+            .unwrap_or_else(|| default.to_string())
+    };
+    let input = json!({
+        "ids": [{ "appid": id }],
+        "context": { "language": asked("l", "english"), "country_code": asked("cc", "US").to_uppercase(), "steam_realm": 1 },
+        "data_request": { "include_assets": true, "include_basic_info": true },
+    });
+    let api = "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/";
+    let api = url::Url::parse_with_params(api, [("input_json", input.to_string())]).ok()?;
+    Some(api.to_string())
 }
 
 /// A URL this module reads (its answers go to `parseFreeGames` only).
@@ -88,8 +138,8 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
     let now = chrono::Utc::now().timestamp();
     match store(url) {
         Some(Store::Epic) => epic(json, now),
-        Some(Store::Steam) => steam(json, now),
-        Some(Store::Gog) => gog(json),
+        Some(Store::Steam) => steam(json, now, sales(url)),
+        Some(Store::Gog) => gog(json, sales(url)),
         Some(Store::GamerPower) => gamerpower(json),
         None => Vec::new(),
     }
@@ -382,7 +432,85 @@ fn steam_image(item: &Value) -> Option<String> {
         })
 }
 
-fn steam(json: &Value, now: i64) -> Vec<Value> {
+/// A discount of at least `least` percent. One post per sale: its id has the
+/// percent and the end.
+///
+/// Where a game was as cheap within the last 30 days, shops in the EU must
+/// not call it a discount: Steam then gives the same price twice and 0 %,
+/// but still what is taken off.
+fn steam_sale(item: &Value, now: i64, least: i64) -> Option<Value> {
+    let option = get(item, "best_purchase_option");
+    let price = cents(get(option, "final_price_in_cents")).filter(|&price| price > 0)?;
+    let before = cents(get(option, "original_price_in_cents")).unwrap_or(price);
+    let discounts = || {
+        let list = get(option, "active_discounts").as_array();
+        list.into_iter().flatten()
+    };
+    let off: i64 = discounts()
+        .filter_map(|d| cents(get(d, "discount_amount")))
+        .sum();
+    let recent = before <= price;
+    let regular = if recent { price + off } else { before };
+    if regular <= price {
+        return None;
+    }
+    let percent = get(option, "discount_pct")
+        .as_i64()
+        .filter(|&percent| percent > 0)
+        .unwrap_or((100 * (regular - price) + regular / 2) / regular);
+    let until = discounts()
+        .filter_map(|d| get(d, "discount_end_date").as_i64())
+        .filter(|&end| end > 0)
+        .min();
+    if percent < least || until.is_some_and(|until| until <= now) {
+        return None;
+    }
+    let appid = get(item, "appid")
+        .as_i64()
+        .or_else(|| get(item, "id").as_i64())?;
+    let name = text(get(item, "name"));
+    if name.is_empty() {
+        return None;
+    }
+    let mut about = text(path(item, &["basic_info", "short_description"]));
+    let lowest = cents(get(option, "lowest_recent_price_in_cents")).unwrap_or(price);
+    let note = if lowest < price {
+        let lowest = text(get(option, "formatted_lowest_recent_price"));
+        format!("Lowest price of the last 30 days: {lowest}")
+    } else if recent {
+        "As cheap within the last 30 days.".to_string()
+    } else {
+        String::new()
+    };
+    if !note.is_empty() {
+        about = format!("{about}\n{note}");
+    }
+    let regular = text(get(option, "formatted_original_price"));
+    let id = format!("steam:{appid}:sale:{percent}:{}", until.unwrap_or(price));
+    let mut entry = entry(
+        id.clone(),
+        format!(
+            "{name} −{percent}%: {}",
+            text(get(option, "formatted_final_price"))
+        ),
+        steam_link(item, appid),
+        &about,
+        steam_image(item),
+        Value::Null,
+        json!({ "status": format!("Sale −{percent}%"), "starts": Value::Null,
+                "until": until.map_or(Value::Null, iso),
+                "price": (!recent && !regular.is_empty()).then_some(regular) }),
+        with_dlc(
+            vec!["Sale".into(), "Steam".into()],
+            get(item, "type").as_i64() == Some(4),
+        ),
+    );
+    // The store page is the link of every sale of the game.
+    entry["identityKey"] = json!(id);
+    Some(entry)
+}
+
+fn steam(json: &Value, now: i64, least: Option<i64>) -> Vec<Value> {
     let Some(items) = path(json, &["response", "store_items"]).as_array() else {
         return Vec::new();
     };
@@ -392,6 +520,9 @@ fn steam(json: &Value, now: i64) -> Vec<Value> {
             let option = get(item, "best_purchase_option");
             if let Some(weekend) = steam_free_weekend(item, now) {
                 return Some(weekend);
+            }
+            if let Some(sale) = least.and_then(|least| steam_sale(item, now, least)) {
+                return Some(sale);
             }
             // Free to keep: nothing to pay now, but normally paid.
             if cents(get(option, "final_price_in_cents"))? != 0
@@ -446,7 +577,7 @@ fn steam(json: &Value, now: i64) -> Vec<Value> {
 
 // --- GOG ------------------------------------------------------------------
 
-fn gog(json: &Value) -> Vec<Value> {
+fn gog(json: &Value, least: Option<i64>) -> Vec<Value> {
     let Some(products) = get(json, "products").as_array() else {
         return Vec::new();
     };
@@ -455,9 +586,11 @@ fn gog(json: &Value) -> Vec<Value> {
         .iter()
         .filter_map(|p| {
             let price = get(p, "price");
-            if amount(path(price, &["finalMoney", "amount"]))? != 0.0
-                || amount(path(price, &["baseMoney", "amount"])).unwrap_or(0.0) <= 0.0
-            {
+            let now = amount(path(price, &["finalMoney", "amount"]))?;
+            let regular = amount(path(price, &["baseMoney", "amount"])).unwrap_or(0.0);
+            let percent = (100.0 * (1.0 - now / regular)).round() as i64;
+            let sale = now > 0.0 && least.is_some_and(|least| percent >= least);
+            if regular <= 0.0 || !(now == 0.0 || sale) {
                 return None;
             }
             let id = text(get(p, "id"));
@@ -472,20 +605,36 @@ fn gog(json: &Value) -> Vec<Value> {
                 text(get(base, "amount")),
                 text(get(base, "currency"))
             );
-            Some(entry(
-                format!("gog:{id}"),
+            let (guid, title, status, kind) = if sale {
+                let price = text(get(price, "final"));
+                (
+                    format!("gog:{id}:sale:{percent}:{now}"),
+                    format!("{title} −{percent}%: {price}"),
+                    format!("Sale −{percent}%"),
+                    "Sale",
+                )
+            } else {
+                let free = "Free now";
+                (format!("gog:{id}"), title, free.to_string(), free)
+            };
+            let mut entry = entry(
+                guid.clone(),
                 title,
                 link,
                 "",
                 js::trimmed_str(get(p, "coverHorizontal")).map(str::to_string),
                 Value::Null,
-                json!({ "status": "Free now", "starts": Value::Null, "until": Value::Null,
+                json!({ "status": status, "starts": Value::Null, "until": Value::Null,
                         "price": normal.trim() }),
                 with_dlc(
-                    vec!["Free now".into(), "GOG".into()],
+                    vec![kind.into(), "GOG".into()],
                     text(get(p, "productType")) == "dlc",
                 ),
-            ))
+            );
+            if sale {
+                entry["identityKey"] = json!(guid);
+            }
+            Some(entry)
         })
         .collect()
 }
@@ -577,6 +726,84 @@ mod tests {
     fn offer(start: &str, end: &str, pct: i64) -> Value {
         json!({ "promotionalOffers": [{ "startDate": start, "endDate": end,
                 "discountSetting": { "discountType": "PERCENTAGE", "discountPercentage": pct } }] })
+    }
+
+    #[test]
+    fn a_store_page_with_sales() {
+        let page = "https://store.steampowered.com/app/1245620/ELDEN_RING/?cc=pl&l=polish#sales=30";
+        assert_eq!(sales(page), Some(30));
+        assert!(is_api(page));
+        let api = url::Url::parse(&sale_page(page).unwrap()).unwrap();
+        assert_eq!(api.path(), "/IStoreBrowseService/GetItems/v1/");
+        let input: Value = serde_json::from_str(&api.query_pairs().next().unwrap().1).unwrap();
+        assert_eq!(input["ids"], json!([{ "appid": 1245620 }]));
+        assert_eq!(input["context"]["country_code"], "PL");
+        assert_eq!(input["context"]["language"], "polish");
+        let plain = sale_page("https://store.steampowered.com/app/730#sales").unwrap();
+        assert!(plain.contains("US") && plain.contains("english"), "{plain}");
+        for url in [
+            "https://store.steampowered.com/app/730/",
+            "https://store.steampowered.com/app/730/#sales=0",
+            "https://store.steampowered.com/app/730/#sale",
+            "https://store.steampowered.com/app/abc/#sales",
+            "https://store.steampowered.com/bundle/730/#sales",
+            "https://example.com/app/730/#sales",
+        ] {
+            assert_eq!(sale_page(url), None, "{url}");
+        }
+        assert!(!is_api("https://store.steampowered.com/feeds/news/app/730"));
+    }
+
+    /// As the store answered on 23.12.2026.
+    #[test]
+    fn steam_sales() {
+        let now = 1_798_000_000;
+        let item = |id: i64, name: &str, option: Value| {
+            json!({ "id": id, "appid": id, "name": name, "type": 0,
+                "store_url_path": format!("app/{id}/X"), "best_purchase_option": option })
+        };
+        let end = json!([{ "discount_amount": "8715", "discount_end_date": 1_799_085_600 }]);
+        let json = json!({ "response": { "store_items": [
+            item(1245620, "ELDEN RING", json!({
+                "final_price_in_cents": "16185", "original_price_in_cents": "24900",
+                "formatted_final_price": "161,85 zł", "formatted_original_price": "249,00 zł",
+                "discount_pct": 35, "active_discounts": end,
+                "lowest_recent_price_in_cents": "14900", "formatted_lowest_recent_price": "149,00 zł" })),
+            // On sale two weeks ago, too: no percent, twice the same price.
+            item(1091500, "Cyberpunk 2077", json!({
+                "final_price_in_cents": "5970", "original_price_in_cents": "5970",
+                "formatted_final_price": "59,70 zł", "formatted_original_price": "59,70 zł",
+                "discount_pct": 0, "active_discounts": [{ "discount_amount": "13930", "discount_end_date": 1_799_085_600 }],
+                "lowest_recent_price_in_cents": "5970" })),
+            item(1, "Full price", json!({
+                "final_price_in_cents": "5970", "original_price_in_cents": "5970", "discount_pct": 0 })),
+            item(2, "Free to play", Value::Null),
+        ] } });
+        assert!(steam(&json, now, None).is_empty(), "only where asked for");
+        let items = steam(&json, now, Some(1));
+        assert_eq!(items.len(), 2);
+        let ring = &items[0];
+        assert_eq!(ring["title"], "ELDEN RING −35%: 161,85 zł");
+        assert_eq!(ring["identityKey"], "steam:1245620:sale:35:1799085600");
+        assert_eq!(ring["link"], "https://store.steampowered.com/app/1245620/X");
+        assert_eq!(ring["categories"], json!(["Sale", "Steam"]));
+        assert_eq!(
+            ring["offer"],
+            json!({ "status": "Sale −35%", "starts": null, "until": "2027-01-04T18:00:00.000Z", "price": "249,00 zł" })
+        );
+        assert_eq!(
+            ring["contentText"],
+            "Lowest price of the last 30 days: 149,00 zł"
+        );
+        let again = &items[1];
+        assert_eq!(again["title"], "Cyberpunk 2077 −70%: 59,70 zł");
+        assert_eq!(again["contentText"], "As cheap within the last 30 days.");
+        assert_eq!(again["offer"]["price"], Value::Null);
+        // At least 50 %; and nothing once it is over.
+        let half = steam(&json, now, Some(50));
+        assert_eq!(half.len(), 1);
+        assert_eq!(half[0]["title"], again["title"]);
+        assert!(steam(&json, 1_799_085_600, Some(1)).is_empty());
     }
 
     #[test]
@@ -773,7 +1000,7 @@ mod tests {
         let weekend = json!({ "start_time": start, "end_time": end, "text": "Play for free this weekend!", "appid": 236390 });
         let json = json!({ "response": { "store_items": [item(236390, weekend.clone()), item(1172470, Value::Null)] } });
         // Before it starts: one Upcoming entry; the game without one: nothing.
-        let items = steam(&json, start - 3_600);
+        let items = steam(&json, start - 3_600, None);
         assert_eq!(items.len(), 1, "{items:#?}");
         assert_eq!(items[0]["title"], json!("Game 236390"));
         assert_eq!(
@@ -813,7 +1040,7 @@ mod tests {
             )
         );
         // Running: the same identity, so a post made before it started stays the only one.
-        let items = steam(&json, start + 60);
+        let items = steam(&json, start + 60, None);
         assert_eq!(items[0]["categories"], json!(["Free weekend", "Steam"]));
         assert_eq!(items[0]["offer"]["status"], json!("Free weekend"));
         assert_eq!(
@@ -821,15 +1048,15 @@ mod tests {
             json!(format!("steam:236390:fw:{start}"))
         );
         // Over, or broken: nothing (the game is paid).
-        assert!(steam(&json, end).is_empty());
+        assert!(steam(&json, end, None).is_empty());
         let backwards = json!({ "start_time": end, "end_time": start });
         let json = json!({ "response": { "store_items": [item(236390, backwards)] } });
-        assert!(steam(&json, start).is_empty());
+        assert!(steam(&json, start, None).is_empty());
         // The next free weekend of the same game is another entry.
         let later = json!({ "start_time": start + 30 * 86_400, "end_time": end + 30 * 86_400 });
         let json = json!({ "response": { "store_items": [item(236390, later)] } });
         assert_ne!(
-            steam(&json, start)[0]["identityKey"],
+            steam(&json, start, None)[0]["identityKey"],
             json!(format!("steam:236390:fw:{start}"))
         );
     }
@@ -844,7 +1071,7 @@ mod tests {
                     "formatted_original_price": "45,99 zł", "active_discounts": [{ "discount_end_date": 1_796_061_600 }] } })
         };
         let json = json!({ "response": { "store_items": [item(1, "0", "4599"), item(2, "873", "4599"), item(3, "0", "0")] } });
-        let items = steam(&json, 0);
+        let items = steam(&json, 0, None);
         assert_eq!(items.len(), 1);
         assert_eq!(
             items[0]["link"],
@@ -858,7 +1085,7 @@ mod tests {
         );
         assert_eq!(items[0]["offer"]["price"], json!("45,99 zł"));
         let empty = json!({ "response": {} });
-        assert!(steam(&empty, 0).is_empty());
+        assert!(steam(&empty, 0, None).is_empty());
         assert!(answered(
             "https://api.steampowered.com/IStoreQueryService/Query/v1/",
             &body(empty)
@@ -879,7 +1106,7 @@ mod tests {
                 "formatted_original_price": "12,49 zł", "discount_pct": 100, "is_free_to_keep": true,
                 "free_to_keep_ends": 1_797_498_000_i64 },
             "is_free_temporarily": true }] } });
-        let items = steam(&json, 0);
+        let items = steam(&json, 0, None);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0]["guid"], json!("steam:3896600:1797498000"));
         assert_eq!(
@@ -911,7 +1138,7 @@ mod tests {
               "price": { "finalMoney": { "amount": "0.00" }, "baseMoney": { "amount": "9.99", "currency": "PLN" } } },
             { "id": "2", "title": "Add-on", "productType": "dlc", "storeLink": "https://www.gog.com/en/game/addon",
               "price": { "finalMoney": { "amount": "0.00" }, "baseMoney": { "amount": "4.99", "currency": "PLN" } } }] });
-        let items = gog(&gog_json);
+        let items = gog(&gog_json, None);
         assert_eq!(items[0]["categories"], json!(["Free now", "GOG"]));
         assert_eq!(items[1]["categories"], json!(["Free now", "GOG", "DLC"]));
     }
@@ -925,10 +1152,22 @@ mod tests {
         };
         let items = gog(
             &json!({ "products": [p("1", "0.00", "29.99"), p("2", "0.00", "0.00"), p("3", "5.00", "29.99")] }),
+            None,
         );
         assert_eq!(items.len(), 1);
         assert_eq!(items[0]["guid"], json!("gog:1"));
         assert_eq!(items[0]["offer"]["price"], json!("29.99 PLN"));
+        // `#sales=80`: a discount, too.
+        let mut sale = p("3", "5.00", "29.99");
+        sale["price"]["final"] = json!("5,00 zł");
+        let json = json!({ "products": [p("1", "0.00", "29.99"), sale] });
+        assert_eq!(gog(&json, Some(84)).len(), 1);
+        let items = gog(&json, Some(80));
+        assert_eq!(items[0]["title"], "G1");
+        assert_eq!(items[1]["title"], "G3 −83%: 5,00 zł");
+        assert_eq!(items[1]["identityKey"], "gog:3:sale:83:5");
+        assert_eq!(items[1]["categories"], json!(["Sale", "GOG"]));
+        assert_eq!(items[1]["offer"]["status"], "Sale −83%");
     }
 
     #[test]

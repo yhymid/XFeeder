@@ -1536,7 +1536,7 @@ impl Pipeline<'_> {
                     Some(("RSSHUB_NOT_SET".to_string(), false)),
                 ));
             }
-            None => url.to_string(),
+            None => crate::free_games::sale_page(url).unwrap_or_else(|| url.to_string()),
         };
         // The feed that this page led to at an earlier check.
         let finds = crate::find_feed::enabled(&self.config.root);

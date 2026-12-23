@@ -87,6 +87,9 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
   place or with most of the feeds, others get their feeds' lists. Its messages in
   `sent.json` follow. A check of the former channel that is still running ends
   first.
+- A page's history is kept under the feed it leads to. When it leads to another
+  address, the list moves there with the feed (`App::follow_feed`), unless less than
+  half of the new feed's entries are in it: then it is another feed of the site.
 - `Filters` decide only what is pending: history decisions see every listed
   entry. Entries hidden by a filter on a later check are not recorded, so
   relaxing a filter can let them through.

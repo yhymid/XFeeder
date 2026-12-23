@@ -193,6 +193,46 @@ pub fn settle(
     moved
 }
 
+/// The history of a feed that a page led to at another address before: the
+/// ids of both, up to `limit`. `former`: the list kept under that address,
+/// `own`: under the new one, `listed`: for each entry the feed lists now the
+/// ids it can be known by, its own first. `None` when the new one has no
+/// history yet (`!real`) and less than half of what is listed was known: then
+/// it is another feed of the site, and starts anew.
+pub fn follow(
+    former: &Value,
+    own: &Value,
+    real: bool,
+    listed: &[Vec<String>],
+    limit: usize,
+) -> Option<Value> {
+    let packed = former.is_string() || own.is_string();
+    let Value::Array(former) = unpacked(former) else {
+        return None;
+    };
+    let own = unpacked(own).as_array().cloned().unwrap_or_default();
+    let then: HashSet<&str> = former.iter().filter_map(Value::as_str).collect();
+    let known: Vec<&String> = listed
+        .iter()
+        .filter(|ids| ids.iter().any(|id| then.contains(id.as_str())))
+        .filter_map(|ids| ids.first())
+        .collect();
+    if !real && known.len() * 2 < listed.len() {
+        return None;
+    }
+    let mut seen = HashSet::new();
+    let list: Vec<Value> = known
+        .into_iter()
+        .map(|id| json!(id))
+        .chain(own)
+        .chain(former.iter().cloned())
+        .filter(|id| seen.insert(id.as_str().unwrap_or("").to_string()))
+        .take(limit)
+        .collect();
+    let list = Value::Array(list);
+    Some(packed.then(|| packed_copy(&list)).flatten().unwrap_or(list))
+}
+
 /// Adds the ids of another history to a list that may have some: what either
 /// channel sent counts as sent.
 fn add(list: &mut Value, others: Value) {
@@ -447,6 +487,44 @@ mod tests {
         let mut nothing = Value::Null;
         add(&mut nothing, json!(["1"]));
         assert_eq!(nothing, json!(["1"]));
+    }
+
+    #[test]
+    fn a_feed_at_a_new_address_goes_on() {
+        let listed = |ids: &[&str]| -> Vec<Vec<String>> {
+            ids.iter()
+                .map(|id| id.split('=').map(str::to_string).collect())
+                .collect()
+        };
+        let old = json!(["3", "2", "1"]);
+        let none = Value::Null;
+        // One new entry; one known by an earlier identity.
+        assert_eq!(
+            follow(&old, &none, false, &listed(&["4", "3", "2"]), 9),
+            Some(old.clone())
+        );
+        assert_eq!(
+            follow(&old, &none, false, &listed(&["4", "3b=3", "2"]), 9),
+            Some(json!(["3b", "2", "3", "1"]))
+        );
+        // Another feed of the site.
+        let other = listed(&["8", "7", "3"]);
+        assert_eq!(follow(&old, &none, false, &other, 9), None);
+        // Both addresses have been in use: what was sent under either.
+        assert_eq!(
+            follow(&old, &json!(["1", "0"]), true, &listed(&["4", "3", "1"]), 9),
+            Some(json!(["3", "1", "0", "2"]))
+        );
+        assert_eq!(
+            follow(&old, &json!(["8", "7"]), true, &other, 4),
+            Some(json!(["3", "8", "7", "2"])),
+            "no more than the limit"
+        );
+        // Packed as they are kept in memory.
+        let packed = packed_copy(&old).unwrap();
+        let packed = follow(&packed, &none, false, &listed(&["3"]), 9).unwrap();
+        assert!(packed.is_string());
+        assert_eq!(unpacked(&packed), old);
     }
 
     /// A key of XFeeder 2.x is used on, and taken over like any other.

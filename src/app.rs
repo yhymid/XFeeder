@@ -1105,6 +1105,85 @@ impl App {
         );
     }
 
+    /// The page `url` leads to the feed `source`, and led to another address
+    /// before (`FoundFeed::former`): what was sent from there counts here.
+    async fn follow_feed(
+        &self,
+        channel: &Channel,
+        bucket_key: &str,
+        url: &str,
+        source: &str,
+        items: &[Value],
+    ) -> Result<(), Stop> {
+        let former = self.state.found_feed(url).map(|found| found.former);
+        let Some(former) = former.filter(|former| !former.is_empty() && former != source) else {
+            return Ok(());
+        };
+        let names: Vec<(String, String)> = history_keys(&former)
+            .into_iter()
+            .zip(history_keys(source))
+            .collect();
+        let bucket = |root: &Map<String, Value>, name: &str| {
+            root.get(bucket_key)
+                .and_then(|bucket| bucket.get(name))
+                .cloned()
+                .unwrap_or(Value::Null)
+        };
+        let has_former = self
+            .state
+            .delivery
+            .read(|root| names.iter().any(|(old, _)| !bucket(root, old).is_null()));
+        if !has_former {
+            return Ok(());
+        }
+        let entries = crate::parsers::finish(source, items.to_vec());
+        let aliases = guid_aliases(&entries, false);
+        let listed: Vec<Vec<String>> = entries
+            .iter()
+            .map(|entry| {
+                let id = entry_identity(entry, false);
+                let alias = aliases.get(&id).cloned();
+                let former = crate::moved::former_identities(entry).map(str::to_string);
+                std::iter::once(id).chain(alias).chain(former).collect()
+            })
+            .filter(|ids: &Vec<String>| !ids[0].is_empty())
+            .collect();
+        let followed = self.state.delivery.with(|root| {
+            let mut followed = false;
+            for (old, new) in &names {
+                let (before, own) = (bucket(root, old), bucket(root, new));
+                let real = real_history(source, Some(&crate::state::unpacked(&own)));
+                if let Some(list) = histories::follow(&before, &own, real, &listed, CACHE_LIMIT) {
+                    root[bucket_key][new] = list;
+                    // The old address keeps its own only when it is a feed
+                    // of the channel, too.
+                    if !channel.feeds.contains(&former)
+                        && let Some(bucket) = root[bucket_key].as_object_mut()
+                    {
+                        bucket.shift_remove(old);
+                    }
+                    followed = true;
+                }
+            }
+            followed
+        })?;
+        if !followed {
+            return Ok(());
+        }
+        crate::info!(
+            "Channel",
+            "{}: the feed of {} is now {}; the history of {} goes on there",
+            channel.label(),
+            sanitize_url(url),
+            sanitize_url(source),
+            sanitize_url(&former)
+        );
+        if !self.dry_run {
+            self.state.delivery.save().await?;
+        }
+        Ok(())
+    }
+
     /// First sight of a feed for a destination (no delivery history and no
     /// legacy bucket): record its current entries as seen, except the newest
     /// `FirstRunSend`, so a new feed, a new destination or an edited channel
@@ -1940,6 +2019,10 @@ impl App {
                 continue;
             }
             let source = outcome.source.as_deref().unwrap_or(url);
+            if outcome.source.is_some() {
+                self.follow_feed(channel, &bucket_key, url, source, &outcome.items)
+                    .await?;
+            }
             if digest {
                 self.process(
                     channel,

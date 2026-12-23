@@ -851,6 +851,12 @@ section below as its description.
   - with `MaxConcurrentChannels` above 1, a channel edited while it was posting started under
     its new key at once, and both posted the rest (6 of 20 entries twice in the test). The new
     one waits for the old one's check to end.
+- **A page whose feed gets a new address keeps its history.** With a site's address in `RSS` the
+  history belongs to the feed the page leads to. When that moved (`/feed/` → `/rss.xml`) the feed
+  started anew: an entry that came in meanwhile was lost, with `FirstRunSend` the newest was posted
+  again, and a site that names now one, now the other address posted everything twice. The list now
+  moves along when at least half of the new feed's entries are in it; otherwise it is another feed
+  of the site and starts anew, as before.
 - **A damaged `cache.feeds.json` no longer stops the worker** (also in 3.0 and 3.1). The file
   holds only what saves downloads and is documented as safe to delete, but one that could not be
   read ended every start, and so did deleting it while the copy (`….corrupt-<sha256>`) was still

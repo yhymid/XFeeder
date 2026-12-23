@@ -722,12 +722,34 @@ pub struct FoundFeed {
     /// When the page was last searched (ms), also in vain.
     #[serde(skip_serializing_if = "is_zero")]
     pub search_at: u64,
+    /// The feed the page led to before this one, whose history goes on under
+    /// the new address (`App::follow_feed`). Kept by the store: whoever
+    /// finds a feed need not know the last one.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub former: String,
     /// The feed's validators. They are not kept where the page's are: an
     /// older XFeeder would send them to the page.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub etag: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub last_modified: String,
+}
+
+impl FoundFeed {
+    /// This feed, found after what the store has of the page (`old`).
+    fn after(&self, old: Option<&Value>) -> Self {
+        let old = old
+            .and_then(|old| Self::deserialize(old).ok())
+            .unwrap_or_default();
+        Self {
+            former: if old.url.is_empty() || old.url == self.url {
+                old.former
+            } else {
+                old.url
+            },
+            ..self.clone()
+        }
+    }
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -964,7 +986,7 @@ impl StateStore {
             let Some(snapshot) = snapshot.as_object_mut() else {
                 return (false, false);
             };
-            let new = json!(found);
+            let new = json!(found.after(snapshot.get("feed")));
             let old = snapshot.insert("feed".into(), new.clone());
             let another = old
                 .as_ref()
@@ -1106,7 +1128,8 @@ impl StateStore {
         }
         let old = self.feed_state(url);
         let mut next = old.as_object().cloned().unwrap_or_default();
-        let through_page = found.is_some_and(|found| found.at > 0);
+        let found = found.map(|found| found.after(old.get("feed")));
+        let through_page = found.as_ref().is_some_and(|found| found.at > 0);
         let own = |validator| if through_page { "" } else { validator };
         next.insert("etag".into(), json!(own(etag)));
         next.insert("lastModified".into(), json!(own(last_modified)));
@@ -1116,7 +1139,7 @@ impl StateStore {
                 json!(FoundFeed {
                     etag: etag.to_string(),
                     last_modified: last_modified.to_string(),
-                    ..found.clone()
+                    ..found
                 }),
             ),
             Some(found) => next.insert("feed".into(), json!(found)),
@@ -1709,13 +1732,16 @@ mod tests {
         state.set_found_feed(page, &other).unwrap();
         assert!(state.feed_items(page).is_empty());
         assert_eq!(state.saved_body(page), None);
-        assert_eq!(state.found_feed(page), Some(other.clone()));
+        // The one before is remembered, whoever writes the record next.
+        let former = || state.found_feed(page).unwrap().former;
+        assert_eq!(former(), "https://a/feed");
         // A feed whose address the page's own tells (`at` 0): the validators
         // are the snapshot's, as for any feed.
         state
             .set_feed_snapshot(page, "e3", "", &items, None, Some(&other))
             .await
             .unwrap();
+        assert_eq!(former(), "https://a/feed");
         assert_eq!(state.validator(page).unwrap().0, "e3");
         state.set_validators(page, "e4", "").unwrap();
         assert_eq!(state.validator(page).unwrap().0, "e4");

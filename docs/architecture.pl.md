@@ -85,6 +85,9 @@ Układ `cache.json` (bez zmian od 2.x):
   kubełek przechodzi do kanału na starym miejscu albo z największą częścią feedów, pozostałe
   dostają listy swoich feedów. Jego wiadomości w `sent.json` idą za nim. Trwające jeszcze
   sprawdzenie dawnego kanału najpierw się kończy.
+- Historia strony jest zapisana pod feedem, do którego prowadzi. Gdy zacznie prowadzić pod
+  inny adres, lista przechodzi tam razem z feedem (`App::follow_feed`), chyba że zna mniej niż
+  połowę wpisów nowego feedu: wtedy to inny feed tej strony.
 - `Filters` decydują tylko o tym, co czeka na wysłanie: decyzje o historii widzą każdy wpis
   z listy. Wpisy ukryte filtrem przy późniejszym sprawdzeniu nie są zapisywane, więc
   złagodzenie filtra może je przepuścić.

@@ -64,7 +64,8 @@ section below as its description.
   the Pepper sites, Kickstarter, Filmweb, Royal Road, Webtoons, Letterboxd and MyAnimeList; Apple
   Podcasts and SoundCloud pages have the feed's address in their data. All were checked on
   23.12.2026. A page that led to another feed until now starts anew with its own: what the feed
-  lists then counts as seen.
+  lists then counts as seen. The title of a version on PyPI has the package's name ("ruff 0.17.8",
+  not "0.17.8"), that of a crate only name and version.
 - **A channel can be paused**: `"Enabled": false`, or **Pause** on its page in the dashboard. Nothing is
   fetched or posted; "Check now" still checks it once. The history stays, so when it goes on it posts
   what its feeds still list and it has not posted yet. Until now a channel had to be taken out of the

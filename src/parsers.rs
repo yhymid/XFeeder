@@ -794,6 +794,7 @@ fn item_image(e: &Value) -> Option<String> {
 /// - small images are swapped for larger versions (`imageFallback` keeps the
 ///   original in case the larger one does not exist);
 /// - Steam store news without a picture get the game's header image;
+/// - a new version has the package's name in its title (PyPI, crates.io);
 /// - the text does not repeat the title (WordPress "Site\nTitle\nText…").
 ///
 /// Running it twice gives the same result.
@@ -824,6 +825,11 @@ pub fn finish(url: &str, mut items: Vec<Value>) -> Vec<Value> {
         // "The post … appeared first on …" tails are not post content.
         if let Some(Value::String(text)) = map.get_mut("contentText") {
             *text = without_read_more(&tidy_text(&without_trailers(text), &title, github));
+        }
+        if crate::text::tidy()
+            && let Some(named) = version_title(map.get("link"), &title)
+        {
+            map.insert("title".into(), json!(named));
         }
         if let Some(link) = map.get("link").and_then(Value::as_str)
             && let Some(absolute) = resolve_url(url, link)
@@ -918,6 +924,19 @@ pub fn finish(url: &str, mut items: Vec<Value>) -> Vec<Value> {
     mark_shared_links(&mut items);
     mark_same_link_and_guid(&mut items);
     items
+}
+
+/// PyPI's titles are only the version, those of crates.io say more than the
+/// name and the version.
+fn version_title(link: Option<&Value>, title: &str) -> Option<String> {
+    let link = link?.as_str()?;
+    if link.starts_with("https://crates.io/crates/") {
+        let short = title.strip_prefix("New crate version published: ")?;
+        return Some(short.to_string());
+    }
+    let project = link.strip_prefix("https://pypi.org/project/")?;
+    let (name, version) = project.trim_end_matches('/').split_once('/')?;
+    (version == title.trim()).then(|| format!("{name} {version}"))
 }
 
 /// Different posts that share both link and guid (OpenAI listed two
@@ -3241,6 +3260,29 @@ mod tests {
         for name in OWN_ONLY {
             assert!(PARSERS.iter().any(|(n, _)| *n == name), "{name}");
         }
+    }
+
+    #[test]
+    fn a_version_has_the_name_of_its_package() {
+        let title = |title: &str, link: &str| {
+            let entry = json!({ "title": title, "link": link });
+            let once = finish("https://x.example/feed", vec![entry]);
+            let twice = finish("https://x.example/feed", once.clone());
+            assert_eq!(once, twice);
+            assert!(once[0].get("identityKey").is_none());
+            once[0]["title"].as_str().unwrap().to_string()
+        };
+        let ruff = "https://pypi.org/project/ruff/0.17.8/";
+        assert_eq!(title("0.17.8", ruff), "ruff 0.17.8");
+        assert_eq!(title("ruff added to PyPI", ruff), "ruff added to PyPI");
+        assert_eq!(
+            title(
+                "New crate version published: tokio v1.55.0",
+                "https://crates.io/crates/tokio/1.55.0"
+            ),
+            "tokio v1.55.0"
+        );
+        assert_eq!(title("0.17.8", "https://a.example/0.17.8/"), "0.17.8");
     }
 
     #[test]

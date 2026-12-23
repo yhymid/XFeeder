@@ -1131,7 +1131,15 @@ impl App {
             .copied()
             .filter(|t| !has_history(cache.get(&format!("{source}::{}", t.kind()))))
             .collect();
-        let (send, seen) = first_check_split(identified, accepted, channel.first_run_send, aliases);
+        let (send, mut seen) =
+            first_check_split(identified, accepted, channel.first_run_send, aliases);
+        // An only entry without a link of its own has the feed's address for
+        // an id, which alone is no history: the next check would be a first
+        // check again, and mark what is new as seen.
+        let own = crate::text::normalize_link(source);
+        if !identified.is_empty() && identified.iter().all(|(id, _)| *id == own) {
+            seen.push(json!(CHECKED));
+        }
         if fresh.is_empty() || seen.is_empty() {
             return Ok(());
         }
@@ -1154,7 +1162,7 @@ impl App {
             channel.label(),
             sanitize_url(source),
             kinds.join("+"),
-            seen.len(),
+            identified.len() - send.len(),
             send.len()
         );
         self.persist(bucket_key, cache).await
@@ -2601,6 +2609,21 @@ fn first_check_split(
     (send, seen)
 }
 
+/// Whether `id` is that of an entry that has `link` in common with others:
+/// `link#guid`, or the mark `link#`. Not `link#c:<print>`, for entries that
+/// also have the guid in common (`parsers::mark_same_link_and_guid`): the
+/// oldest of those keeps the bare link, and must not become `link#guid`,
+/// which no history knows.
+fn shares_link(id: &str, link: &str) -> bool {
+    id.strip_prefix(link)
+        .and_then(|rest| rest.strip_prefix('#'))
+        .is_some_and(|guid| {
+            guid.strip_prefix("c:").is_none_or(|print| {
+                print.len() != 8 || !print.bytes().all(|b| b.is_ascii_hexdigit())
+            })
+        })
+}
+
 fn stabilize_shared_links(
     cache: &mut Map<String, Value>,
     source: &str,
@@ -2625,8 +2648,7 @@ fn stabilize_shared_links(
         let Some((link, guid)) = link_and_guid(entry) else {
             continue;
         };
-        let prefix = format!("{link}#");
-        if *id == link && any_key(cache, &|k: &str| k.starts_with(&prefix)) {
+        if *id == link && any_key(cache, &|k: &str| shares_link(k, &link)) {
             *id = format!("{link}#{guid}");
             entry["identityKey"] = json!(id.clone());
         }
@@ -2643,7 +2665,6 @@ fn stabilize_shared_links(
     }
     let mut changed = false;
     for (link, members) in groups {
-        let prefix = format!("{link}#");
         let needs_owner = names.iter().skip(1).any(|name| {
             cache
                 .get(name)
@@ -2653,7 +2674,7 @@ fn stabilize_shared_links(
                         && !list
                             .iter()
                             .filter_map(Value::as_str)
-                            .any(|k| k.starts_with(&prefix))
+                            .any(|k| shares_link(k, &link))
                 })
         });
         if !needs_owner {
@@ -2700,7 +2721,7 @@ fn stabilize_shared_links(
             let has_shared = list
                 .iter()
                 .filter_map(Value::as_str)
-                .any(|k| k.starts_with(&prefix));
+                .any(|k| shares_link(k, &link));
             if has_bare && !has_shared {
                 let list = crate::state::push_cache(list, &[json!(owner_id)], CACHE_LIMIT);
                 cache.insert(name.clone(), Value::Array(list));
@@ -3013,6 +3034,13 @@ fn history_keys(source: &str) -> Vec<String> {
         .collect()
 }
 
+/// In the history of a feed whose only entry has the feed's own address for
+/// an id (`App::baseline`).
+const CHECKED: &str = "first-check";
+
+/// Whether a destination has a history for a feed. The feed's own address
+/// alone is none: until 3.1 all entries without a link had it for an id, and
+/// now that they have ids of their own, the feed would be sent whole.
 fn real_history(source: &str, bucket: Option<&Value>) -> bool {
     let own = crate::text::normalize_link(source);
     bucket
@@ -3204,6 +3232,79 @@ mod tests {
         format!(
             "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>T</title><link>https://site.example/</link>{items}</channel></rss>"
         )
+    }
+
+    /// Feeds whose entries have nothing but a title, or all the same link
+    /// and guid: a new one is posted once, an old one never, also when the
+    /// feed had one entry at the first check.
+    #[test]
+    fn entries_hard_to_tell_apart_are_posted_once() {
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let dir = std::env::temp_dir().join(format!("xfeeder-test-alike-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let feed = |more: &str, titles: &[&str]| {
+            let items: String = titles
+                .iter()
+                .map(|title| format!("<item><title>Post {title}</title>{more}</item>"))
+                .collect();
+            format!(
+                "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>T</title>{items}</channel></rss>"
+            )
+        };
+        let same = "<link>https://site.example/</link><guid isPermaLink=\"false\">site</guid>";
+        let feeds = Arc::new(Mutex::new(vec![feed("", &["a"]), feed(same, &["k"])]));
+        let posts = Arc::new(Mutex::new(Vec::new()));
+        let site = runtime.block_on(digest_site(feeds.clone(), posts.clone()));
+        let config = dir.join("config.json");
+        let raw = json!({ "channels": [{
+            "Webhook": format!("{site}/api/webhooks/9/alike-test"),
+            "RSS": [format!("{site}/feed/0"), format!("{site}/feed/1")],
+        }] });
+        std::fs::write(&config, raw.to_string()).unwrap();
+        let app = App::new(&config, &dir.join("cache.json"), false, false).unwrap();
+        let channel = app.config().channels[0].clone();
+        let check = |new: &[&str]| {
+            for _ in 0..3 {
+                runtime.block_on(app.run_channel(&channel)).unwrap();
+            }
+            let sent = std::mem::take(&mut *posts.lock().unwrap());
+            assert_eq!(sent.len(), new.len(), "{sent:?}");
+            for (post, title) in sent.iter().zip(new) {
+                assert!(
+                    post.to_string().contains(&format!("Post {title}")),
+                    "{post}"
+                );
+            }
+        };
+        check(&[]);
+        *feeds.lock().unwrap() = vec![feed("", &["b", "a"]), feed(same, &["l", "k"])];
+        check(&["b", "l"]);
+        *feeds.lock().unwrap() = vec![feed("", &["c", "b", "a"]), feed(same, &["m", "l", "k"])];
+        check(&["c", "m"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ids_of_a_shared_link() {
+        let link = "https://site.example/";
+        for (id, shares) in [
+            ("https://site.example/#guid-1", true),
+            ("https://site.example/#", true),
+            ("https://site.example/#c:chapter", true),
+            ("https://site.example/#c:9ec26a72", false),
+            ("https://site.example/", false),
+            ("https://site.example/post#guid-1", false),
+        ] {
+            assert_eq!(shares_link(id, link), shares, "{id}");
+        }
     }
 
     #[test]

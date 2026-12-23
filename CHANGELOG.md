@@ -846,6 +846,11 @@ section below as its description.
   there. It is still copied, and the worker starts without it. A failed write of it (a disk with
   room for `cache.json` but not for this file) is logged and tried again instead of ending the
   worker, which systemd then started again every few seconds.
+- Feeds whose entries have little to tell them apart (also in 3.1): where all have the same link
+  and the same guid, the oldest one listed was posted (again) at the check after a new one;
+  and in a feed that had a single entry without a link at the first check, the next new entry was
+  marked as seen instead of posted. The first check's log line now counts entries; it counted
+  their ids, twice as many in most feeds.
 - **A site's address in `RSS` could post entries twice** (also in 3.0 and 3.1). XFeeder follows
   such a page to the feed it names and keeps that feed's history; when the page itself then
   failed (a timeout, a 503), the saved entries were compared with the history of the page's own

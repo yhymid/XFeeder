@@ -1107,6 +1107,10 @@ fn rich_from(input: &str, tidy: bool) -> String {
     // An empty line before a heading that follows text sets sections apart.
     let mut out: Vec<String> = Vec::new();
     let mut quoted = false;
+    let block = |line: &str| {
+        let number = line.strip_prefix(CODE_MARK)?.strip_suffix(CODE_MARK)?;
+        code.get(number.parse::<usize>().ok()?)
+    };
     for line in text.lines() {
         let line = if line.contains([QUOTE_OPEN, QUOTE_CLOSE]) {
             if line.contains(QUOTE_OPEN) {
@@ -1123,21 +1127,27 @@ fn rich_from(input: &str, tidy: bool) -> String {
         } else {
             line.to_string()
         };
-        if let Some(block) = line
-            .trim()
-            .strip_prefix(CODE_MARK)
-            .and_then(|l| l.strip_suffix(CODE_MARK))
-            .and_then(|n| n.parse::<usize>().ok())
-            .and_then(|n| code.get(n))
-        {
+        let fence = |block: &String| format!("```\n{block}\n```");
+        if let Some(block) = block(line.trim()) {
             if !block.is_empty() {
-                out.push(format!("```\n{block}\n```"));
+                out.push(fence(block));
             }
             continue;
         }
         let Some(line) = rich_line(&line, tidy) else {
             continue;
         };
+        // Code in a heading, a link or a table.
+        let line = match line.contains(CODE_MARK) {
+            true => match block(line.trim_matches('*')) {
+                Some(block) if !block.is_empty() => fence(block),
+                _ => code_in_line(&line, &code),
+            },
+            false => line,
+        };
+        if line.is_empty() {
+            continue;
+        }
         let line = match tidy.then(|| with_apostrophes(&line)).flatten() {
             Some(line) => line,
             None => line,
@@ -2093,7 +2103,9 @@ fn rich_line_body(line: &str, tidy: bool) -> Option<String> {
         && line.ends_with(HEAD_CLOSE)
         && line.matches(HEAD_OPEN).count() == 1;
     let line = if whole {
-        let inner = line.trim_matches([HEAD_OPEN, HEAD_CLOSE]).trim();
+        // (A broken link before it can leave one more end.)
+        let inner = line.replace([HEAD_OPEN, HEAD_CLOSE], "");
+        let inner = inner.trim();
         let inner = inner
             .trim_start_matches(['<'])
             .trim_end_matches(['>'])
@@ -2231,6 +2243,31 @@ fn code_text(html: &str) -> String {
     }
     let cut: String = text.chars().take(1500).collect();
     format!("{}\n…", cut.trim_end())
+}
+
+/// `line` with the code blocks that have no line of their own as code inside
+/// it: on one line, 200 characters at most.
+fn code_in_line(line: &str, code: &[String]) -> String {
+    const LONGEST: usize = 200;
+    let mut out = String::with_capacity(line.len());
+    // Text, number, text, …: the marks come in pairs.
+    let mut parts = line.split(CODE_MARK);
+    while let Some(text) = parts.next() {
+        out.push_str(text);
+        let block = parts
+            .next()
+            .and_then(|n| code.get(n.parse::<usize>().ok()?));
+        let block = block.map(|block| collapse_ws(block).replace('`', "'"));
+        let Some(block) = block.filter(|block| !block.trim().is_empty()) else {
+            continue;
+        };
+        let mut shown: String = block.trim().chars().take(LONGEST).collect();
+        if shown.len() < block.trim().len() {
+            shown.push('…');
+        }
+        out.push_str(&format!("`{shown}`"));
+    }
+    out
 }
 
 /// Stands for an author's `**` while a line is escaped.
@@ -3139,6 +3176,42 @@ pub(crate) mod tests {
         );
         // Plain text keeps the words only.
         assert_eq!(html_to_text("<blockquote><p>q</p></blockquote>"), "q");
+    }
+
+    #[test]
+    fn code_that_has_no_line_of_its_own() {
+        for (html, expected) in [
+            // The whole heading, as the block that it is.
+            (
+                "<h3><pre>cargo run</pre></h3><p>Then wait.</p>",
+                "```\ncargo run\n```\nThen wait.",
+            ),
+            (
+                "<p>See <a href=\"https://a.example/x\">the type <pre>struct A;\n// `b`</pre> of it</a>.</p>",
+                "See [the type `struct A; // 'b'` of it](https://a.example/x).",
+            ),
+            (
+                "<table><tr><th>Name</th><th>How</th></tr><tr><td>Start</td><td><pre>xf start</pre></td></tr></table>",
+                "**Name · How**\nStart · `xf start`",
+            ),
+            // An empty block leaves nothing.
+            ("<h3><pre> </pre></h3><p>text</p>", "text"),
+        ] {
+            assert_eq!(html_to_rich(html), expected, "{html}");
+            let off = rich_from(html, false);
+            assert!(!off.contains(CODE_MARK), "{off:?}");
+        }
+        let long = "long ".repeat(100);
+        let text = html_to_rich(&format!(
+            "<a href=\"https://a.example/x\">A <pre>{long}</pre></a>"
+        ));
+        assert_eq!(
+            text,
+            format!("[A `{}…`](https://a.example/x)", &long[..200])
+        );
+        // A heading that a broken link before it cut in two.
+        let line = format!("{HEAD_OPEN}One{HEAD_CLOSE} two{HEAD_CLOSE}");
+        assert_eq!(rich_line(&line, true).as_deref(), Some("**One two**"));
     }
 
     #[test]

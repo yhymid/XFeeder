@@ -1063,6 +1063,9 @@ section below as its description.
 
 ### Fixed
 
+- A code block (`<pre>`) in a heading, a link or a cell of a table was lost: a placeholder and a
+  number stood in its place. A heading that is only code is a code block now, elsewhere it is code
+  inside the line, 200 characters at most. Found by breaking the saved feeds at random (see below).
 - A worker started right after another one was killed could stop with "another XFeeder worker is
   already using …": the system may close the files of a killed process a moment after it is gone. It
   waits up to two seconds for the lock now. Found by a test that kills the worker at random (once in

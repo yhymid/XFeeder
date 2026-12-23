@@ -66,6 +66,9 @@ fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
 const SENSITIVE_QUERY: &str =
     r"(?i)(token|secret|password|auth|key|signature|sig|credential|cookie)";
 
+/// Names that only look like it: whose entries, or what is searched for.
+const HARMLESS_QUERY: [&str; 4] = ["author", "authors", "keyword", "keywords"];
+
 pub fn sanitize_url(input: &str) -> String {
     static TRAIL: OnceLock<Regex> = OnceLock::new();
     static QUERY: OnceLock<Regex> = OnceLock::new();
@@ -85,7 +88,8 @@ pub fn sanitize_url(input: &str) -> String {
             let pairs: Vec<(String, String)> = parsed
                 .query_pairs()
                 .map(|(key, value)| {
-                    let value = if query.is_match(&key) {
+                    let harmless = HARMLESS_QUERY.iter().any(|k| key.eq_ignore_ascii_case(k));
+                    let value = if !harmless && query.is_match(&key) {
                         "[REDACTED]".to_string()
                     } else {
                         value.into_owned()
@@ -315,6 +319,9 @@ mod tests {
             sanitize_url("https://x.io/feed?token=abc&a=1"),
             "https://x.io/feed?token=%5BREDACTED%5D&a=1"
         );
+        let search = "https://x.io/api?author=Qwen&keyword=rust";
+        assert_eq!(sanitize_url(search), search);
+        assert!(!sanitize_url("https://x.io/api?auth=Qwen&key=rust").contains("Qwen"));
         assert_eq!(
             sanitize_text("password=hunter2 ok"),
             "password=[REDACTED] ok"

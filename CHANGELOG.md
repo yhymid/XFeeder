@@ -888,6 +888,14 @@ section below as its description.
   of an empty feed is now remembered with its time. Entries from more than 36 hours before it, or
   more than five without a date at once, still count as seen: then the feed had only failed to
   list them. An empty JSON list is an empty feed now, too, not "No data from feed".
+- **When Discord asks for a long pause, it gets one** (also in 3.0 and 3.1). `Retry-After: 3600`,
+  what its firewall answers to a machine that has asked too much, was read as 3.6 seconds, and any
+  wait was cut to 15. Every waiting entry of every channel then asked four times, which is what
+  such a ban counts. In a test with two channels and 18 entries: 72 requests in 203 s, now one,
+  and nothing more until the hour is over; up to a minute is waited out at once (a limit of 40 s:
+  19 requests instead of 21). The entries stay in the queue, are posted once afterwards, and the
+  log says how many minutes are left. Telegram (over 60 s), Slack, Mattermost and JSON webhooks
+  (over 30 s) are left alone until a later check, too.
 - Feeds whose entries have little to tell them apart (also in 3.1): where all have the same link
   and the same guid, the oldest one listed was posted (again) at the check after a new one;
   and in a feed that had a single entry without a link at the first check, the next new entry was

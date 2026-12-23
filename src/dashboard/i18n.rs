@@ -1095,6 +1095,9 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         rule(r"^Paused until (.+)$", |c| {
             format!("Wstrzymany do {}", &c[1])
         }),
+        rule(r"^Discord takes nothing for another (\d+) min\.$", |c| {
+            format!("Discord nic nie przyjmie jeszcze przez {} min.", &c[1])
+        }),
         rule(r"^Searched (.+); again after a week\.$", |c| {
             let when = translate_text(&c[1]).unwrap_or_else(|| c[1].to_string());
             format!("Szukano {when}; znowu po tygodniu.")
@@ -1625,12 +1628,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn opml_notices_are_translated() {
+    fn notices_are_translated() {
         assert_eq!(
             translate_text("Added 2 feed(s) to Games (1 already in the channel, 0 not an http(s), rsshub:// or steampics:// address).").as_deref(),
             Some("Dodano feedy: 2 do Games (już w kanale: 1, bez adresu http(s), rsshub:// ani steampics://: 0).")
         );
         assert_eq!(translate_text("Add feeds").as_deref(), Some("Dodaj feedy"));
+        let crate::deliver::SendError::Later(why) = crate::deliver::later("Discord", 100) else {
+            unreachable!()
+        };
+        assert_eq!(
+            translate_text(&format!("{why}.")).as_deref(),
+            Some("Discord nic nie przyjmie jeszcze przez 2 min.")
+        );
     }
 
     #[test]

@@ -536,6 +536,14 @@ impl App {
         );
     }
 
+    /// Report a destination that asked for a long pause (`SendError::Later`).
+    fn report_later(&self, label: &str, why: &str) {
+        crate::warn!(
+            "Channel",
+            "{label}: {why} (HTTP 429, too many requests); its entries wait for a later check"
+        );
+    }
+
     pub fn begin_stop(&self) {
         self.stopping.store(true, Ordering::Relaxed);
         self.stop.cancel();
@@ -959,6 +967,14 @@ impl App {
                 expert(
                     "delivery.failed",
                     json!({ "channel": label, "target": target.kind(), "durationMs": started.elapsed().as_millis() as u64, "error": { "code": "TARGET_UNREACHABLE", "message": message } }),
+                );
+                Ok(Sent::Unreachable)
+            }
+            Err(SendError::Later(message)) => {
+                self.report_later(label, &message);
+                expert(
+                    "delivery.failed",
+                    json!({ "channel": label, "target": target.kind(), "durationMs": started.elapsed().as_millis() as u64, "error": { "code": "RATE_LIMITED", "message": message } }),
                 );
                 Ok(Sent::Unreachable)
             }
@@ -1892,6 +1908,12 @@ impl App {
                         );
                     }
                     Err(SendError::Cancelled) => return Err(Stop::Cancelled),
+                    Err(SendError::Later(message)) => {
+                        self.report_later(&label, &message);
+                        targets.mark_unreachable(target);
+                        failed = true;
+                        break;
+                    }
                     Err(SendError::Unreachable(message)) => {
                         crate::error!(
                             "Channel",

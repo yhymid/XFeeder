@@ -40,6 +40,9 @@ pub enum SendError {
     /// The destination itself is gone or forbidden (deleted thread/webhook,
     /// revoked token, unknown chat); retrying other entries now is pointless.
     Unreachable(String),
+    /// Not posted: the destination asked to be left alone for longer than a
+    /// post can wait. Everything else for it waits, too.
+    Later(String),
     /// The message to edit no longer exists.
     Gone,
 }
@@ -856,13 +859,15 @@ fn note_turn(key: &str, response: &http::Response) {
         .insert(key.to_string(), at);
 }
 
-fn discord_retry_ms(response: &http::Response, attempt: u32) -> u64 {
-    let clamp = |ms: f64| ms.ceil().clamp(500.0, 15_000.0) as u64;
-    let body: Value = serde_json::from_str(&response.body).unwrap_or(Value::Null);
-    let from_body = js::to_number(get(&body, "retry_after"));
-    if from_body.is_finite() && from_body > 0.0 {
-        return clamp(from_body * 1000.0);
-    }
+/// How long a 429 asks to wait (ms), and whether for all of Discord.
+///
+/// A webhook's own limit comes with `X-RateLimit-Reset-After`, in seconds.
+/// The `retry_after` of an answer without it is in seconds or, for addresses
+/// without a version, in milliseconds: at most 15 s are waited then. An
+/// answer with neither is the firewall's, for every request from this
+/// machine: `Retry-After` in seconds, up to an hour and more.
+fn discord_wait(response: &http::Response, attempt: u32) -> (u64, bool) {
+    let ms = |seconds: f64| (seconds * 1000.0).ceil().clamp(500.0, 86_400_000.0) as u64;
     let header = |name: &str| {
         response
             .header(name)
@@ -870,12 +875,60 @@ fn discord_retry_ms(response: &http::Response, attempt: u32) -> u64 {
             .filter(|n| n.is_finite() && *n > 0.0)
     };
     if let Some(reset) = header("x-ratelimit-reset-after") {
-        return clamp(reset * 1000.0);
+        return (ms(reset), false);
     }
-    if let Some(retry) = header("retry-after") {
-        return clamp(if retry < 100.0 { retry * 1000.0 } else { retry });
+    let body: Value = serde_json::from_str(&response.body).unwrap_or(Value::Null);
+    let from_body = js::to_number(get(&body, "retry_after"));
+    if from_body.is_finite() && from_body > 0.0 {
+        return (ms(from_body).min(15_000), false);
     }
-    clamp(500.0 * 2f64.powi(attempt as i32))
+    match header("retry-after") {
+        Some(retry) => (ms(retry), true),
+        None => (ms(0.5 * 2f64.powi(attempt as i32)), false),
+    }
+}
+
+/// The longest wait of a 429 taken inside one post. The webhook limits are a
+/// minute at most.
+const DISCORD_WAIT_MAX_MS: u64 = 60_000;
+
+/// Until when Discord asked not to be called for longer than that: at all
+/// (by host), or one webhook (by its path).
+static LEFT_ALONE: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<String, tokio::time::Instant>>,
+> = std::sync::LazyLock::new(Default::default);
+
+fn leave_alone(what: &str, ms: u64) {
+    LEFT_ALONE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(
+            what.to_string(),
+            tokio::time::Instant::now() + Duration::from_millis(ms),
+        );
+}
+
+/// `Err` while Discord does not want to be called.
+fn may_call(url: &url::Url) -> Result<(), SendError> {
+    let now = tokio::time::Instant::now();
+    let mut waits = LEFT_ALONE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    waits.retain(|_, until| *until > now);
+    let until = [url.host_str().unwrap_or(""), url.path()]
+        .iter()
+        .filter_map(|what| waits.get(*what))
+        .max();
+    match until {
+        Some(until) => Err(later("Discord", (*until - now).as_secs())),
+        None => Ok(()),
+    }
+}
+
+/// `what` asked for `seconds` without a post.
+pub fn later(what: &str, seconds: u64) -> SendError {
+    let minutes = seconds.div_ceil(60);
+    SendError::Later(format!("{what} takes nothing for another {minutes} min"))
 }
 
 /// A message posted through a webhook.
@@ -935,6 +988,7 @@ async fn webhook_call(
 ) -> Result<http::Response, SendError> {
     let pacing = pacing();
     for attempt in 0..=MAX_429_RETRIES {
+        may_call(url)?;
         if pacing {
             wait_turn(url.path(), cancel).await?;
         }
@@ -955,13 +1009,24 @@ async fn webhook_call(
             Err(HttpError::Status(response))
                 if response.status == 429 && attempt < MAX_429_RETRIES =>
             {
-                let wait = discord_retry_ms(&response, attempt);
+                let (wait, all) = discord_wait(&response, attempt);
                 crate::diag::expert(
                     "discord.rate_limited",
                     json!({ "waitMs": wait, "attempt": attempt + 1,
                             "global": response.header("x-ratelimit-global").is_some(),
                             "scope": response.header("x-ratelimit-scope").unwrap_or("") }),
                 );
+                if wait > DISCORD_WAIT_MAX_MS {
+                    leave_alone(
+                        if all {
+                            url.host_str().unwrap_or("")
+                        } else {
+                            url.path()
+                        },
+                        wait,
+                    );
+                    return Err(later("Discord", wait / 1000));
+                }
                 crate::warn!(
                     "Discord delivery",
                     "Rate limited (429), attempt {}/{MAX_429_RETRIES}, waiting {wait}ms",
@@ -1923,7 +1988,7 @@ const TELEGRAM_GAP: Duration = Duration::from_millis(if cfg!(test) { 10 } else {
 
 /// The longest wait of a Telegram 429 taken inside one send. A group takes
 /// about 20 messages a minute, so its answer is seldom longer; a flood limit
-/// of minutes is left to the next check.
+/// of minutes is left to a later check, with everything else for the chat.
 const TELEGRAM_WAIT_MAX: u64 = 60;
 
 /// One Bot API call. A 429 is waited out as Telegram asks (at most
@@ -1941,8 +2006,10 @@ async fn telegram_call(
             Ok(()) => return Ok(()),
             Err(refused) => refused,
         };
-        let Some(wait) = wait.filter(|w| attempt < MAX_429_RETRIES && *w <= TELEGRAM_WAIT_MAX)
-        else {
+        if let Some(wait) = wait.filter(|wait| *wait > TELEGRAM_WAIT_MAX) {
+            return Err((later("Telegram", wait), error.1, error.2));
+        }
+        let Some(wait) = wait.filter(|_| attempt < MAX_429_RETRIES) else {
             return Err(error);
         };
         attempt += 1;
@@ -3280,6 +3347,49 @@ mod tests {
 #[cfg(test)]
 mod pacing_tests {
     use super::*;
+
+    #[test]
+    fn how_long_a_429_asks_to_wait() {
+        let answer = |headers: &[(&str, &str)], body: &str| http::Response {
+            status: 429,
+            body: body.into(),
+            ..answer(headers)
+        };
+        let wait = |headers: &[(&str, &str)], body: &str| discord_wait(&answer(headers, body), 0);
+        // The webhook's own limit, in seconds, whatever the body counts in.
+        let limit = [("x-ratelimit-reset-after", "0.93"), ("retry-after", "1")];
+        assert_eq!(wait(&limit, r#"{"retry_after":930}"#), (930, false));
+        let minute = [("x-ratelimit-reset-after", "41.5")];
+        assert_eq!(wait(&minute, "{}"), (41_500, false));
+        // Without it nobody knows whether these are seconds.
+        assert_eq!(wait(&[], r#"{"retry_after":0.3}"#), (500, false));
+        assert_eq!(wait(&[], r#"{"retry_after":2100}"#), (15_000, false));
+        // Discord's firewall: everything from this address, for an hour.
+        let firewall = [("retry-after", "3600"), ("server", "cloudflare")];
+        assert_eq!(wait(&firewall, "error code: 1015"), (3_600_000, true));
+        assert_eq!(wait(&[], ""), (500, false));
+        assert_eq!(discord_wait(&answer(&[], ""), 2), (2_000, false));
+    }
+
+    #[tokio::test]
+    async fn discord_is_left_alone_for_as_long_as_it_asks() {
+        let url = |url: &str| url::Url::parse(url).unwrap();
+        let one = url("https://left.example/api/webhooks/1/a");
+        let two = url("https://left.example/api/webhooks/2/b");
+        let other = url("https://other.example/api/webhooks/3/c");
+        let free = |url: &url::Url| may_call(url).is_ok();
+        assert!(free(&one) && free(&two));
+        leave_alone(one.path(), 90_000);
+        assert!(!free(&one) && free(&two));
+        let Err(SendError::Later(why)) = may_call(&one) else {
+            panic!("not now");
+        };
+        assert_eq!(why, "Discord takes nothing for another 2 min");
+        leave_alone("left.example", 40);
+        assert!(!free(&two) && free(&other));
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        assert!(free(&two) && !free(&one));
+    }
 
     fn answer(headers: &[(&str, &str)]) -> http::Response {
         http::Response {

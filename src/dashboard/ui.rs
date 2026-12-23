@@ -1530,6 +1530,7 @@ async fn post_rerender(server: &Server, req: &Req<'_>) -> Response {
         Err(crate::deliver::SendError::Gone) => {
             redirect("/posts", "This message was deleted on Discord.", true)
         }
+        Err(crate::deliver::SendError::Later(why)) => redirect("/posts", &format!("{why}."), true),
         Err(_) => redirect(
             "/posts",
             "Discord did not accept the edit; see the log.",

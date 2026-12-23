@@ -191,6 +191,11 @@ pub async fn run(args: Vec<String>) -> ExitCode {
                 );
             }
             Err(SendError::Cancelled) => break,
+            Err(SendError::Later(why)) => {
+                println!("{why}: run again then.");
+                failed += records.len() - edited - gone - failed;
+                break;
+            }
             Err(_) => failed += 1,
         }
         // Webhook edits share the channel's rate limit with new posts.

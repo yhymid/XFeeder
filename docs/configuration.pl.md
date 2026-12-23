@@ -614,7 +614,8 @@ Co wysyła `JsonWebhook`:
 - Webhook, którego już nie ma (HTTP 403/404/410, `no_service`, `channel_not_found`,
   `channel_is_archived`, `action_prohibited` Slacka, nieważny albo wyłączony hook
   Mattermosta), jest pomijany do końca sprawdzenia, a jego wpisy idą przy następnym. Przy HTTP
-  429 XFeeder czeka tyle, ile mówi `Retry-After` (najwyżej 30 s, dwa razy).
+  429 XFeeder czeka tyle, ile mówi `Retry-After`, do 30 s i dwa razy; gdy cel każe czekać
+  dłużej, wpisy zostają na późniejsze sprawdzenie.
 - Wzmianki `Ping` są tylko dla Discorda.
 
 ## 3. `ChannelDefaults`: wspólne ustawienia kanałów

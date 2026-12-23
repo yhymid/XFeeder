@@ -612,7 +612,8 @@ What `JsonWebhook` sends:
 - A webhook that is gone (HTTP 403/404/410, Slack's `no_service`, `channel_not_found`,
   `channel_is_archived`, `action_prohibited`, Mattermost's invalid or disabled hook) is
   skipped for the rest of the check, and its entries are tried again on the next check. On
-  HTTP 429 XFeeder waits as long as `Retry-After` says (30 s at most, twice).
+  HTTP 429 XFeeder waits as long as `Retry-After` says, up to 30 s and twice; when it asks for
+  more, the entries wait for a later check.
 - `Ping` mentions are Discord only.
 
 ## 3. `ChannelDefaults`: shared channel settings

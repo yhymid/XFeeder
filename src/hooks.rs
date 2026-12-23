@@ -33,7 +33,8 @@ use crate::deliver::SendError;
 use crate::http::{self, HttpError};
 use crate::js::{self, get};
 
-/// Waits of a 429 taken inside one send (`Retry-After`, at most 30 s each).
+/// Waits of a 429 taken inside one send (`Retry-After`, at most
+/// [`WAIT_MAX`] seconds each; a longer one is left to a later check).
 const MAX_RETRIES: u32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -213,13 +214,16 @@ fn gone(status: u16, body: &str) -> bool {
         .any(|code| body.contains(code))
 }
 
-fn retry_after_ms(response: &http::Response) -> u64 {
+/// `Retry-After` in seconds.
+fn retry_after(response: &http::Response) -> u64 {
     response
         .header("retry-after")
-        .and_then(|s| s.trim().parse::<u64>().ok())
-        .map_or(1_000, |s| s.saturating_mul(1_000))
-        .min(30_000)
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(1)
 }
+
+/// The longest wait of a 429 taken inside one send (seconds).
+const WAIT_MAX: u64 = 30;
 
 async fn post(
     url: &str,
@@ -237,10 +241,13 @@ async fn post(
                 )));
             }
             Err(HttpError::Status(response)) if response.status == 429 && attempt < MAX_RETRIES => {
-                let wait = retry_after_ms(&response);
-                crate::warn!("Delivery", "{what} rate limited (429), waiting {wait}ms");
+                let wait = retry_after(&response);
+                if wait > WAIT_MAX {
+                    return Err(crate::deliver::later(what, wait));
+                }
+                crate::warn!("Delivery", "{what} rate limited (429), waiting {wait} s");
                 tokio::select! {
-                    () = tokio::time::sleep(std::time::Duration::from_millis(wait)) => {}
+                    () = tokio::time::sleep(std::time::Duration::from_secs(wait)) => {}
                     () = cancel.cancelled() => return Err(SendError::Cancelled),
                 }
             }

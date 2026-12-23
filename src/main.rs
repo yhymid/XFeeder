@@ -446,10 +446,11 @@ async fn run_worker(options: Options) -> ExitCode {
                     break;
                 }
                 app.refresh(true);
-                if let Err(error) = app.state.save_feeds_if_due().await {
+                let config = app.config();
+                let minutes = state::feeds_save_minutes(&config.root);
+                if let Err(error) = app.state.save_feeds_if_due(minutes).await {
                     crate::error!("Cache", "{error}");
                 }
-                let config = app.config();
                 let ready = !app.stopping() && app.state.usable() && !config.channels.is_empty();
                 // `Settings.SkipUnchangedTelemetry` (on unless `false`).
                 let skip = crate::js::get(

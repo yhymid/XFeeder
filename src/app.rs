@@ -2682,12 +2682,14 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
             channels.len()
         );
         let due_at = schedules.get(&key).map_or(0, |s| s.next_run_at);
+        let mut asked = false;
         if let Some(schedule) = schedules.get_mut(&key)
             && std::mem::take(&mut schedule.forced)
         {
             // Checked on request in quiet hours: after it the channel waits
             // for the window's end again, with its digest.
             schedule.quiet_until = 0;
+            asked = true;
         }
         expert(
             "queue.channel.selected",
@@ -2702,6 +2704,10 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
         running.spawn(async move {
             let minutes = channel.time_checker;
             let result = worker.run_channel(&channel).await;
+            if asked {
+                // Whoever asked for the check wants to see what it brought.
+                worker.state.save_feeds_soon();
+            }
             (channel.cache_key.clone(), channel.label(), minutes, result)
         });
         if limit == 1 {
@@ -2787,6 +2793,7 @@ async fn apply_requests(
                     },
                     sanitize_text(&feed)
                 );
+                app.state.save_feeds_soon();
                 crate::requests::done(&path);
             }
         }

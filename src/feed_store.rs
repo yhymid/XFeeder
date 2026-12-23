@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::ops::Bound;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
@@ -385,6 +386,8 @@ pub struct FeedStore {
     keep: Keep,
     /// One writer at a time.
     write_lock: tokio::sync::Mutex<()>,
+    /// The length of the file as last read or written.
+    size: AtomicU64,
 }
 
 fn locked(content: &Mutex<Content>) -> MutexGuard<'_, Content> {
@@ -400,15 +403,19 @@ impl FeedStore {
                 path.display()
             ))
         };
+        let mut size = 0;
         let content = match std::fs::File::open(path) {
-            Ok(file) => match read(BufReader::with_capacity(BUFFER, file), &|_| keep) {
-                Ok(content) => content,
-                Err(error) if error.is_io() => return Err(cannot_read(&error.into())),
-                Err(_) => {
-                    report_damaged(path);
-                    Content::default()
+            Ok(file) => {
+                size = file.metadata().map_or(0, |meta| meta.len());
+                match read(BufReader::with_capacity(BUFFER, file), &|_| keep) {
+                    Ok(content) => content,
+                    Err(error) if error.is_io() => return Err(cannot_read(&error.into())),
+                    Err(_) => {
+                        report_damaged(path);
+                        Content::default()
+                    }
                 }
-            },
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Content::default(),
             Err(error) => return Err(cannot_read(&error)),
         };
@@ -417,7 +424,13 @@ impl FeedStore {
             content: Arc::new(Mutex::new(content)),
             keep,
             write_lock: tokio::sync::Mutex::new(()),
+            size: AtomicU64::new(size),
         })
+    }
+
+    /// The length of the file as last read or written.
+    pub fn size(&self) -> u64 {
+        self.size.load(Ordering::Relaxed)
     }
 
     pub fn with<R>(&self, f: impl FnOnce(&mut Feeds) -> R) -> R {
@@ -499,9 +512,11 @@ impl FeedStore {
         self.saved(write(&self.content, &self.path))
     }
 
-    fn saved(&self, written: std::io::Result<()>) -> Result<(), UnsafeState> {
+    fn saved(&self, written: std::io::Result<u64>) -> Result<(), UnsafeState> {
         let failed = |error| format!("Cannot save {}: {error}", self.path.display());
-        written.map_err(|error| UnsafeState(failed(error)))
+        let size = written.map_err(|error| UnsafeState(failed(error)))?;
+        self.size.store(size, Ordering::Relaxed);
+        Ok(())
     }
 }
 
@@ -522,10 +537,12 @@ fn report_damaged(path: &Path) {
 
 /// Replaces the file, some feeds at a time: the worker goes on between them.
 /// A record is taken whole, so its entries are those of its validators.
-fn write(content: &Mutex<Content>, path: &Path) -> std::io::Result<()> {
+/// Returns the length of the file.
+fn write(content: &Mutex<Content>, path: &Path) -> std::io::Result<u64> {
     const AT_ONCE: usize = 16;
+    let mut size = 0;
     replace(path, 0o600, |file| {
-        let mut out = BufWriter::with_capacity(4 * BUFFER, file);
+        let mut out = BufWriter::with_capacity(4 * BUFFER, &mut *file);
         out.write_all(b"{")?;
         {
             let content = locked(content);
@@ -572,8 +589,12 @@ fn write(content: &Mutex<Content>, path: &Path) -> std::io::Result<()> {
             }
         }
         out.write_all(b"}}}")?;
-        out.flush()
-    })
+        out.flush()?;
+        drop(out);
+        size = file.metadata()?.len();
+        Ok(())
+    })?;
+    Ok(size)
 }
 
 fn field(out: &mut impl Write, before: &str, key: &str, value: &Value) -> std::io::Result<()> {
@@ -639,6 +660,7 @@ mod tests {
             for keep in [Keep::Packed, Keep::Plain] {
                 std::fs::write(&path, &text).unwrap();
                 let store = FeedStore::open(&path, keep).unwrap();
+                assert_eq!(store.size(), text.len() as u64);
                 assert_eq!(store.entries("https://a/\"feed\""), items(40));
                 assert_eq!(store.entries("https://d/feed"), items(1));
                 for (url, some) in [
@@ -651,9 +673,9 @@ mod tests {
                 }
                 store.save_blocking().unwrap();
                 assert_eq!(json_of(&path), file);
+                assert_eq!(store.size(), std::fs::metadata(&path).unwrap().len());
                 // Compact, whatever it was.
-                let size = std::fs::metadata(&path).unwrap().len();
-                assert!(size <= serde_json::to_string(&file).unwrap().len() as u64);
+                assert!(store.size() <= serde_json::to_string(&file).unwrap().len() as u64);
             }
         }
         std::fs::remove_dir_all(&dir).ok();
@@ -793,8 +815,7 @@ mod tests {
         for n in 0..60 {
             put(&format!("feed {n:02}"), 1 + n % 7);
         }
-        use std::sync::atomic::{AtomicBool, Ordering};
-        let stop = AtomicBool::new(false);
+        let stop = std::sync::atomic::AtomicBool::new(false);
         std::thread::scope(|scope| {
             scope.spawn(|| {
                 let mut n = 0;

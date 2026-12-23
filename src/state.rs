@@ -7,6 +7,8 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use serde::Deserialize as _;
 use serde_json::{Value, json};
@@ -608,11 +610,9 @@ pub struct StateStore {
     pub delivery: JsonStore,
     feeds: FeedStore,
     pub persist: bool,
-    /// Feed snapshots and health changed since the feed store was written.
-    feeds_dirty: std::sync::atomic::AtomicBool,
-    /// Only validators or body keys did (`FEEDS_TOUCHED_SAVE_EVERY`).
-    feeds_touched: std::sync::atomic::AtomicBool,
-    feeds_saved: Mutex<std::time::Instant>,
+    /// What changed since the feed store was written (by [`Changed`]).
+    feeds_changed: [AtomicBool; Changed::KINDS],
+    feeds_saved: Mutex<Instant>,
     /// Per feed, the key of the 200 body its snapshot was parsed from
     /// (`feed::body_key`), also kept in the snapshot for the same build
     /// (`load_body_keys`).
@@ -675,19 +675,48 @@ fn is_zero(n: &u64) -> bool {
     *n == 0
 }
 
-/// The feed store (snapshots, validators, health) is written at most this
-/// often, as compact JSON. It is rewritten whole, and with one save per
-/// changed feed production 3.0 wrote 185 MB in 5 minutes (6.1 MB file,
-/// 4.9 MB compact, 27.11); now at most 5 × 4.9 MB. Losing the last minute
-/// costs only an extra full download, never delivery history (`cache.json`
-/// is still written after every send).
-const FEEDS_SAVE_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+/// What changed in the feed store, by how soon it is written for it. The file
+/// is rewritten whole: 6 MB a minute with 100 feeds that seldom change at the
+/// same time. Losing the last minutes in a crash costs downloads and parses,
+/// never delivery history (`cache.json` is written after every send).
+#[derive(Clone, Copy)]
+enum Changed {
+    /// Something was done in the dashboard, which shows what the file says.
+    Asked,
+    /// A feed's health: the dashboard lists the feeds with problems.
+    Health,
+    Entries,
+    /// Only what an answer is recognised by: Steam dates its feeds anew at
+    /// every request.
+    Validators,
+}
 
-/// The same when no entry and no feed's health changed, only what an answer
-/// is recognised by: Steam dates its feeds anew at every request, so the
-/// whole store was written every minute for nothing. A crash before the
-/// write costs a download or a parse.
-const FEEDS_TOUCHED_SAVE_EVERY: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+impl Changed {
+    const KINDS: usize = 4;
+    const ALL: [Self; Self::KINDS] = [Self::Asked, Self::Health, Self::Entries, Self::Validators];
+
+    /// How long after the last write, for a file of `size` bytes: a minute,
+    /// and one more for each megabyte. `minutes`: `Settings.FeedsSaveMinutes`.
+    fn waits(self, size: u64, minutes: Option<u64>) -> Duration {
+        let by_size = |most: u64| minutes.unwrap_or((size / 1_000_000).clamp(1, most));
+        Duration::from_secs(
+            60 * match self {
+                Self::Asked => 0,
+                Self::Health => by_size(3),
+                Self::Entries => by_size(15),
+                Self::Validators => minutes.unwrap_or(15).max(15),
+            },
+        )
+    }
+}
+
+/// `Settings.FeedsSaveMinutes` (1 to 60): the feed store is written that often
+/// at most, whatever its size. Not set: by its size.
+pub fn feeds_save_minutes(root: &Value) -> Option<u64> {
+    crate::js::get(crate::js::get(root, "Settings"), "FeedsSaveMinutes")
+        .as_u64()
+        .filter(|minutes| (1..=60).contains(minutes))
+}
 
 impl StateStore {
     pub fn open(cache_path: &Path, persist: bool) -> Result<Self, UnsafeState> {
@@ -714,9 +743,8 @@ impl StateStore {
             delivery: JsonStore::open_history(cache_path, packed)?,
             feeds: FeedStore::open(&feeds_path, entries)?,
             persist,
-            feeds_dirty: std::sync::atomic::AtomicBool::new(false),
-            feeds_touched: std::sync::atomic::AtomicBool::new(false),
-            feeds_saved: Mutex::new(std::time::Instant::now()),
+            feeds_changed: Default::default(),
+            feeds_saved: Mutex::new(Instant::now()),
             body_keys: Mutex::new(std::collections::HashMap::new()),
         };
         store.migrate_legacy_snapshots()?;
@@ -802,33 +830,48 @@ impl StateStore {
     pub fn set_feed_state(&self, url: &str, state: Value) {
         self.feeds
             .with(|feeds| feeds.entry(url.to_string()).or_default().state = state);
-        self.feeds_dirty
-            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.feeds_changed(Changed::Health);
     }
 
-    /// Writes the feed store when it changed and the last write is at least
-    /// `FEEDS_SAVE_EVERY` ago. Called every few seconds by the worker;
-    /// `flush` writes it unconditionally at the end.
-    pub async fn save_feeds_if_due(&self) -> Result<(), UnsafeState> {
-        use std::sync::atomic::Ordering;
-        let dirty = self.feeds_dirty.load(Ordering::SeqCst);
-        if !self.persist || !(dirty || self.feeds_touched.load(Ordering::SeqCst)) {
-            return Ok(());
+    fn feeds_changed(&self, what: Changed) {
+        self.feeds_changed[what as usize].store(true, Ordering::SeqCst);
+    }
+
+    /// Writes the feed store at the next chance, if anything changed: somebody
+    /// is looking.
+    pub fn save_feeds_soon(&self) {
+        if self
+            .feeds_changed
+            .iter()
+            .any(|changed| changed.load(Ordering::SeqCst))
+        {
+            self.feeds_changed(Changed::Asked);
         }
-        let every = if dirty {
-            FEEDS_SAVE_EVERY
-        } else {
-            FEEDS_TOUCHED_SAVE_EVERY
+    }
+
+    /// Writes the feed store when it changed and the last write is long enough
+    /// ago ([`Changed::waits`]; `minutes`: `Settings.FeedsSaveMinutes`).
+    /// Called every few seconds by the worker; `flush` writes it at the end.
+    pub async fn save_feeds_if_due(&self, minutes: Option<u64>) -> Result<(), UnsafeState> {
+        let first = Changed::ALL
+            .into_iter()
+            .find(|what| self.feeds_changed[*what as usize].load(Ordering::SeqCst));
+        let Some(first) = first.filter(|_| self.persist) else {
+            return Ok(());
         };
-        if self.feeds_saved.lock().expect("lock").elapsed() < every {
+        let wait = first.waits(self.feeds.size(), minutes);
+        if self.feeds_saved.lock().expect("lock").elapsed() < wait {
             return Ok(());
         }
-        self.feeds_dirty.store(false, Ordering::SeqCst);
-        self.feeds_touched.store(false, Ordering::SeqCst);
-        *self.feeds_saved.lock().expect("lock") = std::time::Instant::now();
+        // What changes from here on is for the next write, even if this one
+        // still takes it in.
+        for changed in &self.feeds_changed {
+            changed.store(false, Ordering::SeqCst);
+        }
+        *self.feeds_saved.lock().expect("lock") = Instant::now();
         let result = self.feeds.save().await;
         if result.is_err() {
-            self.feeds_dirty.store(true, Ordering::SeqCst);
+            self.feeds_changed(Changed::Health);
         }
         result
     }
@@ -891,8 +934,7 @@ impl StateStore {
                 .remove(url);
         }
         if changed {
-            self.feeds_touched
-                .store(true, std::sync::atomic::Ordering::SeqCst);
+            self.feeds_changed(Changed::Validators);
         }
     }
 
@@ -967,8 +1009,7 @@ impl StateStore {
             changed
         });
         if changed {
-            self.feeds_touched
-                .store(true, std::sync::atomic::Ordering::SeqCst);
+            self.feeds_changed(Changed::Validators);
         }
     }
 
@@ -1025,11 +1066,9 @@ impl StateStore {
         // The same entries under another key or date are kept, but are not
         // worth writing the store for.
         if other_entries {
-            self.feeds_dirty
-                .store(true, std::sync::atomic::Ordering::SeqCst);
+            self.feeds_changed(Changed::Entries);
         } else if changed {
-            self.feeds_touched
-                .store(true, std::sync::atomic::Ordering::SeqCst);
+            self.feeds_changed(Changed::Validators);
         }
     }
 
@@ -1038,8 +1077,8 @@ impl StateStore {
             return Ok(());
         }
         self.delivery.save().await?;
-        for changed in [&self.feeds_dirty, &self.feeds_touched] {
-            changed.store(false, std::sync::atomic::Ordering::SeqCst);
+        for changed in &self.feeds_changed {
+            changed.store(false, Ordering::SeqCst);
         }
         self.feeds.save().await
     }
@@ -1395,12 +1434,13 @@ mod tests {
         let away = dir.with_extension("away");
         let _ = std::fs::remove_dir_all(&away);
         std::fs::rename(&dir, &away).unwrap();
-        *store.feeds_saved.lock().unwrap() -= FEEDS_SAVE_EVERY;
-        assert!(store.save_feeds_if_due().await.is_err());
+        let minute = Duration::from_secs(60);
+        *store.feeds_saved.lock().unwrap() -= minute;
+        assert!(store.save_feeds_if_due(None).await.is_err());
         assert!(store.usable());
         std::fs::rename(&away, &dir).unwrap();
-        *store.feeds_saved.lock().unwrap() -= FEEDS_SAVE_EVERY;
-        store.save_feeds_if_due().await.unwrap();
+        *store.feeds_saved.lock().unwrap() -= minute;
+        store.save_feeds_if_due(None).await.unwrap();
         assert!(std::fs::read_to_string(&feeds).unwrap().contains("etag"));
         std::fs::rename(&dir, &away).unwrap();
         assert!(store.delivery.save().await.is_err());
@@ -1428,13 +1468,14 @@ mod tests {
         };
         store.set_feed_state("https://a", json!({ "etag": "1" }));
         store.set_feed_state("https://b", json!({ "etag": "2" }));
-        // Not written per change, and not before FEEDS_SAVE_EVERY.
+        // Not written per change, and not at once.
         assert!(!on_disk("https://a"));
-        store.save_feeds_if_due().await.unwrap();
+        store.save_feeds_if_due(None).await.unwrap();
         assert!(!on_disk("https://a"));
         // Due: written once, with both changes.
-        *store.feeds_saved.lock().unwrap() -= FEEDS_SAVE_EVERY;
-        store.save_feeds_if_due().await.unwrap();
+        let minute = Duration::from_secs(60);
+        *store.feeds_saved.lock().unwrap() -= minute;
+        store.save_feeds_if_due(None).await.unwrap();
         assert!(on_disk("https://a") && on_disk("https://b"));
         // The final flush writes what is left.
         store.set_feed_state("https://c", json!({ "etag": "3" }));
@@ -1449,7 +1490,7 @@ mod tests {
         };
         let one = [json!({ "title": "one" })];
         let two = [json!({ "title": "two" })];
-        let due = |after: std::time::Duration| *store.feeds_saved.lock().unwrap() -= after;
+        let due = |minutes: u32| *store.feeds_saved.lock().unwrap() -= minute * minutes;
         for (tag, items, key, written) in [
             ("1", &one, 1, true),
             ("2", &one, 1, false),
@@ -1457,21 +1498,61 @@ mod tests {
             ("3", &two, 2, true),
         ] {
             store.set_feed_snapshot("https://d", tag, "", items, Some(key), None);
-            due(FEEDS_SAVE_EVERY);
-            store.save_feeds_if_due().await.unwrap();
+            due(1);
+            store.save_feeds_if_due(None).await.unwrap();
             assert_eq!(etag() == json!(tag), written, "{tag} {key}");
             assert_eq!(store.saved_body("https://d"), Some(key));
         }
         store.set_validators("https://d", "4", "");
-        due(FEEDS_SAVE_EVERY);
-        store.save_feeds_if_due().await.unwrap();
+        due(1);
+        store.save_feeds_if_due(None).await.unwrap();
         assert_eq!(etag(), json!("3"));
-        due(FEEDS_TOUCHED_SAVE_EVERY);
-        store.save_feeds_if_due().await.unwrap();
+        due(15);
+        store.save_feeds_if_due(None).await.unwrap();
         assert_eq!(etag(), json!("4"));
+        // Somebody looks: at once, if there is anything.
+        store.set_validators("https://d", "4a", "");
+        store.save_feeds_soon();
+        store.save_feeds_if_due(None).await.unwrap();
+        assert_eq!(etag(), json!("4a"));
+        std::fs::remove_file(&feeds).unwrap();
+        store.save_feeds_soon();
+        store.save_feeds_if_due(None).await.unwrap();
+        assert!(!feeds.exists());
         store.set_validators("https://d", "5", "");
         store.flush().await.unwrap();
         assert_eq!(etag(), json!("5"));
+    }
+
+    #[test]
+    fn a_large_feed_store_is_written_less_often() {
+        let minutes = |what: Changed, megabytes: u64, set| {
+            what.waits(megabytes * 1_000_000, set).as_secs_f64() / 60.0
+        };
+        for (megabytes, health, entries) in
+            [(0, 1.0, 1.0), (1, 1.0, 1.0), (6, 3.0, 6.0), (25, 3.0, 15.0)]
+        {
+            assert_eq!(minutes(Changed::Asked, megabytes, None), 0.0);
+            assert_eq!(minutes(Changed::Health, megabytes, None), health);
+            assert_eq!(minutes(Changed::Entries, megabytes, None), entries);
+            assert_eq!(minutes(Changed::Validators, megabytes, None), 15.0);
+            // `Settings.FeedsSaveMinutes`.
+            assert_eq!(minutes(Changed::Asked, megabytes, Some(1)), 0.0);
+            assert_eq!(minutes(Changed::Entries, megabytes, Some(1)), 1.0);
+            assert_eq!(minutes(Changed::Health, megabytes, Some(30)), 30.0);
+            assert_eq!(minutes(Changed::Validators, megabytes, Some(30)), 30.0);
+        }
+        for (set, minutes) in [
+            (json!(1), Some(1)),
+            (json!(60), Some(60)),
+            (json!(0), None),
+            (json!(61), None),
+            (json!("5"), None),
+            (json!(null), None),
+        ] {
+            let root = json!({ "Settings": { "FeedsSaveMinutes": set } });
+            assert_eq!(feeds_save_minutes(&root), minutes);
+        }
     }
 
     #[test]

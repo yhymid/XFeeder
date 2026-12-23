@@ -2,7 +2,7 @@
 
 [← Index](../README.md) · [Polski](feed-quirks.pl.md)
 
-These are odd things found while checking real feeds on 2026-11-23. Each one can break a feed reader, so they are collected here in one place. Code fixes belong in XFeeder's own branches; this file only records how the sources behave.
+These are odd things found while checking real feeds, first on 2026-11-23 and again in December 2026. Each one can break a feed reader, so they are collected here in one place. Code fixes belong in XFeeder's own branches; this file only records how the sources behave.
 
 ## Formats
 
@@ -38,6 +38,15 @@ These are odd things found while checking real feeds on 2026-11-23. Each one can
 | Noise entries in a releases feed | OpenClaw `releases.atom` (`release-publish/...`) | Include filter on the title |
 | All links temporarily point at a CI preview host | Mesa news RSS on 2026-11-25: for a while 494 entries linked `mesa.pages.freedesktop.org/-/mesa3d.org/-/jobs/<job>/artifacts/…` instead of `www.mesa3d.org`, so link-based identity saw old releases as new and reposted them; the links are back to normal | identify by host-independent slug, or refuse old entries (by date) when a whole known feed turns new at once |
 | Same entries under new links, guid unchanged | Onet Wiadomości on 2026-11-24: 21 entries got a new link format (`/1795482011830/4/...`) with the same guid and were posted again | identify by guid when it is unique; XFeeder 3.1 records a `guid:<g>` alias |
+| Zero dates instead of none | Star Citizen status RSS (`0001-01-01`, seen 2026-12) | treat 0001, 1900, 1970-01-01 and 9999 as "no date" |
+| The body differs at every request though nothing is new | Steam (time of the request, the pictures' host in turns), YouTube (view counts), pages with a one-time token | compare the entries, not the bytes; XFeeder does (`Settings.SkipUnchangedBody`) |
+| Links wrapped in a "you are leaving" page | every link out of Steam's store RSS: `steamcommunity.com/linkfilter/?u=https%3A%2F%2F…`; links to places in the page become `http://#name` there | unwrap it, drop the ones without a host; XFeeder since Beta 9dd0a9d |
+| HTML escaped twice, so a post shows `<figure><img src=…` | Cursor changelog RSS | leave such a line out |
+| HTML in the author's name (`Adam Harvey &#38; Walter Pearce`) | WordPress `dc:creator` (Rust Foundation) | decode it |
+| A caption that reads as a sentence of the text | `<figcaption>` in 57 of 529 feeds (2,230 of them on 2026-12-23) | leave it out where its picture is not shown |
+| The feed's name for its section inside the titles (`[aktualnosci] …`) | ITHardware `/rss.xml` | take `/feed` |
+| Two addresses for one site, both in the links | Nauka w Polsce (naukawpolsce.pl, scienceinpoland.pl) | identity by `guid` |
+| Every entry dated with the moment of the request | Security Bez Tabu | identity by link; such a feed always looks new |
 
 ## Blocking and errors
 
@@ -46,7 +55,7 @@ These are odd things found while checking real feeds on 2026-11-23. Each one can
 | HTTP 200 with an HTML error page | `steamcommunity.com/games/<numeric id>/rss` for vanity apps | check that the body is a feed |
 | HTTP 200 with `Success:"0"` | NVIDIA driver API, nothing found | treat as "no data" |
 | HTTP 200 with a bot-challenge page | Black Desert (Incapsula), gitlab.freedesktop.org (Anubis) | treat as blocked, use the fallback |
-| Browser UA blocked, bot UA allowed | intel.com (home IP), Codeberg, fortnite.com, osu.ppy.sh (from a datacenter IP, 2026-12-19) | send an honest feed-reader UA. Not as a default: on 2026-12-19, 295 catalogued feeds gave the same result with the browser UA and with `XFeeder (+…)` (277 working), so only per site |
+| Browser UA blocked, bot UA allowed | intel.com (home IP), Codeberg, fortnite.com, osu.ppy.sh (from a datacenter IP, 2026-12-19); on 2026-12-23 also Bleeping Computer, Schneier on Security, OMG! Ubuntu, SpaceNews, Rest of World, the blogs on WordPress.com, Daniel Lemire (HTTP 520), Programista, Konsolowe.info: 11 of 290 sites against one (amd.com) that takes only the browser's | XFeeder's Beta asks again under its own name after 403, 405, 406, 418 or 520 (`Settings.HonestUserAgent`); 3.1 needs `RequestHeaders` for the site |
 | Bot UA stalls, browser UA allowed | amd.com (home IP) | per-host UA; datacenter IPs may behave differently, so test from the server |
 | Datacenter IP blocked (403) | lowcygier.pl, boop.pl (anti-bot challenge) from the XFeeder VPS; both 200 from home | browser fallback on the server |
 | Images blocked from a datacenter IP | blender.org `wp-content/uploads` images (403 from the VPS) | post without the image, or fetch it from home |
@@ -54,7 +63,10 @@ These are odd things found while checking real feeds on 2026-11-23. Each one can
 | Page missing its data block 1 time in 4 | amd.com | a missing block means "no data", never "removed" |
 | 410 Gone after an API retirement | Artificial Analysis v2 data API | drop the source |
 | Scraping forbidden by the site | steamdb.info (FAQ + 403 to non-browser clients; robots.txt `Disallow: /api/PatchnotesRSS/`) | take the data from Steam itself (anonymous SteamCMD `app_info_print`) |
-| Login wall instead of a feed | Reddit `.rss` (404 / 429 / "Welcome to Reddit") | do not use without OAuth |
+| Feeds that ended | Reddit (13 November 2026; `.rss` now leads to a login), the wikis on Fandom | remove the source |
+| 404 or 500 for channels that exist | YouTube's channel feeds, for hours at night | never treat a 404 there as "gone"; ask again later |
+| A script to solve before the page (JDM Shield) with HTTP 200 | crazynauka.pl | treat as blocked |
+| Feeds that send cloud networks something else | Chris's Wiki (one old entry) | check from the machine that will read it |
 | Feed advertised in `<head>` but returns HTML | Star Citizen comm-link RSS | check the body |
 | 308 / 301 / 307 redirect | WordPress `/rss` → `/feed/` (gry-wideo.pl, lowcygier.pl), Mesa news RSS (drops `www.`), Gemini blog RSS, Fall Guys and Rocket League news (`?lang=`) | follow it and store the new address |
 

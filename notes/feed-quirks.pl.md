@@ -2,7 +2,7 @@
 
 [← Spis](../README.pl.md) · [English](feed-quirks.md)
 
-To dziwne rzeczy znalezione przy sprawdzaniu prawdziwych feedów 2026-11-23. Każda z nich może zepsuć czytnik feedów, więc są zebrane w jednym miejscu. Poprawki w kodzie należą do gałęzi samego XFeedera; ten plik tylko opisuje, jak zachowują się źródła.
+To dziwne rzeczy znalezione przy sprawdzaniu prawdziwych feedów, najpierw 2026-11-23, potem w grudniu 2026. Każda z nich może zepsuć czytnik feedów, więc są zebrane w jednym miejscu. Poprawki w kodzie należą do gałęzi samego XFeedera; ten plik tylko opisuje, jak zachowują się źródła.
 
 ## Formaty
 
@@ -38,6 +38,15 @@ To dziwne rzeczy znalezione przy sprawdzaniu prawdziwych feedów 2026-11-23. Ka�
 | Szum w feedzie wydań | `releases.atom` OpenClaw (`release-publish/...`) | filtr Include na tytule |
 | Wszystkie linki chwilowo wskazują na host podglądu CI | RSS newsów Mesy 2026-11-25: przez jakiś czas 494 wpisy linkowały `mesa.pages.freedesktop.org/-/mesa3d.org/-/jobs/<job>/artifacts/…` zamiast `www.mesa3d.org`, więc tożsamość z linku uznała stare wydania za nowe i wysłała je ponownie; linki wróciły do normy | rozpoznawać po slugu niezależnym od hosta albo odrzucać stare wpisy (po dacie), gdy cały znany feed nagle robi się nowy |
 | Te same wpisy pod nowymi linkami, guid bez zmian | Onet Wiadomości 2026-11-24: 21 wpisów dostało nowy format linku (`/1795482011830/4/...`) z tym samym guidem i poszło drugi raz | rozpoznawać po guidzie, gdy jest unikalny; XFeeder 3.1 zapisuje alias `guid:<g>` |
+| Data zerowa zamiast żadnej | RSS statusu Star Citizen (`0001-01-01`, widziane w 2026-12) | 0001, 1900, 1970-01-01 i 9999 traktować jako „brak daty” |
+| Treść inna przy każdym zapytaniu, choć nic nowego nie ma | Steam (czas zapytania, na zmianę host obrazków), YouTube (liczniki wyświetleń), strony z jednorazowym tokenem | porównywać wpisy, nie bajty; XFeeder tak robi (`Settings.SkipUnchangedBody`) |
+| Linki opakowane w stronę „opuszczasz serwis” | każdy link na zewnątrz w RSS sklepu Steam: `steamcommunity.com/linkfilter/?u=https%3A%2F%2F…`; linki do miejsc na stronie stają się tam `http://#nazwa` | rozpakować, a te bez hosta usunąć; XFeeder od Bety 9dd0a9d |
+| HTML zakodowany dwa razy, więc post pokazuje `<figure><img src=…` | RSS listy zmian Cursora | pominąć taki wiersz |
+| HTML w nazwisku autora (`Adam Harvey &#38; Walter Pearce`) | `dc:creator` WordPressa (Rust Foundation) | zdekodować |
+| Podpis pod obrazkiem, który czyta się jak zdanie tekstu | `<figcaption>` w 57 z 529 feedów (2230 sztuk 2026-12-23) | pominąć, gdy jego obrazka nie widać |
+| Nazwa działu w tytułach (`[aktualnosci] …`) | ITHardware `/rss.xml` | brać `/feed` |
+| Dwa adresy jednej strony, oba w linkach | Nauka w Polsce (naukawpolsce.pl, scienceinpoland.pl) | tożsamość po `guid` |
+| Każdy wpis z datą chwili zapytania | Security Bez Tabu | tożsamość po linku; taki feed zawsze wygląda na nowy |
 
 ## Blokady i błędy
 
@@ -46,7 +55,7 @@ To dziwne rzeczy znalezione przy sprawdzaniu prawdziwych feedów 2026-11-23. Ka�
 | HTTP 200 ze stroną błędu w HTML | `steamcommunity.com/games/<id liczbowe>/rss` dla aplikacji z nazwą własną | sprawdzić, czy treść to feed |
 | HTTP 200 z `Success:"0"` | API sterowników NVIDII, nic nie znaleziono | traktować jako „brak danych” |
 | HTTP 200 ze stroną wyzwania dla botów | Black Desert (Incapsula), gitlab.freedesktop.org (Anubis) | traktować jako blokadę, użyć zapasowego sposobu |
-| UA przeglądarki zablokowany, UA bota dozwolony | intel.com (IP domowe), Codeberg, fortnite.com, osu.ppy.sh (z IP centrum danych, 2026-12-19) | wysyłać uczciwy UA czytnika feedów. Nie jako domyślny: 2026-12-19 295 feedów z katalogu dało ten sam wynik z UA przeglądarki i z `XFeeder (+…)` (277 działa), więc tylko dla konkretnej strony |
+| UA przeglądarki zablokowany, UA bota dozwolony | intel.com (IP domowe), Codeberg, fortnite.com, osu.ppy.sh (z IP centrum danych, 2026-12-19); 2026-12-23 także Bleeping Computer, Schneier on Security, OMG! Ubuntu, SpaceNews, Rest of World, blogi na WordPress.com, Daniel Lemire (HTTP 520), Programista, Konsolowe.info: 11 z 290 stron, a tylko przeglądarkowy przyjmuje jedna (amd.com) | Beta XFeedera po 403, 405, 406, 418 albo 520 pyta drugi raz pod własną nazwą (`Settings.HonestUserAgent`); 3.1 potrzebuje `RequestHeaders` dla strony |
 | UA bota się zawiesza, UA przeglądarki dozwolony | amd.com (IP domowe) | UA per host; IP z centrum danych mogą zachowywać się inaczej, więc testować z serwera |
 | IP z centrum danych zablokowane (403) | lowcygier.pl, boop.pl (wyzwanie antybotowe) z VPS-a XFeedera; oba 200 z domu | zapasowa przeglądarka na serwerze |
 | Obrazki zablokowane dla IP z centrum danych | obrazki `wp-content/uploads` z blender.org (403 z VPS-a) | wysłać post bez obrazka albo pobrać go z domu |
@@ -54,7 +63,10 @@ To dziwne rzeczy znalezione przy sprawdzaniu prawdziwych feedów 2026-11-23. Ka�
 | Stronie brakuje bloku danych raz na 4 razy | amd.com | brak bloku znaczy „brak danych”, nigdy „usunięte” |
 | 410 Gone po wycofaniu API | API danych v2 Artificial Analysis | usunąć źródło |
 | Strona zabrania scrapowania | steamdb.info (FAQ + 403 dla klientów innych niż przeglądarka; robots.txt `Disallow: /api/PatchnotesRSS/`) | brać dane z samego Steama (anonimowy SteamCMD `app_info_print`) |
-| Ściana logowania zamiast feedu | Reddit `.rss` (404 / 429 / „Welcome to Reddit”) | nie używać bez OAuth |
+| Feedy, które się skończyły | Reddit (13 listopada 2026; `.rss` prowadzi teraz do logowania), wiki na Fandomie | usunąć źródło |
+| 404 albo 500 dla kanałów, które istnieją | feedy kanałów YouTube, nocą nawet godzinami | nigdy nie brać tam 404 za „zniknęło”; zapytać później |
+| Skrypt do rozwiązania przed stroną (JDM Shield) przy HTTP 200 | crazynauka.pl | traktować jako blokadę |
+| Feed, który sieciom chmurowym wysyła co innego | Chris's Wiki (jeden stary wpis) | sprawdzać z maszyny, która będzie go czytać |
 | Feed ogłoszony w `<head>`, ale zwraca HTML | RSS comm-linków Star Citizen | sprawdzić treść |
 | Przekierowanie 308 / 301 / 307 | WordPress `/rss` → `/feed/` (gry-wideo.pl, lowcygier.pl), RSS newsów Mesy (bez `www.`), RSS bloga Gemini, newsy Fall Guys i Rocket League (`?lang=`) | iść za nim i zapisać nowy adres |
 

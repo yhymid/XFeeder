@@ -63,13 +63,10 @@ Parameters:
   - `…/ReleaseNotes_<build>_WHQL.pdf`: highlights are **only in this PDF**
   - `…/readme.txt`: version + build date, a cheap second check
 - **From the VPS both pages return 403** with a browser UA and with the XFeeder UA. Options: XFeeder's Scrapling browser fallback, or a different official source (not found yet).
-- **Checked 2026-12-19 from this session's network:** both pages answer 200 to a client that says what it is (`curl/…`, or `XFeeder (+https://github.com/yhymid/XFeeder)`) and 403 to XFeeder's default browser-like User-Agent. With the config below, `xfeeder preview` reads one entry per page, the newest driver: Arc "Version 32.0.101.9261 WHQL Certified", 2026-12-11, linked to its release notes PDF (a new driver = a new link); Arc Pro "32.0.101.8976 - Q3.26 (Latest)" without a date (its "9/25/2026" is month/day, which XFeeder does not guess). `img.no-image` matches nothing, so no icon is posted. The VPS still has to be rechecked: there it was 403 with any User-Agent.
+- **Checked 2026-12-19 from this session's network:** both pages answer 200 to a client that says what it is (`curl/…`, or `XFeeder (+https://github.com/yhymid/XFeeder)`) and 403 to a browser's name. Since Beta 8185b48 XFeeder asks again under its own name by itself (checked 2026-12-23, no `RequestHeaders`); version 3.1 needs `"RequestHeaders": { "https://www.intel.com/": { "User-Agent": "XFeeder (+https://github.com/yhymid/XFeeder)" } }` next to `HtmlLists`, and does not read "9/25/2026". With the config below, `xfeeder preview` reads one entry per page, the newest driver: Arc "Version 32.0.101.9261 WHQL Certified", 2026-12-11, linked to its release notes PDF (a new driver = a new link); Arc Pro "32.0.101.8976 - Q3.26 (Latest)", 2026-09-25. `img.no-image` matches nothing, so no icon is posted. The VPS still has to be rechecked: there it was 403 with any User-Agent.
 
 ```json
 { "Settings": {
-  "RequestHeaders": {
-    "https://www.intel.com/": { "User-Agent": "XFeeder (+https://github.com/yhymid/XFeeder)" }
-  },
   "HtmlLists": {
     "https://www.intel.com/content/www/us/en/download/": {
       "itemSelector": "body",
@@ -82,6 +79,7 @@ Parameters:
       "itemSelector": "body",
       "titleSelector": "#version-driver-select option[selected]",
       "linkSelector": "a[href*=\"downloadmirror.intel.com\"][href$=\".pdf\"]",
+      "dateSelector": ".dc-page-banner-actions-action-updated .dc-page-banner-actions-action__value",
       "imageSelector": "img.no-image"
     }
   }

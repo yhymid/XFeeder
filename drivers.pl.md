@@ -63,13 +63,10 @@ Parametry:
   - `…/ReleaseNotes_<build>_WHQL.pdf`: najważniejsze zmiany są **tylko w tym PDF-ie**
   - `…/readme.txt`: wersja + data buildu, tanie drugie sprawdzenie
 - **Z VPS-a obie strony zwracają 403** z UA przeglądarki i z UA XFeedera. Opcje: zapasowa przeglądarka Scrapling w XFeederze albo inne oficjalne źródło (jeszcze nie znalezione).
-- **Sprawdzone 2026-12-19 z sieci tej sesji:** obie strony odpowiadają 200 klientowi, który mówi, czym jest (`curl/…` albo `XFeeder (+https://github.com/yhymid/XFeeder)`), a 403 domyślnemu User-Agentowi XFeedera, który udaje przeglądarkę. Z configiem poniżej `xfeeder preview` czyta jeden wpis na stronę, najnowszy sterownik: Arc „Version 32.0.101.9261 WHQL Certified”, 2026-12-11, z linkiem do PDF-a z notkami (nowy sterownik = nowy link); Arc Pro „32.0.101.8976 - Q3.26 (Latest)” bez daty (jego „9/25/2026” to miesiąc/dzień, czego XFeeder nie zgaduje). `img.no-image` niczego nie znajduje, więc ikonka nie idzie do posta. Na VPS-ie trzeba to jeszcze sprawdzić: tam było 403 z każdym User-Agentem.
+- **Sprawdzone 2026-12-19 z sieci tej sesji:** obie strony odpowiadają 200 klientowi, który mówi, czym jest (`curl/…` albo `XFeeder (+https://github.com/yhymid/XFeeder)`), a 403 nazwie przeglądarki. Od Bety 8185b48 XFeeder sam pyta drugi raz pod własną nazwą (sprawdzone 2026-12-23, bez `RequestHeaders`); wersja 3.1 potrzebuje obok `HtmlLists` jeszcze `"RequestHeaders": { "https://www.intel.com/": { "User-Agent": "XFeeder (+https://github.com/yhymid/XFeeder)" } }` i nie czyta „9/25/2026”. Z configiem poniżej `xfeeder preview` czyta jeden wpis na stronę, najnowszy sterownik: Arc „Version 32.0.101.9261 WHQL Certified”, 2026-12-11, z linkiem do PDF-a z notkami (nowy sterownik = nowy link); Arc Pro „32.0.101.8976 - Q3.26 (Latest)”, 2026-09-25. `img.no-image` niczego nie znajduje, więc ikonka nie idzie do posta. Na VPS-ie trzeba to jeszcze sprawdzić: tam było 403 z każdym User-Agentem.
 
 ```json
 { "Settings": {
-  "RequestHeaders": {
-    "https://www.intel.com/": { "User-Agent": "XFeeder (+https://github.com/yhymid/XFeeder)" }
-  },
   "HtmlLists": {
     "https://www.intel.com/content/www/us/en/download/": {
       "itemSelector": "body",
@@ -82,6 +79,7 @@ Parametry:
       "itemSelector": "body",
       "titleSelector": "#version-driver-select option[selected]",
       "linkSelector": "a[href*=\"downloadmirror.intel.com\"][href$=\".pdf\"]",
+      "dateSelector": ".dc-page-banner-actions-action-updated .dc-page-banner-actions-action__value",
       "imageSelector": "img.no-image"
     }
   }

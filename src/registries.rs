@@ -119,6 +119,9 @@ struct Version {
     markdown: String,
     image: Option<String>,
     author: Option<String>,
+    /// The registry, where neither the title nor the author tells it: one
+    /// program is in several of them (`subject.rs`).
+    place: Option<&'static str>,
     categories: Vec<String>,
 }
 
@@ -154,6 +157,9 @@ impl Version {
         });
         if !text.is_empty() {
             entry["contentText"] = json!(text);
+        }
+        if let Some(place) = self.place {
+            entry[crate::subject::FIELD] = json!(place);
         }
         Some(entry)
     }
@@ -221,6 +227,7 @@ fn flathub(id: &str, json: &Value) -> Vec<Version> {
                 html: text(get(release, "description")),
                 image: some(get(json, "icon")),
                 author: some(get(json, "developer_name")),
+                place: Some("Flathub"),
                 categories: with(vec!["Flathub"], beta, "Pre-release"),
                 ..Default::default()
             })
@@ -256,7 +263,7 @@ fn aur(package: &Value) -> Version {
         link: format!("https://aur.archlinux.org/packages/{name}"),
         date: day(get(package, "LastModified").as_i64()),
         html: escape(&text(get(package, "Description"))),
-        author: some(get(package, "Maintainer")),
+        place: Some("AUR"),
         categories: with(vec!["AUR"], is_rebuild(&version), "Rebuild"),
         ..Default::default()
     }
@@ -279,7 +286,7 @@ fn arch(package: &Value) -> Version {
         link: format!("https://archlinux.org/packages/{repo}/{arch}/{name}/"),
         date: get(package, "last_update").clone(),
         html: escape(&part("pkgdesc")),
-        author: some(get(package, "packager")),
+        place: Some("Arch Linux"),
         categories: with(vec!["Arch Linux", &repo], is_rebuild(&version), "Rebuild"),
         ..Default::default()
     }
@@ -342,6 +349,7 @@ fn add_on(add_on: &Value) -> Version {
         author: get(add_on, "authors")
             .as_array()
             .and_then(|authors| some(get(authors.first()?, "name"))),
+        place: Some("Firefox"),
         categories: vec!["Firefox".into()],
         ..Default::default()
     }
@@ -361,6 +369,7 @@ fn app(app: &Value) -> Version {
         html: lines(&text(get(app, "releaseNotes"))),
         image: some(get(app, "artworkUrl512")).or_else(|| some(get(app, "artworkUrl100"))),
         author: some(get(app, "artistName")),
+        place: Some("App Store"),
         categories: vec!["App Store".into()],
         ..Default::default()
     }
@@ -380,6 +389,7 @@ fn open_vsx(name: &str, extension: &Value) -> Version {
         date: get(extension, "timestamp").clone(),
         html: escape(&text(get(extension, "description"))),
         author: some(get(extension, "namespaceDisplayName")),
+        place: Some("Open VSX"),
         categories: with(vec!["Open VSX"], beta, "Pre-release"),
         ..Default::default()
     }
@@ -473,7 +483,7 @@ fn model(kind: &str, model: &Value) -> Version {
         link,
         date: get(model, "createdAt").clone(),
         html: facts.join(" · "),
-        author: id.split_once('/').map(|(owner, _)| owner.to_string()),
+        place: Some("Hugging Face"),
         categories: categories.collect(),
         ..Default::default()
     }
@@ -505,7 +515,7 @@ mod tests {
         assert_eq!(entries[0]["identityKey"], "aur:yay:13.1.1-1");
         assert_eq!(entries[0]["isoDate"], "2026-12-21T10:38:43.000Z");
         assert_eq!(entries[0]["contentSnippet"], "Yet another yogurt <3");
-        assert_eq!(entries[0]["author"], "jguer");
+        assert_eq!(entries[0]["subject"], "AUR");
         assert_eq!(entries[0]["categories"], json!(["AUR"]));
         assert_eq!(entries[1]["categories"], json!(["AUR", "Rebuild"]));
         let none = Body::new(json!({ "resultcount": 0, "results": [] }).to_string());
@@ -542,6 +552,7 @@ mod tests {
             "flathub:com.discordapp.Discord:1.0.177"
         );
         assert_eq!(discord[0]["contentText"], "Fixes.");
+        assert_eq!(discord[0]["subject"], "Flathub");
         assert_eq!(discord[1]["isoDate"], "2026-12-18T00:00:00.000Z");
         assert_eq!(discord[1]["categories"], json!(["Flathub", "Pre-release"]));
 

@@ -12,7 +12,8 @@ section below as its description.
   products from the Linux kernel to PostgreSQL), and the new models of a Hugging Face account. The
   address of the page is enough: `https://archlinux.org/packages/extra/x86_64/mesa/` posts
   "mesa 1:26.3.3-1" when it comes. One small request to the registry's own API (0.1-10 KB), under
-  XFeeder's own name; several AUR packages or App Store apps share one. What was only built again,
+  XFeeder's own name; several AUR packages or App Store apps share one. The line under the post says
+  which registry it is, since Discord, say, is in four of them. What was only built again,
   pre-releases, a mod's loader and game version and quantized models have categories for `Filters`.
 - **Updates of Steam Workshop items** (`src/workshop.rs`): the address of a mod's page is enough,
   `https://steamcommunity.com/sharedfiles/filedetails/?id=2009463077`. Steam has no feed for them, so

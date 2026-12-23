@@ -6,7 +6,8 @@
 //! hundred games: Steam's feeds have only the game's number, also in their
 //! own title. Its name is asked for once, right before the first post about
 //! the game, and is found in `sent.json` after a restart. A repository and a
-//! package stand in the entry's link.
+//! package stand in the entry's link. Some sources know it themselves
+//! (`workshop.rs`, `registries.rs`).
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};

@@ -277,12 +277,25 @@ fn entry(message: ElementRef) -> Option<Value> {
             categories.push(name);
         }
     }
+    let voice = has(".tgme_widget_message_voice_player");
+    let sticker = has(".tgme_widget_message_sticker_wrap");
+    // "Please open Telegram to view this post" is all that the page says.
+    // (It says so in posts that it shows, too.)
+    let elsewhere = title.is_none()
+        && html.is_empty()
+        && images.is_empty()
+        && !(video || voice || sticker)
+        && has(".message_media_not_supported");
+    if elsewhere {
+        categories.push("Telegram only");
+        html.push_str("<p>Only Telegram itself shows this post.</p>");
+    }
     let title = title.unwrap_or_else(|| {
         let what = if video {
             "video"
-        } else if has(".tgme_widget_message_voice_player") {
+        } else if voice {
             "voice message"
-        } else if has(".tgme_widget_message_sticker_wrap") {
+        } else if sticker {
             "sticker"
         } else if images.len() > 1 {
             "photos"
@@ -458,6 +471,24 @@ mod tests {
             get(4, "enclosure"),
             "https://cdn4.telesco.pe/file/thumb.jpg"
         );
+    }
+
+    #[test]
+    fn what_the_page_cannot_show() {
+        let nothing = r#"<div class="message_media_not_supported_wrap"><div class="message_media_not_supported"><div class="message_media_not_supported_label">Please open Telegram to view this post</div><a href="https://t.me/Example/1" class="message_media_view_in_telegram">VIEW IN TELEGRAM</a></div></div>"#;
+        let some = format!(
+            r#"<div class="tgme_widget_message_text js-message_text" dir="auto">A text</div>{nothing}"#
+        );
+        let items = parse(PAGE, &page(&[message(1, nothing), message(2, &some)]));
+        assert_eq!(items[1]["title"], "Example & Co: post");
+        assert_eq!(items[1]["categories"], json!(["Telegram only"]));
+        assert_eq!(
+            items[1]["contentText"],
+            "Only Telegram itself shows this post."
+        );
+        assert_eq!(items[0]["title"], "A text");
+        assert_eq!(items[0]["categories"], json!([]));
+        assert!(!items[0]["contentText"].as_str().unwrap().contains("Only"));
     }
 
     #[test]

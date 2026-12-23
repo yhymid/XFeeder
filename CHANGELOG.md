@@ -110,8 +110,9 @@ section below as its description.
   text, pictures (albums too), video thumbnails, link cards, files and polls. The first line that
   says something is the title; a post that is only an address gets the title of its link card. Text
   under a spoiler stays hidden, categories mark forwarded posts, replies, videos, files and polls for
-  `Filters`, `?q=%23tag` reads only posts with a hashtag. New views and reactions alone do not make
-  the page count as changed. Tried with 25 channels.
+  `Filters`, `?q=%23tag` reads only posts with a hashtag. A post that the page does not show ("Please
+  open Telegram to view this post", 2 of 20 at Dota 2) says so and has the category `Telegram only`.
+  New views and reactions alone do not make the page count as changed. Tried with 25 channels.
 - **Discounts of the games you choose** (Steam, GOG): `#sales` at the end of an address that XFeeder
   reads for free games also gives discounts, `#sales=50` those from 50 %. One Steam game is its store
   page: `https://store.steampowered.com/app/1245620/ELDEN_RING/?cc=pl#sales`. One post per sale with

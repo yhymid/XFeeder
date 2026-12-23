@@ -1086,6 +1086,10 @@ section below as its description.
 - Every post of Slashdot had Twitter's icon as its picture: the first one in the text belongs to a
   share button. Pictures in a link to a share button, "Get it on Flathub" and the like, a site's
   favicon and avatars are not taken from a text any more.
+- Posts of blog.google with two authors were by "[object Object],[object Object]". Several authors
+  have a space between them ("Patrick Day, Allie Funk"), and of the seventeen names over a paper in
+  Nature the first three are shown, "+14" for the others (`TidyPosts`; the entry and `Filters` keep
+  what the feed says).
 - An address on a line of its own (`<link>⏎ https://… ⏎</link>`) was not recognised in the text, so a
   "Read more" to the post itself stayed. It is written without the spaces now; the identity never
   had them. And code blocks of feeds with Windows line ends have no stray characters.

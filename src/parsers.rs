@@ -1516,14 +1516,19 @@ pub fn parse_xml(url: &str, body: &Body) -> Vec<Value> {
             } else {
                 json!(url)
             };
-            let author = string_value(or(&[
+            let author = or(&[
                 path(e, &["author", "name"]),
                 path(e, &["author", "VALUE"]),
                 path(e, &["atom:author", "atom:name"]),
                 get(e, "dc:creator"),
                 get(e, "creator"),
                 get(e, "author"),
-            ]));
+            ]);
+            let author = match author {
+                // Several of them with a name inside (blog.google).
+                Value::Array(list) if list.iter().any(Value::is_object) => author_names(author),
+                author => string_value(author),
+            };
             let pub_date = or(&[
                 get(e, "pubDate"),
                 get(e, "published"),
@@ -4231,6 +4236,15 @@ mod tests {
         ] {
             assert!(crate::text::is_shown_format(shown), "{shown}");
         }
+    }
+
+    #[test]
+    fn several_authors_with_a_name_inside() {
+        // blog.google, 23.12.2026.
+        let xml = r#"<rss version="2.0"><channel><item><title>T</title><link>https://a.example/1</link>
+    <author><name>Mira Lane</name><title>VP</title></author><author><name>Amit Sood</name><title/></author></item></channel></rss>"#;
+        let items = parse_xml("https://a.example/rss", &Body::new(xml.into()));
+        assert_eq!(items[0]["author"], "Mira Lane, Amit Sood");
     }
 
     #[test]

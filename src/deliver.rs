@@ -161,6 +161,35 @@ pub(crate) fn with_summary(entry: &Value) -> String {
 /// first part, and one of a whole office nothing. Only for showing: filters
 /// read what the feed says.
 pub(crate) fn author_name(value: &Value) -> String {
+    let name = one_author(value);
+    match crate::text::tidy() && name.contains(',') {
+        true => several_authors(&name),
+        false => name,
+    }
+}
+
+/// "Ann,Bob" (an entry with several `<dc:creator>`) with spaces, and of the
+/// seventeen who wrote a paper the first three.
+fn several_authors(names: &str) -> String {
+    let mut spaced = String::with_capacity(names.len() + 8);
+    let mut chars = names.chars().peekable();
+    let mut before = ' ';
+    while let Some(c) = chars.next() {
+        spaced.push(c);
+        let letter = chars.peek().is_some_and(|next| next.is_alphabetic());
+        if c == ',' && letter && !before.is_ascii_digit() {
+            spaced.push(' ');
+        }
+        before = c;
+    }
+    let all: Vec<&str> = spaced.split(", ").collect();
+    match all.len() {
+        0..=4 => spaced,
+        count => format!("{} +{}", all[..3].join(", "), count - 3),
+    }
+}
+
+fn one_author(value: &Value) -> String {
     // (WordPress puts HTML into `<dc:creator>`: "Adam &#38; Eve".)
     let text = crate::text::decode_entities(&js::to_string_or_empty(value));
     let text = js::collapse_ws(&text);
@@ -4069,6 +4098,11 @@ mod pacing_tests {
             ("jane.doe@site.example", "jane.doe"),
             ("redakcja@site.example", ""),
             ("@user@mastodon.example", "@user@mastodon.example"),
+            // Several `<dc:creator>`, and those of a paper in Nature.
+            ("Patrick Day,Allie Funk", "Patrick Day, Allie Funk"),
+            ("A B,C D,E F,G H", "A B, C D, E F, G H"),
+            ("A B,C D,E F,G H,I J", "A B, C D, E F +2"),
+            ("Room 1,000", "Room 1,000"),
             ("a@b", "a@b"),
             ("", ""),
         ] {

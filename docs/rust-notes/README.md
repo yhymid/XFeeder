@@ -15,8 +15,10 @@ what was measured here. Numbers without a source are XFeeder's own (see also the
 | [CPU time](cpu.md) | Finding the work that need not be done, profiles that can be trusted, hashing, regular expressions, HTML parsing | optimise anything |
 | [Async Rust with tokio](async.md) | Cancellation, `select!`, futurelock, several futures in one task, `Notify`, long computations, stopping a worker | write a `select!`, a timeout or a lock that is held over an `.await` |
 | [Delivering messages](delivery.md) | Twice or never: what to do when nobody answers; atomic files, disk errors, limits | touch sending, history or the shutdown |
+| [Running as a service](services.md) | systemd's protocol without a library, a heartbeat that means something, Docker without a shell, locks after a kill | touch the start, the stop or the deployment files |
 | [HTTP and TLS](http-and-tls.md) | Timeouts, sessions, validators, limits, manners | change the HTTP client or update hyper, reqwest or rustls |
 | [Dates and text](dates-and-text.md) | chrono, jiff and time; dates as feeds write them; slicing strings; encodings | read a new date format or cut a text |
+| [The text of an article](article-text.md) | Finding it on a page, what a site puts around it and how that is known without a list of words, texts wrapped or escaped twice | change what a post shows |
 | [Hostile and broken input](hostile-input.md) | Depth, size, panics, quadratic work, feeds that are not well-formed | write a parser |
 | [Dependencies](dependencies.md) | The `arrayref` incident, waiting a week, advisories, judging a crate, compiler point releases | run `cargo update` or add a crate |
 | [Testing and measuring](testing.md) | Two versions side by side on real data, damaged copies of real feeds, a replayed internet, disk errors on demand | claim that nothing changed |

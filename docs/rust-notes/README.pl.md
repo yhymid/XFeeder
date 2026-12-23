@@ -15,8 +15,10 @@ zostało zmierzone tutaj. Liczby bez źródła są z XFeedera (patrz też
 | [Czas procesora](cpu.pl.md) | Szukanie pracy, której nie trzeba robić, profile, którym można ufać, haszowanie, wyrażenia regularne, parsowanie HTML | zaczniesz cokolwiek optymalizować |
 | [Async w Ruście z tokio](async.pl.md) | Anulowanie, `select!`, futurelock, kilka future w jednym zadaniu, `Notify`, długie obliczenia, zatrzymywanie workera | napiszesz `select!`, limit czasu albo blokadę trzymaną przez `.await` |
 | [Dostarczanie wiadomości](delivery.pl.md) | Dwa razy albo wcale: co zrobić, gdy nikt nie odpowiada; pliki atomowe, błędy dysku, limity | ruszysz wysyłkę, historię albo zamykanie |
+| [Praca jako usługa](services.pl.md) | Protokół systemd bez biblioteki, bicie serca, które coś znaczy, Docker bez powłoki, blokady po zabiciu | ruszysz start, zamykanie albo pliki wdrożenia |
 | [HTTP i TLS](http-and-tls.pl.md) | Limity czasu, sesje, walidatory, limity, kultura | zmienisz klienta HTTP albo zaktualizujesz hyper, reqwest lub rustls |
 | [Daty i tekst](dates-and-text.pl.md) | chrono, jiff i time; daty takie, jakie naprawdę piszą feedy; cięcie napisów; kodowania | dodasz format daty albo będziesz ciąć tekst |
+| [Tekst artykułu](article-text.pl.md) | Jak znaleźć go na stronie, co serwis dokłada dookoła i po czym to poznać bez listy słów, teksty zawinięte albo zabezpieczone dwa razy | zmienisz to, co pokazuje post |
 | [Dane wrogie i zepsute](hostile-input.pl.md) | Głębokość, rozmiar, panika, praca kwadratowa, feedy z błędami składni | napiszesz parser |
 | [Zależności](dependencies.pl.md) | Sprawa `arrayref`, tydzień czekania, ostrzeżenia bezpieczeństwa, ocena paczki, poprawkowe wydania kompilatora | uruchomisz `cargo update` albo dodasz paczkę |
 | [Testy i pomiary](testing.pl.md) | Dwie wersje obok siebie na prawdziwych danych, uszkodzone kopie prawdziwych feedów, odtwarzany internet, błędy dysku na żądanie | napiszesz, że nic się nie zmieniło |

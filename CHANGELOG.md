@@ -782,6 +782,22 @@ section below as its description.
 
 ### Fixed
 
+- **`FullText` finds the article, and only the article.** Read on 97 real pages of 97 sites; 47
+  texts changed:
+  - an article cut into sections next to one another is taken whole (Discord's blog began in the
+    middle, Fall Guys gave one section of four), a post that quotes is not only its quote
+    (kottke.org), a teaser in `<article>` is not the article (kwantowo.pl), and a forum topic on
+    Discourse is its first post, not the longest answer (Roblox's release notes);
+  - menus, breadcrumbs, tags, tables of contents, share buttons, "Read also" lines, author boxes,
+    comments, hidden blocks, captions, labels of advertisements and lists of other articles at
+    the end are left out: known by where their links lead, by the block's name (`post-tags`,
+    `related-posts`) or by what they hide, never the greater part of a text. They were up to a
+    third of a post (space24.pl, xgp.pl). `TidyPosts: false` keeps them;
+  - pages without paragraphs that hand the text to search engines (`articleBody`): Onet and
+    Komputer Świat had none. Not where the page says that the article is paid;
+  - a picture's `<noscript>` copy stood in the post as raw `<img …>`.
+
+  A page takes 3.1 ms of CPU instead of 2.7.
 - **A list ends where it ends in the post**: a list whose last item is one word, or only an icon,
   swallowed the paragraph or heading after it ("• Duplicate Automated status updates are…",
   "• Concrete Voice over"), and a heading next to a list or inside a `<div>` was not bold. On 529

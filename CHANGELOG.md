@@ -197,7 +197,9 @@ section below as its description.
   headings went before), as 143 of 3,616 shortened texts did, and a feed that is cut inside a tag
   no longer ends in "…</str..." (mydealz).
 
-  Lists that a forum left in brackets (`[LIST][*]One[*]Two`, Slickdeals) are lists.
+  Lists that a forum left in brackets (`[LIST][*]One[*]Two`, Slickdeals) are lists. The shop's
+  address after a deal's link is only its name, "[Amazon](…) [amazon.com]" instead of a second
+  link "slickdeals.net/…".
 
   The space that an editor put inside a link's end (`<a>głosować </a>tradycyjnie`) parts it from
   the next word again (57 posts read "[głosować](…)tradycyjnie").

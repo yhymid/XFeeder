@@ -1645,6 +1645,35 @@ fn rich_line(line: &str, tidy: bool) -> Option<String> {
     rich_line_body(line, tidy).map(|l| format!("{indent}{l}"))
 }
 
+/// Whether the text of a link looks like the address of another site.
+/// Versions and file names ("v1.2.3", "3.0-beta", "README.md") are not
+/// addresses (37 GitHub links showed the long URL).
+fn names_another_site(text: &str, url: &str) -> bool {
+    static ADDRESS: OnceLock<Regex> = OnceLock::new();
+    const NO_SITE: [&str; 31] = [
+        "md", "js", "ts", "json", "rs", "toml", "txt", "exe", "zip", "yml", "yaml", "lock", "sh",
+        "py", "html", "css", "png", "jpg", "gif", "svg", "pdf", "dll", "so", "deb", "rpm", "tar",
+        "gz", "xz", "msi", "apk", "jar",
+    ];
+    let address = re(
+        &ADDRESS,
+        r"(?i)^(?:[a-z][a-z0-9+.-]*://|www\.)|^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.([a-z]{2,24})(?:[/:]\S*)?$",
+    );
+    let is_address = address.captures(text).is_some_and(|c| {
+        c.get(1)
+            .is_none_or(|end| !NO_SITE.contains(&end.as_str().to_ascii_lowercase().as_str()))
+    });
+    let host = |address: &str| {
+        let url = match address.contains("://") {
+            true => Url::parse(address),
+            false => Url::parse(&format!("https://{address}")),
+        };
+        let host = url.ok()?.host_str()?.trim_start_matches("www.").to_string();
+        Some(host.to_ascii_lowercase())
+    };
+    is_address && host(text).is_none_or(|site| Some(site) != host(url))
+}
+
 fn rich_line_body(line: &str, tidy: bool) -> Option<String> {
     static LINK: OnceLock<Regex> = OnceLock::new();
     let link = re(
@@ -1662,6 +1691,26 @@ fn rich_line_body(line: &str, tidy: bool) -> Option<String> {
         std::borrow::Cow::Borrowed(line)
     };
     let line = without_marks.as_ref();
+    // "[Sold by Danqing](…) [amazon.com]" (every deal of Slickdeals): the site
+    // that the link before it leads to, itself linked through the same page.
+    static SITE: OnceLock<Regex> = OnceLock::new();
+    let site = |found: &str| {
+        let link = found.find(LINK_OPEN)?;
+        let (text, address) = found[link + 3..].split_once(LINK_MID)?;
+        let address = address.split(LINK_CLOSE).next()?;
+        let (before, after) = (&found[..link], &found[found.len() - 1..]);
+        names_another_site(text.trim(), address.trim()).then(|| format!("{before}{text}{after}"))
+    };
+    let without_sites = if tidy && (line.contains("[\u{E012}") || line.contains("(\u{E012}")) {
+        let site_after_link = re(
+            &SITE,
+            "\u{E014} ?[\\[(]\u{E012}[^\u{E012}-\u{E014}]*\u{E013}[^\u{E014}]*\u{E014}[\\])]",
+        );
+        replace_matches(site_after_link, line, site)
+    } else {
+        std::borrow::Cow::Borrowed(line)
+    };
+    let line = without_sites.as_ref();
     // Decorative rules ("______", "=====") are not text.
     static RULE: OnceLock<Regex> = OnceLock::new();
     if re(&RULE, r"^\s*[_\-=~*]{5,}\s*$").is_match(line) {
@@ -1721,42 +1770,6 @@ fn rich_line_body(line: &str, tidy: bool) -> Option<String> {
                         })
                 })
             });
-        // Text that looks like an address shows the real one: no
-        // "[https://bank.example](https://evil.example)".
-        // Versions and file names ("v1.2.3", "3.0-beta", "README.md") are
-        // not addresses (37 GitHub links showed the long URL), and text
-        // naming the link's own host is no spoofing.
-        static ADDRESS: OnceLock<Regex> = OnceLock::new();
-        let address = re(
-            &ADDRESS,
-            r"(?i)^(?:[a-z][a-z0-9+.-]*://|www\.)|^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.([a-z]{2,24})(?:[/:]\S*)?$",
-        );
-        let looks_like_address = address.captures(&raw).is_some_and(|c| {
-            let not_tld = [
-                "md", "js", "ts", "json", "rs", "toml", "txt", "exe", "zip", "yml", "yaml", "lock",
-                "sh", "py", "html", "css", "png", "jpg", "gif", "svg", "pdf", "dll", "so", "deb",
-                "rpm", "tar", "gz", "xz", "msi", "apk", "jar",
-            ];
-            match c.get(1) {
-                None => true,
-                Some(tld) => !not_tld.contains(&tld.as_str().to_ascii_lowercase().as_str()),
-            }
-        });
-        let same_host = || {
-            let host = |s: &str| {
-                Url::parse(&if s.contains("://") {
-                    s.to_string()
-                } else {
-                    format!("https://{s}")
-                })
-                .ok()
-                .and_then(|u| {
-                    u.host_str()
-                        .map(|h| h.trim_start_matches("www.").to_ascii_lowercase())
-                })
-            };
-            host(&raw).is_some() && host(&raw) == host(url)
-        };
         Some(if !web {
             text
         } else if tidy && raw.is_empty() {
@@ -1768,7 +1781,9 @@ fn rich_line_body(line: &str, tidy: bool) -> Option<String> {
             } else {
                 String::new()
             }
-        } else if raw.is_empty() || raw == url || (looks_like_address && !same_host()) {
+        } else if raw.is_empty() || raw == url || names_another_site(&raw, url) {
+            // Text that looks like an address shows the real one: no
+            // "[https://bank.example](https://evil.example)".
             url.to_string()
         } else {
             format!("[{text}]({url})")
@@ -3270,6 +3285,16 @@ pub(crate) mod tests {
             (
                 steam("http%3A%2F%2F%23v0.39", "v0.39"),
                 "Tell us: v0.39 now.",
+            ),
+            // The site that the link before it leads to (Slickdeals).
+            (
+                r#"<p><a href="https://shop.example/click?a=1">Sold by Amazon</a> [<a href="https://shop.example/click?a=2">amazon.com</a>] has it.</p>"#.into(),
+                "[Sold by Amazon](https://shop.example/click?a=1) [amazon.com] has it.",
+            ),
+            // (Another page of that site is a link of its own.)
+            (
+                r#"<p><a href="https://a.example/x">rquickjs-sys</a> (<a href="https://crates.io/crates/rquickjs-sys">crates.io</a>)</p>"#.into(),
+                "[rquickjs-sys](https://a.example/x) ([crates.io](https://crates.io/crates/rquickjs-sys))",
             ),
             // Text that names another site shows the real one, shortly.
             (

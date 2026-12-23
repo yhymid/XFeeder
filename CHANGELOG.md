@@ -143,6 +143,9 @@ section below as its description.
   headings went before), as 143 of 3,616 shortened texts did, and a feed that is cut inside a tag
   no longer ends in "…</str..." (mydealz).
 
+  The space that an editor put inside a link's end (`<a>głosować </a>tradycyjnie`) parts it from
+  the next word again (57 posts read "[głosować](…)tradycyjnie").
+
   Of 13,309 entries in 529 saved feeds 2,918 texts of 144 sites changed, and no identity.
 - Larger pictures from more sites, asked for before a post goes out as for the others: Pepper,
   hotukdeals and mydealz 150 -> 1024 px, WP.pl's dobreprogramy and benchmark.pl 308 -> 1280,

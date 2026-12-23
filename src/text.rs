@@ -711,6 +711,25 @@ pub fn html_to_rich(input: &str) -> String {
     rich_from(input, tidy())
 }
 
+/// Whether the text of `html` starts and ends with a space, inside its tags.
+fn spaced_ends(html: &str) -> (bool, bool) {
+    let (mut head, mut tail) = (html, html);
+    while head.starts_with('<')
+        && let Some(end) = head.find('>')
+    {
+        head = &head[end + 1..];
+    }
+    while tail.ends_with('>')
+        && let Some(start) = tail.rfind('<')
+    {
+        tail = &tail[..start];
+    }
+    (
+        head.starts_with(char::is_whitespace) || head.starts_with("&nbsp;"),
+        tail.ends_with(char::is_whitespace) || tail.ends_with("&nbsp;"),
+    )
+}
+
 /// A feed that cuts its HTML by length can end inside a tag ("…</str..."),
 /// which would be shown as text.
 pub(crate) fn without_cut_tag(html: &str) -> std::borrow::Cow<'_, str> {
@@ -848,10 +867,8 @@ fn rich_from(input: &str, tidy: bool) -> String {
     .replace_all(&html, |c: &regex::Captures| {
         // Link text on one line, without tags (a <br> or <p> inside the
         // link would split the markers over lines).
-        let text = strip_html(&c[2])
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
+        let inner = strip_html(&c[2]);
+        let text = inner.split_whitespace().collect::<Vec<_>>().join(" ");
         if tidy && is_page_mark(&c[1], &text) {
             return PAGE_MARK.to_string();
         }
@@ -863,7 +880,17 @@ fn rich_from(input: &str, tidy: bool) -> String {
             Some(target) => target,
             None => c[1].to_string(),
         };
-        format!("{LINK_OPEN}{text}{LINK_MID}{href}{LINK_CLOSE}")
+        // A space inside the link's end parts it from the next word:
+        // `<a href="…">vote </a>as always`.
+        let whole = c.get(0).expect("the whole match");
+        let (starts, ends) = spaced_ends(&c[2]);
+        let apart = |space: bool, outside: Option<char>| {
+            let wanted = outside.is_some_and(|c| !".,;:!?)]}»”’\"'…".contains(c));
+            if tidy && space && wanted { " " } else { "" }
+        };
+        let before = apart(starts, html[..whole.start()].chars().last());
+        let after = apart(ends, html[whole.end()..].chars().next());
+        format!("{before}{LINK_OPEN}{text}{LINK_MID}{href}{LINK_CLOSE}{after}")
     });
     let html = render_tables(&html, tidy);
     let text = html_to_text(&html);
@@ -3443,6 +3470,30 @@ pub(crate) mod tests {
         // One of several short lines, not a heading.
         let names = format!("{body}\nMatterhorn Raceway\nSilver Lake{rest}");
         assert!(cut_text(&names, 360).ends_with("Raceway\nSilver Lake\n…"));
+    }
+
+    #[test]
+    fn a_space_at_a_links_end_stays() {
+        for (html, expected) in [
+            (
+                r#"można <a href="https://x.example/a">głosować </a>tradycyjnie"#,
+                "można [głosować](https://x.example/a) tradycyjnie",
+            ),
+            (
+                r#"see<a href="https://x.example/a">&nbsp;this</a>, or <a href="https://x.example/b">that </a>."#,
+                "see [this](https://x.example/a), or [that](https://x.example/b).",
+            ),
+            (
+                r#"<p><a href="https://x.example/a"> One </a><a href="https://x.example/b">Two</a></p>"#,
+                "[One](https://x.example/a) [Two](https://x.example/b)",
+            ),
+            (
+                r#"pre<a href="https://x.example/a">fix</a>es"#,
+                "pre[fix](https://x.example/a)es",
+            ),
+        ] {
+            assert_eq!(rich_from(html, true), expected);
+        }
     }
 
     #[test]

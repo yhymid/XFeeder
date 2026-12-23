@@ -132,6 +132,11 @@ fn with_summary(entry: &Value) -> String {
         let line = crate::discussion::plain(&line);
         text = format!("{line}\n{}", score.text).trim_end().to_string();
     }
+    if crate::text::tidy()
+        && let Some(flowing) = crate::wrapped::flowing(&text)
+    {
+        text = flowing;
+    }
     match js::trimmed_str(get(entry, "contentSummary")) {
         Some(summary) if !text.trim_start().starts_with(summary) => {
             if text.trim().is_empty() {

@@ -166,8 +166,9 @@ fn with_text(mut entry: Value, raw: &str, feed_url: &str) -> Value {
 }
 
 /// Post text clean-up that does not touch `contentSnippet`: drop a first line
-/// that only repeats the title (Mesa, GitHub), and for GitHub join lines the
-/// author wrapped at ~72 columns ("…, gated\nby GPU generation").
+/// that only repeats the title (Mesa, GitHub), make wrapped lines paragraphs
+/// ([`crate::wrapped`]), and for GitHub join a sentence over two lines ("…,
+/// gated\nby GPU generation").
 fn tidy_text(text: &str, title: &str, rejoin: bool) -> String {
     let plain = |s: &str| {
         s.trim()
@@ -187,12 +188,18 @@ fn tidy_text(text: &str, title: &str, rejoin: bool) -> String {
             lines.remove(0);
         }
     }
+    let mut text = lines.join("\n");
+    if crate::text::tidy()
+        && let Some(flowing) = crate::wrapped::flowing(&text)
+    {
+        text = flowing;
+    }
     if !rejoin {
-        return lines.join("\n");
+        return text;
     }
     let mut out: Vec<String> = Vec::new();
     let mut fenced = false;
-    for line in lines {
+    for line in text.lines() {
         // Code lines are never joined.
         if line.trim() == "```" {
             fenced = !fenced;
@@ -3033,6 +3040,30 @@ mod tests {
         assert_eq!(
             without_dateline("Dec 22, 2026\nTekst.", ""),
             "Dec 22, 2026\nTekst."
+        );
+    }
+
+    #[test]
+    fn a_wrapped_commit_message_is_paragraphs() {
+        let feed = "<feed xmlns=\"http://www.w3.org/2005/Atom\"><title>Recent Commits</title><entry>\
+            <id>tag:github.com,2008:Grit::Commit/228a53d</id>\
+            <link type=\"text/html\" rel=\"alternate\" href=\"https://github.com/a/b/commit/228a53d\"/>\
+            <title>Diagnostics: a page and the feed it leads to are one row</title>\
+            <updated>2026-12-23T16:07:15Z</updated>\
+            <content type=\"html\">&lt;pre style='white-space:pre-wrap;width:81ex'&gt;\
+            Diagnostics: a page and the feed it leads to are one row\n\n\
+            Since pages lead to their feeds, the report had two rows for such an address:\n\
+            the page with its downloads, the feed with the age of its entries. And each of\n\
+            Epic&amp;#39;s announced games counted as an entry from the future at every check.\n\n\
+            - one row\n- no more\n\nSigned-off-by: Dev &amp;lt;dev@x.com&amp;gt;&lt;/pre&gt;</content>\
+            </entry></feed>";
+        let url = "https://github.com/a/b/commits/main.atom";
+        let entries = finish(url, parse_atom(url, &Body::new(feed.to_string())));
+        assert_eq!(
+            entries[0]["contentText"],
+            "Since pages lead to their feeds, the report had two rows for such an address: the page \
+             with its downloads, the feed with the age of its entries. And each of Epic's announced \
+             games counted as an entry from the future at every check.\n- one row\n- no more"
         );
     }
 

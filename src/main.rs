@@ -87,6 +87,7 @@ mod ubisoft_news;
 mod unity;
 mod wordpress;
 mod workshop;
+mod wrapped;
 mod xmltree;
 mod youtube;
 

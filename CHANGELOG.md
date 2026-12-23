@@ -220,6 +220,10 @@ section below as its description.
   on a line of its own: Intel's driver table 70 lines, now 15. 84 of 11,970 saved posts changed and
   take a fifth less room on a phone, the longest 36 rows instead of 66.
 
+  Commit messages and mails (seclists.org) have a line break every 72 characters, which took two
+  rows each on a phone, a full one and a bit of the next: their paragraphs are one line again. Lines
+  that the author ended earlier stay, as do lists, quotes and code (`src/wrapped.rs`).
+
   And ends: a shortened text no longer stops at a line that only announces what was cut off ("This
   update includes:", "LESS BORDERS, MORE LANDS", an interviewer's question, a lone "02"; bold
   headings went before), as 143 of 3,616 shortened texts did, and a feed that is cut inside a tag

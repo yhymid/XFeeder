@@ -2550,8 +2550,14 @@ pub fn is_blocked_page(body: &str, status: u16, headers: &serde_json::Map<String
     if source.starts_with('{') || source.starts_with('[') || starts_as_feed(source) {
         return false;
     }
+    // Cloudflare, Amazon's firewall and SiteGround say so.
     if headers.iter().any(|(k, v)| {
-        k.eq_ignore_ascii_case("cf-mitigated") && js::to_string(v).eq_ignore_ascii_case("challenge")
+        ["cf-mitigated", "x-amzn-waf-action", "sg-captcha"]
+            .iter()
+            .any(|name| k.eq_ignore_ascii_case(name))
+            && ["challenge", "captcha"]
+                .iter()
+                .any(|said| js::to_string(v).eq_ignore_ascii_case(said))
     }) {
         return true;
     }
@@ -2562,6 +2568,11 @@ pub fn is_blocked_page(body: &str, status: u16, headers: &serde_json::Map<String
     .is_match(source)
     {
         return interstitial().is_match(source);
+    }
+    // "202 Accepted" with a page: the check of a firewall, in any language
+    // (JDM Shield: "Weryfikacja bezpieczeństwa"). A page itself has 200.
+    if status == 202 {
+        return true;
     }
     // A challenge page is small; only its start is looked at.
     let source = html_head(source);
@@ -2737,6 +2748,23 @@ mod tests {
         let sure = item("https://cdn.example/a.jpg");
         assert_eq!(sure["enclosure"], "https://cdn.example/a.jpg");
         assert!(sure.get("imageFallback").is_none());
+    }
+
+    #[test]
+    fn a_firewall_check_is_no_page() {
+        let none = serde_json::Map::new();
+        let page = "<!DOCTYPE html><html lang=\"pl\"><head><title>Weryfikacja bezpiecze\u{144}stwa · JDM Shield</title></head><body>Sprawdzamy Twoje po\u{142}\u{105}czenie, to potrwa kilka sekund. Ten proces jest automatyczny.</body></html>";
+        assert!(is_blocked_page(page, 202, &none));
+        assert!(!is_blocked_page(page, 200, &none));
+        assert!(!is_blocked_page("<rss version=\"2.0\"></rss>", 202, &none));
+        let says = |name: &str, value: &str| {
+            let mut headers = serde_json::Map::new();
+            headers.insert(name.into(), json!(value));
+            is_blocked_page(page, 200, &headers)
+        };
+        assert!(says("x-amzn-waf-action", "challenge"));
+        assert!(says("sg-captcha", "challenge"));
+        assert!(!says("x-cache", "challenge"));
     }
 
     /// RUSTSEC-2026-0650: before serde_json 1.0.157 a body with nested

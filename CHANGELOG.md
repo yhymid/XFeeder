@@ -800,6 +800,8 @@ section below as its description.
   blog that moved); where the two differ both are tried before the post goes out. A line break
   inside a picture's address is no part of it. An author's face (`github.com/name.png`,
   `/avatar.jpeg`) is shown small, or not taken at all when it stands next to a byline.
+- A firewall's check answered with HTTP 202 is no page: Amazon's, SiteGround's and JDM Shield's.
+  The feed had "no entries"; now it says why, and the browser takes over where Scrapling is set up.
 - **Posts Discord refused were tried again at every check and never arrived.** Tried on the real
   API on 22.12.2026, it answers 400 or 413 to the whole post when
   - the address of a picture or button has a space, a host without a dot or with `_`, a name

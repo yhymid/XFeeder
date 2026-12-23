@@ -243,17 +243,30 @@ fn leads(href: &str, at: &Place) -> Leads {
             .map(|h| h.trim_start_matches("www.").to_string())
     };
     let (site, path) = (host(&target).unwrap_or_default(), target.path());
-    let shares = matches!(target.scheme(), "mailto" | "whatsapp" | "tg")
+    let path = path.trim_end_matches('/');
+    let shares = matches!(target.scheme(), "mailto" | "whatsapp" | "tg" | "sms")
         || match site.as_str() {
-            "twitter.com" | "x.com" => path.starts_with("/intent/") || path == "/share",
+            "twitter.com" | "x.com" | "bsky.app" | "threads.net" | "threads.com" => {
+                path.starts_with("/intent/") || path == "/share" || path == "/intent"
+            }
             "facebook.com" => path.starts_with("/sharer") || path.starts_with("/dialog/"),
             "linkedin.com" => path.starts_with("/share"),
-            "reddit.com" => path == "/submit",
+            "reddit.com" | "old.reddit.com" => path == "/submit",
             "pinterest.com" => path.starts_with("/pin/create"),
             "t.me" | "telegram.me" => path.starts_with("/share"),
-            "wa.me" | "api.whatsapp.com" | "getpocket.com" | "news.ycombinator.com/submitlink" => {
-                true
+            "news.ycombinator.com" => path == "/submitlink",
+            "vk.com" => path == "/share.php",
+            "tumblr.com" => path.starts_with("/widgets/share") || path == "/share",
+            "wykop.pl" => path.starts_with("/dodaj"),
+            "line.me" | "social-plugins.line.me" => {
+                path.contains("/share") || path.contains("/msg")
             }
+            "wa.me"
+            | "api.whatsapp.com"
+            | "getpocket.com"
+            | "mastodonshare.com"
+            | "toot.kytta.dev"
+            | "share.flipboard.com" => true,
             _ => false,
         };
     if shares {
@@ -284,10 +297,27 @@ fn links(element: ElementRef, page: &Place) -> (usize, Vec<Leads>) {
     (chars(&element).saturating_sub(linked), targets)
 }
 
+/// Whose picture stands above the article.
+const CREDITS: [&str; 12] = [
+    "lead image:",
+    "featured image:",
+    "header image:",
+    "cover image:",
+    "image credit:",
+    "photo credit:",
+    "photo by ",
+    "fot. ",
+    "fot.:",
+    "zdjęcie główne:",
+    "zdjęcie otwierające:",
+    "bildquelle:",
+];
+
 /// Whether a part belongs to the page, not to the article: a list of links
 /// around the site (a menu, tags, "read also"), into the page itself (a table
 /// of contents) or of share buttons; a paragraph of such links; the title as
-/// a link to this page; a label of an advertisement.
+/// a link to this page; a label of an advertisement; a request to subscribe;
+/// the credits of a picture.
 fn is_chrome(part: ElementRef, page: &Place) -> bool {
     /// What a list item or a "Read also:" may say besides its link.
     const LABEL: usize = 25;
@@ -312,9 +342,14 @@ fn is_chrome(part: ElementRef, page: &Place) -> bool {
         }
         "p" => {
             let (rest, targets) = links(part, page);
+            let text: String = part.text().collect();
+            let text = text.trim().to_lowercase();
+            let short = text.chars().count() <= 160;
+            if short && CREDITS.iter().any(|label| text.starts_with(label)) {
+                return true;
+            }
             if targets.is_empty() {
-                let text: String = part.text().collect();
-                let label = text.trim().trim_matches([':', '.', '-', '–', '—', ' ']);
+                let label = text.trim_matches([':', '.', '-', '–', '—', ' ']);
                 return [
                     "reklama",
                     "advertisement",
@@ -322,9 +357,22 @@ fn is_chrome(part: ElementRef, page: &Place) -> bool {
                     "publicité",
                     "publicidad",
                 ]
-                .contains(&label.to_lowercase().as_str());
+                .contains(&label);
             }
-            rest <= LABEL.max(6 * targets.len()) && around(&targets)
+            let asks = [
+                "subscribe",
+                "sign up",
+                "zapisz się",
+                "subskryb",
+                "abonn",
+                "suscr",
+            ];
+            let form =
+                selector("a[href*=\"newsletter\"], a[href*=\"subscri\"], a[href*=\"signup\"]");
+            short
+                && asks.iter().any(|ask| text.contains(ask))
+                && part.select(&form).next().is_some()
+                || rest <= LABEL.max(6 * targets.len()) && around(&targets)
         }
         _ => false,
     }
@@ -389,9 +437,19 @@ fn named_chrome<'a>(root: ElementRef<'a>) -> Vec<ElementRef<'a>> {
         // (`toc-visible:grid` and the like are styles, not names.)
         let mut comments = false;
         let named = names.any(|name| {
+            // `SocialSharing_items__wdJu8` (CSS modules) is "social-sharing_items…".
+            let mut words = String::with_capacity(name.len() + 8);
+            let mut small = false;
+            for c in name.chars() {
+                if small && c.is_ascii_uppercase() {
+                    words.push('-');
+                }
+                small = c.is_ascii_lowercase();
+                words.push(c.to_ascii_lowercase());
+            }
             let name = name.to_ascii_lowercase();
             comments = COMMENTS.contains(&name.as_str());
-            comments || NAMES.is_match(&name)
+            comments || NAMES.is_match(&name) || NAMES.is_match(&words)
         });
         if !(named || hidden.contains(&block.id()))
             || block.ancestors().any(|a| seen.contains(&a.id()))
@@ -751,6 +809,13 @@ mod tests {
               <p>{one}</p>
               <p>Read also: <a href="/post/2">Another article of ours</a></p>
               <p>Advertisement</p>
+              <p><em>Enjoying</em> <a href="/">Example</a>? Subscribe to our free
+                 <a href="https://example.com/newsletter/?_sp=1">newsletter</a>.</p>
+              <p><em>Lead image: <em>NASA</em></em></p>
+              <div class="ArticleShareFooter_metaFooter__PfCD7"><p>Tell your friends</p></div>
+              <ul><li><a href="https://www.facebook.com/sharer.php?u=1">Share on Facebook</a></li>
+                  <li><a href="http://www.reddit.com/submit/?url=1">Share on Reddit</a></li>
+                  <li><a href="https://bsky.app/intent/compose?text=1">Share on Bluesky</a></li></ul>
               <h3><a href="/champions/annie">Annie</a></h3>
               <ul><li>Q damage: 80 to 90</li><li>See <a href="/w">W</a></li></ul>
               <p><noscript><img src="/a.jpg" alt="A"></noscript>{two} <a href="/deep">deep link</a></p>

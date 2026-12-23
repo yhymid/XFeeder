@@ -1084,10 +1084,11 @@ section below as its description.
     (kottke.org), a teaser in `<article>` is not the article (kwantowo.pl), and a forum topic on
     Discourse is its first post, not the longest answer (Roblox's release notes);
   - menus, breadcrumbs, tags, tables of contents, share buttons, "Read also" lines, author boxes,
-    comments, hidden blocks, captions, labels of advertisements and lists of other articles at
-    the end are left out: known by where their links lead, by the block's name (`post-tags`,
-    `related-posts`) or by what they hide, never the greater part of a text. They were up to a
-    third of a post (space24.pl, xgp.pl). `TidyPosts: false` keeps them;
+    comments, hidden blocks, captions, labels of advertisements, requests to subscribe, whose
+    picture it is and lists of other articles at the end are left out: known by where their links
+    lead (Bluesky, Threads and others get shares, too), by the block's name (`post-tags`,
+    `related-posts`, `SocialSharing_items__x1`) or by what they hide, never the greater part of a
+    text. They were up to a third of a post (space24.pl, xgp.pl). `TidyPosts: false` keeps them;
   - pages without paragraphs that hand the text to search engines (`articleBody`): Onet and
     Komputer Świat had none. Not where the page says that the article is paid;
   - a picture's `<noscript>` copy stood in the post as raw `<img …>`.

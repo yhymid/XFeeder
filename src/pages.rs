@@ -164,6 +164,10 @@ pub fn feed_url(page: &str) -> Option<String> {
             let language = query("l").map_or(String::new(), |l| format!("?l={l}"));
             format!("https://store.steampowered.com/feeds/news/app/{id}/{language}")
         }
+        ("steamcommunity.com", ["sharedfiles" | "workshop", "filedetails"]) => format!(
+            "https://steamcommunity.com/sharedfiles/filedetails/changelog/{}",
+            query("id").filter(|id| number(id))?
+        ),
         ("store.steampowered.com", ["news"]) => {
             "https://store.steampowered.com/feeds/news/".to_string()
         }
@@ -358,6 +362,11 @@ mod tests {
                 "https://store.steampowered.com/feeds/news/app/730/",
             ),
             ("https://steamcommunity.com/app/730/workshop/", ""),
+            (
+                "https://steamcommunity.com/sharedfiles/filedetails/?id=2009463077&searchtext=x",
+                "https://steamcommunity.com/sharedfiles/filedetails/changelog/2009463077",
+            ),
+            ("https://steamcommunity.com/sharedfiles/filedetails/", ""),
             (
                 "https://steamcommunity.com/games/CSGO/announcements/",
                 "https://steamcommunity.com/games/CSGO/rss/",

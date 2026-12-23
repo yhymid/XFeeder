@@ -94,9 +94,14 @@ fn says(title: &str, name: &str) -> bool {
 
 /// The sign in front of it.
 pub fn sign(link: &Value) -> &'static str {
-    match link.as_str().and_then(steam_app) {
-        Some(_) => "🎮",
-        None => "📦",
+    let steam = [
+        "https://store.steampowered.com/",
+        "https://steamcommunity.com/",
+    ];
+    let link = link.as_str().unwrap_or("");
+    match steam.iter().any(|site| link.starts_with(site)) {
+        true => "🎮",
+        false => "📦",
     }
 }
 
@@ -116,8 +121,14 @@ impl Subjects {
         cancel: &CancellationToken,
     ) -> Option<Value> {
         let link = get(entry, "link").as_str()?;
-        if !enabled(root) || js::truthy(get(entry, FIELD)) {
-            return None;
+        // A source may know it itself (`workshop.rs`).
+        let known = js::truthy(get(entry, FIELD));
+        if !enabled(root) || known {
+            return (known && !enabled(root)).then(|| {
+                let mut entry = entry.clone();
+                entry[FIELD] = Value::Null;
+                entry
+            });
         }
         let subject = match steam_app(link) {
             Some(app) => self.game(STEAM, app, source, cancel).await?,
@@ -256,7 +267,13 @@ mod tests {
             Some("yhymid/XFeeder")
         );
         let off = json!({ "Settings": { "PostSubject": false } });
-        assert_eq!(about(off, "Fix a typo", commit).await, None);
+        assert_eq!(about(off.clone(), "Fix a typo", commit).await, None);
+        let workshop = json!({ "title": "Harmony updated", "subject": "RimWorld",
+            "link": "https://steamcommunity.com/sharedfiles/filedetails/changelog/1#2" });
+        let named = subjects.attach(&off, "s", &workshop, &cancel).await;
+        assert_eq!(named.unwrap()[FIELD], Value::Null);
+        let same = subjects.attach(&json!({}), "s", &workshop, &cancel).await;
+        assert_eq!(same, None, "as it is");
         assert_eq!(about(json!({}), "News", "https://a.example/1").await, None);
     }
 

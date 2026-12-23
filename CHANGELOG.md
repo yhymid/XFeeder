@@ -14,6 +14,10 @@ section below as its description.
   "mesa 1:26.3.3-1" when it comes. One small request to the registry's own API (0.1-10 KB), under
   XFeeder's own name; several AUR packages or App Store apps share one. What was only built again,
   pre-releases, a mod's loader and game version and quantized models have categories for `Filters`.
+- **Updates of Steam Workshop items** (`src/workshop.rs`): the address of a mod's page is enough,
+  `https://steamcommunity.com/sharedfiles/filedetails/?id=2009463077`. Steam has no feed for them, so
+  the page of change notes is read: "Harmony updated" with the author's notes, if there are any, and
+  the game's name.
 - **A post says which game or repository it is about** (`Settings.PostSubject`, on by default; `false`
   = as before, with a switch on the dashboard). "Store Update 2.11.0" or "2.10.1.1 hotfix" from
   `store.steampowered.com` could be any of two hundred games: Steam's feeds have only the game's

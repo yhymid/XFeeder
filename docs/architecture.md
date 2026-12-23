@@ -37,6 +37,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `find_feed.rs` | Where the feed of a web page may be (`Settings.FindFeeds`): feeds it names, links that look like one, the site's blog, the usual addresses. Only reads the page; `feed.rs` asks for the addresses. |
 | `pages.rs` | Pages whose feed follows from their own address (a package, a Steam game, a tag), and those that have it in their data. |
 | `registries.rs` | New versions from registries that have no feed (Flathub, AUR, Arch, npm, Firefox add-ons, App Store, Open VSX, Modrinth, endoflife.date) and new models of a Hugging Face account, from their JSON. |
+| `workshop.rs` | Updates of a Steam Workshop item from its page of change notes. |
 | `essence.rs` | Which parts of an answer decide its entries (`Settings.SkipUnchangedBody`): generation times, counters and Steam's image host are left out of the key that recognises an answer without news. |
 | `http.rs` | Shared `reqwest` client(s), GET retries with `Retry-After`, bandwidth shaping and concurrency permits, optional public-only outbound policy, byte/rate accounting. |
 | `parsers.rs`, `xmltree.rs` | Feed parsers (YouTube, Atom, XML/RSS, JSON, API, regex RSS, HTML fallback) and an xml2js-compatible XML tree; blocked/challenge page detection. |

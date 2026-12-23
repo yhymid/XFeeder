@@ -2012,9 +2012,10 @@ impl Pipeline<'_> {
         // a store answer with no free game today is an empty feed, and the
         // generic parsers would turn its JSON or HTML into junk entries.
         // A package's page leads to the registry's answer, which is read by
-        // the address it is from.
+        // the address it is from; a mod's page to its change notes.
         let read = via.as_ref().map(|found| found.url.as_str());
-        let read = read.filter(|read| crate::registries::is_api(read));
+        let read =
+            read.filter(|read| crate::registries::is_api(read) || crate::workshop::is_page(read));
         let own = if crate::free_games::is_api(url) {
             Some("parseFreeGames")
         } else if crate::riot::is_page(url) {
@@ -2057,8 +2058,10 @@ impl Pipeline<'_> {
             Some("parsePlayNC")
         } else if crate::telegram_channel::is_page(url) {
             Some("parseTelegramChannel")
-        } else if read.is_some() || crate::registries::is_api(url) {
+        } else if crate::registries::is_api(read.unwrap_or(url)) {
             Some("parseRegistry")
+        } else if crate::workshop::is_page(read.unwrap_or(url)) {
+            Some("parseWorkshop")
         } else {
             None
         };
@@ -2098,6 +2101,9 @@ impl Pipeline<'_> {
             })),
             Some("parseFreeGames") => Some((crate::free_games::parse, crate::free_games::answered)),
             Some("parseRegistry") => Some((crate::registries::parse, crate::registries::answered)),
+            Some("parseWorkshop") => {
+                Some((crate::workshop::parse, |_, b| crate::workshop::answered(b)))
+            }
             _ => None,
         };
         let mut own_items: Option<Vec<Value>> = None;

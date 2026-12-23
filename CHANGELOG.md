@@ -1083,6 +1083,9 @@ section below as its description.
 - Blogs on wordpress.com showed their author's avatar with every post, though the feed lists the
   post's own picture after it. An avatar is taken only when there is no picture, in the feed's
   fields or in the text.
+- An address on a line of its own (`<link>⏎ https://… ⏎</link>`) was not recognised in the text, so a
+  "Read more" to the post itself stayed. It is written without the spaces now; the identity never
+  had them. And code blocks of feeds with Windows line ends have no stray characters.
 - A code block (`<pre>`) in a heading, a link or a cell of a table was lost: a placeholder and a
   number stood in its place. A heading that is only code is a code block now, elsewhere it is code
   inside the line, 200 characters at most.

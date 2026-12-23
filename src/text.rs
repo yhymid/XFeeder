@@ -2236,7 +2236,9 @@ fn code_text(html: &str) -> String {
     static TAG: OnceLock<Regex> = OnceLock::new();
     let text = re(&BR, r"(?i)<br\s*/?>").replace_all(html, "\n");
     let text = re(&TAG, r"<[^>]*>").replace_all(&text, "");
-    let text = decode_entities(&text).replace("```", "`\u{200b}``");
+    let text = decode_entities(&text)
+        .replace("```", "`\u{200b}``")
+        .replace("\r\n", "\n");
     let text = text.trim_matches(['\n', '\r']).trim_end();
     if text.chars().count() <= 1500 {
         return text.to_string();

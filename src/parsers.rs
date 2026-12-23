@@ -887,6 +887,14 @@ pub fn finish(url: &str, mut items: Vec<Value>) -> Vec<Value> {
         let Some(map) = item.as_object_mut() else {
             continue;
         };
+        // `<link>⏎  https://…⏎</link>`: the same address, and the same entry
+        // (`normalize_link` reads it so), written as the others.
+        if let Some(Value::String(link)) = map.get_mut("link")
+            && link.len() > link.trim().len()
+            && link.trim_start().starts_with("http")
+        {
+            *link = link.trim().to_string();
+        }
         let title = map
             .get("title")
             .and_then(Value::as_str)
@@ -4243,6 +4251,22 @@ mod tests {
         assert_eq!(items[1]["enclosure"], "https://blog.example/2.png");
         let last = items[2]["enclosure"].as_str().unwrap();
         assert!(last.contains("gravatar.com"), "{last}");
+    }
+
+    #[test]
+    fn an_address_on_a_line_of_its_own() {
+        let xml = r#"<rss version="2.0"><channel><title>Blog</title><item><title>One</title><link>
+    https://blog.example/1
+  </link><description>&lt;p&gt;Text&lt;/p&gt; &lt;a href="https://blog.example/1"&gt;Read more&lt;/a&gt;</description></item></channel></rss>"#;
+        let url = "https://blog.example/feed/";
+        let read = parse_xml(url, &Body::new(xml.into()));
+        let before = crate::text::entry_identity(&read[0], false);
+        let items = finish(url, read);
+        assert_eq!(items[0]["link"], "https://blog.example/1");
+        assert_eq!(items[0]["contentText"], "Text");
+        let identity = crate::text::entry_identity(&items[0], false);
+        assert_eq!(identity, "https://blog.example/1");
+        assert_eq!(identity, before, "as it always was");
     }
 
     #[test]

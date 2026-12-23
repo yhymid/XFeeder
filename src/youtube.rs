@@ -15,8 +15,9 @@
 //! An `@handle`, `/c/…` or `/user/…` page does not show its channel's id in
 //! the address: the page is fetched once, its feed link (far past the
 //! `<head>` the usual feed discovery reads) gives the id, and the answer is
-//! remembered while XFeeder runs, so later checks read the feed directly
-//! (a channel page is about 2.5 MB, its feed about 20 KB).
+//! kept with the feed's saved state, so later checks read the feed directly
+//! (a channel page is about 2.5 MB, its feed about 20 KB). With
+//! `Settings.FindFeeds: false` it is remembered only while XFeeder runs.
 //!
 //! The feed's own address is the entry history's key, as with any feed
 //! found through its page.

@@ -111,7 +111,8 @@ warning), the real check interval and the feeds.
 
 Opened from a feed link: where the feed is used, its real interval (also with
 `AdaptivePolling`), health, whether the browser (Scrapling) or a solver is used, the last
-saved entries, and hints. **Test now** downloads the feed once and shows the entries as
+saved entries, and hints. For a web page also which feed is read for it, or that none was
+found. **Test now** downloads the feed once and shows the entries as
 XFeeder reads them; it sends and saves nothing. A paused or disabled feed has **Fetch
 again**: the worker clears the pause or the disabled mark and fetches the feed from its next
 check (at most 30 s).
@@ -147,7 +148,7 @@ the unit has another name.
 
 - **General**: `Logs`, `DebugExpert`, `MaxConcurrentChannels`, `FirstRunSend`.
 - **Diagnostics recorder**, **Adaptive polling**, **Steam + SteamDB in one post**
-  (`SteamMerge`), **Posts and feeds** (`TidyPosts`, `DropBrokenImages`, `QuickRecovery`,
+  (`SteamMerge`), **Posts and feeds** (`TidyPosts`, `DropBrokenImages`, `FindFeeds`, `QuickRecovery`,
   `HonestUserAgent`, `RetryUnconfirmed`), **Cloudflare** (`Scrapling.ReuseClearance`) and **Telegram** (defaults
   for all channels). Each one writes the setting described in the
   [configuration guide](configuration.md), so switching it off restores the earlier

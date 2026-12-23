@@ -27,6 +27,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `config.rs` | Odczyt `.env`, podstawianie `${VAR}`, configi 2.x i schema v2, zbieranie i sprawdzanie kanałów, ustawienia sieci, odciski kluczy cache (obecne i ze starszego 2.x). |
 | `app.rs` | Obsługa kanału (wykrywanie nowych wpisów, osobne kubełki na cel, limit serii, 500 ms odstępu między wysyłkami, zapis po każdej potwierdzonej wysyłce) i harmonogram round-robin (takt 30 s, interwał na kanał, wydłużanie po błędach, opcjonalna równoległość, łagodne zamykanie). |
 | `feed.rs` | Potok feedu: pobieranie warunkowe, ścieżki zapasowe, łańcuch parserów, odtworzenie zapisanego stanu po błędzie, bezpiecznik na feed. |
+| `find_feed.rs` | Gdzie może być feed strony internetowej (`Settings.FindFeeds`): feedy, które wskazuje, linki, które na feed wyglądają, blog serwisu, typowe adresy. Tylko czyta stronę; o adresy pyta `feed.rs`. |
 | `essence.rs` | Które części odpowiedzi decydują o jej wpisach (`Settings.SkipUnchangedBody`): czas wygenerowania, liczniki i host obrazków Steama nie wchodzą do klucza, po którym poznaje się odpowiedź bez nowości. |
 | `http.rs` | Wspólne klienty `reqwest`, ponawianie GET z `Retry-After`, ograniczanie pasma i liczby połączeń, opcjonalna polityka tylko adresów publicznych, liczniki bajtów i zapytań. |
 | `parsers.rs`, `xmltree.rs` | Parsery feedów (YouTube, Atom, XML/RSS, JSON, API, RSS przez regex, zapasowy HTML) i drzewo XML zgodne z xml2js; wykrywanie stron blokady i wyzwań. |

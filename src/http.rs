@@ -257,6 +257,7 @@ impl std::fmt::Display for HttpError {
 
 tokio::task_local! {
     static FORCED_PUBLIC: bool;
+    static GUESSING: ();
     /// The redirects of the request being sent: (status, next address).
     static REDIRECTS: std::cell::RefCell<Vec<(u16, String)>>;
 }
@@ -290,6 +291,17 @@ pub async fn public<F: std::future::Future>(future: F) -> F::Output {
 /// Inside `public(…)`.
 pub fn forced_public() -> bool {
     FORCED_PUBLIC.try_with(|v| *v).unwrap_or(false)
+}
+
+/// Runs `future`, which asks for addresses that may well not exist
+/// (`find_feed`): a failure is not worth a warning.
+pub async fn guess<F: std::future::Future>(future: F) -> F::Output {
+    GUESSING.scope((), future).await
+}
+
+/// Inside `guess(…)`.
+pub fn guessing() -> bool {
+    GUESSING.try_with(|()| ()).is_ok()
 }
 
 /// Redirects only to public addresses, at most 10 (a custom policy does not
@@ -1206,12 +1218,14 @@ async fn get_named(mut get: Get<'_>, own_name: bool) -> Result<Response, HttpErr
             "http.request.failed",
             serde_json::json!({ "method": "GET", "url": address, "attempt": attempt + 1, "status": error.status(), "durationMs": started.elapsed().as_millis() as u64, "error": { "code": error.code(), "message": error.to_string() } }),
         );
-        crate::warn!(
-            "HTTP",
-            "Request failed for {}: {}",
-            sanitize_url(address),
-            error
-        );
+        if !guessing() {
+            crate::warn!(
+                "HTTP",
+                "Request failed for {}: {}",
+                sanitize_url(address),
+                error
+            );
+        }
     };
     let run = async {
         let mut attempt = 0u32;

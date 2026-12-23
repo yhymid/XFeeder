@@ -7,6 +7,23 @@ section below as its description.
 
 ### Added
 
+- **A site's address is enough** (`Settings.FindFeeds`, on by default; `false` = as before). People
+  put `https://example.com/` where the feed's address belongs, and unless the page named its feed
+  in the `<head>`, the channel stayed silent with "No data from feed" in the log. Now:
+  - a page that names no feed and shows no entries is searched: links that look like a feed's
+    address or are called RSS, the blog a front page links to, the usual addresses (`/feed/` of
+    WordPress, `/rss.xml`, …); at most 14 requests, each answer has to be a feed with entries.
+    Where the page itself is refused (403) the usual addresses are still tried. Of the front
+    pages of 252 sites 175 led to a feed, now 237; most of the rest refuse every request;
+  - what was found is remembered with the feed's own `ETag`/`Last-Modified` (`cache.feeds.json`)
+    and read without the page, which is asked again once a day or when the feed is gone, and is
+    not needed on a day it fails. The second check of 100 front pages took 200 answers and
+    53.9 MB, now 100 answers (72 of them 304) and 3.9 MB, and half the CPU. A YouTube `@name` page
+    (2.5 MB) is asked once, not at every start: with `--once` from cron that was every run;
+  - nothing suitable found: the log says so once a week, with the feeds the site does have
+    (several lists of seclists.org), and the dashboard lists the page among the feeds with
+    problems. Pages with their own parser, `HtmlLists` or `HtmlFallback` are never searched.
+  `xfeeder preview` and the feed's page in the dashboard show which feed is read.
 - **Sites that refuse a browser's name are asked as XFeeder** (`Settings.HonestUserAgent`, on by
   default, `false` = as before). XFeeder asks as `Chrome/120`; some sites see that it is none, or
   find the version too old, and let feed readers in all the same. After HTTP 403, 405, 406, 418

@@ -220,6 +220,10 @@ const EXACT: &[(&str, &str)] = &[
         "Gdy strona odmawia przeglądarce, zapytaj jeszcze raz jako XFeeder",
     ),
     (
+        "Find the feed of a web page, and read it without the page",
+        "Znajdź feed strony internetowej i czytaj go bez pobierania strony",
+    ),
+    (
         "Look sooner whether a feed that was down for hours is back",
         "Sprawdzaj szybciej, czy feed po kilku godzinach awarii wrócił",
     ),
@@ -906,6 +910,23 @@ const EXACT: &[(&str, &str)] = &[
         "Pobierany przy każdym sprawdzeniu",
     ),
     ("Fetch again", "Pobieraj znowu"),
+    (
+        "A web page; no feed was found for it",
+        "Strona internetowa; nie znaleziono jej feedu",
+    ),
+    (
+        "Put the address of a feed in its place, or read the page with Settings.HtmlLists.",
+        "Wpisz zamiast niej adres feedu albo czytaj stronę przez Settings.HtmlLists.",
+    ),
+    (
+        "This is a web page; the feed read for it:",
+        "To strona internetowa; czytany jest jej feed:",
+    ),
+    ("named by the page", "wskazany przez stronę"),
+    (
+        "found by searching the page and the site",
+        "znaleziony na stronie albo w serwisie",
+    ),
     ("Now", "Teraz"),
     (
         "Queued: the worker fetches this feed again from its next check.",
@@ -1061,6 +1082,10 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         }),
         rule(r"^Paused until (.+)$", |c| {
             format!("Wstrzymany do {}", &c[1])
+        }),
+        rule(r"^Searched (.+); again after a week\.$", |c| {
+            let when = translate_text(&c[1]).unwrap_or_else(|| c[1].to_string());
+            format!("Szukano {when}; znowu po tygodniu.")
         }),
         rule(
             r"^Added (\d+) feed\(s\) to (.+) \((\d+) already in the channel, (\d+) not an http\(s\), rsshub:// or steampics:// address\)\.$",

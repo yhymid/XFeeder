@@ -678,7 +678,30 @@ pub type BodyKey = u64;
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct FoundFeed {
+    /// Its address; empty when the page was searched in vain.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub url: String,
+    /// When the page was read for it (ms). 0: at every check
+    /// (`Settings.FindFeeds: false`), or never (the page's address tells the
+    /// feed, as YouTube's do); its validators are then the snapshot's own.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub at: u64,
+    /// Found by searching the page, not named in its head.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub searched: bool,
+    /// When the page was last searched (ms), also in vain.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub search_at: u64,
+    /// The feed's validators. They are not kept where the page's are: an
+    /// older XFeeder would send them to the page.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub etag: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub last_modified: String,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// The feed store (snapshots, validators, health) is written at most this
@@ -895,11 +918,50 @@ impl StateStore {
 
     /// The feed that the saved entries of the page `url` came from.
     pub fn found_feed(&self, url: &str) -> Option<FoundFeed> {
-        self.with_feed_state(url, |state| {
-            FoundFeed::deserialize(&state["feed"])
-                .ok()
-                .filter(|found| !found.url.is_empty())
-        })
+        self.feed_search(url).filter(|found| !found.url.is_empty())
+    }
+
+    /// What is known of the feed of the page `url`, also that it has none.
+    pub fn feed_search(&self, url: &str) -> Option<FoundFeed> {
+        self.with_feed_state(url, |state| FoundFeed::deserialize(&state["feed"]).ok())
+    }
+
+    /// Keeps what the page `url` led to. The entries saved from another feed
+    /// go: they must never be replayed as this one's, whose history does not
+    /// know them.
+    pub fn set_found_feed(&self, url: &str, found: &FoundFeed) -> Result<(), UnsafeState> {
+        let (changed, another) = self.feeds.with(|map| {
+            let snapshot = snapshots_mut(map)
+                .entry(url)
+                .or_insert_with(|| Value::Object(Map::new()));
+            let Some(snapshot) = snapshot.as_object_mut() else {
+                return (false, false);
+            };
+            let new = json!(found);
+            let old = snapshot.insert("feed".into(), new.clone());
+            let another = old
+                .as_ref()
+                .and_then(|old| old["url"].as_str())
+                .unwrap_or("")
+                != found.url;
+            if another {
+                for field in ["items", "etag", "lastModified", "bodyKey", "bodyKeyBuild"] {
+                    snapshot.remove(field);
+                }
+            }
+            (old != Some(new), another)
+        })?;
+        if another {
+            self.body_keys
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(url);
+        }
+        if changed {
+            self.feeds_touched
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        Ok(())
     }
 
     /// The feeds whose saved state `pick` accepts (address, state).
@@ -964,9 +1026,20 @@ impl StateStore {
                 return false;
             };
             let mut changed = false;
+            // A feed found through its page keeps its own (`FoundFeed`, whose
+            // empty fields are left out).
+            let through_page = snapshot.get("feed").is_some_and(|feed| feed["at"].is_u64());
+            let fields = match snapshot.get_mut("feed") {
+                Some(Value::Object(feed)) if through_page => feed,
+                _ => snapshot,
+            };
             for (name, value) in [("etag", etag), ("lastModified", last_modified)] {
-                if snapshot.get(name).and_then(Value::as_str) != Some(value) {
-                    snapshot.insert(name.into(), json!(value));
+                if fields.get(name).and_then(Value::as_str).unwrap_or("") != value {
+                    if through_page && value.is_empty() {
+                        fields.remove(name);
+                    } else {
+                        fields.insert(name.into(), json!(value));
+                    }
                     changed = true;
                 }
             }
@@ -1006,9 +1079,19 @@ impl StateStore {
         }
         let old = self.feed_state(url);
         let mut next = old.as_object().cloned().unwrap_or_default();
-        next.insert("etag".into(), json!(etag));
-        next.insert("lastModified".into(), json!(last_modified));
+        let through_page = found.is_some_and(|found| found.at > 0);
+        let own = |validator| if through_page { "" } else { validator };
+        next.insert("etag".into(), json!(own(etag)));
+        next.insert("lastModified".into(), json!(own(last_modified)));
         match found {
+            Some(found) if through_page => next.insert(
+                "feed".into(),
+                json!(FoundFeed {
+                    etag: etag.to_string(),
+                    last_modified: last_modified.to_string(),
+                    ..found.clone()
+                }),
+            ),
             Some(found) => next.insert("feed".into(), json!(found)),
             None => next.remove("feed"),
         };
@@ -1503,6 +1586,71 @@ mod tests {
         let delivery: Value = serde_json::from_slice(&std::fs::read(&cache).unwrap()).unwrap();
         assert!(delivery.get(META_KEY).is_none());
         assert!(dir.join("cache.feeds.json").exists());
+    }
+
+    /// The feed a page led to keeps its validators to itself, and its saved
+    /// entries go when the page leads to another.
+    #[tokio::test]
+    async fn a_page_and_the_feed_it_led_to() {
+        let dir = std::env::temp_dir().join(format!("xfeeder-found-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = StateStore::open(&dir.join("cache.json"), true).unwrap();
+        let (page, items) = ("https://a/", [json!({ "title": "One" })]);
+        let found = FoundFeed {
+            url: "https://a/feed".into(),
+            at: 5,
+            ..Default::default()
+        };
+        state
+            .set_feed_snapshot(page, "e1", "m1", &items, Some(7), Some(&found))
+            .await
+            .unwrap();
+        // Nothing to send to the page, also by an older XFeeder.
+        assert_eq!(state.validator(page), Some((String::new(), String::new())));
+        let kept = state.found_feed(page).unwrap();
+        assert_eq!((kept.at, kept.etag.as_str()), (5, "e1"));
+        assert_eq!(kept.last_modified, "m1");
+        state.set_validators(page, "e2", "m1").unwrap();
+        assert_eq!(state.found_feed(page).unwrap().etag, "e2");
+        // Without validators nothing changes from check to check.
+        state.set_validators(page, "", "").unwrap();
+        let kept = state.found_feed(page).unwrap();
+        assert_eq!(state.feed_state(page)["feed"], json!(kept));
+        assert_eq!(state.validator(page).unwrap().0, "");
+        // The page was read again and leads to the same feed.
+        let again = FoundFeed { at: 9, ..kept };
+        state.set_found_feed(page, &again).unwrap();
+        assert_eq!(state.found_feed(page), Some(again));
+        assert_eq!(state.feed_items(page).len(), 1);
+        assert_eq!(state.saved_body(page), Some(7));
+        // To another: what was saved is not its.
+        let other = FoundFeed {
+            url: "https://a/new".into(),
+            ..Default::default()
+        };
+        state.set_found_feed(page, &other).unwrap();
+        assert!(state.feed_items(page).is_empty());
+        assert_eq!(state.saved_body(page), None);
+        assert_eq!(state.found_feed(page), Some(other.clone()));
+        // A feed whose address the page's own tells (`at` 0): the validators
+        // are the snapshot's, as for any feed.
+        state
+            .set_feed_snapshot(page, "e3", "", &items, None, Some(&other))
+            .await
+            .unwrap();
+        assert_eq!(state.validator(page).unwrap().0, "e3");
+        state.set_validators(page, "e4", "").unwrap();
+        assert_eq!(state.validator(page).unwrap().0, "e4");
+        // A search in vain is kept too, and nothing is saved for it.
+        let none = FoundFeed {
+            search_at: 3,
+            ..Default::default()
+        };
+        state.set_found_feed("https://b/", &none).unwrap();
+        assert_eq!(state.found_feed("https://b/"), None);
+        assert_eq!(state.feed_search("https://b/"), Some(none));
+        assert_eq!(state.feed_search("https://c/"), None);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]

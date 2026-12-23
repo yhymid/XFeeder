@@ -67,6 +67,17 @@ struct Download {
 }
 
 impl Download {
+    /// The answer to a request for a feed is one: the feed, or that nothing
+    /// changed.
+    fn is_feed(&self) -> bool {
+        self.ok && (self.not_modified || self.unchanged || looks_like_feed(&self.data))
+    }
+
+    /// There is no feed at this address: it is gone, or a page stands there.
+    fn is_no_feed(&self) -> bool {
+        matches!(self.status, Some(404 | 410)) || (self.ok && !self.is_feed())
+    }
+
     /// Whether the answer is a challenge or error page instead of content.
     fn blocked_page(&self) -> bool {
         self.ok
@@ -121,6 +132,13 @@ struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
+    /// The feed that a page led to. The address comes from the page, not the
+    /// config: public addresses only, and no browser or solver for it.
+    async fn feed_of_page(&self, url: &str, known: Option<&FoundFeed>) -> Result<Download, Stop> {
+        let validators = known.map(|found| (found.etag.clone(), found.last_modified.clone()));
+        http::public(self.download(url, validators.as_ref(), false)).await
+    }
+
     /// The key of `body`, and whether the saved entries come from it.
     fn recognise(&self, body: &str) -> (Option<BodyKey>, bool) {
         let Some((state, url)) = self.known else {
@@ -1135,6 +1153,16 @@ pub struct Pipeline<'a> {
     pub cancel: &'a CancellationToken,
 }
 
+/// A page is asked again for its feed once a day; until then the feed it led
+/// to is read without it.
+const PAGE_AGAIN_MS: u64 = 24 * 60 * 60 * 1000;
+
+/// A page without a feed is searched again after a week.
+const NO_FEED_AGAIN_MS: u64 = 7 * PAGE_AGAIN_MS;
+
+/// Addresses asked for in one search.
+const SEARCH_MAX: usize = 14;
+
 fn header(headers: &Map<String, Value>, name: &str) -> String {
     headers
         .iter()
@@ -1181,7 +1209,7 @@ impl Pipeline<'_> {
         let allow_scrapling = health.scrapling_cooldown_until <= at;
         let mut discovered = None;
         let result = self
-            .fetch_core(url, allow_scrapling, settled, &mut discovered)
+            .fetch_core(url, allow_scrapling, settled, &mut discovered, true)
             .await;
         if probe {
             self.circuit.probes.lock().expect("lock").remove(url);
@@ -1200,6 +1228,143 @@ impl Pipeline<'_> {
         Ok(outcome)
     }
 
+    /// Whether the config has the page itself read as entries: a feed that a
+    /// search finds is then not what is wanted.
+    fn reads_page(&self, url: &str) -> bool {
+        crate::html_list::options(&self.config.root, url).is_some()
+            || parsers::html_fallback_for(url)
+    }
+
+    /// Looks for the feed of the page `ended` (configured as `url`), which
+    /// shows no entries and names no feed that can be read (`find_feed`).
+    async fn search(
+        &self,
+        ctx: &Ctx<'_>,
+        url: &str,
+        ended: &str,
+        html: &str,
+    ) -> Result<Option<FoundFeed>, Stop> {
+        let before = self.state.feed_search(url).unwrap_or_default();
+        let again = if before.url.is_empty() {
+            NO_FEED_AGAIN_MS
+        } else {
+            PAGE_AGAIN_MS
+        };
+        // A page that has shown entries of its own is broken in another way.
+        let own_entries = before.url.is_empty() && !self.state.feed_items(url).is_empty();
+        if own_entries || now_ms().saturating_sub(before.search_at) < again {
+            return Ok(None);
+        }
+        let searched = FoundFeed {
+            search_at: now_ms(),
+            ..before
+        };
+        self.state.set_found_feed(url, &searched)?;
+        let plan = crate::find_feed::plan(ended, html);
+        let mut asked: Vec<String> = Vec::new();
+        let mut others = plan.others;
+        let mut lists = vec![plan.named, plan.linked];
+        if plan.wordpress {
+            lists.push(plan.usual.clone());
+        }
+        let mut found = self
+            .first_feed(ctx, lists.concat(), &mut asked, &mut others)
+            .await?;
+        if found.is_none()
+            && let Some(blog) = &plan.blog
+        {
+            let page = http::guess(ctx.feed_of_page(blog, None)).await?;
+            if page.ok && !page.is_feed() {
+                let ended = page.address.as_deref().unwrap_or(blog);
+                let inner = crate::find_feed::plan(ended, &page.data);
+                let mut list = parsers::discover_feed(blog, ended, &page.data);
+                list.extend([inner.named, inner.linked, inner.usual].concat());
+                found = self.first_feed(ctx, list, &mut asked, &mut others).await?;
+            }
+        }
+        if found.is_none() && !plan.wordpress {
+            found = self
+                .first_feed(ctx, plan.usual, &mut asked, &mut others)
+                .await?;
+        }
+        expert(
+            "feed.search",
+            json!({ "url": url, "found": found, "asked": asked, "others": others }),
+        );
+        let Some(address) = found else {
+            let others = others
+                .iter()
+                .take(5)
+                .map(|other| sanitize_url(other))
+                .collect::<Vec<_>>()
+                .join(", ");
+            crate::warn!(
+                "Feed pipeline",
+                "{} is a web page {}, and none of {} likely addresses is its feed. Put the address of a feed in config.json{}. Looked for again in a week",
+                sanitize_url(url),
+                if html.is_empty() {
+                    "that refuses XFeeder"
+                } else {
+                    "without entries"
+                },
+                asked.len(),
+                if others.is_empty() {
+                    String::new()
+                } else {
+                    format!(" (the site has {others})")
+                }
+            );
+            return Ok(None);
+        };
+        crate::info!(
+            "Feed pipeline",
+            "{} is a web page that names no feed; found {}, read from now on (put that URL in config.json to be certain)",
+            sanitize_url(url),
+            sanitize_url(&address)
+        );
+        Ok(Some(FoundFeed {
+            url: address,
+            at: now_ms(),
+            searched: true,
+            search_at: searched.search_at,
+            ..Default::default()
+        }))
+    }
+
+    /// The first of `addresses` that is a feed with entries. `asked`: those
+    /// asked for in this search, at most [`SEARCH_MAX`]. `others` gets the
+    /// feeds that a page at such an address lists (`/rss` of a news site).
+    async fn first_feed(
+        &self,
+        ctx: &Ctx<'_>,
+        addresses: Vec<String>,
+        asked: &mut Vec<String>,
+        others: &mut Vec<String>,
+    ) -> Result<Option<String>, Stop> {
+        for address in addresses {
+            if asked.len() >= SEARCH_MAX || asked.contains(&address) {
+                continue;
+            }
+            asked.push(address.clone());
+            let answer = http::guess(ctx.feed_of_page(&address, None)).await?;
+            if !answer.ok {
+                continue;
+            }
+            if !answer.is_feed() {
+                let ended = answer.address.as_deref().unwrap_or(&address);
+                let listed = crate::find_feed::plan(ended, &answer.data);
+                for feed in [listed.linked, listed.others].concat() {
+                    if !others.contains(&feed) && !asked.contains(&feed) {
+                        others.push(feed);
+                    }
+                }
+            } else if crate::find_feed::holds_entries(&address, &Body::new(answer.data)) {
+                return Ok(Some(address));
+            }
+        }
+        Ok(None)
+    }
+
     /// The entries saved for `url`. When it is a page, they are those of the
     /// feed it led to, and that feed's history knows which were sent: under
     /// the page's own address they would all look new.
@@ -1210,10 +1375,11 @@ impl Pipeline<'_> {
         self.state.feed_items(url)
     }
 
+    /// `found`: the feed that the page `url` led to, when `items` are its.
     async fn save(
         &self,
         url: &str,
-        source: Option<&str>,
+        found: Option<&FoundFeed>,
         dl: &Download,
         items: &[Value],
     ) -> Result<(), Stop> {
@@ -1228,11 +1394,7 @@ impl Pipeline<'_> {
                     &header(&dl.headers, "last-modified"),
                     items,
                     dl.body_key,
-                    source
-                        .map(|url| FoundFeed {
-                            url: url.to_string(),
-                        })
-                        .as_ref(),
+                    found,
                 )
                 .await?;
         } else if dl.ok && dl.status != Some(304) {
@@ -1263,6 +1425,7 @@ impl Pipeline<'_> {
         allow_scrapling: bool,
         settled: Option<BodyKey>,
         discovered: &mut Option<String>,
+        may_search: bool,
     ) -> Result<(Outcome, Option<(String, bool)>), Stop> {
         if crate::steam_pics::is_url(url) {
             let got = crate::steam_pics::fetch(
@@ -1325,14 +1488,31 @@ impl Pipeline<'_> {
             }
             None => url.to_string(),
         };
+        // The feed that this page led to at an earlier check.
+        let finds = crate::find_feed::enabled(&self.config.root);
+        let named_page = crate::youtube::is_named_page(&fetch_url);
+        let earlier = finds
+            .then(|| self.state.found_feed(url))
+            .flatten()
+            .filter(|found| found.at > 0 && !(found.searched && self.reads_page(url)));
+        let fresh = |found: &FoundFeed| {
+            // A YouTube name does not come to mean another channel.
+            named_page || now_ms().saturating_sub(found.at) < PAGE_AGAIN_MS
+        };
+        // The found feed that `dl` is the answer of.
+        let mut via: Option<FoundFeed> = None;
         // A YouTube channel or playlist page: its feed, kept in the history
         // under the feed's own address, like a feed found on its page.
         let fetch_url = match crate::youtube::feed_url(&fetch_url) {
-            Some(feed) => {
+            Some(feed) if earlier.is_none() => {
                 *discovered = Some(feed.clone());
+                via = Some(FoundFeed {
+                    url: feed.clone(),
+                    ..Default::default()
+                });
                 feed
             }
-            None => fetch_url,
+            _ => fetch_url,
         };
         let started = Instant::now();
         // What is saved for a named YouTube page belongs to the feed it led
@@ -1352,36 +1532,77 @@ impl Pipeline<'_> {
             cancel: self.cancel,
             known,
         };
-        let mut dl = ctx
-            .download(&fetch_url, validator.as_ref(), allow_scrapling)
-            .await?;
+        let mut answered = None;
+        if let Some(found) = earlier.as_ref().filter(|found| fresh(found)) {
+            let answer = ctx.feed_of_page(&found.url, Some(found)).await?;
+            // No feed there any more: the page may name another.
+            if named_page || !answer.is_no_feed() {
+                via = Some(found.clone());
+                answered = Some(answer);
+            }
+        }
+        let mut dl = match answered {
+            Some(answer) => answer,
+            None => {
+                ctx.download(&fetch_url, validator.as_ref(), allow_scrapling)
+                    .await?
+            }
+        };
+        // The page cannot be read today; the feed it led to may still be.
+        if via.is_none()
+            && !dl.ok
+            && let Some(found) = earlier.as_ref().filter(|found| !fresh(found))
+        {
+            let answer = ctx.feed_of_page(&found.url, Some(found)).await?;
+            if answer.is_feed() {
+                dl = answer;
+                via = Some(FoundFeed {
+                    at: now_ms(),
+                    ..found.clone()
+                });
+            }
+        }
         // A web page instead of a feed: follow the feed it advertises.
         let mut unread_feed = false;
-        if dl.ok && !dl.not_modified && !dl.unchanged && !looks_like_feed(&dl.data) {
+        if via.is_none() && dl.ok && !dl.is_feed() {
             let ended = dl.address.as_deref().unwrap_or(&fetch_url);
             let mut named = parsers::discover_feed(&fetch_url, ended, &dl.data);
             if named.is_empty() {
                 named.extend(crate::youtube::feed_in_page(&fetch_url, &dl.data));
             }
-            for found in named {
-                // The address comes from the page, not the config: public
-                // addresses only, and no browser or solver fetching it for us.
-                let next = crate::http::public(ctx.download(&found, None, false)).await?;
-                if next.ok && looks_like_feed(&next.data) {
+            for address in named {
+                let same = earlier.as_ref().filter(|found| found.url == address);
+                let next = ctx.feed_of_page(&address, same).await?;
+                if next.is_feed() {
                     crate::info!(
                         "Feed pipeline",
-                        "{} is a web page; using the feed it advertises: {} (put that URL in config.json to skip this step)",
+                        "{} is a web page; using the feed it advertises: {} ({})",
                         sanitize_url(url),
-                        sanitize_url(&found)
+                        sanitize_url(&address),
+                        if !finds {
+                            "put that URL in config.json to skip this step"
+                        } else if named_page {
+                            "remembered"
+                        } else {
+                            "remembered for a day; with that URL in config.json the page is not needed"
+                        }
                     );
-                    // A YouTube channel page is not fetched again while XFeeder runs.
-                    crate::youtube::remember(&fetch_url, &found);
-                    // Validators of the discovered feed must not be sent to the page.
-                    dl = Download {
-                        headers: Map::new(),
-                        ..next
-                    };
-                    *discovered = Some(found);
+                    if finds {
+                        dl = next;
+                    } else {
+                        // A YouTube channel page is not fetched again while XFeeder runs.
+                        crate::youtube::remember(&fetch_url, &address);
+                        // Validators of the discovered feed must not be sent to the page.
+                        dl = Download {
+                            headers: Map::new(),
+                            ..next
+                        };
+                    }
+                    via = Some(FoundFeed {
+                        url: address,
+                        at: if finds { now_ms() } else { 0 },
+                        ..Default::default()
+                    });
                     unread_feed = false;
                     break;
                 }
@@ -1389,6 +1610,27 @@ impl Pipeline<'_> {
                 // saved without the key that would skip it.
                 unread_feed = true;
             }
+        }
+        if let Some(found) = &via {
+            *discovered = Some(found.url.clone());
+        }
+        // A site that shows its front page only to browsers often answers
+        // for its feed (BleepingComputer, Raspberry Pi).
+        let refused = !dl.ok
+            && (matches!(dl.status, Some(401 | 403 | 405 | 406))
+                || dl.reason == Some("ANTIBOT_CHALLENGE_UNRESOLVED"));
+        if refused
+            && finds
+            && may_search
+            && via.is_none()
+            && earlier.is_none()
+            && crate::find_feed::is_site(&fetch_url)
+            && !self.reads_page(url)
+            && let Some(found) = self.search(&ctx, url, &fetch_url, "").await?
+        {
+            self.state.set_found_feed(url, &found)?;
+            return Box::pin(self.fetch_core(url, allow_scrapling, settled, discovered, false))
+                .await;
         }
         expert(
             "feed.download.complete",
@@ -1428,6 +1670,23 @@ impl Pipeline<'_> {
                 },
                 Some((reason, dl.scrapling)),
             ));
+        }
+        // Nothing to save, but that the page was read today.
+        if dl.ok
+            && (dl.not_modified || dl.unchanged)
+            && let Some(found) = via.as_ref().filter(|found| found.at > 0)
+        {
+            let same = earlier.as_ref().filter(|old| old.url == found.url);
+            self.state.set_found_feed(
+                url,
+                &FoundFeed {
+                    etag: same.map(|old| old.etag.clone()).unwrap_or_default(),
+                    last_modified: same
+                        .map(|old| old.last_modified.clone())
+                        .unwrap_or_default(),
+                    ..found.clone()
+                },
+            )?;
         }
         if dl.ok && dl.not_modified {
             let body = known.and_then(|_| self.state.saved_body(url));
@@ -1509,7 +1768,10 @@ impl Pipeline<'_> {
             crate::warn!(
                 "Feed pipeline",
                 "Feed download failed for {}; replaying {} saved entries ({})",
-                sanitize_url(url),
+                match &via {
+                    Some(found) => format!("{} ({})", sanitize_url(url), sanitize_url(&found.url)),
+                    None => sanitize_url(url),
+                },
                 items.len(),
                 crate::diag::sanitize_text(&message)
             );
@@ -1546,7 +1808,7 @@ impl Pipeline<'_> {
                     "feed.parsed",
                     json!({ "url": url, "parser": "scrapling-html", "itemCount": items.len(), "durationMs": started.elapsed().as_millis() as u64, "parseMs": parse_started.elapsed().as_millis() as u64 }),
                 );
-                self.save(url, discovered.as_deref(), &dl, &items).await?;
+                self.save(url, via.as_ref(), &dl, &items).await?;
                 return Ok((
                     Outcome {
                         items,
@@ -1574,7 +1836,7 @@ impl Pipeline<'_> {
                     "feed.parsed",
                     json!({ "url": url, "parser": "html-list", "itemCount": items.len(), "durationMs": started.elapsed().as_millis() as u64, "parseMs": parse_started.elapsed().as_millis() as u64 }),
                 );
-                self.save(url, discovered.as_deref(), &dl, &items).await?;
+                self.save(url, via.as_ref(), &dl, &items).await?;
                 return Ok((
                     Outcome {
                         items,
@@ -1734,7 +1996,7 @@ impl Pipeline<'_> {
                     "feed.parsed",
                     json!({ "url": url, "parser": name, "itemCount": items.len(), "durationMs": started.elapsed().as_millis() as u64, "parseMs": parse_started.elapsed().as_millis() as u64 }),
                 );
-                self.save(url, discovered.as_deref(), &dl, &items).await?;
+                self.save(url, via.as_ref(), &dl, &items).await?;
                 return Ok((
                     Outcome {
                         items,
@@ -1759,7 +2021,7 @@ impl Pipeline<'_> {
                 "feed.parsed",
                 json!({ "url": url, "parser": "rss-regex", "itemCount": items.len(), "durationMs": started.elapsed().as_millis() as u64, "parseMs": parse_started.elapsed().as_millis() as u64 }),
             );
-            self.save(url, discovered.as_deref(), &dl, &items).await?;
+            self.save(url, via.as_ref(), &dl, &items).await?;
             return Ok((
                 Outcome {
                     items,
@@ -1782,6 +2044,39 @@ impl Pipeline<'_> {
                 sanitize_url(url)
             );
         } else {
+            // A page: the feed it led to before, or one it may have.
+            if finds
+                && may_search
+                && via.is_none()
+                && own.is_none()
+                && !looks_like_feed(&dl.data)
+                && !self.reads_page(url)
+            {
+                let kept = earlier
+                    .filter(|found| !fresh(found))
+                    .map(|found| FoundFeed {
+                        at: now_ms(),
+                        ..found
+                    });
+                let found = match kept {
+                    Some(found) => Some(found),
+                    None => {
+                        let ended = dl.address.as_deref().unwrap_or(&fetch_url);
+                        self.search(&ctx, url, ended, &dl.data).await?
+                    }
+                };
+                if let Some(found) = found {
+                    self.state.set_found_feed(url, &found)?;
+                    return Box::pin(self.fetch_core(
+                        url,
+                        allow_scrapling,
+                        settled,
+                        discovered,
+                        false,
+                    ))
+                    .await;
+                }
+            }
             crate::warn!("Feed pipeline", "No data from feed {}", sanitize_url(url));
         }
         expert(
@@ -1818,6 +2113,7 @@ fn moved_permanently(url: &str, target: &str) {
     static TOLD: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> =
         std::sync::LazyLock::new(Default::default);
     if url == target
+        || http::guessing()
         || !TOLD
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1892,7 +2188,7 @@ mod tests {
         };
         let mut found = None;
         let (first, _) = pipeline
-            .fetch_core(&url, false, None, &mut found)
+            .fetch_core(&url, false, None, &mut found, true)
             .await
             .unwrap();
         assert_eq!(titles(&first.items), ["One"]);
@@ -1918,7 +2214,7 @@ mod tests {
             .await
             .unwrap();
         let (second, _) = pipeline
-            .fetch_core(&url, false, None, &mut found)
+            .fetch_core(&url, false, None, &mut found, true)
             .await
             .unwrap();
         assert_eq!(titles(&second.items), ["From the snapshot"]);
@@ -1928,13 +2224,13 @@ mod tests {
             ..pipeline
         };
         let (third, _) = parsing
-            .fetch_core(&url, false, None, &mut found)
+            .fetch_core(&url, false, None, &mut found, true)
             .await
             .unwrap();
         assert_eq!(titles(&third.items), ["One"]);
         // A changed body is parsed.
         let (fourth, _) = pipeline
-            .fetch_core(&url, false, None, &mut found)
+            .fetch_core(&url, false, None, &mut found, true)
             .await
             .unwrap();
         assert_eq!(titles(&fourth.items), ["Two"]);
@@ -1959,19 +2255,25 @@ mod tests {
             cancel: &cancel,
         };
         let items = [json!({ "title": "One", "link": "https://example.com/1" })];
-        let feed = "https://example.com/feed.xml";
-        let (ok, dl) = (
-            Some(feed),
-            Download {
-                ok: true,
-                status: Some(200),
-                ..Default::default()
-            },
-        );
-        pipeline.save(&gone, ok, &dl, &items).await.unwrap();
+        let feed = FoundFeed {
+            url: "https://example.com/feed.xml".into(),
+            ..Default::default()
+        };
+        let dl = Download {
+            ok: true,
+            status: Some(200),
+            ..Default::default()
+        };
+        pipeline
+            .save(&gone, Some(&feed), &dl, &items)
+            .await
+            .unwrap();
         let failed = pipeline.fetch(&gone, None).await.unwrap();
         assert!(failed.failure.is_some());
-        assert_eq!((failed.items.len(), failed.source.as_deref()), (1, ok));
+        assert_eq!(
+            (failed.items.len(), failed.source),
+            (1, Some(feed.url.clone()))
+        );
         // The address is a feed itself now: its entries are its own.
         pipeline.save(&gone, None, &dl, &items).await.unwrap();
         assert_eq!(state.found_feed(&gone), None);
@@ -2050,7 +2352,7 @@ mod tests {
         };
         let mut found = None;
         let (listed, _) = pipeline
-            .fetch_core(&url, false, None, &mut found)
+            .fetch_core(&url, false, None, &mut found, true)
             .await
             .unwrap();
         let items = crate::parsers::finish(&url, listed.items);
@@ -2067,7 +2369,7 @@ mod tests {
             ..pipeline
         };
         let (unlisted, _) = plain
-            .fetch_core(&url, false, None, &mut found)
+            .fetch_core(&url, false, None, &mut found, true)
             .await
             .unwrap();
         assert!(unlisted.items.is_empty());
@@ -2119,11 +2421,11 @@ mod tests {
         };
         let mut found = None;
         pipeline
-            .fetch_core(&profiled, false, None, &mut found)
+            .fetch_core(&profiled, false, None, &mut found, true)
             .await
             .unwrap();
         pipeline
-            .fetch_core(&plain, false, None, &mut found)
+            .fetch_core(&plain, false, None, &mut found, true)
             .await
             .unwrap();
         let seen = seen.lock().unwrap().clone();

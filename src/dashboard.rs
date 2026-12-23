@@ -1872,6 +1872,44 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    /// A web page in a channel: the page says which feed is read for it, and
+    /// one without a feed is among the feeds with problems.
+    #[tokio::test]
+    async fn a_page_shows_the_feed_it_led_to() {
+        let dir = std::env::temp_dir().join(format!("xfeeder-dash-page-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("config.json"),
+            r#"{"channels":{"a":{"RSS":["https://a.example/","https://b.example/"],"Webhook":"https://discord.com/api/webhooks/1/x"}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("cache.feeds.json"),
+            r#"{"__xfeeder":{"feedSnapshots":{"https://a.example/":{"etag":"","lastModified":"","items":[],"feed":{"url":"https://a.example/rss.xml","at":1766000000000,"searched":true,"searchAt":1766000000000,"etag":"W/x1"}},"https://b.example/":{"feed":{"searchAt":1766000000000}}}}}"#,
+        )
+        .unwrap();
+        let server = test_server(&dir, "");
+        let get = async |path: &str| call(&server, Method::GET, path, "", &[]).await.2;
+        let found = get("/feed?url=https%3A%2F%2Fa.example%2F").await;
+        assert!(
+            found.contains("the feed read for it:") && found.contains("https://a.example/rss.xml")
+        );
+        assert!(
+            found.contains("found by searching") && found.contains("W/x1"),
+            "{found}"
+        );
+        let none = get("/feed?url=https%3A%2F%2Fb.example%2F").await;
+        assert!(none.contains("no feed was found for it") && none.contains("Settings.HtmlLists"));
+        let overview = get("/").await + &get("/channels").await + &get("/activity").await;
+        let problems = overview
+            .split("Feeds with problems")
+            .nth(1)
+            .and_then(|rest| rest.split("</section>").next())
+            .expect("the list of problems");
+        assert!(problems.contains("b.example") && !problems.contains("a.example"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[tokio::test]
     async fn opml_export_and_import_keep_the_history_key() {
         let dir = std::env::temp_dir().join(format!("xfeeder-opml-ui-{}", std::process::id()));

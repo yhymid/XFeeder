@@ -2467,7 +2467,7 @@ fn html_fallback_allows(setting: Option<&Vec<String>>, url: &str) -> bool {
     setting.is_some_and(|list| list.is_empty() || list.iter().any(|t| url.contains(t.as_str())))
 }
 
-fn html_fallback_for(url: &str) -> bool {
+pub fn html_fallback_for(url: &str) -> bool {
     let setting = HTML_FALLBACK
         .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner);

@@ -50,7 +50,7 @@ const SWITCHES: [(&str, &str, &str); 3] = [
 
 /// Switches of the whole installation the settings page shows: key, field,
 /// default, label.
-const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 5] = [
+const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 6] = [
     (
         "TidyPosts",
         "tidy_posts",
@@ -62,6 +62,12 @@ const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 5] = [
         "drop_broken",
         true,
         "Take pictures Discord could not load out of the post",
+    ),
+    (
+        "FindFeeds",
+        "find_feeds",
+        true,
+        "Find the feed of a web page, and read it without the page",
     ),
     (
         "QuickRecovery",
@@ -991,7 +997,8 @@ fn failing_feeds_html(server: &Server) -> String {
     for (url, snapshot) in feed_snapshots(server) {
         let health = &snapshot["health"];
         let failures = health["consecutiveFailures"].as_u64().unwrap_or(0);
-        if failures == 0 {
+        let feedless = is_feedless(&snapshot);
+        if failures == 0 && !feedless {
             continue;
         }
         let _ = write!(
@@ -1001,7 +1008,11 @@ fn failing_feeds_html(server: &Server) -> String {
             esc(&short_url(&url)),
             esc(&ms_time(health["lastFailureAt"].as_u64().unwrap_or(0))),
             esc(&ms_time(health["lastSuccessAt"].as_u64().unwrap_or(0))),
-            esc(&circuit_state(health, disable_after)),
+            esc(&if failures == 0 {
+                NO_FEED.to_string()
+            } else {
+                circuit_state(health, disable_after)
+            }),
         );
     }
     if rows.is_empty() {
@@ -1010,6 +1021,14 @@ fn failing_feeds_html(server: &Server) -> String {
     format!(
         "<section><h2>Feeds with problems</h2><table><thead><tr><th>Feed</th><th>Failures in a row</th><th>Last failure</th><th>Last success</th><th>State</th></tr></thead><tbody>{rows}</tbody></table></section>"
     )
+}
+
+const NO_FEED: &str = "A web page; no feed was found for it";
+
+/// A web page that was searched for its feed in vain (`Settings.FindFeeds`).
+fn is_feedless(snapshot: &Value) -> bool {
+    let feed = &snapshot["feed"];
+    feed["url"].as_str().unwrap_or("").is_empty() && feed["searchAt"].as_u64().unwrap_or(0) > 0
 }
 
 /// What the worker does with a failing feed: disabled
@@ -1054,6 +1073,35 @@ fn feed_page(server: &Server, req: &Req) -> Response {
         esc(url),
         hidden("url", url),
     );
+    // A web page: the feed it led to.
+    let found = &snapshot["feed"];
+    let feed = found["url"].as_str().filter(|feed| *feed != url);
+    if let Some(feed) = feed.filter(|feed| !feed.is_empty()) {
+        let _ = write!(
+            body,
+            "<p>{} <a href=\"{2}\" rel=\"noreferrer\"><code>{2}</code></a> <small class=\"muted\">{1}</small></p>",
+            esc("This is a web page; the feed read for it:"),
+            esc(if found["searched"] == json!(true) {
+                "found by searching the page and the site"
+            } else {
+                "named by the page"
+            }),
+            esc(feed),
+        );
+    } else if is_feedless(&snapshot) {
+        let _ = write!(
+            body,
+            "<p class=\"notice warn\"><strong>{}</strong> <span>{}</span> <small>{}</small></p>",
+            esc(NO_FEED),
+            esc(
+                "Put the address of a feed in its place, or read the page with Settings.HtmlLists."
+            ),
+            esc(&format!(
+                "Searched {}; again after a week.",
+                ms_time(found["searchAt"].as_u64().unwrap_or(0))
+            )),
+        );
+    }
     // Where it is used and how often it is checked.
     body.push_str("<h2>Channels</h2>");
     if channels.is_empty() {
@@ -1129,6 +1177,14 @@ fn feed_page(server: &Server, req: &Req) -> Response {
     let can_enable = (health["disabledAt"].as_u64().unwrap_or(0) > 0 && disable_after.is_some())
         || health["nextRetryAt"].as_u64().unwrap_or(0)
             > chrono::Utc::now().timestamp_millis() as u64;
+    // A found feed's are kept with it.
+    let validator = |name: &str| {
+        [&snapshot[name], &snapshot["feed"][name]]
+            .into_iter()
+            .filter_map(Value::as_str)
+            .find(|value| !value.is_empty())
+            .unwrap_or("–")
+    };
     let _ = write!(
         body,
         "<h2>State</h2><table><tbody>\
@@ -1154,14 +1210,8 @@ fn feed_page(server: &Server, req: &Req) -> Response {
         esc(&ms_time(health["lastSuccessAt"].as_u64().unwrap_or(0))),
         esc(browser),
         esc(&clearance),
-        esc(snapshot["etag"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .unwrap_or("–")),
-        esc(snapshot["lastModified"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .unwrap_or("–")),
+        esc(validator("etag")),
+        esc(validator("lastModified")),
     );
     body.push_str("<h2>Last saved entries</h2>");
     body.push_str(&entries_table(
@@ -2679,9 +2729,14 @@ async fn channel_page(server: &Server, req: &Req<'_>) -> Response {
         let failures = snapshot["health"]["consecutiveFailures"]
             .as_u64()
             .unwrap_or(0);
+        // A page's entries are remembered under the feed it led to.
+        let source = snapshot["feed"]["url"]
+            .as_str()
+            .filter(|found| !found.is_empty())
+            .unwrap_or(feed);
         let kept: usize = history
             .iter()
-            .filter(|(k, _)| k.rsplit_once("::").map_or(k.as_str(), |(u, _)| u) == feed)
+            .filter(|(k, _)| k.rsplit_once("::").map_or(k.as_str(), |(u, _)| u) == source)
             .filter_map(|(_, v)| v.as_array())
             .map(Vec::len)
             .sum();

@@ -147,6 +147,8 @@ struct Run {
     items: Vec<Value>,
     image_status: Vec<Option<u16>>,
     failure: Option<String>,
+    /// The feed that was read instead of the address (a page's).
+    feed: Option<String>,
 }
 
 async fn fetch_once(
@@ -187,7 +189,8 @@ async fn fetch_once(
             _ => {}
         }
     }
-    let source = outcome.source.as_deref().unwrap_or(url);
+    let feed = outcome.source.filter(|source| source != url);
+    let source = feed.as_deref().unwrap_or(url);
     let items = crate::parsers::finish(source, outcome.items);
     let (interval_ms, reason) = crate::adaptive::interval_ms(
         &items,
@@ -216,6 +219,7 @@ async fn fetch_once(
         items: all,
         image_status,
         failure: outcome.failure,
+        feed,
     })
 }
 
@@ -287,6 +291,9 @@ fn print_text(url: &str, runs: &[Run], items_shown: usize) {
     let first = &runs[0];
     let t = &first.timing;
     println!("━━ {}", crate::diag::sanitize_url(url));
+    if let Some(feed) = &first.feed {
+        println!("  feed: {}", crate::diag::sanitize_url(feed));
+    }
     println!(
         "  {} entries · parser {} · {} request(s), {} KB{}",
         first.items.len(),
@@ -391,6 +398,7 @@ fn print_json(url: &str, runs: &[Run], items_shown: usize, payload: bool) {
     let col = |f: fn(&Timing) -> u64| stats(&runs.iter().map(|r| f(&r.timing)).collect::<Vec<_>>());
     let out = json!({
         "url": crate::diag::sanitize_url(url),
+        "feed": first.feed.as_deref().map(crate::diag::sanitize_url),
         "entries": first.items.len(),
         "parser": first.timing.parser,
         "scrapling": first.timing.scrapling,

@@ -113,7 +113,8 @@ rzeczywistym odstępem sprawdzania i feedami.
 
 Otwierana z linku feedu: gdzie feed jest używany, jego rzeczywisty odstęp (także z
 `AdaptivePolling`), stan, czy używana jest przeglądarka (Scrapling) lub solver, ostatnie
-zapisane wpisy i podpowiedzi. **Testuj teraz** pobiera feed raz i pokazuje wpisy tak, jak
+zapisane wpisy i podpowiedzi. Dla strony internetowej także to, który feed jest za nią
+czytany, albo że żadnego nie znaleziono. **Testuj teraz** pobiera feed raz i pokazuje wpisy tak, jak
 czyta je XFeeder; nic nie wysyła i nic nie zapisuje. Wstrzymany albo wyłączony feed ma
 **Pobieraj znowu**: worker zdejmuje przerwę albo wyłączenie i pobiera feed od następnego
 sprawdzenia (najpóźniej po 30 s).
@@ -153,7 +154,7 @@ przed wyświetleniem. Użytkownik dashboardu potrzebuje dostępu do odczytu dzie
 - **Ogólne**: `Logs`, `DebugExpert`, `MaxConcurrentChannels`, `FirstRunSend`.
 - **Rejestrator diagnostyki**, **Adaptacyjne sprawdzanie**, **Steam + SteamDB w jednym
   poście** (`SteamMerge`), **Posty i feedy** (`TidyPosts`, `DropBrokenImages`,
-  `QuickRecovery`, `HonestUserAgent`, `RetryUnconfirmed`), **Cloudflare** (`Scrapling.ReuseClearance`) i **Telegram**
+  `FindFeeds`, `QuickRecovery`, `HonestUserAgent`, `RetryUnconfirmed`), **Cloudflare** (`Scrapling.ReuseClearance`) i **Telegram**
   (domyślne dla wszystkich kanałów). Każda sekcja zapisuje ustawienie opisane w
   [przewodniku konfiguracji](configuration.pl.md), więc wyłączenie przywraca wcześniejsze
   działanie.

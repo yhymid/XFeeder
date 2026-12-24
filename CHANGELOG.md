@@ -7,6 +7,9 @@ section below as its description.
 
 ### Added
 
+- **The log says when all entries of a feed lost something**: "none of its 30 entries has a date
+  now, and most of the last ones had. The site may have changed its format". Once, when it happens.
+  Two changelogs were read wrongly for some days in December (see "Fixed"), and nothing said so.
 - **What changed in each build of CS2, Dota 2 and Deadlock, in words**: comments on commits as a
   source (`https://api.github.com/repos/OWNER/REPO/comments`). SteamDB's trackers of the files of
   Valve's games post one for every new build, written by an AI from the whole difference: values of
@@ -1176,6 +1179,9 @@ section below as its description.
   Gemini API's changelog) keep it. The first note of a day had another one, made from the day's
   address, until a second note was added to the day: the first then went out again. Histories with
   the old keys stay valid.
+- `MovedEntries` knows the entries of a list that is written in another way now: it lost its dates
+  or has some for the first time, with other addresses or keys. The same title and text are enough
+  then. Without it, 30 old entries of the Gemini API's changelog went out again.
 - **The changelogs of the OpenAI API and the Gemini API were read wrongly** since both sites changed
   their files (between 18 and 22 December). OpenAI's now begins with cards ("What's new": the same
   news without a date, reworded every few days) and has its changelog one heading deeper: XFeeder

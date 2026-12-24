@@ -182,8 +182,6 @@ fn item_text(body: &str) -> String {
 
 struct Item {
     key: String,
-    /// Keys that the item was known by before.
-    former: Vec<String>,
     title: String,
     date: Option<String>,
     body: String,
@@ -244,7 +242,6 @@ fn openai(text: &str) -> Vec<Item> {
         }
         items.push(Item {
             key: format!("openai-api:{date}:{}", slug(&text, 8)),
-            former: Vec::new(),
             title: first_sentence(&text, 120),
             date: midnight(date),
             body,
@@ -268,11 +265,6 @@ fn gemini(text: &str) -> Vec<Item> {
         let shown = TEMPLATE.replace_all(&shown, "").trim().to_string();
         let date = crate::text::parse_date_str(&shown).map(crate::text::iso);
         let anchor = id.unwrap_or_else(|| slug(&shown, 4));
-        // What a heading with `{#…}` was taken for until 24.12.2026.
-        let wrong = section
-            .heading
-            .contains("{#")
-            .then(|| slug(section.heading, 4));
         // One item per top-level bullet; a section of plain text is one item.
         let mut bullets: Vec<Vec<&str>> = Vec::new();
         for line in &section.lines {
@@ -294,19 +286,12 @@ fn gemini(text: &str) -> Vec<Item> {
                 .map(|c| plain(&c[1]))
                 .filter(|t| !t.is_empty())
                 .unwrap_or_else(|| first_sentence(&text, 120));
-            let page = format!("{BASE}/docs/changelog");
             items.push(Item {
                 key: format!("gemini-api:{anchor}:{}", slug(&title, 8)),
-                former: wrong.as_ref().map_or_else(Vec::new, |wrong| {
-                    vec![
-                        format!("gemini-api:{wrong}:{}", slug(&title, 8)),
-                        format!("{page}#{page}#{wrong}"),
-                    ]
-                }),
                 title,
                 date: date.clone(),
                 body,
-                link: format!("{page}#{anchor}"),
+                link: format!("{BASE}/docs/changelog#{anchor}"),
                 categories: vec![shown.clone()],
             });
         }
@@ -325,7 +310,6 @@ fn xai(text: &str) -> Vec<Item> {
                 let body = markdown(&section.lines, BASE);
                 items.push(Item {
                     key: format!("xai-api:{}", slug(section.heading, 12)),
-                    former: Vec::new(),
                     title: plain(section.heading),
                     // The months have no year and the items no day.
                     date: None,
@@ -369,7 +353,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                 }
                 false => crate::text::cut_text(&item.body, 4000),
             };
-            let mut entry = json!({
+            json!({
                 "title": item.title,
                 "link": item.link,
                 "identityKey": item.key,
@@ -379,11 +363,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                 "author": author,
                 "guid": item.link,
                 "categories": item.categories,
-            });
-            if !item.former.is_empty() {
-                entry["formerIdentity"] = json!(item.former);
-            }
-            entry
+            })
         })
         .collect()
 }
@@ -509,7 +489,6 @@ mod tests {
         // A section without bullets is one item.
         assert_eq!(items[2]["title"], "Released the Voices endpoint");
         assert_eq!(items[2]["isoDate"], "2026-09-22T00:00:00.000Z");
-        assert!(items[0].get("formerIdentity").is_none());
     }
 
     /// Since about 20.12.2026 the ids are written in another way. The items
@@ -532,15 +511,6 @@ mod tests {
         assert_eq!(
             now[2]["identityKey"],
             "gemini-api:09-22-2026:released-the-voices-endpoint"
-        );
-        // And known by what XFeeder took them for in between.
-        assert_eq!(
-            now[2]["formerIdentity"],
-            json!([
-                "gemini-api:september-22-2026-09:released-the-voices-endpoint",
-                "https://aistudio.google.com/docs/changelog#https://aistudio.google.com/docs/changelog#september-22-2026-09",
-                "https://aistudio.google.com/docs/changelog#https://aistudio.google.com/docs/changelog#09-22-2026",
-            ])
         );
         // The heading of the post says the title.
         assert!(text(&now[0]).starts_with("Released [Gemini Nano Banana 2.1]("));

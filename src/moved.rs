@@ -1,6 +1,6 @@
 //! What the last list of a feed says about the new one: entries whose address
 //! changed (`Settings.MovedEntries`), old ones it never had
-//! (`Settings.SkipOldEntries`).
+//! (`Settings.SkipOldEntries`), and what all of them lost (`lost`).
 //!
 //! An entry is known by its link. When a site changed its links (https, a new
 //! domain, another scheme of permalinks, one slug corrected), the feed's
@@ -12,7 +12,9 @@
 //! among them is the same as one that is gone from the feed when both have
 //! the same title and date, or addresses that differ only in what sites
 //! change (`plain`) and the same title or date, or guid, title and date all
-//! the same. It is marked with
+//! the same. When a list as a whole lost its dates, or has some for the first
+//! time, title and text decide: the site, or XFeeder, writes them in another
+//! way. It is marked with
 //! `formerIdentity`, and every history that knows the old identity takes in
 //! the new one instead of the post going out (`app::adopt_former_identities`).
 //!
@@ -130,6 +132,26 @@ fn plain(link: &str) -> Option<String> {
     ))
 }
 
+/// What most entries of the last list had and none of the new one has: the
+/// site writes them in another way now. (On 20.12.2026 the Gemini API's
+/// changelog lost its dates like that, OpenAI's on the same days.)
+pub fn lost(before: &[Value], items: &[Value]) -> Vec<&'static str> {
+    const LEAST: usize = 5;
+    const PARTS: [(&str, &str); 4] = [
+        ("isoDate", "a date"),
+        ("link", "a link"),
+        ("title", "a title"),
+        ("contentSnippet", "a text"),
+    ];
+    let gone = |name: &str| {
+        let with = |list: &[Value]| list.iter().filter(|e| !field(e, name).is_empty()).count();
+        with(items) == 0 && with(before) * 5 >= before.len() * 4
+    };
+    let long = before.len() >= LEAST && items.len() >= LEAST;
+    let parts = PARTS.iter().filter(|(name, _)| long && gone(name));
+    parts.map(|(_, shown)| *shown).collect()
+}
+
 /// The entries of a list by a key; `None` where several have it.
 fn by_key<K: Eq + std::hash::Hash>(
     list: &[Value],
@@ -147,21 +169,22 @@ fn by_key<K: Eq + std::hash::Hash>(
     found
 }
 
+/// As much of an entry's text as two versions of it have in common.
+fn text_start(entry: &Value) -> String {
+    const START: usize = 80;
+    let text = [field(entry, "contentSnippet"), field(entry, "contentText")]
+        .into_iter()
+        .find(|text| !text.is_empty())
+        .unwrap_or("");
+    let letters = text.chars().filter(|c| c.is_alphanumeric());
+    letters.take(START).collect()
+}
+
 /// Whether two entries at different addresses, with the same title and date,
 /// have the same text, or without a text the same last part of the address
 /// (a day's entries of release notes can share title and date, xeiaso.net's
 /// "No way to prevent this" too).
 fn same_text(a: &Value, b: &Value) -> bool {
-    /// As much of a text as two versions of it have in common.
-    const START: usize = 80;
-    let start = |entry: &Value| -> String {
-        let text = [field(entry, "contentSnippet"), field(entry, "contentText")]
-            .into_iter()
-            .find(|text| !text.is_empty())
-            .unwrap_or("");
-        let letters = text.chars().filter(|c| c.is_alphanumeric());
-        letters.take(START).collect()
-    };
     let slug = |entry: &Value| {
         plain(field(entry, "link")).and_then(|address| {
             let last = address
@@ -172,7 +195,7 @@ fn same_text(a: &Value, b: &Value) -> bool {
             (last.len() > 3).then_some(last)
         })
     };
-    match (start(a), start(b)) {
+    match (text_start(a), text_start(b)) {
         (a, b) if !a.is_empty() && !b.is_empty() => a == b,
         _ => slug(a).is_some_and(|last| slug(b) == Some(last)),
     }
@@ -228,6 +251,18 @@ pub fn mark(source: &str, before: &[Value], items: &mut [Value]) -> usize {
     };
     let (named_then, named_now) = (by_key(before, named), by_key(items, named));
     let (dated_then, dated_now) = (by_key(before, dated), by_key(items, dated));
+    // Only one of the lists has dates.
+    let undated = |list: &[Value]| list.iter().all(|entry| date(entry).is_empty());
+    let rewritten = !short && undated(before) != undated(items);
+    let titled = |entry: &Value| {
+        let title = Some(title(entry)).filter(|title| !title.is_empty());
+        title.map(|title| (title, text_start(entry)))
+    };
+    let titles = |list: &[Value]| match rewritten {
+        true => by_key(list, titled),
+        false => HashMap::new(),
+    };
+    let (titled_then, titled_now) = (titles(before), titles(items));
     let (plain_then, plain_now) = (by_key(before, address), by_key(items, address));
     let mut taken = HashSet::new();
     let mut pairs = Vec::new();
@@ -250,10 +285,17 @@ pub fn mark(source: &str, before: &[Value], items: &mut [Value]) -> usize {
                 .and_then(|key| *dated_then.get(&key)?)
                 .filter(|&old| same_text(item, &before[old]))
         };
+        let by_title = || {
+            titled(item)
+                .filter(|key| titled_now.get(key) == Some(&Some(index)))
+                .and_then(|key| *titled_then.get(&key)?)
+                .filter(|&old| same_text(item, &before[old]))
+        };
         if let Some(old) = by_address
             .filter(|&old| gone(&before[old]))
             .or_else(|| by_date().filter(|&old| gone(&before[old])))
             .or_else(|| by_guid().filter(|&old| gone(&before[old])))
+            .or_else(|| by_title().filter(|&old| gone(&before[old])))
             && taken.insert(old)
         {
             pairs.push((index, old));
@@ -262,13 +304,15 @@ pub fn mark(source: &str, before: &[Value], items: &mut [Value]) -> usize {
     if pairs.is_empty() {
         return 0;
     }
+    let finished = |list: &[Value]| crate::parsers::finish(source, list.to_vec());
     let identities = |list: &[Value]| -> Vec<String> {
-        crate::parsers::finish(source, list.to_vec())
-            .iter()
+        let identities = list.iter();
+        identities
             .map(|entry| crate::text::entry_identity(entry, false))
             .collect()
     };
-    let (then, now) = (identities(before), identities(items));
+    let last = finished(before);
+    let (then, now) = (identities(&last), identities(&finished(items)));
     let known: HashSet<&String> = then.iter().collect();
     let mut count = 0;
     for (index, old) in pairs {
@@ -279,7 +323,7 @@ pub fn mark(source: &str, before: &[Value], items: &mut [Value]) -> usize {
             continue;
         }
         let mut all = vec![former.clone()];
-        let earlier = former_identities(&before[old]).chain(former_identities(&items[index]));
+        let earlier = former_identities(&last[old]).chain(former_identities(&items[index]));
         all.extend(earlier.map(str::to_string));
         all.retain(|former| former != id);
         all.truncate(FORMER_MAX);
@@ -540,6 +584,72 @@ mod tests {
         };
         let before = undated(posts(site, 11..21));
         assert_eq!(mark_old(&before, &mut undated(posts(site, 1..21))), 0);
+    }
+
+    /// A list whose site, or whose reader, writes addresses and dates in
+    /// another way: the Gemini API's changelog in December 2026.
+    #[test]
+    fn a_list_that_lost_its_dates_or_got_them() {
+        let page = "https://site.example/log";
+        let list = |anchor: &str, dates: bool| {
+            let mut items = posts(page, 1..8);
+            for (item, day) in items.iter_mut().zip((1..8).rev()) {
+                let link = format!("{page}#{anchor}-{day}");
+                item["identityKey"] = json!(format!("log:{anchor}:{day}"));
+                item["link"] = json!(link);
+                item["guid"] = json!(link);
+                if !dates {
+                    item["isoDate"] = Value::Null;
+                }
+            }
+            items
+        };
+        for (then, now) in [(false, true), (true, false)] {
+            let (before, mut items) = (list("a", then), list("b", now));
+            items.insert(0, entry(&format!("{page}#b-9"), "A new one", 9, "More."));
+            if !now {
+                items[0]["isoDate"] = Value::Null;
+            }
+            assert_eq!(mark(page, &before, &mut items), 7, "{then} {now}");
+            assert_eq!(former(&items)[0], Vec::<&str>::new());
+            // The key, and the one that it had before keys of parsers stayed.
+            let known = vec!["log:a:7".to_string(), format!("{page}#{page}#a-7")];
+            assert_eq!(former(&items)[1], known);
+        }
+        // Without dates in both, a title says too little.
+        let mut items = list("b", false);
+        assert_eq!(mark(page, &list("a", false), &mut items), 0);
+        // Two of the same title are told by their texts, and another text
+        // under the same title is another entry.
+        let (mut before, mut items) = (list("a", false), list("b", true));
+        for list in [&mut before, &mut items] {
+            list[4]["title"] = list[5]["title"].clone();
+        }
+        items[2]["contentSnippet"] = json!("Something else happened there.");
+        assert_eq!(mark(page, &before, &mut items), 6);
+        assert_eq!(former(&items)[4][0], "log:a:3");
+    }
+
+    #[test]
+    fn what_all_entries_lost() {
+        let site = "https://site.example";
+        let without = |name: &str, from: usize| {
+            let mut items = posts(site, 1..11);
+            for item in &mut items[from..] {
+                item[name] = Value::Null;
+            }
+            items
+        };
+        let before = posts(site, 2..12);
+        assert_eq!(lost(&before, &without("isoDate", 0)), ["a date"]);
+        assert_eq!(lost(&before, &without("link", 0)), ["a link"]);
+        // Said once: the next list is compared with this one.
+        assert!(lost(&without("isoDate", 0), &without("isoDate", 0)).is_empty());
+        // One has it, half of them had it, or there are too few.
+        assert!(lost(&before, &without("isoDate", 1)).is_empty());
+        assert!(lost(&without("isoDate", 5), &without("isoDate", 0)).is_empty());
+        assert!(lost(&before, &without("isoDate", 0)[..4]).is_empty());
+        assert!(lost(&[], &without("isoDate", 0)).is_empty());
     }
 
     #[test]

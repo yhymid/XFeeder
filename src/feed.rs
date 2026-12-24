@@ -1539,6 +1539,20 @@ impl Pipeline<'_> {
                 );
             }
         }
+        let lost = crate::moved::lost(&before, &items);
+        if !lost.is_empty() {
+            crate::warn!(
+                "Feed pipeline",
+                "{}: none of its {} entries has {} now, and most of the last ones had. The site may have changed its format",
+                sanitize_url(url),
+                items.len(),
+                lost.join(" or ")
+            );
+            expert(
+                "feed.lost_parts",
+                json!({ "url": url, "lost": lost, "itemCount": items.len() }),
+            );
+        }
         if dl.ok && dl.status != Some(304) && self.state.persist {
             self.state.set_feed_snapshot(
                 url,

@@ -284,11 +284,18 @@ fn says_title(title: &Value, body: &str) -> bool {
             .is_some_and(|title| crate::text::is_cut_start(title, body))
 }
 
-/// The first line of a body and the rest, when the line is the title with
-/// links in it (a hashtag of a Mastodon post): the heading then has them.
+/// The first line or sentence of a body and the rest, when it is the title
+/// with links in it (a hashtag of a Mastodon post): the heading then has them.
 fn linked_title(title: &Value, body: &str) -> Option<(String, String)> {
-    let (line, rest) = body.split_once('\n').unwrap_or((body, ""));
     let title = title.as_str().filter(|_| crate::text::tidy())?;
+    if let Some((head, rest)) = crate::parsers::own_title(body, title)
+        && head.contains("](")
+    {
+        let head = head.replace("**", "");
+        let head = head.trim_end_matches(['.', ':']).to_string();
+        return Some((head, rest.to_string()));
+    }
+    let (line, rest) = body.split_once('\n').unwrap_or((body, ""));
     let plain = |text: &str| -> String {
         let text = text
             .chars()
@@ -3296,6 +3303,18 @@ mod tests {
                 "It is easier to learn."
             ]
         );
+        // A first sentence with a link in it.
+        let (discord, _) = texts(
+            "Mesa 20.0.8 is released",
+            "[Mesa 20.0.8](https://b.example/20.0.8.html) is released. This is a bug fix release.",
+        );
+        assert_eq!(
+            discord,
+            [
+                "📰 **[Mesa 20.0.8](https://b.example/20.0.8.html) is released**",
+                "This is a bug fix release."
+            ]
+        );
         // A quote or a list needs a line of its own, and most titles say more.
         for (title, text) in [
             (
@@ -3303,6 +3322,10 @@ mod tests {
                 "> As an em-dash (and parenthetical) person",
             ),
             ("As an em-dash person", "As an em-dash person I like them."),
+            (
+                "Composer 2.5",
+                "[Composer 2.5](https://b.example/2-5) is now available.",
+            ),
         ] {
             let (discord, telegram) = texts(title, text);
             assert_eq!(discord, [format!("📰 **{title}**"), text.to_string()]);

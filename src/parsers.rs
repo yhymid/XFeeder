@@ -674,8 +674,74 @@ fn without_own_edges(text: &str, entry: &serde_json::Map<String, Value>) -> Stri
     {
         text = without_home_lines(before, link, field("guid"), field("title"));
     }
+    // Before and after the date and the author.
+    let untitled = |text: String| match own_title(&text, field("title")) {
+        // (A link in it leads somewhere: the heading takes it over.)
+        Some((head, rest)) if !head.contains("](") => rest.to_string(),
+        _ => text,
+    };
+    let text = untitled(text);
     let text = without_dateline(&without_cut_mark(&text, link), field("isoDate"));
-    without_byline(&text, entry)
+    untitled(without_byline(&text, entry))
+}
+
+/// A text that begins with its title, as a line or a sentence of its own
+/// ("Mesa 26.3.3 is released. This is a bug fix release."), in two: the title
+/// as the text has it, and what comes after it.
+pub(crate) fn own_title<'t>(text: &'t str, title: &str) -> Option<(&'t str, &'t str)> {
+    const SHORTEST: usize = 8;
+    let small = |c: char| c.to_lowercase();
+    let letters: Vec<char> = title
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(small)
+        .collect();
+    if letters.len() < SHORTEST || text.starts_with(['>', '`']) {
+        return None;
+    }
+    let line = text.lines().next()?;
+    // Past the address of a link.
+    let address = |at: usize| {
+        let rest = line[at..].strip_prefix("](")?;
+        Some(at + 2 + rest.find(')')? + 1)
+    };
+    let (mut at, mut read) = (0, 0);
+    while read < letters.len() {
+        if let Some(end) = address(at) {
+            at = end;
+            continue;
+        }
+        let c = line[at..].chars().next()?;
+        at += c.len_utf8();
+        if c.is_alphanumeric() {
+            for c in small(c) {
+                if letters.get(read) != Some(&c) {
+                    return None;
+                }
+                read += 1;
+            }
+        }
+    }
+    // What ends the sentence, and the marks around it.
+    let mut closing = String::new();
+    while let Some(c) = line[at..].chars().next().filter(|c| !c.is_whitespace()) {
+        at = match address(at) {
+            Some(end) => end,
+            None if c.is_alphanumeric() => return None,
+            None => {
+                closing.push(c);
+                at + c.len_utf8()
+            }
+        };
+    }
+    let (head, rest) = (&text[..at], text[at..].trim_start());
+    // "Introducing ChatGPT agent: it thinks and acts" is one sentence.
+    let goes_on = rest.starts_with(char::is_lowercase);
+    let ends = at == line.len() && !closing.contains(',')
+        || closing.contains(['.', '!', '?', '…'])
+        || closing.contains(':') && !goes_on;
+    let whole = |mark: &str| head.matches(mark).count() % 2 == 0;
+    (ends && whole("**") && whole("`") && whole("~~") && whole("||")).then_some((head, rest))
 }
 
 /// Whether the last line of a plain text only names the post again, as
@@ -3289,6 +3355,76 @@ mod tests {
             "Text.\n3 min read",
         ] {
             assert_eq!(kept(text), text);
+        }
+    }
+
+    /// The heading of a post is its title: the text need not begin with it.
+    #[test]
+    fn a_text_does_not_begin_with_its_title() {
+        let kept = |title: &str, text: &str| {
+            let entry = json!({ "title": title, "link": "https://news.example/1",
+                "author": "Jane Doe", "isoDate": "2026-08-06T00:00:00.000Z" });
+            without_edges(text, entry.as_object().unwrap())
+        };
+        for (title, text, rest) in [
+            (
+                "Mesa 26.3.3 is released",
+                "Mesa 26.3.3 is released. This is a bug fix release.",
+                "This is a bug fix release.",
+            ),
+            (
+                "WARDOGS | Minor Patch 0.32",
+                "**WARDOGS Minor Patch 0.32**\n**Maintenance**\nOn Monday.",
+                "**Maintenance**\nOn Monday.",
+            ),
+            (
+                "Zig's Io.Threaded is Neat",
+                "**Zig’s Io.Threaded is Neat**\nAug 6, 2026\nIt is one of them.",
+                "It is one of them.",
+            ),
+            (
+                "Gemini Helium (gemini-helium) generally available",
+                "**Gemini Helium (`gemini-helium`) generally available**: Released on both.",
+                "Released on both.",
+            ),
+            (
+                "SGI releases its GLX source code",
+                "SGI releases its GLX source code.",
+                "",
+            ),
+        ] {
+            assert_eq!(kept(title, text), rest, "{title}");
+        }
+        for (title, text) in [
+            // The sentence goes on.
+            ("Rust Glancer", "Rust Glancer, a server for Rust, is cool."),
+            ("Composer 2.5", "Composer 2.5 is now available."),
+            (
+                "Introducing ChatGPT agent",
+                "Introducing ChatGPT agent: it thinks and acts.",
+            ),
+            (
+                "Mesa 26.3 is released",
+                "Mesa 26.3 is released/tagged today.",
+            ),
+            // A short title is a word of the text.
+            ("Update", "Update.\nMore."),
+            // Half of a mark would stay.
+            (
+                "Mesa 26.3.3 is released",
+                "**Mesa 26.3.3 is released. A bug fix** release.",
+            ),
+            (
+                "Mesa 26.3.3 is released",
+                "> Mesa 26.3.3 is released.\nSays Jane.",
+            ),
+            // The heading takes over a link (`deliver::linked_title`).
+            (
+                "Mesa 20.0.8 is released",
+                "[Mesa 20.0.8](https://docs.example/20.0.8.html) is released. A bug fix.",
+            ),
+        ] {
+            assert_eq!(kept(title, text), text);
         }
     }
 

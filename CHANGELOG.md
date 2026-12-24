@@ -291,6 +291,9 @@ section below as its description.
     author ("By Jane Doe · 5 min read"), when the post has the same one below. A text that says
     nothing else is left out: naukawpolsce.pl's "3 minuty", the word "Comments" under a question
     of Hacker News' own feed;
+  - the title once more, as the first line or the first sentence ("Mesa 26.3.3 is released. This is a
+    bug fix release."): 535 posts of 15 of 526 feeds. One with a link in it gives the heading that
+    link, and a sentence that goes on after the title stays;
   - links with nothing to read. A picture that leads to its large version printed that address
     into the post (3,920 such links in 39 of 529 feeds), a share button its own;
   - a heading's `¶`, footnote numbers ("Python1", and "a factor of 1000" with its footnote 2 read
@@ -1165,7 +1168,7 @@ section below as its description.
 ### Fixed
 
 - Deals of Pepper, hotukdeals, dealabs and mydealz no longer have lines like
-  `[shortcode id="5877328"/]`, where a picture or a video stood (10 of 330 posts of an evening).
+  `[shortcode id="5877328"/]`, where a picture or a video stood (10 of 1,050 deals of a day).
 - **A shortened post no longer ends with the bracket of a link** ("in the [Prompting Claude…"), a
   backtick or `**` whose other half was cut off: 13 of 4,583 shortened posts of the saved feeds. A
   spoiler that is cut stays hidden. `TidyPosts: false` = as before.

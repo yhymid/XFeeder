@@ -132,12 +132,15 @@ Found in SteamDB's lists of Steam's API ([SteamTracking/SteamTracking](https://g
 | New add-ons, demos, soundtracks of a game | https://store.steampowered.com/app/1245620/#new | `Query` with `parent_appids` | 1–15 KB |
 | Big announcements (most put on wishlists now) | https://store.steampowered.com/search/?filter=popularcomingsoon#new | `Query`, `sort` 20 | 17 KB |
 | Most wanted / best-selling new games | https://store.steampowered.com/search/?filter=popularwishlist#new, `popularnew#new` | `Query`, `sort` 23 / 10 with `release_date_filter` | 17 KB |
+| New achievements of a game (they come with updates and add-ons) | https://steamcommunity.com/stats/1245620/achievements?l=polish | `IPlayerService/GetGameAchievements` | 3 KB (42 of them) to 25 KB (318) |
 
 - `&tags=<ID>` keeps the games with a tag of the store, `&deck_compatibility=3` those verified on the Steam Deck.
 - **Orders of `Query`** (`sort`, names from the store's own `saletags.js`, checked by looking at the answers): 10 best sellers, 20 newly put on wishlists, 23 most wishlisted, 40 newest release first (those without a date last), 41 oldest first.
 - **Dates of announced games**: `coming_soon_display` says how exact a date is (`date_full`, `date_month`, `date_quarter`, `date_year`, `text_comingsoon`, `text_tba`). A month or a quarter is stored as its last day, so a date without this field looks exact and is not.
 - **Pictures**: next to every hashed `header.jpg` there is a `header_2x.jpg` of 920×430 (62 of 62 games); of 90 popular games 73 have one.
-- Also there, not read by XFeeder: `IPlayerService/GetGameAchievements/v1/?appid=1245620&language=polish` (names, descriptions, icons, share of players, 3 KB) and `ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=730` (players now, 0.1 KB).
+- **The address of a studio** is the one of its page in the store, which is not always its name: CD PROJEKT RED has `/developer/CDPR`. An address without a page leads to the store's search (`/search/?developer=…`, 2 MB with everything of that name).
+- **Achievements** have no dates: Steam lists what there is, so what is new shows only in comparison with an older list. Their icons are at `https://shared.fastly.steamstatic.com/community_assets/images/apps/<APPID>/<file>`; the older address (`cdn.fastly.steamstatic.com/steamcommunity/public/images/apps/…`) lacks 11 of 40 new ones.
+- Also there, not read by XFeeder: `ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=730` (players now, 0.1 KB).
 - Steam gives no history of players. SteamDB's charts are its own measurements: the 800 most popular games every 5 minutes, the others every 10 (its FAQ).
 
 ## GameTracking: file-level changes of Valve games

@@ -97,7 +97,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 73 feeds, two entries of each went all
 |  | Trail of Bits | https://blog.trailofbits.com/index.xml | 1 a week | `OgImage` | Audits, cryptography, tools |
 |  | Filippo Valsorda | https://words.filippo.io/rss/ | 3 a month | — | Cryptography in practice (Go, age) |
 |  | SANS Internet Storm Center | https://isc.sans.edu/rssfeed_full.xml | 10 a week | — | Diaries of people who watch attacks |
-|  | oss-security | https://seclists.org/rss/oss-sec.rss | 50 a day | — | The mailing list where open-source holes are announced |
+|  | oss-security | https://seclists.org/rss/oss-sec.rss | 16 a day | `FullText` | The mailing list where open-source holes are announced |
 |  | Risky Business News | https://risky.biz/feeds/risky-business-news/ | 5 a week | `FullText` | The news in a short bulletin (podcast) |
 |  | Help Net Security | https://www.helpnetsecurity.com/feed/ | 14 a day | `OgImage` | Products, reports, vulnerabilities |
 |  | The Record | https://therecord.media/feed | 13 a day | `FullText` | Security, crime and politics |

@@ -132,12 +132,15 @@ Znalezione w spisach API Steama prowadzonych przez SteamDB ([SteamTracking/Steam
 | Nowe dodatki, dema, ścieżki dźwiękowe gry | https://store.steampowered.com/app/1245620/#new | `Query` z `parent_appids` | 1–15 KB |
 | Duże zapowiedzi (najczęściej teraz dodawane do list życzeń) | https://store.steampowered.com/search/?filter=popularcomingsoon#new | `Query`, `sort` 20 | 17 KB |
 | Najbardziej wyczekiwane / najlepiej sprzedające się nowości | https://store.steampowered.com/search/?filter=popularwishlist#new, `popularnew#new` | `Query`, `sort` 23 / 10 z `release_date_filter` | 17 KB |
+| Nowe osiągnięcia gry (przychodzą z aktualizacjami i dodatkami) | https://steamcommunity.com/stats/1245620/achievements?l=polish | `IPlayerService/GetGameAchievements` | od 3 KB (42 osiągnięcia) do 25 KB (318) |
 
 - `&tags=<ID>` zostawia gry z danym tagiem sklepu, `&deck_compatibility=3` te zweryfikowane na Steam Decku.
 - **Kolejności w `Query`** (`sort`, nazwy z `saletags.js` samego sklepu, sprawdzone na odpowiedziach): 10 bestsellery, 20 najświeżej dodawane do list życzeń, 23 najwięcej list życzeń, 40 najnowsza premiera pierwsza (bez daty na końcu), 41 najstarsza pierwsza.
 - **Daty zapowiedzianych gier**: `coming_soon_display` mówi, jak dokładna jest data (`date_full`, `date_month`, `date_quarter`, `date_year`, `text_comingsoon`, `text_tba`). Miesiąc albo kwartał jest zapisany jako swój ostatni dzień, więc data bez tego pola wygląda na dokładną, a nią nie jest.
 - **Obrazki**: obok każdego `header.jpg` z hashem jest `header_2x.jpg` 920×430 (62 z 62 gier); z 90 popularnych gier ma go 73.
-- Jest tam też, ale XFeeder tego nie czyta: `IPlayerService/GetGameAchievements/v1/?appid=1245620&language=polish` (nazwy, opisy, ikony, odsetek graczy, 3 KB) i `ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=730` (gracze teraz, 0,1 KB).
+- **Adres studia** to adres jego strony w sklepie, a to nie zawsze jego nazwa: CD PROJEKT RED ma `/developer/CDPR`. Adres bez strony prowadzi do wyszukiwarki sklepu (`/search/?developer=…`, 2 MB ze wszystkim o tej nazwie).
+- **Osiągnięcia** nie mają dat: Steam podaje, jakie są, więc nowe widać tylko w porównaniu ze starszą listą. Ich ikony są pod `https://shared.fastly.steamstatic.com/community_assets/images/apps/<APPID>/<plik>`; pod starszym adresem (`cdn.fastly.steamstatic.com/steamcommunity/public/images/apps/…`) brakuje 11 z 40 nowych.
+- Jest tam też, ale XFeeder tego nie czyta: `ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=730` (gracze teraz, 0,1 KB).
 - Steam nie oddaje historii liczby graczy. Wykresy SteamDB to jego własne pomiary: 800 najpopularniejszych gier co 5 minut, pozostałe co 10 (jego FAQ).
 
 ## GameTracking: zmiany plików w grach Valve

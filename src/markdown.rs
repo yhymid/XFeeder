@@ -7,6 +7,9 @@
 //! with check boxes), quotes and alerts, tables, code, links and pictures,
 //! emphasis, bare addresses, `#123`, `:tada:`. HTML in between stays HTML. A
 //! line break is one, as in GitHub's comments.
+//!
+//! In the files of a documentation (`document`) it is not: their lines are
+//! wrapped, and `#123` is no issue.
 
 use std::fmt::Write as _;
 
@@ -15,11 +18,12 @@ const DEEPEST: usize = 8;
 
 /// `markdown`, written in the repository `repo` (`OWNER/NAME`), as HTML.
 pub fn html(markdown: &str, repo: &str) -> String {
-    let text = without_comments(start(markdown));
-    let lines: Vec<&str> = text.lines().collect();
-    let mut out = String::with_capacity(text.len() + text.len() / 4);
-    Page { repo }.blocks(&lines, &mut out, 0);
-    out
+    Page::Comment { repo }.html(markdown)
+}
+
+/// `markdown`, a part of the file at the address `base`, as HTML.
+pub fn document(markdown: &str, base: &str) -> String {
+    Page::File { base }.html(markdown)
 }
 
 /// What a post could show of it: whole lines up to 12,000 bytes. (A body can
@@ -50,8 +54,12 @@ fn without_comments(text: &str) -> String {
     out + rest
 }
 
-struct Page<'a> {
-    repo: &'a str,
+/// Where a text stands.
+enum Page<'a> {
+    /// A comment, a release or an issue on GitHub.
+    Comment { repo: &'a str },
+    /// A file that a site serves.
+    File { base: &'a str },
 }
 
 /// How far a line is indented (a tab is four).
@@ -166,7 +174,41 @@ fn begins_block(line: &str) -> bool {
         || item(line).is_some()
 }
 
+/// Whether `line` ends the paragraph that stands before it. (A number does
+/// only when it is the first: "in\n2026. More" goes on.)
+fn ends_paragraph(line: &str) -> bool {
+    let number = item(line).is_some_and(|(ordered, text)| {
+        ordered && (text.trim().is_empty() || !line.trim_start().starts_with(['1', '0']))
+    });
+    begins_block(line) && !number
+}
+
 impl Page<'_> {
+    fn html(&self, markdown: &str) -> String {
+        let text = without_comments(start(markdown));
+        let lines: Vec<&str> = text.lines().collect();
+        let mut out = String::with_capacity(text.len() + text.len() / 4);
+        self.blocks(&lines, &mut out, 0);
+        out
+    }
+
+    /// The lines of a paragraph.
+    fn lines(&self, lines: &[&str], out: &mut String, depth: usize) {
+        for (at, line) in lines.iter().enumerate() {
+            if at > 0 {
+                let before = lines[at - 1];
+                let wrapped = matches!(self, Page::File { .. })
+                    && !before.ends_with("  ")
+                    && !before.ends_with('\\');
+                out.push_str(if wrapped { " " } else { "<br>" });
+            }
+            let line = line.trim();
+            let last = at + 1 == lines.len();
+            let line = line.strip_suffix('\\').filter(|_| !last).unwrap_or(line);
+            self.inline(line, out, depth);
+        }
+    }
+
     fn blocks(&self, lines: &[&str], out: &mut String, depth: usize) {
         let mut at = 0;
         while at < lines.len() {
@@ -233,19 +275,14 @@ impl Page<'_> {
         };
         let more = lines[1..]
             .iter()
-            .take_while(|l| !begins_block(l) && !underline(l))
+            .take_while(|l| !ends_paragraph(l) && !underline(l))
             .count();
         let text = &lines[..=more];
         // A line of `===` or `---` makes a heading of the one above it.
         let titled = more == 0 && lines.get(1).is_some_and(|l| underline(l));
         let tag = if titled { "h3" } else { "p" };
         let _ = write!(out, "<{tag}>");
-        for (at, line) in text.iter().enumerate() {
-            if at > 0 {
-                out.push_str("<br>");
-            }
-            self.inline(line.trim(), out, depth);
-        }
+        self.lines(text, out, depth);
         let _ = write!(out, "</{tag}>");
         text.len() + usize::from(titled)
     }
@@ -355,18 +392,16 @@ impl Page<'_> {
             }
         }
         // Its first lines without a paragraph around them.
-        let own = lines[1..].iter().take_while(|l| !begins_block(l)).count();
+        let own = lines[1..].iter().take_while(|l| !ends_paragraph(l)).count();
         if heading(first).is_some() || fence(first).is_some() {
             if depth < DEEPEST {
                 self.blocks(lines, out, depth + 1);
             }
             return;
         }
-        self.inline(first.trim(), out, depth);
-        for line in &lines[1..=own] {
-            out.push_str("<br>");
-            self.inline(line.trim(), out, depth);
-        }
+        let mut text = vec![first];
+        text.extend(&lines[1..=own]);
+        self.lines(&text, out, depth);
         if depth < DEEPEST {
             self.blocks(&lines[own + 1..], out, depth + 1);
         }
@@ -496,27 +531,33 @@ impl Page<'_> {
 
     /// A page's address: relative ones are files of the repository.
     fn page(&self, url: &str) -> String {
-        match url {
-            url if url.contains("://") || url.starts_with("mailto:") => url.to_string(),
-            url if url.starts_with('/') => format!("https://github.com{url}"),
-            url => format!("https://github.com/{}/blob/HEAD/{url}", self.repo),
+        if url.contains("://") || url.starts_with("mailto:") {
+            return url.to_string();
+        }
+        match self {
+            Page::Comment { .. } if url.starts_with('/') => format!("https://github.com{url}"),
+            Page::Comment { repo } => format!("https://github.com/{repo}/blob/HEAD/{url}"),
+            Page::File { base } => joined(base, url),
         }
     }
 
     /// A picture's address.
     fn raw(&self, url: &str) -> String {
-        if url.contains("://") {
-            return url.to_string();
+        match self {
+            _ if url.contains("://") => url.to_string(),
+            Page::Comment { repo } => {
+                let file = url.trim_start_matches("./").trim_start_matches('/');
+                format!("https://raw.githubusercontent.com/{repo}/HEAD/{file}")
+            }
+            Page::File { base } => joined(base, url),
         }
-        let file = url.trim_start_matches("./").trim_start_matches('/');
-        format!(
-            "https://raw.githubusercontent.com/{}/HEAD/{file}",
-            self.repo
-        )
     }
 
     /// `#123`.
     fn number(&self, text: &str, out: &mut String) -> Option<usize> {
+        let Page::Comment { repo } = self else {
+            return None;
+        };
         let digits = text[1..].bytes().take_while(u8::is_ascii_digit).count();
         let ends = |b: Option<&u8>| b.is_none_or(|b| !b.is_ascii_alphanumeric() && *b != b'_');
         if !(1..=9).contains(&digits) || !ends(text.as_bytes().get(1 + digits)) {
@@ -525,8 +566,7 @@ impl Page<'_> {
         let number = &text[..=digits];
         let _ = write!(
             out,
-            "<a href=\"https://github.com/{}/issues/{}\">{number}</a>",
-            self.repo,
+            "<a href=\"https://github.com/{repo}/issues/{}\">{number}</a>",
             &number[1..]
         );
         Some(1 + digits)
@@ -559,11 +599,9 @@ impl Page<'_> {
         let short = match parts.as_slice() {
             [owner, name, kind, what] if !what.contains(['?', '#']) => {
                 let repo = format!("{owner}/{name}");
-                let of = if repo.eq_ignore_ascii_case(self.repo) {
-                    ""
-                } else {
-                    &repo
-                };
+                let own =
+                    matches!(self, Page::Comment { repo: own } if repo.eq_ignore_ascii_case(own));
+                let of = if own { "" } else { &repo };
                 match *kind {
                     "issues" | "pull" | "discussions"
                         if what.bytes().all(|b| b.is_ascii_digit()) =>
@@ -590,6 +628,12 @@ impl Page<'_> {
         }
         Some(url.len())
     }
+}
+
+fn joined(base: &str, address: &str) -> String {
+    let base = url::Url::parse(base).ok();
+    base.and_then(|base| base.join(address).ok())
+        .map_or_else(|| address.to_string(), String::from)
 }
 
 fn escape(text: &str, out: &mut String) {
@@ -953,6 +997,34 @@ mod tests {
         }
     }
 
+    /// The files of a documentation: their lines are wrapped.
+    #[test]
+    fn files() {
+        for (markdown, expected) in [
+            (
+                "One\ntwo  \nthree\\\nfour, #12\\",
+                "<p>One two<br>three<br>four, #12\\</p>",
+            ),
+            (
+                "*   **A**: in May\n    2026. More\n    (`b`)\n\n    See [it](/docs/a#b).\n*   c",
+                "<ul><li><strong>A</strong>: in May 2026. More (<code>b</code>)<p>See <a href=\"https://s.example/docs/a#b\">it</a>.</p></li><li>c</li></ul>",
+            ),
+            (
+                "Text\n1. one\n2. two",
+                "<p>Text</p><ol><li>one</li><li>two</li></ol>",
+            ),
+            (
+                "![p](a.png) [q](../r)",
+                "<p><img src=\"https://s.example/docs/a.png\" alt=\"p\"> <a href=\"https://s.example/r\">q</a></p>",
+            ),
+        ] {
+            let html = document(markdown, "https://s.example/docs/changelog.md");
+            assert_eq!(html, expected, "{markdown:?}");
+        }
+        // On GitHub a number does not begin a list there, either.
+        assert_eq!(one("in\n2026. More"), "<p>in<br>2026. More</p>");
+    }
+
     /// Whatever is written: an end, and no panic.
     #[test]
     fn any_text() {
@@ -969,6 +1041,7 @@ mod tests {
                 text.push_str(pieces[(seed >> 33) as usize % pieces.len()]);
             }
             one(&text);
+            document(&text, "https://s.example/a.md");
         }
         one(&"> ".repeat(5000));
         one(&"- ".repeat(5000));

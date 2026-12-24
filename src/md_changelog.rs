@@ -5,20 +5,25 @@
 //! the Markdown has a regular shape that the HTML pages hide behind scripts:
 //!
 //! ```text
-//! https://developers.openai.com/api/docs/changelog.md     ## December, 2026 / ### Dec 15 / label line / text
-//! https://aistudio.google.com/docs/changelog.md           ## October 6, 2026  {% id="10-06-2026" %} / * **Title**: text
+//! https://developers.openai.com/api/docs/changelog.md     ### December, 2026 / #### Dec 15 / label line / text
+//! https://aistudio.google.com/docs/changelog.md           ## October 6, 2026 {#10-06-2026} / * **Title**: text
 //! https://docs.x.ai/developers/release-notes.md           ## December / ### Ramp limits / text   (now on docs.grok.com)
 //! ```
 //!
 //! None of them has a feed or ids per item, so each item gets an
 //! `identityKey` from its date and its first words (OpenAI), the section id
 //! and its bold title (Gemini), or its title (xAI, whose months have no
-//! year until the year is over, and no days). The Markdown is kept for the
-//! post (Discord renders it), with relative links made absolute. The files
-//! list the newest first; the newest 30 items are read.
+//! year until the year is over, and no days). The files list the newest
+//! first; the newest 30 items are read.
+//!
+//! The shape changes: between 18 and 22.12.2026 OpenAI put cards without a
+//! date before the changelog ("What's new", the same news in other words,
+//! reworded every few days) and every heading one level deeper, and Google
+//! writes its ids as `{#id}` instead of `{% id="id" %}`. So the headings are
+//! read by what they say, not by their level.
 use std::sync::LazyLock;
 
-use chrono::{NaiveDate, TimeZone, Utc};
+use chrono::{Datelike, NaiveDate, TimeZone, Utc};
 use regex::Regex;
 use serde_json::{Value, json};
 
@@ -80,9 +85,9 @@ fn sections(text: &str) -> Vec<Section<'_>> {
 static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[([^\]]*)\]\(([^)\s]+)\)").unwrap());
 static RELATIVE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\]\((/[^)\s]*)\)").unwrap());
 static TEMPLATE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{%.*?%\}").unwrap());
-static TEMPLATE_ID: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"\{%\s*id="([^"]+)"\s*%\}"#).unwrap());
-static YEAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{4})\b").unwrap());
+/// The id of a heading: `{% id="10-06-2026" %}` or `{#10-06-2026}`.
+static HEADING_ID: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"\{%\s*id="([^"]+)"\s*%\}|\{#([^\s}]+)\}"#).unwrap());
 static BOLD_LEAD: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\s*(?:[*+-]\s+)?\*\*([^*]+?)\*\*:?").unwrap());
 
@@ -109,7 +114,7 @@ pub fn markdown(lines: &[&str], base: &str) -> String {
 /// Plain text of Markdown, for titles, snippets and ids.
 pub fn plain(markdown: &str) -> String {
     let text = LINK.replace_all(markdown, "$1");
-    let text = text.replace("**", "").replace('`', "");
+    let text = text.replace("**", "").replace('`', "").replace("\\_", "_");
     text.lines()
         .map(|l| l.trim().trim_start_matches(['*', '-', '+']).trim())
         .filter(|l| !l.is_empty())
@@ -153,8 +158,32 @@ fn midnight(date: NaiveDate) -> Option<String> {
     ))
 }
 
+/// The text of a list item without its marker and its indentation.
+fn item_text(body: &str) -> String {
+    let Some((first, rest)) = body
+        .strip_prefix("- ")
+        .map(|item| item.split_once('\n').unwrap_or((item, "")))
+    else {
+        return body.to_string();
+    };
+    let margin = rest
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.len() - line.trim_start_matches(' ').len())
+        .min()
+        .unwrap_or(0);
+    let mut text = first.to_string();
+    for line in rest.lines() {
+        text.push('\n');
+        text.push_str(line.get(margin..).unwrap_or(""));
+    }
+    text
+}
+
 struct Item {
     key: String,
+    /// Keys that the item was known by before.
+    former: Vec<String>,
     title: String,
     date: Option<String>,
     body: String,
@@ -176,23 +205,23 @@ const KINDS: [&str; 8] = [
 
 fn openai(text: &str) -> Vec<Item> {
     const BASE: &str = "https://developers.openai.com";
-    let mut year: Option<i32> = None;
+    let mut month: Option<(usize, i32)> = None;
     let mut items = Vec::new();
     for section in sections(text) {
-        if section.level == 2 {
-            year = YEAR
-                .captures(section.heading)
-                .and_then(|c| c[1].parse().ok())
-                .or(year);
+        let heading = section.heading;
+        if let Ok(first) = NaiveDate::parse_from_str(&format!("{heading} 1"), "%B, %Y %d") {
+            month = Some((section.level, first.year()));
             continue;
         }
-        if section.level != 3 {
-            continue;
-        }
-        let date = year.and_then(|y| {
-            NaiveDate::parse_from_str(&format!("{} {y}", section.heading), "%b %d %Y").ok()
+        // Only what stands under a month and has a day.
+        month = month.filter(|(level, _)| section.level > *level);
+        let day = month.and_then(|(_, year)| {
+            NaiveDate::parse_from_str(&format!("{heading} {year}"), "%b %d %Y").ok()
         });
-        let mut lines: Vec<&str> = section.lines.clone();
+        let Some(date) = day else {
+            continue;
+        };
+        let mut lines: Vec<&str> = section.lines;
         let mut categories = Vec::new();
         if let Some(at) = lines.iter().position(|l| !l.trim().is_empty())
             && let Some(kind) = KINDS
@@ -213,11 +242,11 @@ fn openai(text: &str) -> Vec<Item> {
         if text.is_empty() {
             continue;
         }
-        let day = date.map_or_else(|| slug(section.heading, 3), |d| d.to_string());
         items.push(Item {
-            key: format!("openai-api:{day}:{}", slug(&text, 8)),
+            key: format!("openai-api:{date}:{}", slug(&text, 8)),
+            former: Vec::new(),
             title: first_sentence(&text, 120),
-            date: date.and_then(midnight),
+            date: midnight(date),
             body,
             link: format!("{BASE}/api/docs/changelog"),
             categories,
@@ -233,12 +262,17 @@ fn gemini(text: &str) -> Vec<Item> {
         if section.level != 2 {
             continue;
         }
-        let id = TEMPLATE_ID
-            .captures(section.heading)
-            .map(|c| c[1].to_string());
-        let shown = TEMPLATE.replace_all(section.heading, "").trim().to_string();
+        let id = HEADING_ID.captures(section.heading);
+        let id = id.and_then(|c| c.get(1).or(c.get(2)).map(|id| id.as_str().to_string()));
+        let shown = HEADING_ID.replace_all(section.heading, "");
+        let shown = TEMPLATE.replace_all(&shown, "").trim().to_string();
         let date = crate::text::parse_date_str(&shown).map(crate::text::iso);
-        let anchor = id.clone().unwrap_or_else(|| slug(&shown, 4));
+        let anchor = id.unwrap_or_else(|| slug(&shown, 4));
+        // What a heading with `{#…}` was taken for until 24.12.2026.
+        let wrong = section
+            .heading
+            .contains("{#")
+            .then(|| slug(section.heading, 4));
         // One item per top-level bullet; a section of plain text is one item.
         let mut bullets: Vec<Vec<&str>> = Vec::new();
         for line in &section.lines {
@@ -260,12 +294,19 @@ fn gemini(text: &str) -> Vec<Item> {
                 .map(|c| plain(&c[1]))
                 .filter(|t| !t.is_empty())
                 .unwrap_or_else(|| first_sentence(&text, 120));
+            let page = format!("{BASE}/docs/changelog");
             items.push(Item {
                 key: format!("gemini-api:{anchor}:{}", slug(&title, 8)),
+                former: wrong.as_ref().map_or_else(Vec::new, |wrong| {
+                    vec![
+                        format!("gemini-api:{wrong}:{}", slug(&title, 8)),
+                        format!("{page}#{page}#{wrong}"),
+                    ]
+                }),
                 title,
                 date: date.clone(),
                 body,
-                link: format!("{BASE}/docs/changelog#{anchor}"),
+                link: format!("{page}#{anchor}"),
                 categories: vec![shown.clone()],
             });
         }
@@ -284,7 +325,8 @@ fn xai(text: &str) -> Vec<Item> {
                 let body = markdown(&section.lines, BASE);
                 items.push(Item {
                     key: format!("xai-api:{}", slug(section.heading, 12)),
-                    title: section.heading.to_string(),
+                    former: Vec::new(),
+                    title: plain(section.heading),
                     // The months have no year and the items no day.
                     date: None,
                     body,
@@ -320,8 +362,14 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                 .replace('&', "&amp;")
                 .replace('<', "&lt;")
                 .replace('>', "&gt;");
-            let text = crate::text::cut_text(&item.body, 4000);
-            json!({
+            let text = match crate::text::tidy() {
+                true => {
+                    let html = crate::markdown::document(&item_text(&item.body), &item.link);
+                    crate::parsers::rich(&html)
+                }
+                false => crate::text::cut_text(&item.body, 4000),
+            };
+            let mut entry = json!({
                 "title": item.title,
                 "link": item.link,
                 "identityKey": item.key,
@@ -331,7 +379,11 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                 "author": author,
                 "guid": item.link,
                 "categories": item.categories,
-            })
+            });
+            if !item.former.is_empty() {
+                entry["formerIdentity"] = json!(item.former);
+            }
+            entry
         })
         .collect()
 }
@@ -346,6 +398,10 @@ mod tests {
             json: None,
             xml: Default::default(),
         }
+    }
+
+    fn text(entry: &Value) -> &str {
+        entry["contentText"].as_str().unwrap()
     }
 
     // The shapes of 17-18.12.2026 (texts shortened).
@@ -395,6 +451,33 @@ mod tests {
         );
     }
 
+    // The shape of 24.12.2026: cards without a date before the changelog,
+    // whose headings are one level deeper.
+    const OPENAI_CARDS: &str = "# Updates\n\n> For the index, see [llms.txt](/llms.txt).\n\n## What's new\n\n\n### Test an organization webhook\n\nUse an Admin API key to [send a test event](https://developers.openai.com/x).\n\n<details>\n<summary>Try it</summary>\n\n1. Copy.\n\n</details>\n\n## Changelog\n\nUpcoming deprecations are listed on the [deprecations page](/api/docs/deprecations).\n\n### December, 2026\n\n#### Dec 15\n\nFeature · API: v1/organization/webhook_endpoints · API: v1/organization/webhook_event_types\n\nUse an Admin API key to create and manage [webhook endpoints](/api/docs/guides/webhooks) for your organization. Events are signed.\n\n- `a_b` for one\n- two\n\n#### Dec 2\n\nUpdate\n\nReleased [OpenAI Go SDK 4.0](https://github.com/openai/openai-go/releases/tag/v4.0.0).\n\n### November, 2026\n\n#### Nov 19\n\nFeature\n\nReleased Healthcare model configurations for the Responses API.\n\n## More\n\n### Dec 1\n\nNot a part of it.\n";
+
+    #[test]
+    fn openai_reads_the_changelog_and_not_the_cards() {
+        let url = "https://developers.openai.com/api/docs/changelog.md";
+        let items = parse(url, &body(OPENAI_CARDS));
+        assert_eq!(items.len(), 3, "{items:#?}");
+        // Known by the same keys as in the other shape.
+        let before = parse(url, &body(OPENAI));
+        for (now, then) in [(0, 0), (2, 2)] {
+            for name in ["identityKey", "title", "isoDate"] {
+                assert_eq!(items[now][name], before[then][name]);
+            }
+        }
+        assert_eq!(
+            text(&items[0]),
+            "Use an Admin API key to create and manage [webhook endpoints](https://developers.openai.com/api/docs/guides/webhooks) for your organization. Events are signed.\n• `a_b` for one\n• two"
+        );
+        assert_eq!(items[1]["title"], "Released OpenAI Go SDK 4.0");
+        assert_eq!(items[1]["isoDate"], "2026-12-02T00:00:00.000Z");
+        // Nothing but cards is no changelog.
+        let cards = OPENAI_CARDS.split("## Changelog").next().unwrap();
+        assert!(parse(url, &body(cards)).is_empty());
+    }
+
     const GEMINI: &str = "# Release notes\n\n## October 6, 2026  {% id=\"10-06-2026\" %}\n\n*     **Gemini Nano Banana 2.1 generally available**: Released\n      [Gemini Nano Banana 2.1](/docs/models/gemini-nano-banana-2.1)\n      (`gemini-nano-banana-2.1`), the latest image generation model.\n\n      See the [Image generation guide](/docs/image-generation) to get started.\n\n*     **Deprecation announcement**: The `gemini-3.1-flash-image` model is\n      deprecated. Migrate to\n      [`gemini-nano-banana-2.1`](/docs/models/gemini-nano-banana-2.1).\n\n\n## September 22, 2026  {% id=\"09-22-2026\" %}\n\nReleased the Voices endpoint.\n";
 
     #[test]
@@ -418,17 +501,49 @@ mod tests {
             "https://aistudio.google.com/docs/changelog#10-06-2026"
         );
         assert_eq!(items[0]["categories"], json!(["October 6, 2026"]));
-        let text = items[0]["contentText"].as_str().unwrap();
-        assert!(
-            text.contains("(https://aistudio.google.com/docs/image-generation)"),
-            "{text}"
+        assert_eq!(
+            text(&items[0]),
+            "Gemini Nano Banana 2.1 generally available: Released [Gemini Nano Banana 2.1](https://aistudio.google.com/docs/models/gemini-nano-banana-2.1) (`gemini-nano-banana-2.1`), the latest image generation model.\nSee the [Image generation guide](https://aistudio.google.com/docs/image-generation) to get started."
         );
-        assert!(text.starts_with("- **Gemini Nano Banana 2.1"), "{text}");
-        assert!(!text.contains("{%"), "{text}");
         assert_eq!(items[1]["title"], "Deprecation announcement");
         // A section without bullets is one item.
         assert_eq!(items[2]["title"], "Released the Voices endpoint");
         assert_eq!(items[2]["isoDate"], "2026-09-22T00:00:00.000Z");
+        assert!(items[0].get("formerIdentity").is_none());
+    }
+
+    /// Since about 20.12.2026 the ids are written in another way. The items
+    /// are the same, also those that a day had alone.
+    #[test]
+    fn gemini_ids_in_both_ways() {
+        let url = "https://aistudio.google.com/docs/changelog.md";
+        let finished = |text: &str| crate::parsers::finish(url, parse(url, &body(text)));
+        let now = GEMINI
+            .replace("{% id=\"", "{#")
+            .replace("\" %}", "}")
+            .replace("  {#", " {#");
+        assert!(now.contains("## October 6, 2026 {#10-06-2026}\n"), "{now}");
+        let (before, now) = (finished(GEMINI), finished(&now));
+        for (before, now) in before.iter().zip(&now) {
+            for name in ["identityKey", "title", "link", "isoDate", "categories"] {
+                assert_eq!(before[name], now[name]);
+            }
+        }
+        assert_eq!(
+            now[2]["identityKey"],
+            "gemini-api:09-22-2026:released-the-voices-endpoint"
+        );
+        // And known by what XFeeder took them for in between.
+        assert_eq!(
+            now[2]["formerIdentity"],
+            json!([
+                "gemini-api:september-22-2026-09:released-the-voices-endpoint",
+                "https://aistudio.google.com/docs/changelog#https://aistudio.google.com/docs/changelog#september-22-2026-09",
+                "https://aistudio.google.com/docs/changelog#https://aistudio.google.com/docs/changelog#09-22-2026",
+            ])
+        );
+        // The heading of the post says the title.
+        assert!(text(&now[0]).starts_with("Released [Gemini Nano Banana 2.1]("));
     }
 
     const XAI: &str = "#### Release notes\n\n# Release notes\n\n## December\n\n### Ramp limits\n\nSudden sharp increases in usage may return `429` with `slow_down`. See [ramp limits](/developers/rate-limits#ramp-limits).\n\n## November\n\n### grok-build-0.1 end of life\n\nThe model is retired.\n\n### grok-imagine-image-quality retired\n\nUse the new model.\n\n## December 2025\n\n### Older item\n\nText.\n";

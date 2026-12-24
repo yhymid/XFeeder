@@ -611,7 +611,7 @@ section below as its description.
   (`aistudio.google.com/docs/changelog.md`) and the xAI API
   (`docs.x.ai/developers/release-notes.md`, now redirected to docs.grok.com). Headings are split
   outside code fences; one entry per item with an id made from its date and first words / section
-  id and title / title; the Markdown is kept with relative links made absolute.
+  id and title / title.
 - Fortnite and Rocket League news as a source (`src/epic_news.rs`): the news pages are React
   Router apps without RSS whose data twin (`www.fortnite.com/news.data?lang=en-US`, tag pages
   `/news/tag/<tag>.data`, `www.rocketleague.com/news.data?lang=en`) answers in the turbo-stream
@@ -1176,6 +1176,16 @@ section below as its description.
   Gemini API's changelog) keep it. The first note of a day had another one, made from the day's
   address, until a second note was added to the day: the first then went out again. Histories with
   the old keys stay valid.
+- **The changelogs of the OpenAI API and the Gemini API were read wrongly** since both sites changed
+  their files (between 18 and 22 December). OpenAI's now begins with cards ("What's new": the same
+  news without a date, reworded every few days) and has its changelog one heading deeper: XFeeder
+  posted the 15 cards and none of the changes. Google writes its ids as `{#12-18-2026}`: the entries
+  had no date and a link to nowhere. Headings are now read by what they say. Checked against today's
+  files (24 December): 30 entries of each with their dates. A feed that had only the cards gets the
+  changes it missed.
+- The posts of these changelogs show links, lists and code like any other: they had Markdown as it
+  stands in the file, with a "- " before the text and a line break every 80 characters
+  (`markdown::document`). `TidyPosts: false` = as before.
 - Deals of Pepper, hotukdeals, dealabs and mydealz no longer have lines like
   `[shortcode id="5877328"/]`, where a picture or a video stood (10 of 1,050 deals of a day).
 - **A shortened post no longer ends with the bracket of a link** ("in the [Prompting Claude…"), a

@@ -183,16 +183,23 @@ fn same_text(a: &Value, b: &Value) -> bool {
 /// were not marked before.
 pub fn mark(source: &str, before: &[Value], items: &mut [Value]) -> usize {
     let link = |entry: &Value| field(entry, "link").to_string();
-    // Marked at an earlier check, and still listed.
-    let marked: HashMap<String, &Value> = before
-        .iter()
-        .filter_map(|entry| Some((link(entry), entry.get("formerIdentity")?)))
-        .collect();
+    // Marked at an earlier check, and still listed. Entries may share their
+    // link (kernel.org's releases): a mark that went to a new one there would
+    // keep it, and every later one, from being sent.
+    let mut marked: HashMap<&str, Vec<&Value>> = HashMap::new();
+    for entry in before.iter().filter(|e| e.get("formerIdentity").is_some()) {
+        marked.entry(field(entry, "link")).or_default().push(entry);
+    }
     for item in items.iter_mut().filter(|_| !marked.is_empty()) {
-        if let Some(former) = marked.get(&link(item))
+        let same = |entry: &&&Value| {
+            let equal = |name| field(entry, name) == field(item, name);
+            equal("identityKey") && (equal("guid") || equal("title"))
+        };
+        let there = marked.get(field(item, "link"));
+        if let Some(entry) = there.and_then(|entries| entries.iter().find(same))
             && item.get("formerIdentity").is_none()
         {
-            item["formerIdentity"] = (*former).clone();
+            item["formerIdentity"] = entry["formerIdentity"].clone();
         }
     }
 
@@ -399,6 +406,46 @@ mod tests {
         }
         let two = |a: &str, b: &str| [a, b].map(|n| post(&format!("{site}/{n}"), guid, "One", 1));
         assert_eq!(mark(FEED, &two("a", "b"), &mut two("c", "d")), 0);
+    }
+
+    /// Entries that share an address (kernel.org's releases) are told by
+    /// their guid: a new one there is not the one that moved.
+    #[test]
+    fn a_mark_stays_with_its_entry() {
+        let release = |link: &str, version: &str, day: u32| {
+            let mut entry = entry(link, version, day, "");
+            entry["guid"] = json!(format!("kernel.org,{version}"));
+            entry
+        };
+        let (then, now) = ("https://www.kernel.org/", "https://kernel.org/");
+        let before = [release(then, "7.3.2", 2), release(then, "7.4-rc4", 1)];
+        let mut moved = [release(now, "7.3.2", 2), release(now, "7.4-rc4", 1)];
+        assert_eq!(mark(FEED, &before, &mut moved), 2);
+        let was = |version: &str| vec![format!("{then}#kernel.org,{version}")];
+        assert_eq!(former(&moved), [was("7.3.2"), was("7.4-rc4")]);
+        let mut next = [
+            release(now, "7.3.3", 9),
+            release(now, "7.3.2", 2),
+            release(now, "7.4-rc4", 1),
+        ];
+        assert_eq!(mark(FEED, &moved, &mut next), 0);
+        assert_eq!(former(&next), [vec![], was("7.3.2"), was("7.4-rc4")]);
+        // The same with one entry in the list, and with a key of the parser.
+        let latest = |link: &str, version: &str, day: u32| {
+            let mut entry = release(link, version, day);
+            entry["identityKey"] = json!(format!("kernel:{version}:{link}"));
+            entry
+        };
+        let mut moved = [latest(now, "7.3.2", 2)];
+        assert_eq!(mark(FEED, &[latest(then, "7.3.2", 2)], &mut moved), 1);
+        let mut next = [latest(now, "7.3.3", 9)];
+        assert_eq!(mark(FEED, &moved, &mut next), 0);
+        assert_eq!(former(&next), [Vec::<&str>::new()]);
+        // A guid that is another at every check says nothing.
+        let mut same = [latest(now, "7.3.2", 2)];
+        same[0]["guid"] = json!("0817");
+        assert_eq!(mark(FEED, &moved, &mut same), 0);
+        assert_eq!(former(&same), former(&moved));
     }
 
     #[test]

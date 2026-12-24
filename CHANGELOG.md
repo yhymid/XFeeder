@@ -1167,6 +1167,11 @@ section below as its description.
 
 ### Fixed
 
+- **`MovedEntries`: a feed whose entries share one address could fall silent.** Entries of such a
+  list (kernel.org's releases) are told by their guid. Once the shared address changed, the mark
+  "this is the entry that was at …" went to every entry there, also to new ones at the next checks,
+  and those then counted as sent. The mark now stays with its entry (same key and the same guid or
+  title). Not in 3.1, which has no `MovedEntries`.
 - Deals of Pepper, hotukdeals, dealabs and mydealz no longer have lines like
   `[shortcode id="5877328"/]`, where a picture or a video stood (10 of 1,050 deals of a day).
 - **A shortened post no longer ends with the bracket of a link** ("in the [Prompting Claude…"), a

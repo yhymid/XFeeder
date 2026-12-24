@@ -115,6 +115,7 @@ pub(crate) fn with_summary(entry: &Value) -> String {
     // end inside a tag, and its last line may only name the post again.
     if crate::text::tidy() {
         text = crate::text::without_cut_tag(&text).into_owned();
+        text = crate::text::without_shortcodes(&text).into_owned();
     }
     // All of it only said how long the article is or led to it ("Comments").
     if crate::text::tidy()

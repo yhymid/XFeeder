@@ -1164,6 +1164,8 @@ section below as its description.
 
 ### Fixed
 
+- Deals of Pepper, hotukdeals, dealabs and mydealz no longer have lines like
+  `[shortcode id="5877328"/]`, where a picture or a video stood (10 of 330 posts of an evening).
 - **A shortened post no longer ends with the bracket of a link** ("in the [Prompting Claude…"), a
   backtick or `**` whose other half was cut off: 13 of 4,583 shortened posts of the saved feeds. A
   spoiler that is cut stays hidden. `TidyPosts: false` = as before.

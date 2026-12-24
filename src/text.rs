@@ -807,6 +807,20 @@ pub(crate) fn without_cut_tag(html: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// `[shortcode id="5877305"/]`: what the Pepper sites leave in a deal's text
+/// of a picture or a video that stood there.
+pub(crate) fn without_shortcodes(text: &str) -> std::borrow::Cow<'_, str> {
+    static SHORTCODE: OnceLock<Regex> = OnceLock::new();
+    if !text.contains("[shortcode ") {
+        return text.into();
+    }
+    let shortcode = re(
+        &SHORTCODE,
+        r#"\[shortcode id=(?:"|&quot;)?[0-9]+(?:"|&quot;)?\s*/?\]"#,
+    );
+    shortcode.replace_all(text, "")
+}
+
 /// Text escaped twice has "Killzone&apos;a" (gry-online.pl). Between two
 /// letters it is an apostrophe; other entities may be what a text is about.
 fn with_apostrophes(line: &str) -> Option<String> {
@@ -956,6 +970,10 @@ fn rich_from(input: &str, tidy: bool) -> String {
     {
         Some(rest) => rest.into(),
         None => input,
+    };
+    let input = match tidy {
+        true => without_shortcodes(&input),
+        false => input.as_ref().into(),
     };
     let input = input.as_ref();
     // Code keeps its lines and indent and is not escaped: each `<pre>` is
@@ -3759,6 +3777,15 @@ pub(crate) mod tests {
             assert_eq!(cut_text(&text, max), shown, "{text}");
             assert!(js::len16(shown) <= max, "{text}");
         }
+    }
+
+    #[test]
+    fn what_pepper_leaves_of_a_picture() {
+        let html = r#"<p>37 zł</p>[shortcode id="5877328"/][shortcode id=&quot;1&quot;/]<br>Goat<br>[shortcode id="2"/]"#;
+        assert_eq!(rich_from(html, true), "37 zł\nGoat");
+        assert!(rich_from(html, false).contains("shortcode id="));
+        let text = "Goat\n[shortcode id=\"5877328\"/] and [shortcode x]";
+        assert_eq!(without_shortcodes(text), "Goat\n and [shortcode x]");
     }
 
     #[test]

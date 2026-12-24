@@ -153,6 +153,11 @@ fn is_creator(page: &url::Url) -> bool {
         && parts.next().is_some_and(|name| !name.is_empty())
 }
 
+/// The page of a developer, a publisher or a series.
+pub fn is_studio(url: &str) -> bool {
+    page(url).is_some_and(|page| is_creator(&page))
+}
+
 /// The address of a studio's games, whose page says its number:
 /// `https://store.steampowered.com/curator/45188208/#new`. The history is
 /// kept under it, so it has nothing that may change one day.
@@ -467,6 +472,19 @@ mod tests {
 
     fn input(address: &str) -> Value {
         serde_json::from_str(&asked(&page(address).unwrap(), "input_json").unwrap()).unwrap()
+    }
+
+    #[test]
+    fn studios() {
+        let store = "https://store.steampowered.com";
+        for (page, studio) in [
+            ("/developer/FromSoftware?cc=pl", true),
+            ("/franchise/battlefield/", true),
+            ("/developer/", false),
+            ("/app/730/", false),
+        ] {
+            assert_eq!(is_studio(&format!("{store}{page}")), studio, "{page}");
+        }
     }
 
     #[test]

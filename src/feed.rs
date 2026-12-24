@@ -1335,10 +1335,12 @@ impl Pipeline<'_> {
     }
 
     /// Whether the config has the page itself read as entries: a feed that a
-    /// search finds is then not what is wanted.
+    /// search finds is then not what is wanted. (Nor for a studio that Steam's
+    /// store has no page of.)
     fn reads_page(&self, url: &str) -> bool {
         crate::html_list::options(&self.config.root, url).is_some()
             || parsers::html_fallback_for(url)
+            || crate::steam_new::is_studio(url)
     }
 
     /// Looks for the feed of the page `ended` (configured as `url`), which
@@ -2326,6 +2328,13 @@ impl Pipeline<'_> {
                 crate::warn!(
                     "Feed pipeline",
                     "{} has no page with posts: a group, a private channel, a channel without a preview, or no such name",
+                    sanitize_url(url)
+                );
+            } else if via.is_none() && crate::steam_new::is_studio(url) {
+                // (The store answers with a search instead.)
+                crate::warn!(
+                    "Feed pipeline",
+                    "Steam's store has no page at {}: open a game of the studio or the series there and take the address behind its name",
                     sanitize_url(url)
                 );
             } else {

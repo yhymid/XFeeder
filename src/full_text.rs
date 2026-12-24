@@ -769,8 +769,11 @@ pub fn article(html: &str, page_url: &str, others: &mut Others) -> Option<String
         page: url::Url::parse(page_url).ok()?,
         base: crate::find_feed::base_of(page_url, html)?,
     };
-    let page = Html::parse_document(html);
     let tidy = crate::text::tidy();
+    if tidy && let Some(mail) = crate::mail::of_archive(html) {
+        return Some(crate::text::absolute_hrefs(&mail, &place.base).into_owned());
+    }
+    let page = Html::parse_document(html);
     let root = container(&page, &place);
     if tidy && let Some(block) = lines_in_a_block(&page, root.is_some()) {
         let html = format!("<p>{}</p>", inner_html(block));

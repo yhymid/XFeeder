@@ -1199,6 +1199,13 @@ section below as its description.
   begins with it, the post read "… and the log says so Two sites changed their files …". The heading
   is now the first line of the message, and the text begins after it: 14 of the last 60 commits of
   this repository. `TidyPosts: false` = as before.
+- **Mails of a mailing list's archive are text, not code** (`FullText`, seclists.org and other
+  archives made by MHonArc, `src/mail.rs`). Each part of a mail between two quotes became a code
+  block of its own, and the list of the other mails of the thread was in the text, too. Now quotes
+  are quotes and paragraphs are one line each: the breaks at 70 or 120 characters are gone. Each
+  paragraph is measured on its own, since a mail quotes others written in a wider window (also in
+  commit messages). The PGP signature and the lines that the list adds to every mail are left out.
+  57 mails of six lists read before and after. `TidyPosts: false` = as before.
 - **JSON feeds were posted as one line of 500 characters**, without links, paragraphs, lists and
   mostly without a picture. Now their text goes the way of every other feed's, the first picture in
   it is the post's when the entry names none, and the files of an entry count as in RSS (a video

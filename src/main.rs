@@ -46,6 +46,7 @@ mod image_proxy;
 mod in_flight;
 mod js;
 mod kuro;
+mod mail;
 mod markdown;
 mod md_changelog;
 mod mojang;

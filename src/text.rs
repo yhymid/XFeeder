@@ -990,7 +990,8 @@ fn rich_from(input: &str, tidy: bool) -> String {
             .to_ascii_lowercase()
             .contains("pre-wrap")
         {
-            return None;
+            let flowing = tidy.then(|| crate::wrapped::prose(inner)).flatten()?;
+            return Some(format!("{open}{flowing}</pre>"));
         }
         code.push(code_text(inner));
         Some(format!("<p>{CODE_MARK}{}{CODE_MARK}</p>", code.len() - 1))

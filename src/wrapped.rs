@@ -15,68 +15,128 @@ use regex::Regex;
 /// The widths at which texts are wrapped.
 const NARROWEST: usize = 58;
 const WIDEST: usize = 100;
+/// And at which archives wrap the mails of those who do not.
+const ARCHIVE: usize = 125;
+/// No word has more letters; an address, a hash or a row of signs does.
+const LONG: usize = 40;
 
 /// `text` with its paragraphs on one line each. `None`: it is not wrapped.
 pub fn flowing(text: &str) -> Option<String> {
     // Two breaks at least.
     text.split('\n').nth(2)?;
-    let mut lines = Vec::new();
-    let mut code = false;
-    for line in text.split('\n') {
-        let fence = line.starts_with("```");
-        code ^= fence;
-        let line = Line::new(line, code || fence);
-        // Most texts: their paragraphs are longer than that. (A break inside
-        // a link's tag, `<a⏎href="…">` at LWN, makes one line of two.)
-        let widest = if line.link { 2 * WIDEST } else { WIDEST };
-        if !line.fixed && line.length > widest {
-            return None;
-        }
-        lines.push(line);
-    }
-    let words = |line: &&Line| !line.fixed && line.length <= WIDEST;
-    let longest = lines.iter().filter(words).map(|line| line.length).max()?;
-    if !(NARROWEST..=WIDEST).contains(&longest) {
-        return None;
-    }
-    let wrapped = |line: &Line, next: &Line| {
-        !line.fixed
-            && !next.fixed
-            && !line.text.is_empty()
-            && line.length + 1 + next.first > longest
-            && !next.starts()
-    };
-    let ended = |line: &Line| line.text.ends_with(['.', '!', '?']);
+    let lines = lines(text.split('\n'));
+    let width = width(&lines, WIDEST)?;
     let (mut all, mut goes_on) = (0, false);
     for pair in lines.windows(2) {
-        if pair[0].length <= WIDEST && wrapped(&pair[0], &pair[1]) {
+        if pair[0].length <= WIDEST && pair[0].full(&pair[1], width) {
             all += 1;
-            goes_on |= pair[1].small && !ended(&pair[0]);
+            goes_on |= pair[0].in_a_sentence(&pair[1]);
         }
     }
     if all < 2 || !goes_on {
         return None;
     }
-    let sentence = |line: &Line, next: &Line| {
-        !line.fixed
-            && !next.fixed
-            && (line.link || line.length * 5 >= longest * 3)
-            && (next.small && !ended(line) && !line.text.ends_with([':', ';'])
-                || line.text.ends_with(','))
-            && !next.starts()
-    };
-    let mut out = String::with_capacity(text.len());
-    out.push_str(lines[0].text);
-    for pair in lines.windows(2) {
-        if wrapped(&pair[0], &pair[1]) || sentence(&pair[0], &pair[1]) {
-            out.push(' ');
-            out.push_str(pair[1].text.trim_start());
-        } else {
-            out.push('\n');
-            out.push_str(pair[1].text);
+    let joined = |pair: &[Line]| pair[0].goes_on(&pair[1], width);
+    Some(join(
+        text.split('\n'),
+        lines.windows(2).map(joined).collect(),
+    ))
+}
+
+/// The same for HTML with a line break wherever its author had one: a `<pre>`
+/// that is no code. Here the empty lines still tell the paragraphs, which a
+/// post has no longer, and each has a width of its own: a mail quotes others
+/// that were written in a wider window.
+pub fn prose(html: &str) -> Option<String> {
+    static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new("<[^<>]*>").expect("static"));
+    let mut shown = Vec::new();
+    for line in html.split('\n') {
+        // (A tag over two lines: not here.)
+        if line.matches('<').count() != line.matches('>').count() {
+            return None;
+        }
+        let text = TAG.replace_all(line, "");
+        shown.push(crate::text::decode_entities(&text).replace('\n', " "));
+    }
+    let lines = lines(shown.iter().map(String::as_str));
+    let mut paragraphs = Vec::new();
+    let mut start = 0;
+    for end in 0..=lines.len() {
+        if lines.get(end).is_none_or(|line| line.text.is_empty()) {
+            let paragraph = &lines[start..end];
+            if paragraph.len() > 1 && !code(paragraph) {
+                paragraphs.push((start, paragraph, width(paragraph, ARCHIVE)));
+            }
+            start = end + 1;
         }
     }
-    Some(out)
+    // A sentence that goes on over a full line shows the width.
+    let shown_by = |lines: &[Line], width: &usize| {
+        lines
+            .windows(2)
+            .any(|pair| pair[0].full(&pair[1], *width) && pair[0].in_a_sentence(&pair[1]))
+    };
+    let known: Vec<usize> = paragraphs
+        .iter()
+        .filter_map(|(_, lines, width)| width.filter(|width| shown_by(lines, width)))
+        .collect();
+    let mut joins = vec![false; lines.len() - 1];
+    for (start, lines, width) in paragraphs {
+        // Without one, the narrowest of the others that has room for it.
+        let own = width.unwrap_or(0);
+        let fits = known.iter().filter(|known| **known + 8 >= own).min();
+        let Some(width) = fits.map(|known| own.max(*known)) else {
+            continue;
+        };
+        for (at, pair) in lines.windows(2).enumerate() {
+            joins[start + at] = pair[0].goes_on(&pair[1], width);
+        }
+    }
+    let any = joins.contains(&true);
+    any.then(|| join(html.split('\n'), joins))
+}
+
+fn join<'a>(mut lines: impl Iterator<Item = &'a str>, joins: Vec<bool>) -> String {
+    let mut out = String::from(lines.next().unwrap_or("").trim_end());
+    for (line, joined) in lines.zip(joins) {
+        out.push(if joined { ' ' } else { '\n' });
+        let line = line.trim_end();
+        out.push_str(if joined { line.trim_start() } else { line });
+    }
+    out
+}
+
+fn lines<'a>(texts: impl Iterator<Item = &'a str>) -> Vec<Line<'a>> {
+    let mut code = false;
+    texts
+        .map(|text| {
+            let fence = text.starts_with("```");
+            code ^= fence;
+            Line::new(text, code || fence)
+        })
+        .collect()
+}
+
+/// The longest line of a text that may be wrapped.
+fn width(lines: &[Line], widest: usize) -> Option<usize> {
+    // Most texts: their paragraphs are longer than that. (A break inside a
+    // link's tag, `<a⏎href="…">` at LWN, makes one line of two.)
+    let whole = |line: &Line| {
+        let widest = if line.link { 2 * widest } else { widest };
+        !line.fixed && !line.address && line.length > widest
+    };
+    if lines.iter().any(whole) {
+        return None;
+    }
+    let words = |line: &&Line| !line.fixed && !line.address && line.length <= widest;
+    let longest = lines.iter().filter(words).map(|line| line.length).max()?;
+    (NARROWEST..=widest).contains(&longest).then_some(longest)
+}
+
+/// Lines of a program or of a change to one.
+fn code(lines: &[Line]) -> bool {
+    let ends = |line: &&Line| line.text.ends_with([';', '{', '}']);
+    lines.iter().filter(ends).count() > 1 || lines.iter().any(|line| line.text.starts_with("@@ "))
 }
 
 struct Line<'a> {
@@ -87,6 +147,8 @@ struct Line<'a> {
     /// Begins with a small letter.
     small: bool,
     link: bool,
+    /// Has a word that takes the line beyond its width.
+    address: bool,
     /// Code, a heading or only a link: neither joined nor measured.
     fixed: bool,
 }
@@ -96,11 +158,38 @@ impl<'a> Line<'a> {
     fn starts(&self) -> bool {
         static STARTS: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(
-                r"^(?:$|\s{4}|\s*(?:[•◦▪*+>|#=\-–—]|\*\*|\d{1,3}\\?[.)]\s|\\?\[\d+\\?\]|[A-Z][\w-]*(?: [\w-]+)?:\s))",
+                r"^(?:$|\t|\s{4}|\s*(?:[•◦▪*+>|#=\-–—]|\*\*|\d{1,3}\\?[.)]\s|\\?\[\d+\\?\]|[A-Z][\w-]*(?: [\w-]+)?:(?:\s|$)))",
             )
             .expect("static")
         });
         STARTS.is_match(self.text)
+    }
+
+    /// Whether the next word had no room in it.
+    fn full(&self, next: &Line, width: usize) -> bool {
+        !self.fixed
+            && !next.fixed
+            && !self.text.is_empty()
+            && self.length + 1 + next.first > width
+            && !next.starts()
+            // (An address has no room in most lines.)
+            && !(next.first > LONG && self.text.ends_with(['.', '!', '?', ':', ';']))
+    }
+
+    fn in_a_sentence(&self, next: &Line) -> bool {
+        next.small && !self.text.ends_with(['.', '!', '?'])
+    }
+
+    /// Whether the next line is a part of the same paragraph.
+    fn goes_on(&self, next: &Line, width: usize) -> bool {
+        // An address does not say whether there was room.
+        self.full(next, width) && (!self.address || self.in_a_sentence(next))
+            || !self.fixed
+                && !next.fixed
+                && (self.link || self.length * 5 >= width * 3)
+                && (self.in_a_sentence(next) && !self.text.ends_with([':', ';'])
+                    || self.text.ends_with(','))
+                && !next.starts()
     }
 
     fn new(text: &'a str, code: bool) -> Self {
@@ -112,6 +201,7 @@ impl<'a> Line<'a> {
             let plain = LINK.replace_all(text, "$1").replace('\\', "");
             shown = plain.replace("**", "").into();
         }
+        let long = |word: &str| word.chars().count() > LONG;
         let mut words = shown.split_whitespace();
         let first = words.next().unwrap_or("");
         let alone = words.next().is_none();
@@ -122,12 +212,14 @@ impl<'a> Line<'a> {
             text,
             length: shown.chars().count(),
             first: first.chars().count(),
-            small: first.starts_with(char::is_lowercase),
+            small: first.starts_with(char::is_lowercase) && !first.contains("://"),
             link,
+            address: shown.split_whitespace().any(long),
             fixed: code
                 || bold
                 || only_links
-                || alone && (first.contains("://") || first.chars().count() > WIDEST),
+                || alone && (first.contains("://") || long(first))
+                || !text.contains(char::is_alphanumeric),
         }
     }
 }
@@ -236,6 +328,9 @@ cycle.";
     #[test]
     fn other_texts_stay() {
         for text in [
+            // Steam, 11.12.2026.
+            "We have now released Update 0.2.0. Servers are back online.\nPatch Notes:\n\
+             https://store.steampowered.com/news/app/1867240/view/670630562731396445See you on there servers.",
             "",
             "One line.",
             // Lines the author ended.

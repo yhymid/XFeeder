@@ -113,6 +113,32 @@ Steam's client protocol has `CMsgClientPICSChangesSinceRequest`: "which apps cha
 - `CMsgClientPICSProductInfoRequest` for one app (CS2, 33 KB) took 0.21 s; Deadlock answers `missing_token = true`, so its depots stay hidden this way too.
 - No published rate limit was found. node-steam-user polls every 60 s by default and advises not going below about 10 s.
 - [SteamWebPipes](https://github.com/xPaw/SteamWebPipes) does the same in C#; archived, last push 2021-11.
+- **XFeeder does this itself** (`steampics://<APPID>` with `"SteamPics": { "Live": true }`, no SteamCMD): a new build of 15 was posted 7–17 s after Steam's own `timeupdated` (2026-12-23). With `"Details": true` a post says what changed in the catalog in words.
+- **`steampics://free`** finds giveaways and free weekends of every game: such an offer is a package that changes when its time comes, and Steam answers which packages changed. It has to be asked for: the last half a day is remembered.
+
+## What Steam answers without a key
+
+Found in SteamDB's lists of Steam's API ([SteamTracking/SteamTracking](https://github.com/SteamTracking/SteamTracking), files `API/` and `Protobufs/`) and tried on **2026-12-24**. None needs a key or an account. "On the wire" is the compressed size of one check. Nothing is documented by Valve but `UpToDateCheck`, so any of them may stop one day.
+
+| What | Address for XFeeder | What it asks | On the wire |
+|---|---|---|---|
+| Messages of the window that Steam opens at its start (sales, weekend deals, new games) | https://api.steampowered.com/IMarketingMessagesService/GetActiveMarketingMessages/v1/?country=PL&anonymous_user=true | the same address | 6 KB |
+| Best sellers of the week, of a country or `global` | https://store.steampowered.com/charts/topselling/PL | `IStoreTopSellersService/GetWeeklyTopSellers` | 1.6 KB |
+| Most played games of the week | https://store.steampowered.com/charts/mostplayed | `ISteamChartsService/GetMostPlayedGames` | 1.4 KB (7 KB with names and pictures) |
+| Daily deals and best-selling discounts of the front page | `https://api.steampowered.com/IStoreMarketingService/GetItemsToFeature/v1/?input_json=…#sales` (whole address in XFeeder's docs) | the same address | 6 KB |
+| Version of Dota 2, Deadlock, TF2 (570, 1422450, 440) | https://api.steampowered.com/IGCVersion_1422450/GetClientVersion/v1/ | the same address | 0.1 KB |
+| Version that game servers need (CS2 730, L4D2 550, TF2 440, …) | https://api.steampowered.com/ISteamApps/UpToDateCheck/v1/?appid=730&version=1 | the same address | 0.1 KB |
+| New games of a studio, a publisher, a series | https://store.steampowered.com/developer/FromSoftware, `/publisher/capcom`, `/franchise/battlefield` | the number of the page, then `IStoreQueryService/Query` | 0.7 KB + 1–15 KB |
+| New add-ons, demos, soundtracks of a game | https://store.steampowered.com/app/1245620/#new | `Query` with `parent_appids` | 1–15 KB |
+| Big announcements (most put on wishlists now) | https://store.steampowered.com/search/?filter=popularcomingsoon#new | `Query`, `sort` 20 | 17 KB |
+| Most wanted / best-selling new games | https://store.steampowered.com/search/?filter=popularwishlist#new, `popularnew#new` | `Query`, `sort` 23 / 10 with `release_date_filter` | 17 KB |
+
+- `&tags=<ID>` keeps the games with a tag of the store, `&deck_compatibility=3` those verified on the Steam Deck.
+- **Orders of `Query`** (`sort`, names from the store's own `saletags.js`, checked by looking at the answers): 10 best sellers, 20 newly put on wishlists, 23 most wishlisted, 40 newest release first (those without a date last), 41 oldest first.
+- **Dates of announced games**: `coming_soon_display` says how exact a date is (`date_full`, `date_month`, `date_quarter`, `date_year`, `text_comingsoon`, `text_tba`). A month or a quarter is stored as its last day, so a date without this field looks exact and is not.
+- **Pictures**: next to every hashed `header.jpg` there is a `header_2x.jpg` of 920×430 (62 of 62 games); of 90 popular games 73 have one.
+- Also there, not read by XFeeder: `IPlayerService/GetGameAchievements/v1/?appid=1245620&language=polish` (names, descriptions, icons, share of players, 3 KB) and `ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=730` (players now, 0.1 KB).
+- Steam gives no history of players. SteamDB's charts are its own measurements: the 800 most popular games every 5 minutes, the others every 10 (its FAQ).
 
 ## GameTracking: file-level changes of Valve games
 
@@ -127,11 +153,12 @@ SteamDB's team runs [SteamTracking](https://github.com/SteamTracking) (the old `
 | SteamVR | https://github.com/SteamTracking/GameTracking-SteamVR/commits/master.atom | 2026-11-19 |
 | Half-Life: Alyx | https://github.com/SteamTracking/GameTracking-HalfLifeAlyx/commits/master.atom | 2026-11-05 |
 
-- Also in the organisation: `GameTracking-Dota2Test`, `GameTracking-Artifact(-Beta)`, `GameTracking-Underlords(-Android)`, `SteamTracking` (Steam client and web files), `Protobufs`.
+- **What changed in each build, in words** (2026-12-23): the newest comments on the commits, written by an AI from the whole difference, with the values of heroes and items. For XFeeder `https://api.github.com/repos/SteamTracking/GameTracking-CS2/comments`, `…/GameTracking-Dota2/comments`, `…/GameTracking-Deadlock/comments` (GitHub's API: 60 requests an hour without a token).
+- Also in the organisation: `GameTracking-Dota2Test`, `GameTracking-Artifact(-Beta)`, `GameTracking-Underlords(-Android)`, `SteamTracking` (Steam client and web files), `Protobufs`, `SteamworksDocumentation` and `SteamHelpTracking` (Valve's documentation for developers and its help pages, read every day).
 - **Deadlock's bare PICS change-number bumps matched GameTracking commits 3 of 3** (2026-11-23 → 25, UTC, bump seen / commit): 11-23 19:41:21 / 19:41:44, 11-24 20:06:58 / 20:01:05, 11-24 23:46:14 / 23:43:16. Small sample. Risk of Rain 2 bumps much more often (at least 9 in two days) with no visible key change, so a bump alone is not a build there.
 - The commit title is the game's build number from `steam.inf` (CS2 `2000948`, Deadlock `6864`), then the file count and the first changed files.
 - SteamDB's Discord (`cs-updates`) colours a bare changelist yellow and a changelist with depot changes purple; it pings only for depot changes, and it also posts related hidden apps ("SteamDB Unknown App 2275500 / 2275530" next to CS2).
-  - **Some apps show anonymous Steam only `common`**: no `depots`, so no builds or branches. On 2026-11-23: Deadlock (1422450), Risk of Rain 2 (632360), NARAKA: BLADEPOINT (1203220). Their change number still moves. SteamDB sees their builds because it logs in with an account that has access tokens, so for these games keep SteamDB's RSS or the store feed.
+  - **Some apps show anonymous Steam only `common`**: no `depots`, so no builds or branches. On 2026-11-23: Deadlock (1422450), Risk of Rain 2 (632360), NARAKA: BLADEPOINT (1203220). Their change number still moves. SteamDB sees their builds because it logs in with an account that has access tokens, so for these games keep SteamDB's RSS or the store feed. The token of an app is the same for every owner; XFeeder takes it in `SteamPics.Tokens` (`xfeeder steam-tokens` finds it in the files of a Steam client that has the game).
 - **Real CS2 History-tab data** (1835 changelists, 2023-03-18 → 2026-11-21, saved from a browser by the user):
   - `public` gets a new buildid about **110 times a year** (2 a week). Each time `buildid`, `timeupdated` and the depot `gid`/`size`/`download` change together, and the page shows the size delta (`+2.1 GiB`).
   - Version branches (`1.41.x`, `1.42.0.0`): in 2026, 42 were added, 42 removed and 39 changed. A new one usually appears together with the public update and replaces the previous pin.

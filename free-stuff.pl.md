@@ -10,7 +10,7 @@ Sprawdzone **2026-11-23** anonimowymi zapytaniami GET, rynek **PL / PLN**. Wszys
 |---|---|---|---|---|---|
 | Epic Games | https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=en-US&country=PL&allowCountries=PL | obecne i nadchodzące darmowe gry, ceny w PLN, obrazki | ✅ początek + koniec | ✅ 200 | https://store.epicgames.com/en-US/free-games |
 | Steam: na zawsze | `https://api.steampowered.com/IStoreQueryService/Query/v1/?input_json=…` (niżej) | AppID ze zniżką 99–100 % | ✅ przez GetItems | ✅ 200 | `store.steampowered.com/search/results/?maxprice=free&specials=1&infinite=1&cc=pl` |
-| Steam: darmowy weekend | https://store.steampowered.com/api/featuredcategories/?cc=pl&l=english + GetItems `free_weekend` | wyróżnione darmowe weekendy | ✅ | ✅ 200 | — |
+| Steam: darmowe weekendy i rozdania każdej gry | `steampics://free?cc=pl` (XFeeder pyta samego Steama, które pakiety się zmieniły; bez klucza i konta) | każdy z nich, z `"SteamPics": { "Live": true }` kilka sekund po rozpoczęciu | ✅ | ✅ (Beta 801a458, 2026-12-23) | https://store.steampowered.com/api/featuredcategories/?cc=pl&l=english + GetItems `free_weekend`: tylko wyróżnione |
 | GOG | https://catalog.gog.com/v1/catalog?limit=48&price=between:0,0&discounted=eq:true&productType=in:game,pack,dlc&countryCode=PL&locale=en-US&currencyCode=PLN&order=desc:trending&page=1 | tytuły ze zniżką 100 % | ❌ bez daty końca | ✅ 200 | blok rozdawnictwa na stronie głównej (HTML) |
 | Xbox PC Game Pass | `https://catalog.gamepass.com/sigls/v2?id=<LIST>&language=en-us&market=PL` | listy id (bez dat) | ❌ porównywać listy między sprawdzeniami | ✅ 200 | RSS Xbox Wire https://news.xbox.com/en-us/feed/ |
 | Inne sklepy (itch.io, IndieGala, rozdawnictwa GOG, klucze Steam, …) | https://www.gamerpower.com/api/giveaways?type=game | aktywne rozdawnictwa, wartość, kroki odbioru | ✅ `end_date` (albo `N/A`) | ✅ 200 | `/api/filter?platform=…&type=game` |
@@ -19,7 +19,7 @@ Sprawdzone **2026-11-23** anonimowymi zapytaniami GET, rynek **PL / PLN**. Wszys
 
 Źródła społeczności: SteamDB zwraca botom 403, a RSS r/FreeGameFindings zwraca 404 albo 429. [GamerPower](https://www.gamerpower.com/api-read) działa (sprawdzone **2026-11-28**, niżej).
 
-XFeeder czyta Epic, Steam (do zatrzymania), GOG i GamerPower od Bety 95be43f (`parseFreeGames`).
+XFeeder czyta Epic, Steam (do zatrzymania), GOG i GamerPower od Bety 95be43f (`parseFreeGames`), a darmowe weekendy Steama od 801a458 (`steampics://free`).
 
 ## Epic Games
 

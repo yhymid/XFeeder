@@ -18,10 +18,10 @@ Checked **2026-11-23**. No source here needs a headless browser.
 | ChatGPT | https://help.openai.com/en/articles/6825453-chatgpt-release-notes | HTML | ✅ 200 | `h1` date → `h2` title → `p` body | — |
 | OpenAI models | https://help.openai.com/en/articles/9624314-model-release-notes | HTML | ✅ 200 | same structure | — |
 | OpenAI news | https://openai.com/news/rss.xml | **RSS** | ✅ 200 (~1400 items, 865 KB) | categories `Product\|Release\|API\|ChatGPT` | — |
-| OpenAI API changelog | https://developers.openai.com/api/docs/changelog.md | MD | ✅ 200 | `## Month` → `### Nov 19` | HTML page |
+| OpenAI API changelog | https://developers.openai.com/api/docs/changelog.md | MD | ✅ 200 (2026-12-24: the changelog moved down) | first 15 cards "What's new" without dates (the same news, reworded every few days: skip them), then `### December, 2026` → `#### Dec 21` | HTML page. The `rss.xml` that the page names lists videos and guides, not the changelog |
 | Gemini (app) | https://gemini.google/us/release-notes/?hl=en | HTML | ✅ 200 | cards `[class*=_releaseNoteCard_]`: `h2` date `YYYY.MM.DD`, `h3` feature | — |
 | Gemini (blog) | https://blog.google/products-and-platforms/products/gemini/rss/ | **RSS** + `media:content` | ✅ 200 | — | — |
-| Gemini API | https://aistudio.google.com/docs/changelog.md | MD | ✅ 200 | `## November 19, 2026 {% id="11-19-2026" %}`, where the id is a stable anchor | HTML page |
+| Gemini API | https://aistudio.google.com/docs/changelog.md | MD | ✅ 200 | `## November 19, 2026 {#11-19-2026}` (until about 2026-12-20 `{% id="11-19-2026" %}`), where the id is a stable anchor | HTML page |
 | GitHub Copilot | https://blog.github.com/changelog/feed/ | **RSS** | ✅ 200 (2026-12-23: the blog moved to blog.github.com, and `…/changelog/label/copilot/feed/` leads to the whole changelog now) | `"Filters": { "Include": ["copilot"], "Fields": ["categories"] }`; category `changelog-type`: Release / Improvement / Retired | — |
 | Cursor | https://cursor.com/changelog/rss.xml | **RSS** | ✅ 200 (50 items) | — | `/changelog` HTML |
 | Ollama | https://github.com/ollama/ollama/releases.atom | **Atom** | ✅ 200 | stable: Exclude `/-rc\d+/` | GitHub API |

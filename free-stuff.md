@@ -10,7 +10,7 @@ Checked **2026-11-23** with anonymous GET requests, market **PL / PLN**. All sou
 |---|---|---|---|---|---|
 | Epic Games | https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=en-US&country=PL&allowCountries=PL | current and upcoming free games, PLN prices, images | ✅ start + end | ✅ 200 | https://store.epicgames.com/en-US/free-games |
 | Steam: free to keep | `https://api.steampowered.com/IStoreQueryService/Query/v1/?input_json=…` (below) | appids with a 99–100 % discount | ✅ via GetItems | ✅ 200 | `store.steampowered.com/search/results/?maxprice=free&specials=1&infinite=1&cc=pl` |
-| Steam: free weekend | https://store.steampowered.com/api/featuredcategories/?cc=pl&l=english + GetItems `free_weekend` | featured free weekends | ✅ | ✅ 200 | — |
+| Steam: free weekends and giveaways of every game | `steampics://free?cc=pl` (XFeeder asks Steam itself which packages changed; no key, no account) | each one, seconds after its start with `"SteamPics": { "Live": true }` | ✅ | ✅ (Beta 801a458, 2026-12-23) | https://store.steampowered.com/api/featuredcategories/?cc=pl&l=english + GetItems `free_weekend`: only the featured ones |
 | GOG | https://catalog.gog.com/v1/catalog?limit=48&price=between:0,0&discounted=eq:true&productType=in:game,pack,dlc&countryCode=PL&locale=en-US&currencyCode=PLN&order=desc:trending&page=1 | 100 %-off titles | ❌ no end date | ✅ 200 | homepage giveaway block (HTML) |
 | Xbox PC Game Pass | `https://catalog.gamepass.com/sigls/v2?id=<LIST>&language=en-us&market=PL` | id lists (no dates) | ❌ compare lists between polls | ✅ 200 | Xbox Wire RSS https://news.xbox.com/en-us/feed/ |
 | Other stores (itch.io, IndieGala, GOG giveaways, Steam keys, …) | https://www.gamerpower.com/api/giveaways?type=game | active giveaways, worth, claim steps | ✅ `end_date` (or `N/A`) | ✅ 200 | `/api/filter?platform=…&type=game` |
@@ -19,7 +19,7 @@ Checked **2026-11-23** with anonymous GET requests, market **PL / PLN**. All sou
 
 Community sources: SteamDB returns 403 to bots, and r/FreeGameFindings RSS returns 404 or 429. [GamerPower](https://www.gamerpower.com/api-read) works (checked **2026-11-28**, see below).
 
-XFeeder reads Epic, Steam (free to keep), GOG and GamerPower since Beta 95be43f (`parseFreeGames`).
+XFeeder reads Epic, Steam (free to keep), GOG and GamerPower since Beta 95be43f (`parseFreeGames`), and Steam's free weekends since 801a458 (`steampics://free`).
 
 ## Epic Games
 

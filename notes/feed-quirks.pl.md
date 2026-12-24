@@ -53,6 +53,9 @@ To dziwne rzeczy znalezione przy sprawdzaniu prawdziwych feedów, najpierw 2026-
 | Listy w nawiasach w środku HTML, często bez końca (`[LIST][*]Jeden[*]Dwa`) | Slickdeals | czytać je jako listy; XFeeder od Bety bc46b80 |
 | Linki z opisu wersji prowadzą przez własną stronę sklepu (`…outgoing…/v1/<hash>/https%3A//…`) | API addons.mozilla.org | reszta ścieżki to adres |
 | Data dla żartu albo z pomyłki (Prism Launcher 12.0.0: 2011-11-11) | opisy wydań na Flathubie, pisane przez autorów | nie sortować ani nie filtrować takich źródeł po wieku |
+| Changelog w Markdownie, który bez słowa zmienia kształt: nagłówki poziom niżej, przed nim karty z tymi samymi nowościami, id jako `{#…}` zamiast `{% id="…" %}` | dokumentacja API OpenAI i Gemini, obie między 2026-12-18 a 22 | czytać nagłówki po treści, a nie po poziomie; XFeeder od Bety ca16c3d, a od 1c509fd jego log mówi, gdy wszystkie wpisy feedu straciły daty, linki albo teksty |
+| Tekst powtarza tytuł jako pierwsze zdanie („Mesa 26.3.3 is released. This is a bug fix release.”) | Mesa, aktualności OpenAI, pojedyncze wpisy gdzie indziej (535 z 13 307, 2026-12-24) | pominąć to zdanie; XFeeder od Bety 59060a0 |
+| Znaczniki silnika forum w tekście (`[shortcode id="5877328"/]`) | Pepper, hotukdeals, dealabs, mydealz (10 z 1050 okazji z jednego dnia) | pominąć je; XFeeder od Bety 6d78625 |
 
 ## Blokady i błędy
 
@@ -93,4 +96,5 @@ To dziwne rzeczy znalezione przy sprawdzaniu prawdziwych feedów, najpierw 2026-
 | NVIDIA / AMD / Intel | cache Akamai (AMD `max-age=900`) | 30–60 min |
 | SteamDB PatchnotesRSS | `ttl` 3600, „heavily cached” | ≥ 60 min albo zastąpić SteamCMD/PICS |
 | SteamCMD `app_info_print` (PICS) | jedno logowanie na przebieg; 8 aplikacji w 8 s | 10–15 min, wszystkie aplikacje w jednym przebiegu |
+| Sam Steam (PICS, `steampics://`) | jedno połączenie dla wszystkich aplikacji; lista zmian sięga 3–4 godziny wstecz dla gier, pół doby dla pakietów (2026-12-23) | na żywo (`"SteamPics": { "Live": true }`) albo co 10 min |
 | `releases.atom` GitHuba | tylko 10 wpisów | 15–30 min dla aktywnych repozytoriów |

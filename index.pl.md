@@ -264,7 +264,11 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | Steam Deck | [games/steam.pl.md](games/steam.pl.md) | Steam 1675200 | ✅ JSON wydarzeń / RSS |
 | Steam News | [games/steam.pl.md](games/steam.pl.md) | Steam 593110 | ✅ JSON wydarzeń / RSS |
 | Steam: free to keep | [free-stuff.pl.md](free-stuff.pl.md) | free games | ✅ parseFreeGames (Beta 95be43f) |
-| Steam: free weekend | [free-stuff.pl.md](free-stuff.pl.md) | free games | ✅ dla wybranych gier: `IStoreBrowseService/GetItems` z ich appid (Beta c3d1491; pola `free_weekend` z protobufów Steama, zapytanie sprawdzone 18.12); wykrywanie w całym sklepie 🔧 |
+| Steam: free weekend | [free-stuff.pl.md](free-stuff.pl.md) | free games | ✅ każdej gry: `steampics://free` (Beta 801a458); wybranych gier: `IStoreBrowseService/GetItems` z ich appid (Beta c3d1491) |
+| Steam: duże zapowiedzi, nowe gry studia, wydawcy albo serii, nowe dodatki do gry | [games/steam.pl.md](games/steam.pl.md#na-co-steam-odpowiada-bez-klucza) | Steam | ✅ strony sklepu z `#new` (Beta 715f335, a768da2) |
+| Steam: wyprzedaże i oferty, które Valve pokazuje graczom | [games/steam.pl.md](games/steam.pl.md#na-co-steam-odpowiada-bez-klucza) | Steam | ✅ komunikaty klienta i okazje ze strony głównej (Beta 40c448d, e206973) |
+| Steam: bestsellery i najczęściej grane gry tygodnia | [games/steam.pl.md](games/steam.pl.md#na-co-steam-odpowiada-bez-klucza) | Steam | ✅ `store.steampowered.com/charts/…` (Beta 40c448d, 12d8218) |
+| Steam: co zmieniło się w każdym buildzie CS2, Dota 2, Deadlocka | [games/steam.pl.md](games/steam.pl.md#gametracking-zmiany-plików-w-grach-valve) | SteamDB na GitHubie | ✅ komentarze do commitów (Beta 889d20c) |
 | Stellaris | [games/steam.pl.md](games/steam.pl.md) | Steam 281990 | ✅ JSON wydarzeń / RSS |
 | Subnautica 2 | [games/steam.pl.md](games/steam.pl.md) | Steam 1962700 | ✅ JSON wydarzeń / RSS |
 | Subnautica: Below Zero | [games/steam.pl.md](games/steam.pl.md) | Steam 848450 | ✅ JSON wydarzeń / RSS |

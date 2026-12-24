@@ -53,6 +53,9 @@ These are odd things found while checking real feeds, first on 2026-11-23 and ag
 | Lists in brackets inside HTML, often without an end (`[LIST][*]One[*]Two`) | Slickdeals | read them as lists; XFeeder since Beta bc46b80 |
 | Links of release notes go through a page of the store's own (`…outgoing…/v1/<hash>/https%3A//…`) | addons.mozilla.org API | the rest of the path is the address |
 | A date that is a joke or a mistake (Prism Launcher 12.0.0: 2011-11-11) | Flathub's release notes, written by the authors | do not sort or filter such sources by age |
+| A changelog in Markdown that changes its shape without a word: headings one level deeper, cards with the same news before it, ids as `{#…}` instead of `{% id="…" %}` | OpenAI's and Gemini's API docs, both between 2026-12-18 and 22 | read headings by what they say, not by their level; XFeeder since Beta ca16c3d, and since 1c509fd its log says when all entries of a feed lost their dates, links or texts |
+| Text that repeats the title as its first sentence ("Mesa 26.3.3 is released. This is a bug fix release.") | Mesa, OpenAI's news, single posts elsewhere (535 of 13,307 on 2026-12-24) | leave the sentence out; XFeeder since Beta 59060a0 |
+| Shortcodes of the forum software in the text (`[shortcode id="5877328"/]`) | Pepper, hotukdeals, dealabs, mydealz (10 of 1,050 deals of a day) | leave them out; XFeeder since Beta 6d78625 |
 
 ## Blocking and errors
 
@@ -93,4 +96,5 @@ These are odd things found while checking real feeds, first on 2026-11-23 and ag
 | NVIDIA / AMD / Intel | Akamai caches (AMD `max-age=900`) | 30–60 min |
 | SteamDB PatchnotesRSS | `ttl` 3600, "heavily cached" | ≥ 60 min, or replace with SteamCMD/PICS |
 | SteamCMD `app_info_print` (PICS) | one login per run; 8 apps in 8 s | 10–15 min, all apps in one run |
+| Steam itself (PICS, `steampics://`) | one connection for all apps; the list of changes goes back 3–4 hours for games, half a day for packages (2026-12-23) | live (`"SteamPics": { "Live": true }`), or every 10 min |
 | GitHub `releases.atom` | 10 entries only | 15–30 min for busy repos |

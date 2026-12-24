@@ -264,7 +264,11 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | Steam Deck | [games/steam.md](games/steam.md) | Steam 1675200 | ✅ events JSON / RSS |
 | Steam News | [games/steam.md](games/steam.md) | Steam 593110 | ✅ events JSON / RSS |
 | Steam: free to keep | [free-stuff.md](free-stuff.md) | free games | ✅ parseFreeGames (Beta 95be43f) |
-| Steam: free weekend | [free-stuff.md](free-stuff.md) | free games | ✅ for chosen games: `IStoreBrowseService/GetItems` with their appids (Beta c3d1491; `free_weekend` fields from Steam's protobufs, request checked 18.12); store-wide discovery 🔧 |
+| Steam: free weekend | [free-stuff.md](free-stuff.md) | free games | ✅ of every game: `steampics://free` (Beta 801a458); of chosen games: `IStoreBrowseService/GetItems` with their appids (Beta c3d1491) |
+| Steam: big announcements, new games of a studio, a publisher or a series, new add-ons of a game | [games/steam.md](games/steam.md#what-steam-answers-without-a-key) | Steam | ✅ `#new` pages of the store (Beta 715f335, a768da2) |
+| Steam: sales and offers that Valve shows its players | [games/steam.md](games/steam.md#what-steam-answers-without-a-key) | Steam | ✅ messages of the client and deals of the front page (Beta 40c448d, e206973) |
+| Steam: week's best sellers and most played games | [games/steam.md](games/steam.md#what-steam-answers-without-a-key) | Steam | ✅ `store.steampowered.com/charts/…` (Beta 40c448d, 12d8218) |
+| Steam: what changed in each build of CS2, Dota 2, Deadlock | [games/steam.md](games/steam.md#gametracking-file-level-changes-of-valve-games) | SteamDB on GitHub | ✅ comments on commits (Beta 889d20c) |
 | Stellaris | [games/steam.md](games/steam.md) | Steam 281990 | ✅ events JSON / RSS |
 | Subnautica 2 | [games/steam.md](games/steam.md) | Steam 1962700 | ✅ events JSON / RSS |
 | Subnautica: Below Zero | [games/steam.md](games/steam.md) | Steam 848450 | ✅ events JSON / RSS |

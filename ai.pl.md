@@ -18,10 +18,10 @@ Sprawdzone **2026-11-23**. Żadne źródło tutaj nie wymaga przeglądarki bez i
 | ChatGPT | https://help.openai.com/en/articles/6825453-chatgpt-release-notes | HTML | ✅ 200 | `h1` data → `h2` tytuł → `p` treść | — |
 | Modele OpenAI | https://help.openai.com/en/articles/9624314-model-release-notes | HTML | ✅ 200 | ta sama struktura | — |
 | Newsy OpenAI | https://openai.com/news/rss.xml | **RSS** | ✅ 200 (~1400 wpisów, 865 KB) | kategorie `Product\|Release\|API\|ChatGPT` | — |
-| Changelog API OpenAI | https://developers.openai.com/api/docs/changelog.md | MD | ✅ 200 | `## Month` → `### Nov 19` | strona HTML |
+| Changelog API OpenAI | https://developers.openai.com/api/docs/changelog.md | MD | ✅ 200 (2026-12-24: changelog przesunął się w dół) | najpierw 15 kart „What's new” bez dat (te same nowości, przeredagowywane co kilka dni: pomijać), potem `### December, 2026` → `#### Dec 21` | strona HTML. `rss.xml`, który podaje strona, wymienia filmy i poradniki, a nie changelog |
 | Gemini (aplikacja) | https://gemini.google/us/release-notes/?hl=en | HTML | ✅ 200 | karty `[class*=_releaseNoteCard_]`: `h2` data `YYYY.MM.DD`, `h3` funkcja | — |
 | Gemini (blog) | https://blog.google/products-and-platforms/products/gemini/rss/ | **RSS** + `media:content` | ✅ 200 | — | — |
-| Gemini API | https://aistudio.google.com/docs/changelog.md | MD | ✅ 200 | `## November 19, 2026 {% id="11-19-2026" %}`, gdzie id to stała kotwica | strona HTML |
+| Gemini API | https://aistudio.google.com/docs/changelog.md | MD | ✅ 200 | `## November 19, 2026 {#11-19-2026}` (do około 2026-12-20 `{% id="11-19-2026" %}`), gdzie id to stała kotwica | strona HTML |
 | GitHub Copilot | https://blog.github.com/changelog/feed/ | **RSS** | ✅ 200 (2026-12-23: blog przeniósł się na blog.github.com, a `…/changelog/label/copilot/feed/` prowadzi teraz do całego changelogu) | `"Filters": { "Include": ["copilot"], "Fields": ["categories"] }`; kategoria `changelog-type`: Release / Improvement / Retired | — |
 | Cursor | https://cursor.com/changelog/rss.xml | **RSS** | ✅ 200 (50 wpisów) | — | HTML `/changelog` |
 | Ollama | https://github.com/ollama/ollama/releases.atom | **Atom** | ✅ 200 | stabilne: Exclude `/-rc\d+/` | GitHub API |

@@ -21,7 +21,8 @@ section below as its description.
   page and three lists of the store's search with `#new` at the end: what players put on their
   wishlist now (The Witcher 4, BioShock and Persona 6 on 24.12.2026), what they want most, and which new
   games sell best. One post when the page appears, one when the game gets a day or another one, one
-  when it is out, with day, price and studio. Steam's own query answers without a key, 1–10 KB a
+  when it is out, with day, price, studio and the rating for the Steam Deck. Lists can be narrowed
+  to a tag or to what is verified on the Deck. Steam's own query answers without a key, 1–10 KB a
   check; its filters and orders were found in the store's scripts and definitions that SteamDB
   collects. Tried on Steam: six studios, two games, three lists.
 - **Names and commands in a sentence are code in a post, too**: `cargo update`, `--locked`, `Vec<T>`.

@@ -302,6 +302,12 @@
      "main_capsule": "846a619244ec494aef2d80571c40dc60ce30d67a/capsule_616x353.jpg",
      "header": "4de5b38ea6defe96eb537cc99c001075aefd94a3/header.jpg",
      "header_2x": "4de5b38ea6defe96eb537cc99c001075aefd94a3/header_2x.jpg"
+    },
+    "platforms": {
+     "windows": true,
+     "vr_support": {},
+     "steam_deck_compat_category": 3,
+     "steam_os_compat_category": 2
     }
    },
    {
@@ -342,6 +348,12 @@
      "purchase_option_name": "Defilade",
      "final_price_in_cents": "7698",
      "formatted_final_price": "76,98 zł"
+    },
+    "platforms": {
+     "windows": true,
+     "vr_support": {},
+     "steam_deck_compat_category": 2,
+     "steam_os_compat_category": 2
     }
    },
    {

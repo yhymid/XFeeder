@@ -65,7 +65,8 @@ fn question(page: &url::Url, sort: u32, count: u32, filters: &Value) -> Option<S
         "query": { "start": 0, "count": count, "sort": sort, "filters": filters },
         "context": { "language": word("l", "english"),
                      "country_code": word("cc", "US").to_ascii_uppercase(), "steam_realm": 1 },
-        "data_request": { "include_assets": true, "include_release": true, "include_basic_info": true },
+        "data_request": { "include_assets": true, "include_release": true,
+                          "include_basic_info": true, "include_platforms": true },
     });
     let mut api = url::Url::parse_with_params(API, [("input_json", input.to_string())]).ok()?;
     api.set_fragment(Some("new"));
@@ -73,7 +74,8 @@ fn question(page: &url::Url, sort: u32, count: u32, filters: &Value) -> Option<S
 }
 
 /// What to ask for a page of the store with `#new` at its end: what belongs
-/// to a game, or one of the store's lists.
+/// to a game, the games of a studio by its number, or one of the store's
+/// lists.
 pub fn api_address(url: &str) -> Option<String> {
     address_at(url, chrono::Utc::now().timestamp())
 }
@@ -88,6 +90,13 @@ fn address_at(url: &str, now: i64) -> Option<String> {
         ["app", id, ..] => {
             let id: u32 = id.parse().ok()?;
             question(&page, NEWEST_FIRST, 50, &json!({ "parent_appids": [id] }))
+        }
+        // (`/curator/45188208-FromSoftware/`, too.)
+        ["curator", id, ..] => {
+            let id: u32 = id.split('-').next()?.parse().ok()?;
+            let sale = json!({ "creator_clan_account_id": id });
+            let filters = json!({ "store_page_filter": { "sale_filter": sale } });
+            question(&page, NEWEST_FIRST, 50, &filters)
         }
         ["search", ..] => {
             // Neither pictures nor names that the store itself hides from
@@ -112,13 +121,20 @@ fn address_at(url: &str, now: i64) -> Option<String> {
             if sort != BY_SALES {
                 filters["coming_soon_only"] = json!(true);
             }
-            if let Some(tags) = asked(&page, "tags") {
-                let tags: Vec<Value> = tags
-                    .split(',')
-                    .filter_map(|tag| tag.trim().parse::<u32>().ok())
-                    .map(|tag| json!({ "tagids": [tag] }))
-                    .collect();
+            let numbers = |name: &str| -> Vec<u32> {
+                let list = asked(&page, name).unwrap_or_default();
+                let numbers = list.split(',').map(|n| n.trim().parse().ok());
+                numbers.flatten().collect()
+            };
+            let tags = numbers("tags").into_iter();
+            let tags: Vec<Value> = tags.map(|tag| json!({ "tagids": [tag] })).collect();
+            if !tags.is_empty() {
                 filters["tagids_must_match"] = json!(tags);
+            }
+            // 3 = verified, 2 = playable (device 1 = the Steam Deck).
+            let deck = numbers("deck_compatibility");
+            if !deck.is_empty() {
+                filters["compatibility_filter"] = json!({ "device": 1, "categories": deck });
             }
             question(&page, sort, count, &filters)
         }
@@ -137,17 +153,26 @@ fn is_creator(page: &url::Url) -> bool {
         && parts.next().is_some_and(|name| !name.is_empty())
 }
 
-/// What to ask for the games of a studio, whose page says its number.
+/// The address of a studio's games, whose page says its number:
+/// `https://store.steampowered.com/curator/45188208/#new`. The history is
+/// kept under it, so it has nothing that may change one day.
 pub fn of_creator(url: &str, html: &str) -> Option<String> {
     static NUMBER: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r#"(?:Curator(?:Un)?FollowBtn_|FollowCurator\( ?|(?i:clanAccountID)(?:&quot;|")\s*:\s*)(\d{1,10})"#)
             .expect("static regex")
     });
-    let page = page(url).filter(is_creator)?;
+    let mut page = page(url).filter(is_creator)?;
     let number: u32 = NUMBER.captures(html)?[1].parse().ok()?;
-    let filters =
-        json!({ "store_page_filter": { "sale_filter": { "creator_clan_account_id": number } } });
-    question(&page, NEWEST_FIRST, 50, &filters)
+    let kept = ["cc", "l"].map(|name| (name, asked(&page, name)));
+    page.set_path(&format!("/curator/{number}/"));
+    page.set_query(None);
+    for (name, value) in kept {
+        if let Some(value) = value {
+            page.query_pairs_mut().append_pair(name, &value);
+        }
+    }
+    page.set_fragment(Some("new"));
+    Some(page.to_string())
 }
 
 /// An address that only this module reads.
@@ -164,7 +189,8 @@ pub fn is_api(url: &str) -> bool {
 /// came out in the last [`RECENT`] days. One answer has at most some of a
 /// big publisher's 1,500 games and add-ons, those without a date last.
 pub fn halves(url: &str) -> Option<[String; 2]> {
-    let mut page = page(url).filter(marked)?;
+    let question = api_address(url).unwrap_or_else(|| url.to_string());
+    let mut page = page(&question).filter(marked)?;
     if !page.path().starts_with("/IStoreQueryService/Query/") {
         return None;
     }
@@ -345,6 +371,12 @@ fn entry(item: &Value, now: i64) -> Option<Value> {
         let names: Vec<&str> = list.filter(|name| !name.is_empty()).collect();
         (!names.is_empty()).then(|| names.join(", "))
     };
+    let deck = match path(item, &["platforms", "steam_deck_compat_category"]).as_i64() {
+        Some(3) => Some("Verified"),
+        Some(2) => Some("Playable"),
+        Some(1) => Some("Unsupported"),
+        _ => None,
+    };
     let page = text(get(item, "store_url_path"));
     let link = match page.is_empty() {
         true => format!("https://store.steampowered.com/app/{id}/"),
@@ -367,7 +399,7 @@ fn entry(item: &Value, now: i64) -> Option<Value> {
         // The store page is the link of all that happens to a game.
         "identityKey": guid,
         "categories": categories,
-        "offer": { "status": status, "starts": starts, "when": when, "now": costs,
+        "offer": { "status": status, "starts": starts, "when": when, "now": costs, "deck": deck,
                    "price": (off > 0 && !regular.is_empty()).then_some(regular) },
     }))
 }
@@ -457,7 +489,12 @@ mod tests {
             wanted["query"]["filters"]["tagids_must_match"],
             json!([{ "tagids": [1716] }, { "tagids": [122] }])
         );
-        let released = input(&at("/search/?filter=popularnew#new").unwrap());
+        let deck = &wanted["query"]["filters"]["compatibility_filter"];
+        assert_eq!(*deck, Value::Null);
+        let released = "/search/?filter=popularnew&deck_compatibility=3,2#new";
+        let released = input(&at(released).unwrap());
+        let deck = &released["query"]["filters"]["compatibility_filter"];
+        assert_eq!(*deck, json!({ "device": 1, "categories": [3, 2] }));
         assert_eq!(released["query"]["filters"]["released_only"], true);
         assert_eq!(
             released["query"]["filters"]["coming_soon_only"],
@@ -486,21 +523,27 @@ mod tests {
 
     #[test]
     fn a_studio_by_its_page() {
-        let page = "https://store.steampowered.com/developer/FromSoftware?cc=pl";
+        let page = "https://store.steampowered.com/developer/FromSoftware?snr=1_5&cc=pl";
         for html in [
             r#"<div role="button" id="CuratorFollowBtn_45188208" class="btn">"#,
             r#"<a onclick="FollowCurator( 45188208, true )">"#,
             r#"<div data-props="{&quot;clanAccountID&quot;:45188208,&quot;x&quot;:1}">"#,
         ] {
             let address = of_creator(page, html).unwrap();
-            let filters = &input(&address)["query"]["filters"];
-            let sale = &filters["store_page_filter"]["sale_filter"];
-            assert_eq!(sale["creator_clan_account_id"], 45_188_208);
-            assert_eq!(input(&address)["context"]["country_code"], "PL");
+            assert_eq!(
+                address,
+                "https://store.steampowered.com/curator/45188208/?cc=pl#new"
+            );
             assert_eq!(
                 crate::pages::feed_in_page(page, html).as_deref(),
                 Some(address.as_str())
             );
+            assert!(is_api(&address));
+            let asks = input(&api_address(&address).unwrap());
+            let filters = &asks["query"]["filters"];
+            let sale = &filters["store_page_filter"]["sale_filter"];
+            assert_eq!(sale["creator_clan_account_id"], 45_188_208);
+            assert_eq!(asks["context"]["country_code"], "PL");
             // Asked twice: what is to come, and what came out.
             let [soon, out] = halves(&address).unwrap();
             let soon = &input(&soon)["query"]["filters"];
@@ -514,9 +557,13 @@ mod tests {
         // A search page, where Steam leads when there is no such studio.
         let search = "https://store.steampowered.com/search/?developer=x";
         assert_eq!(of_creator(search, "CuratorFollowBtn_4"), None);
+        let named = "https://store.steampowered.com/curator/45188208-FromSoftware/#new";
+        assert!(api_address(named).unwrap().contains("45188208"));
+        // A game takes two questions as well, a list one.
+        assert!(halves("https://store.steampowered.com/app/10/#new").is_some());
         let list = "https://store.steampowered.com/search/?filter=popularnew#new";
-        assert_eq!(halves(&api_address(list).unwrap()), None);
-        assert_eq!(halves("https://store.steampowered.com/app/10/#new"), None);
+        assert_eq!(halves(list), None);
+        assert_eq!(halves("https://store.steampowered.com/app/10/"), None);
     }
 
     #[test]
@@ -563,6 +610,9 @@ mod tests {
         assert_eq!(witcher["isoDate"], Value::Null);
         assert_eq!(witcher["categories"], json!(["Coming soon", "Steam"]));
         assert_eq!(entries[6]["categories"][2], "DLC");
+        assert_eq!(entries[6]["offer"]["deck"], Value::Null);
+        assert_eq!(entries[7]["offer"]["deck"], "Verified");
+        assert_eq!(entries[8]["offer"]["deck"], "Playable");
         assert_eq!(entries[9]["offer"]["price"], "69,69 zł");
         assert_eq!(entries[9]["isoDate"], "2026-12-16T14:59:00.000Z");
         // Two months later nothing that is out by now is new; the add-on of

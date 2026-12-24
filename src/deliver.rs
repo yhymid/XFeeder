@@ -2187,7 +2187,8 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
         (Some(costs), Some(price)) => Some(format!("{costs} {price}")),
         (costs, price) => costs.or(price),
     };
-    let parts: Vec<String> = [Some(format!("{icon} {status}")), when, price]
+    let deck = short("deck").map(|deck| plain(&format!("Steam Deck: {deck}"), telegram));
+    let parts: Vec<String> = [Some(format!("{icon} {status}")), when, price, deck]
         .into_iter()
         .flatten()
         .collect();
@@ -3833,14 +3834,14 @@ mod tests {
             "📅 **New release date** · <t:1802455200:f> (<t:1802455200:R>) · 259,00 zł"
         );
         let out = json!({ "status": "Out now", "starts": "2026-12-16T14:59:00.000Z",
-                          "now": "49,47 zł (−29%)", "price": "69,69 zł" });
+                          "now": "49,47 zł (−29%)", "price": "69,69 zł", "deck": "Verified" });
         assert_eq!(
             line(out.clone(), false),
-            "🚀 **Out now** · 49,47 zł (−29%) ~~69,69 zł~~"
+            "🚀 **Out now** · 49,47 zł (−29%) ~~69,69 zł~~ · Steam Deck: Verified"
         );
         assert_eq!(
             line(out, true),
-            "🚀 <b>Out now</b> · 49,47 zł (−29%) <s>69,69 zł</s>"
+            "🚀 <b>Out now</b> · 49,47 zł (−29%) <s>69,69 zł</s> · Steam Deck: Verified"
         );
     }
 

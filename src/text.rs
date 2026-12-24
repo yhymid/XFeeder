@@ -3012,8 +3012,8 @@ pub fn is_avatar(value: &Value) -> bool {
         || (host == "addons.mozilla.org" && path.contains("/addon_icons/"))
         || (host.ends_with(".mzstatic.com") && path.contains("AppIcon"))
         // An achievement's (`achievements.rs`), 64 pixels wide.
-        || (host == "cdn.fastly.steamstatic.com"
-            && path.starts_with("/steamcommunity/public/images/apps/"))
+        || (host == "shared.fastly.steamstatic.com"
+            && path.starts_with("/community_assets/images/apps/"))
         // A blog's `/assets/avatar.jpeg`: its author, with every post.
         || path
             .rsplit('/')

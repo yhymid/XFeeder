@@ -118,8 +118,9 @@ fn entry(app: u32, title: &str, these: &[&String], all: &Map<String, Value>) -> 
         let _ = write!(lines, "<p>…and {} more</p>", these.len() - SHOWN);
     }
     let icon = these.first().map(|id| text(&all[*id][2]));
+    // (The older address, `cdn…/steamcommunity/public/images`, has no new ones.)
     let icon = icon.filter(|file| !file.is_empty()).map(|file| {
-        format!("https://cdn.fastly.steamstatic.com/steamcommunity/public/images/apps/{app}/{file}")
+        format!("https://shared.fastly.steamstatic.com/community_assets/images/apps/{app}/{file}")
     });
     let names: Vec<&str> = these.iter().map(|id| id.as_str()).collect();
     let key = crate::parsers::fnv(&names.join("\n"));
@@ -232,7 +233,7 @@ mod tests {
         assert_eq!(one[0]["isoDate"], NOW);
         assert_eq!(
             one[0]["enclosure"],
-            "https://cdn.fastly.steamstatic.com/steamcommunity/public/images/apps/1245620/c.jpg"
+            "https://shared.fastly.steamstatic.com/community_assets/images/apps/1245620/c.jpg"
         );
         assert!(crate::text::is_avatar(&one[0]["enclosure"]));
         assert_eq!(one[1]["guid"], first[0]["guid"]);

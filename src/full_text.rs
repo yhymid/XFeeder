@@ -59,7 +59,7 @@ static SITES: LazyLock<Mutex<HashMap<String, Others>>> = LazyLock::new(Default::
 const MAX_SITES: usize = 300;
 
 /// The article of a page of the feed, without what the site's others say.
-fn read(html: &str, address: &str) -> Option<String> {
+fn read(html: &str, address: &str, excerpt: Option<&str>) -> Option<String> {
     let site = url::Url::parse(address).ok()?.host_str()?.to_string();
     let known = |sites: &mut HashMap<String, Others>| {
         if sites.len() >= MAX_SITES && !sites.contains_key(&site) {
@@ -69,16 +69,30 @@ fn read(html: &str, address: &str) -> Option<String> {
     };
     // Taken out while the page is read, which may take a while.
     let mut others = known(&mut SITES.lock().unwrap_or_else(|e| e.into_inner()));
-    let found = article(html, address, &mut others);
+    let found = article(html, address, &mut others, excerpt);
     let mut sites = SITES.lock().unwrap_or_else(|e| e.into_inner());
     sites.insert(site, others);
     found
 }
 
-/// Whether the channel asks for it (`FullText: true`, also from
+/// Which entries of a channel get it (`FullText`, also from
 /// `ChannelDefaults`).
-pub fn wanted(channel_raw: &Value) -> bool {
-    js::get(channel_raw, "FullText") == &Value::Bool(true)
+#[derive(Clone, Copy, PartialEq)]
+enum Wanted {
+    /// None.
+    No,
+    /// `"short"`: those with little text.
+    Short,
+    /// `true`: also those whose text the feed itself cut off.
+    Yes,
+}
+
+fn wanted(channel_raw: &Value) -> Wanted {
+    match js::get(channel_raw, "FullText") {
+        Value::Bool(true) => Wanted::Yes,
+        Value::String(only) if only.eq_ignore_ascii_case("short") => Wanted::Short,
+        _ => Wanted::No,
+    }
 }
 
 /// How long the text of an entry is, without what an aggregator says about
@@ -748,13 +762,19 @@ fn article_body(page: &Html) -> Option<String> {
 /// quotes, code with their links), or `None` when there is none.
 #[cfg(test)]
 pub fn extract(html: &str, page_url: &str) -> Option<String> {
-    article(html, page_url, &mut Vec::new())
+    article(html, page_url, &mut Vec::new(), None)
 }
 
 /// `extract`, without the paragraphs that another article of the site has,
 /// too ("If you enjoyed this article, check out …"). This page's own are
-/// added to those.
-pub fn article(html: &str, page_url: &str, others: &mut Others) -> Option<String> {
+/// added to those. With the first paragraph, which the feed's excerpt knows,
+/// wherever the page has it.
+pub fn article(
+    html: &str,
+    page_url: &str,
+    others: &mut Others,
+    excerpt: Option<&str>,
+) -> Option<String> {
     let mut end = html.len().min(MAX_PAGE);
     while !html.is_char_boundary(end) {
         end -= 1;
@@ -886,6 +906,10 @@ pub fn article(html: &str, page_url: &str, others: &mut Others) -> Option<String
     if out.chars().count() < MIN_TEXT {
         return None;
     }
+    let first = excerpt.and_then(|excerpt| {
+        crate::excerpt::first_paragraph(&page, excerpt, &crate::text::strip_html(&out))
+    });
+    let out = first.unwrap_or_default() + &out;
     Some(crate::text::absolute_hrefs(&out, &place.base).into_owned())
 }
 
@@ -1127,7 +1151,11 @@ fn chars_of(html: &str) -> usize {
     crate::text::strip_html(html).chars().count()
 }
 
-async fn lookup(link: &str, cancel: &CancellationToken) -> Option<(String, String)> {
+async fn lookup(
+    link: &str,
+    excerpt: Option<&str>,
+    cancel: &CancellationToken,
+) -> Option<(String, String)> {
     if let Some((text, at)) = PAGES
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -1152,7 +1180,7 @@ async fn lookup(link: &str, cancel: &CancellationToken) -> Option<(String, Strin
                 t.starts_with("text/html") || t.starts_with("application/xhtml")
             });
             let text = ((200..300).contains(&page.status) && html)
-                .then(|| read(&page.body, page.address(link)))
+                .then(|| read(&page.body, page.address(link), excerpt))
                 .flatten()
                 .map(|article| {
                     (
@@ -1189,13 +1217,23 @@ pub async fn with_text(
     entry: &Value,
     cancel: &CancellationToken,
 ) -> Option<Value> {
-    if !wanted(channel_raw) || text_len(entry) >= SHORT {
+    let wanted = wanted(channel_raw);
+    let excerpt = (wanted == Wanted::Yes)
+        .then(|| crate::excerpt::of(entry))
+        .flatten();
+    if wanted == Wanted::No || excerpt.is_none() && text_len(entry) >= SHORT {
         return None;
     }
     let link = js::trimmed_str(js::get(entry, "link"))
         .filter(|l| l.starts_with("https://") || l.starts_with("http://"))?;
-    let (text, snippet) = lookup(link, cancel).await?;
-    Some(filled(entry, text, snippet))
+    let (text, snippet) = lookup(link, excerpt, cancel).await?;
+    let Some(excerpt) = excerpt else {
+        return Some(filled(entry, text, snippet));
+    };
+    // The feed's own beginning stays the short text of the post.
+    let snippet = js::get(entry, "contentSnippet").as_str().unwrap_or(excerpt);
+    let text = crate::excerpt::continued(excerpt, &text)?;
+    Some(filled(entry, text, snippet.to_string()))
 }
 
 fn filled(entry: &Value, text: String, snippet: String) -> Value {
@@ -1439,9 +1477,21 @@ mod tests {
             )
         };
         let mut others = Vec::new();
-        let first = article(&page("one", "/v1"), "https://example.com/1", &mut others).unwrap();
+        let first = article(
+            &page("one", "/v1"),
+            "https://example.com/1",
+            &mut others,
+            None,
+        )
+        .unwrap();
         assert!(first.contains("enjoyed"), "nothing is known yet");
-        let second = article(&page("two", "/v2"), "https://example.com/2", &mut others).unwrap();
+        let second = article(
+            &page("two", "/v2"),
+            "https://example.com/2",
+            &mut others,
+            None,
+        )
+        .unwrap();
         assert!(!second.contains("enjoyed"));
         assert!(second.contains("/v2") && second.contains("afiliacyjne"));
         // The same article at another address, and once more.
@@ -1449,7 +1499,7 @@ mod tests {
             "https://example.com/2?utm_source=x",
             "https://example.com/2",
         ] {
-            let again = article(&page("two", "/v2"), url, &mut others).unwrap();
+            let again = article(&page("two", "/v2"), url, &mut others, None).unwrap();
             assert!(again.contains("two two") && again.contains("/v2"), "{url}");
         }
         assert_eq!(others.len(), LAST_PAGES);
@@ -1621,8 +1671,16 @@ mod tests {
     #[test]
     fn only_entries_with_little_text_and_only_when_asked() {
         let entry = serde_json::json!({ "title": "T", "link": "https://example.com/1", "contentSnippet": "" });
-        assert!(wanted(&serde_json::json!({ "FullText": true })));
-        assert!(!wanted(&serde_json::json!({})));
+        for (value, expected) in [
+            (serde_json::json!(true), Wanted::Yes),
+            (serde_json::json!("short"), Wanted::Short),
+            (serde_json::json!("true"), Wanted::No),
+            (serde_json::json!(false), Wanted::No),
+            (Value::Null, Wanted::No),
+        ] {
+            let channel = serde_json::json!({ "FullText": value });
+            assert!(wanted(&channel) == expected, "{channel}");
+        }
         assert_eq!(text_len(&entry), 0);
         let long_entry = serde_json::json!({ "contentSnippet": "x".repeat(SHORT) });
         assert_eq!(text_len(&long_entry), SHORT);

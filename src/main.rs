@@ -27,6 +27,7 @@ mod discussion;
 mod ea_news;
 mod epic_news;
 mod essence;
+mod excerpt;
 mod feed;
 mod feed_store;
 mod filter;

@@ -727,6 +727,16 @@ section below as its description.
 
 ### Changed
 
+- **`FullText: true` also reads the articles of feeds that give excerpts** (`src/excerpt.rs`). Until
+  now only entries with under 200 characters got the text of their page. The usual excerpt of
+  WordPress has 55 words and "[…]", which is more, so the switch did nothing for the feeds that need
+  it most: chip.pl, focus.pl, ITHardware, devstyle, Sekurak, Techno Tim, Quanta Magazine and others,
+  856 entries of 38 of the 526 saved feeds. What the feed gave tells where the article begins on its
+  page: labels and notices above it go ("Tags:", "Introduction"), and a first paragraph that the page
+  keeps elsewhere is found (chip.pl and focus.pl have it in the header; it was missing). A page
+  without the excerpt in it (a wall, another article) or with no more than that is not taken. Tried
+  on 46 articles of 23 sites. One request for each new entry of such feeds.
+  `"FullText": "short"` = as before.
 - **Half the memory with many feeds** (`Settings.CompactFeeds`, on by default; `false` = the entries as
   text, as before). The feeds' saved entries (`cache.feeds.json`) were in memory as text, twice while
   the file was written, and as a tree of values and a text while it was read. The running worker now

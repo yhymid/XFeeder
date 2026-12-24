@@ -25,6 +25,9 @@ section below as its description.
   to a tag or to what is verified on the Deck. Steam's own query answers without a key, 1–10 KB a
   check; its filters and orders were found in the store's scripts and definitions that SteamDB
   collects. Tried on Steam: six studios, two games, three lists.
+- **The week's most played games on Steam** as a source, the store's page
+  `https://store.steampowered.com/charts/mostplayed`: one post a week with the first ten, how many
+  played at once and where each was the week before. 7 KB a check.
 - **Names and commands in a sentence are code in a post, too**: `cargo update`, `--locked`, `Vec<T>`.
   An article's `<code>` (and `<kbd>`, `<samp>`, `<tt>`) was a word like any other, and `mod_storage`
   had to be escaped. Only where Discord shows no backticks: not next to a letter (`Vec`s), at most 80

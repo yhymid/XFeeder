@@ -1,0 +1,199 @@
+{
+ "response": {
+  "rollup_date": 1797897600,
+  "ranks": [
+   {
+    "rank": 1,
+    "appid": 730,
+    "item": {
+     "item_type": 0,
+     "id": 730,
+     "success": 1,
+     "visible": true,
+     "name": "Counter-Strike 2",
+     "store_url_path": "app/730/CounterStrike_2",
+     "appid": 730,
+     "type": 0
+    },
+    "last_week_rank": 1,
+    "peak_in_game": 1211235
+   },
+   {
+    "rank": 2,
+    "appid": 570,
+    "item": {
+     "item_type": 0,
+     "id": 570,
+     "success": 1,
+     "visible": true,
+     "name": "Dota 2",
+     "store_url_path": "app/570/Dota_2",
+     "appid": 570,
+     "type": 0
+    },
+    "last_week_rank": 2,
+    "peak_in_game": 766594
+   },
+   {
+    "rank": 3,
+    "appid": 578080,
+    "item": {
+     "item_type": 0,
+     "id": 578080,
+     "success": 1,
+     "visible": true,
+     "name": "PUBG: BATTLEGROUNDS",
+     "store_url_path": "app/578080/PUBG_BATTLEGROUNDS",
+     "appid": 578080,
+     "type": 0
+    },
+    "last_week_rank": 3,
+    "peak_in_game": 817795
+   },
+   {
+    "rank": 4,
+    "appid": 431960,
+    "item": {
+     "item_type": 0,
+     "id": 431960,
+     "success": 1,
+     "visible": true,
+     "name": "Wallpaper Engine",
+     "store_url_path": "app/431960/Wallpaper_Engine",
+     "appid": 431960,
+     "type": 6
+    },
+    "last_week_rank": 5,
+    "peak_in_game": 113204
+   },
+   {
+    "rank": 5,
+    "appid": 2694490,
+    "item": {
+     "item_type": 0,
+     "id": 2694490,
+     "success": 1,
+     "visible": true,
+     "name": "Path of Exile 2",
+     "store_url_path": "app/2694490/Path_of_Exile_2",
+     "appid": 2694490,
+     "type": 0
+    },
+    "last_week_rank": 4,
+    "peak_in_game": 500435
+   },
+   {
+    "rank": 6,
+    "appid": 4262460,
+    "item": {
+     "item_type": 0,
+     "id": 4262460,
+     "success": 1,
+     "visible": true,
+     "name": "ROB RUN",
+     "store_url_path": "app/4262460/ROB_RUN",
+     "appid": 4262460,
+     "type": 0
+    },
+    "last_week_rank": 6,
+    "peak_in_game": 396526
+   },
+   {
+    "rank": 7,
+    "appid": 1422450,
+    "item": {
+     "item_type": 0,
+     "id": 1422450,
+     "success": 1,
+     "visible": true,
+     "name": "Deadlock",
+     "store_url_path": "app/1422450/Deadlock",
+     "appid": 1422450,
+     "type": 0
+    },
+    "last_week_rank": 7,
+    "peak_in_game": 196637
+   },
+   {
+    "rank": 8,
+    "appid": 1172470,
+    "item": {
+     "item_type": 0,
+     "id": 1172470,
+     "success": 1,
+     "visible": true,
+     "name": "Apex Legends™",
+     "store_url_path": "app/1172470/Apex_Legends",
+     "appid": 1172470,
+     "type": 0
+    },
+    "last_week_rank": 8,
+    "peak_in_game": 197101
+   },
+   {
+    "rank": 9,
+    "appid": 2868840,
+    "item": {
+     "item_type": 0,
+     "id": 2868840,
+     "success": 1,
+     "visible": true,
+     "name": "Slay the Spire 2",
+     "store_url_path": "app/2868840/Slay_the_Spire_2",
+     "appid": 2868840,
+     "type": 0
+    },
+    "last_week_rank": 9,
+    "peak_in_game": 118332
+   },
+   {
+    "rank": 10,
+    "appid": 236390,
+    "item": {
+     "item_type": 0,
+     "id": 236390,
+     "success": 1,
+     "visible": true,
+     "name": "War Thunder",
+     "store_url_path": "app/236390/War_Thunder",
+     "appid": 236390,
+     "type": 0
+    },
+    "last_week_rank": 11,
+    "peak_in_game": 109404
+   },
+   {
+    "rank": 11,
+    "appid": 359550,
+    "item": {
+     "item_type": 0,
+     "id": 359550,
+     "success": 1,
+     "visible": true,
+     "name": "Tom Clancy's Rainbow Six Siege",
+     "store_url_path": "app/359550/Tom_Clancys_Rainbow_Six_Siege",
+     "appid": 359550,
+     "type": 0
+    },
+    "last_week_rank": 10,
+    "peak_in_game": 90528
+   },
+   {
+    "rank": 12,
+    "appid": 2767030,
+    "item": {
+     "item_type": 0,
+     "id": 2767030,
+     "success": 1,
+     "visible": true,
+     "name": "Marvel Rivals",
+     "store_url_path": "app/2767030/Marvel_Rivals",
+     "appid": 2767030,
+     "type": 0
+    },
+    "last_week_rank": 16,
+    "peak_in_game": 77640
+   }
+  ]
+ }
+}

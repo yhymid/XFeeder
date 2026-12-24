@@ -1,9 +1,11 @@
 //! Steam's public lists as sources: what its client shows when it starts,
-//! the week's best sellers, and the versions that Valve's games ask for.
+//! the week's best sellers and most played games, and the versions that
+//! Valve's games ask for.
 //!
 //! ```text
 //! https://api.steampowered.com/IMarketingMessagesService/GetActiveMarketingMessages/v1/?country=PL&anonymous_user=true&l=polish
 //! https://store.steampowered.com/charts/topselling/PL
+//! https://store.steampowered.com/charts/mostplayed
 //! https://api.steampowered.com/IGCVersion_1422450/GetClientVersion/v1/
 //! https://api.steampowered.com/ISteamApps/UpToDateCheck/v1/?appid=730&version=1
 //! ```
@@ -19,6 +21,8 @@
 //! * **Best sellers** are one entry a week (Tuesday to Tuesday) with the first
 //!   ten: price, discount, and where the game was the week before. By revenue,
 //!   free games included. `global` in place of the country is the whole world.
+//! * The **most played** games are one entry a week, too: by players a day,
+//!   with the most at one time.
 //! * A **version** is what the servers of a game by Valve let in. It goes up
 //!   when an update is out, also for a game whose builds Steam hides
 //!   (Deadlock). `UpToDateCheck` says what version a game server needs.
@@ -37,6 +41,7 @@ const BEST: usize = 10;
 enum List {
     Messages,
     TopSellers,
+    MostPlayed,
     /// The app, and who needs the version.
     Version(u32, Side),
 }
@@ -71,6 +76,10 @@ fn list(url: &str) -> Option<List> {
         | ("api.steampowered.com", ["IStoreTopSellersService", "GetWeeklyTopSellers", ..]) => {
             Some(List::TopSellers)
         }
+        ("store.steampowered.com", ["charts", "mostplayed", ..])
+        | ("api.steampowered.com", ["ISteamChartsService", "GetMostPlayedGames", ..]) => {
+            Some(List::MostPlayed)
+        }
         (
             "api.steampowered.com",
             [
@@ -97,11 +106,27 @@ fn list(url: &str) -> Option<List> {
 
 /// The question behind the store's page of best sellers
 /// (`/charts/topselling/PL`, `…/global`): prices are those of the country
-/// (`cc` for the global list, US without it), names in the language `l`.
+/// (`cc` for the global list, US without it), names in the language `l`. And
+/// behind that of the most played games (`/charts/mostplayed`).
 pub fn chart_page(url: &str) -> Option<String> {
-    let page = page(url)?;
-    if list(url)? != List::TopSellers || page.host_str() != Some("store.steampowered.com") {
-        return None;
+    let page = page(url).filter(|page| page.host_str() == Some("store.steampowered.com"))?;
+    let language = word(&page, "l").unwrap_or_else(|| "english".into());
+    let ask = |what: &str, input: &Value| {
+        let api = format!("https://api.steampowered.com/{what}/v1/");
+        let api = url::Url::parse_with_params(&api, [("input_json", input.to_string())]);
+        api.ok().map(|api| api.to_string())
+    };
+    match list(url)? {
+        List::TopSellers => {}
+        List::MostPlayed => {
+            // (A hundred games: 7 KB like this, 33 with pictures and prices.)
+            let input = json!({
+                "context": { "language": language, "country_code": "US" },
+                "data_request": { "include_best_purchase_option": false },
+            });
+            return ask("ISteamChartsService/GetMostPlayedGames", &input);
+        }
+        _ => return None,
     }
     let country = page
         .path_segments()?
@@ -113,7 +138,6 @@ pub fn chart_page(url: &str) -> Option<String> {
         .or_else(|| word(&page, "cc"))
         .unwrap_or_else(|| "US".into())
         .to_ascii_uppercase();
-    let language = word(&page, "l").unwrap_or_else(|| "english".into());
     let mut input = json!({
         "context": { "language": language, "country_code": prices },
         "data_request": { "include_assets": true },
@@ -122,9 +146,7 @@ pub fn chart_page(url: &str) -> Option<String> {
     if let Some(country) = country {
         input["country_code"] = json!(country);
     }
-    let api = "https://api.steampowered.com/IStoreTopSellersService/GetWeeklyTopSellers/v1/";
-    let api = url::Url::parse_with_params(api, [("input_json", input.to_string())]).ok()?;
-    Some(api.to_string())
+    ask("IStoreTopSellersService/GetWeeklyTopSellers", &input)
 }
 
 /// An address that only this module reads.
@@ -139,7 +161,7 @@ pub fn answered(url: &str, body: &Body) -> bool {
     };
     match list(url) {
         Some(List::Messages) => get(json, "response").is_object(),
-        Some(List::TopSellers) => path(json, &["response", "ranks"]).is_array(),
+        Some(List::TopSellers | List::MostPlayed) => path(json, &["response", "ranks"]).is_array(),
         Some(List::Version(..)) => {
             let answer = js::or(&[get(json, "result"), get(json, "response")]);
             get(answer, "success").as_bool() == Some(true)
@@ -158,6 +180,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
             messages(json, &language.unwrap_or_else(|| "english".into()))
         }
         List::TopSellers => top_sellers(url, json).into_iter().collect(),
+        List::MostPlayed => most_played(json).into_iter().collect(),
         List::Version(app, side) => version(json, app, side).into_iter().collect(),
     }
 }
@@ -446,6 +469,85 @@ fn top_sellers(url: &str, json: &Value) -> Option<Value> {
     }))
 }
 
+/// 1211235 → "1,211,235".
+fn thousands(number: i64) -> String {
+    let digits = number.to_string();
+    let mut out = String::with_capacity(digits.len() + 4);
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
+fn most_played(json: &Value) -> Option<Value> {
+    let answer = get(json, "response");
+    // The Tuesday after the week that is counted.
+    let end = get(answer, "rollup_date").as_i64().filter(|&end| end > 0)?;
+    let mut lines = String::new();
+    // The picture of who climbed most.
+    let mut shown: Option<(i64, i64)> = None;
+    for rank in get(answer, "ranks").as_array()?.iter().take(BEST) {
+        let name = text(path(rank, &["item", "name"]));
+        let (Some(app), Some(place)) = (get(rank, "appid").as_i64(), get(rank, "rank").as_i64())
+        else {
+            continue;
+        };
+        if name.is_empty() {
+            continue;
+        }
+        let mut line = format!(
+            "{place}. <a href=\"https://store.steampowered.com/app/{app}/\">{}</a>",
+            html(&name)
+        );
+        if let Some(most) = get(rank, "peak_in_game").as_i64().filter(|&most| most > 0) {
+            let _ = write!(line, " · {} at once", thousands(most));
+        }
+        let before = get(rank, "last_week_rank").as_i64().unwrap_or(0);
+        let climbed = match before {
+            1.. if before > place => {
+                let _ = write!(line, " · ▲ from {before}");
+                before - place
+            }
+            1.. if before < place => {
+                let _ = write!(line, " · ▼ from {before}");
+                0
+            }
+            1.. => 0,
+            _ => {
+                line.push_str(" · 🆕");
+                1000
+            }
+        };
+        let _ = write!(lines, "<p>{line}</p>");
+        if shown.is_none_or(|(most, _)| climbed > most) {
+            shown = Some((climbed, app));
+        }
+    }
+    let (_, app) = shown?;
+    let pictures = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps";
+    let id = format!("steam:most-played:{end}");
+    Some(json!({
+        "title": format!("Steam's most played games, {}", week(end - 7 * 86_400)?),
+        "link": "https://store.steampowered.com/charts/mostplayed",
+        "contentSnippet": crate::parsers::snippet(&lines, 500),
+        "contentText": crate::parsers::rich(&lines),
+        "isoDate": iso(Some(end)),
+        // Guesses, looked for before the post goes out: a newer game keeps
+        // its header under another address.
+        "enclosure": format!("{pictures}/{app}/header.jpg"),
+        "imageFallback": format!("{pictures}/{app}/library_hero.jpg"),
+        "imageFallbackCheck": true,
+        "author": Value::Null,
+        "guid": id,
+        // The page is the link of every week.
+        "identityKey": id,
+        "categories": ["Most played", "Steam"],
+    }))
+}
+
 // --- versions -------------------------------------------------------------
 
 fn game(app: u32) -> String {
@@ -539,7 +641,7 @@ mod tests {
         }
         for url in [
             "http://store.steampowered.com/charts/topselling/PL",
-            "https://store.steampowered.com/charts/mostplayed",
+            "https://store.steampowered.com/charts/",
             "https://api.steampowered.com/IStoreQueryService/Query/v1/",
             "https://api.steampowered.com/ISteamApps/UpToDateCheck/v1/",
             "https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid=730",
@@ -571,6 +673,44 @@ mod tests {
             input("https://store.steampowered.com/charts/topselling")["context"]["country_code"],
             "US"
         );
+    }
+
+    #[test]
+    fn the_most_played_games_of_a_week() {
+        let url = "https://store.steampowered.com/charts/mostplayed?l=polish";
+        let api = chart_page(url).unwrap();
+        assert!(api.starts_with("https://api.steampowered.com/ISteamChartsService/"));
+        assert_eq!(list(&api), Some(List::MostPlayed));
+        assert_eq!(chart_page(&api), None);
+        let body = fixture("most-played.json");
+        assert!(answered(url, &body) && !answered(url, &Body::new("{}".into())));
+        let [entry] = parse(url, &body).try_into().expect("one entry a week");
+        assert_eq!(
+            entry["title"],
+            "Steam's most played games, 15–21 December 2026"
+        );
+        assert_eq!(entry["identityKey"], "steam:most-played:1797897600");
+        assert_eq!(entry["isoDate"], "2026-12-22T00:00:00.000Z");
+        let lines: Vec<&str> = entry["contentText"].as_str().unwrap().lines().collect();
+        assert_eq!(lines.len(), BEST);
+        assert_eq!(
+            lines[0],
+            "1\\. [Counter-Strike 2](https://store.steampowered.com/app/730/) · 1,211,235 at once"
+        );
+        assert_eq!(
+            lines[3],
+            "4\\. [Wallpaper Engine](https://store.steampowered.com/app/431960/) · 113,204 at once · ▲ from 5"
+        );
+        assert!(lines[4].ends_with("500,435 at once · ▼ from 4"));
+        // Of those who climbed, the first.
+        assert!(text(&entry["enclosure"]).contains("/apps/431960/header.jpg"));
+        let mut new = body.json.clone().unwrap();
+        new["response"]["ranks"][5]["last_week_rank"] = json!(-1);
+        let entry = most_played(&new).unwrap();
+        assert!(text(&entry["contentText"]).contains("396,526 at once · 🆕"));
+        assert!(!text(&entry["enclosure"]).contains("/431960/"));
+        assert_eq!(thousands(7), "7");
+        assert_eq!(thousands(1_000), "1,000");
     }
 
     #[test]

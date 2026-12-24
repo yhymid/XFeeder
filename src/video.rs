@@ -1,4 +1,5 @@
-//! Videos that play in a Discord post (`Settings.PostVideos`).
+//! Videos that play in a Discord post (`Settings.PostVideos`), and the sound
+//! files of podcasts behind a button.
 //!
 //! Discord's gallery plays a video from its address as it shows a picture:
 //! MP4, WebM and MOV, not HLS and Ogg. Tried on 2026-12-23: 31 of 36 videos
@@ -10,6 +11,9 @@
 //! keeps it, and its videos are links in the text (`text::players`). When
 //! Discord cannot load a video, its still takes the place again
 //! (`deliver::watch_pictures`).
+//!
+//! Discord plays no sound from an address, so an episode, or an article read
+//! aloud, has a second button: "Listen (52 min)".
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -115,9 +119,55 @@ pub fn still_of_elements(e: &Value) -> Option<String> {
         })
 }
 
+/// The sound file an entry's elements name, `{ "url": …, "seconds": 632 }`.
+fn sound(e: &Value) -> Option<Value> {
+    let files = [
+        (get(e, "enclosure"), "url"),
+        (get(e, "media:content"), "url"),
+        (get(e, "link"), "href"),
+    ];
+    let address = files.into_iter().find_map(|(value, address)| {
+        as_list(value).into_iter().find_map(|node| {
+            let attr = |name: &str| js::trimmed_str(path(node, &["ATTR", name]));
+            let kind = attr("type").unwrap_or("").to_ascii_lowercase();
+            let file = attr(address).filter(|_| kind.starts_with("audio/"))?;
+            let url = Url::parse(file).ok()?;
+            matches!(url.scheme(), "http" | "https").then(|| url.to_string())
+        })
+    })?;
+    // "632", "10:32", "01:08:40".
+    let length = crate::text::node_text(get(e, "itunes:duration"));
+    let seconds = length.trim().split(':').try_fold(0u32, |all, part| {
+        all.checked_mul(60)?.checked_add(part.parse().ok()?)
+    });
+    Some(json!({ "url": address, "seconds": seconds.filter(|s| (1..360_000).contains(s)) }))
+}
+
+/// What the button of an entry's sound file says, and its address.
+pub fn listen(entry: &Value) -> Option<(String, &Value)> {
+    let audio = get(entry, "audio");
+    let url = get(audio, "url");
+    if !ON.load(Ordering::Relaxed) || !js::truthy(url) {
+        return None;
+    }
+    let minutes = get(audio, "seconds").as_u64().map(|s| (s + 30) / 60);
+    let label = match minutes.map(|minutes| (minutes / 60, minutes % 60)) {
+        None => "Listen".to_string(),
+        Some((0, minutes)) => format!("Listen ({} min)", minutes.max(1)),
+        Some((hours, 0)) => format!("Listen ({hours} h)"),
+        Some((hours, minutes)) => format!("Listen ({hours} h {minutes} min)"),
+    };
+    Some((label, url))
+}
+
 /// Sets the `video` of an entry without a picture to the one its elements
-/// name.
+/// name, and its `audio`.
 pub fn attach_elements(entry: &mut Value, e: &Value) {
+    if entry.get("audio").is_none()
+        && let Some(file) = sound(e)
+    {
+        entry["audio"] = file;
+    }
     if entry.get("video").is_none()
         && !js::truthy(get(entry, "enclosure"))
         && let Some(file) = of_elements(e)
@@ -149,6 +199,35 @@ pub fn attach(entry: &mut Value, html: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sound_file_and_its_length() {
+        let of = |file: Value, length: Value| {
+            let mut entry = json!({});
+            attach_elements(
+                &mut entry,
+                &json!({ "enclosure": { "ATTR": file }, "itunes:duration": length }),
+            );
+            listen(&entry).map(|(label, url)| (label, url.as_str().unwrap_or("").to_string()))
+        };
+        let file = || json!({ "url": "https://a.example/1.mp3?x=1", "type": "audio/mpeg" });
+        let found = |label: &str| Some((label.into(), "https://a.example/1.mp3?x=1".to_string()));
+        for (length, label) in [
+            (json!("632"), "Listen (11 min)"),
+            (json!("01:08:40"), "Listen (1 h 9 min)"),
+            (json!("2:00:10"), "Listen (2 h)"),
+            (json!("0:20"), "Listen (1 min)"),
+            (json!("0"), "Listen"),
+            (json!("an hour"), "Listen"),
+            (Value::Null, "Listen"),
+        ] {
+            assert_eq!(of(file(), length), found(label));
+        }
+        let none = |file: Value| assert_eq!(of(file, Value::Null), None);
+        none(json!({ "url": "https://a.example/1.jpg", "type": "image/jpeg" }));
+        none(json!({ "url": "ftp://a.example/1.mp3", "type": "audio/mpeg" }));
+        none(json!({ "type": "audio/mpeg" }));
+    }
 
     #[test]
     fn a_video_in_the_text() {

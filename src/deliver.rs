@@ -582,6 +582,19 @@ impl Container {
             self.0.push(json!({ "type": 1, "components": [{ "type": 2, "style": 5, "label": label, "url": url }] }));
         }
     }
+
+    /// One more button, next to the last one.
+    fn next_button(&mut self, label: &str, url: &Value) {
+        let label = safe_text(&json!(label), MAX_BUTTON);
+        let row = self.0.last_mut().filter(|c| c["type"] == json!(1));
+        let row = row.and_then(|row| row["components"].as_array_mut());
+        match (discord_url(url, MAX_BUTTON_URL), row) {
+            (Some(url), Some(row)) => {
+                row.push(json!({ "type": 2, "style": 5, "label": label, "url": url }));
+            }
+            _ => self.button(&label, url),
+        }
+    }
 }
 
 /// A link for the text, for an address no button can have.
@@ -928,6 +941,9 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
             c.button("Claim", link);
         } else {
             c.button("Open", link);
+        }
+        if let Some((label, file)) = crate::video::listen(entry) {
+            c.next_button(&label, file);
         }
         label = js::to_string(js::or(&[title, link, &json!("(no title)")]));
     }
@@ -2091,10 +2107,18 @@ fn telegram_long(entry: &Value) -> Option<Vec<String>> {
         .filter(|p| !p.is_empty())
         .collect::<Vec<_>>()
         .join("\n\n");
-    let tail = http_url(get(entry, "link"))
-        .map(|link| format!("<a href=\"{}\">Open article</a>", escape_html(&link)))
-        .unwrap_or_default();
+    let tail = telegram_links(entry).unwrap_or_default();
     Some(telegram_chunks(&head, &blocks, &tail, TELEGRAM_TEXT_MAX))
+}
+
+/// The line of links at the end of a Telegram message.
+fn telegram_links(entry: &Value) -> Option<String> {
+    let link = |url: &str, label: &str| format!("<a href=\"{}\">{label}</a>", escape_html(url));
+    let article = http_url(get(entry, "link")).map(|url| link(&url, "Open article"));
+    let sound = crate::video::listen(entry);
+    let sound = sound.and_then(|(label, file)| Some(link(&http_url(file)?, &label)));
+    let links: Vec<String> = [article, sound].into_iter().flatten().collect();
+    (!links.is_empty()).then(|| links.join(" · "))
 }
 
 /// The entry date as Telegram's `<tg-time>` (Bot API "date_time"): each
@@ -2275,7 +2299,6 @@ pub fn telegram_text(entry: &Value) -> Result<String, String> {
     let snippet = escape_limited_lines(&json!(with_summary(entry)), TELEGRAM_SNIPPET_MAX);
     let author = escape_limited(&json!(author_name(get(entry, "author"))), 300);
     let meta = telegram_meta(author, entry);
-    let link = http_url(get(entry, "link"));
     let mut attachments: Vec<String> = get(entry, "attachments")
         .as_array()
         .into_iter()
@@ -2306,11 +2329,8 @@ pub fn telegram_text(entry: &Value) -> Result<String, String> {
             parts.push(part);
         }
     };
-    if let Some(link) = link {
-        append(
-            format!("<a href=\"{}\">Open article</a>", escape_html(&link)),
-            &mut parts,
-        );
+    if let Some(links) = telegram_links(entry) {
+        append(links, &mut parts);
     }
     for (index, url) in attachments.iter().enumerate() {
         append(
@@ -3383,6 +3403,42 @@ mod tests {
                 "{telegram}"
             );
         }
+    }
+
+    /// The episode of a podcast has its sound file next to its page.
+    #[test]
+    fn an_episode_can_be_listened_to() {
+        let entry = |link: Value| {
+            json!({ "title": "Episode 1", "link": link, "contentSnippet": "About it.",
+                "audio": { "url": "https://cdn.example/1.mp3?a=1&b=2", "seconds": 632 } })
+        };
+        let buttons = |entry: &Value| -> Vec<(String, String)> {
+            let (payload, _) = webhook_payload(entry);
+            let parts = payload["components"][0]["components"].as_array().unwrap();
+            let rows = parts.iter().filter(|part| part["type"] == 1);
+            let buttons = rows.flat_map(|row| row["components"].as_array().unwrap());
+            let text = |value: &Value| value.as_str().unwrap().to_string();
+            buttons
+                .map(|button| (text(&button["label"]), text(&button["url"])))
+                .collect()
+        };
+        let page = entry(json!("https://pod.example/1"));
+        let file = "https://cdn.example/1.mp3?a=1&b=2";
+        assert_eq!(
+            buttons(&page),
+            [
+                ("Open".to_string(), "https://pod.example/1".to_string()),
+                ("Listen (11 min)".to_string(), file.to_string())
+            ]
+        );
+        assert!(telegram_text(&page).unwrap().ends_with(
+            "<a href=\"https://pod.example/1\">Open article</a> · <a href=\"https://cdn.example/1.mp3?a=1&amp;b=2\">Listen (11 min)</a>"
+        ));
+        let bare = entry(Value::Null);
+        assert_eq!(
+            buttons(&bare),
+            [("Listen (11 min)".to_string(), file.to_string())]
+        );
     }
 
     /// A layout goes by where an entry comes from, not by a word in it.

@@ -7,6 +7,10 @@ section below as its description.
 
 ### Added
 
+- **Podcasts can be listened to from the post**: an entry with a sound file has a button next to
+  "Open", "Listen (52 min)", on Telegram a link. The file was nowhere in the post before. The length
+  is the feed's (`itunes:duration`). Also for articles read aloud (Substack). 116 entries of 6 of
+  526 feeds. `PostVideos: false` = as before.
 - **New achievements of a game on Steam as a source** (`src/achievements.rs`): the address of the
   page with them, `https://steamcommunity.com/stats/1245620/achievements?l=polish`. A game gets them
   with an update or an add-on, now and then before one is announced. One post for all that are new,

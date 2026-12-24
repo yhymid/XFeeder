@@ -977,6 +977,9 @@ pub fn finish(url: &str, mut items: Vec<Value>) -> Vec<Value> {
         {
             *link = link.trim().to_string();
         }
+        if crate::text::tidy() {
+            whole_commit_title(map);
+        }
         let title = map
             .get("title")
             .and_then(Value::as_str)
@@ -1170,6 +1173,32 @@ fn tidy_edges(map: &mut serde_json::Map<String, Value>) {
             map.insert("contentText".into(), json!(kept));
         }
     }
+}
+
+/// GitHub cuts a commit's title at 70 characters. The whole one is the first
+/// line of the message, which then ran on into its text ("… and the log says
+/// so Two sites changed their files …"), as the lines are wrapped there.
+fn whole_commit_title(map: &mut serde_json::Map<String, Value>) {
+    const LONGEST: usize = 250;
+    let field = |name: &str| map.get(name).and_then(Value::as_str).unwrap_or("");
+    let start = field("title").trim_end().trim_end_matches(['…', '.']);
+    let line = field("contentSnippet").lines().next().unwrap_or("").trim();
+    let cut = start.len() < field("title").trim_end().len() && !start.is_empty();
+    if !(cut && field("link").contains("/commit/"))
+        || !line.starts_with(start)
+        || line.chars().count() > LONGEST
+    {
+        return;
+    }
+    // (The post's text has a `\` before what would be a mark.)
+    let (first, rest) = field("contentText").split_once('\n').unwrap_or_default();
+    let plain = |text: &str| text.replace('\\', "");
+    if plain(first).trim() != plain(line) {
+        return;
+    }
+    let (title, text) = (json!(line), json!(rest.trim_start()));
+    map.insert("title".into(), title);
+    map.insert("contentText".into(), text);
 }
 
 /// PyPI's titles are only the version, those of crates.io say more than the
@@ -3417,6 +3446,35 @@ mod tests {
         ] {
             assert_eq!(kept(text), text);
         }
+    }
+
+    /// A long commit title is cut in GitHub's feed, and whole in the message.
+    #[test]
+    fn a_commit_has_its_whole_title() {
+        let message = "New games of a studio, new add-ons of a game, the big announcements on\nSteam_x\n\nThe store has no feed for what a studio announces, for the add-ons of a\ngame.\n\nCo-Authored-By: A &lt;a@b.c&gt;";
+        let message = message.replacen("on\nSteam_x", "on Steam_x", 1);
+        let entry = |title: &str, link: &str| {
+            format!(
+                r#"<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>tag:github.com,2008:1</id><link type="text/html" rel="alternate" href="{link}"/><title>{title}</title><updated>2026-12-24T00:49:05Z</updated><content type="html">&lt;pre style='white-space:pre-wrap;width:81ex'&gt;{message}&lt;/pre&gt;</content></entry></feed>"#
+            )
+        };
+        let read = |title: &str, link: &str| {
+            let url = "https://github.com/yhymid/XFeeder/commits/Beta.atom";
+            let entry = entry(title, link);
+            finish(url, parse_atom(url, &Body::new(entry))).remove(0)
+        };
+        let commit = "https://github.com/yhymid/XFeeder/commit/715f33";
+        let cut = "New games of a studio, new add-ons of a game, the big announcements o…";
+        let whole =
+            "New games of a studio, new add-ons of a game, the big announcements on Steam_x";
+        let entry = read(cut, commit);
+        assert_eq!(entry["title"], whole);
+        let text = "The store has no feed for what a studio announces, for the add-ons of a game.";
+        assert_eq!(entry["contentText"], text);
+        assert_eq!(crate::text::entry_identity(&entry, false), commit);
+        // Another title, and what is no commit.
+        assert_eq!(read("Something else…", commit)["title"], "Something else…");
+        assert_eq!(read(cut, "https://github.com/a/b/releases/1")["title"], cut);
     }
 
     /// The heading of a post is its title: the text need not begin with it.

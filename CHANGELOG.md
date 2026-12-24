@@ -1195,6 +1195,10 @@ section below as its description.
   Gemini API's changelog) keep it. The first note of a day had another one, made from the day's
   address, until a second note was added to the day: the first then went out again. Histories with
   the old keys stay valid.
+- **Commits have their whole title.** GitHub's feed cuts one at 70 characters, and since the message
+  begins with it, the post read "… and the log says so Two sites changed their files …". The heading
+  is now the first line of the message, and the text begins after it: 14 of the last 60 commits of
+  this repository. `TidyPosts: false` = as before.
 - **JSON feeds were posted as one line of 500 characters**, without links, paragraphs, lists and
   mostly without a picture. Now their text goes the way of every other feed's, the first picture in
   it is the post's when the entry names none, and the files of an entry count as in RSS (a video

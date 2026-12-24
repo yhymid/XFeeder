@@ -523,13 +523,15 @@ fn steam_link(item: &Value, appid: i64) -> String {
     }
 }
 
+/// The picture of a game in the store: twice as large (920×430) where Steam
+/// has it.
 pub(crate) fn steam_image(item: &Value) -> Option<String> {
     let assets = get(item, "assets");
+    let file = ["header_2x", "header", "main_capsule"]
+        .iter()
+        .find_map(|name| js::trimmed_str(get(assets, name)));
     js::trimmed_str(get(assets, "asset_url_format"))
-        .zip(
-            js::trimmed_str(get(assets, "header"))
-                .or_else(|| js::trimmed_str(get(assets, "main_capsule"))),
-        )
+        .zip(file)
         .map(|(format, file)| {
             format!(
                 "https://shared.akamai.steamstatic.com/store_item_assets/{}",

@@ -358,6 +358,9 @@ section below as its description.
   hotukdeals and mydealz 150 -> 1024 px, WP.pl's dobreprogramy and benchmark.pl 308 -> 1280,
   ITHardware 195 -> 925, Wikimedia 120 -> 960, Slickdeals 300 -> 600, Google 528 -> 1440, and
   thumbnails `name-150x150.jpg` in any `/uploads/` or `/images/`. Checked in a real Discord post.
+- Steam's pictures of games are twice as large (920×430 instead of 460×215) in posts of builds,
+  sales, free games and new games: 73 of 90 popular games have one, and 460 pixels are few on a
+  phone. The others keep theirs.
 - A post without a picture shows the still of the YouTube video in it (41 of those entries).
 - Dashboard: the channel form has fields for what needed JSON before, `Silent`, `OgImage` and
   `FullText` (on, off or as in `ChannelDefaults`) and the quiet hours with what happens in them;

@@ -129,8 +129,9 @@ pub fn combine(announcement: &Value, build: &Value) -> Value {
     let mut out = crate::sent::slim(announcement);
     let image = text(announcement, "enclosure");
     // The store header is only a fallback; SteamDB's build card says more.
-    if (image.is_empty() || image.ends_with("/header.jpg")) && !text(build, "enclosure").is_empty()
-    {
+    let header = ["/header.jpg", "/header_2x.jpg"];
+    let fallback = image.is_empty() || header.iter().any(|name| image.ends_with(name));
+    if fallback && !text(build, "enclosure").is_empty() {
         out["enclosure"] = build["enclosure"].clone();
     }
     out["merged"] = json!({

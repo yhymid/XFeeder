@@ -3006,7 +3006,7 @@ pub fn is_avatar(value: &Value) -> bool {
 /// letterboxed), WordPress thumbnails (`name-224x224.jpg`) and the sizes some
 /// sites write into the address (tried on 23.12.2026): Pepper and its sister
 /// sites 150 → 1024 px, WP.pl 308 → 1280, ITHardware 195 → 925, Wikimedia
-/// 120 → 960, Slickdeals 300 → 600, Google 528 → 1440.
+/// 120 → 960, Slickdeals 300 → 600, Google 528 → 1440, Steam 460 → 920.
 pub fn upgrade_image(input: &str) -> Option<String> {
     static YT: OnceLock<Regex> = OnceLock::new();
     static WP: OnceLock<Regex> = OnceLock::new();
@@ -3106,6 +3106,15 @@ fn larger_path(host: &str, path: &str) -> Option<String> {
             let (width, name) = file.split_once("px-")?;
             let width: u32 = width.parse().ok()?;
             (width < 960).then(|| format!("{folder}/960px-{name}"))
+        }
+        // `/store_item_assets/steam/apps/730/162664aa…/header.jpg`: 460×215,
+        // next to it one twice as large (62 of 62 games). An older game's
+        // picture without the hash has none.
+        _ if host.starts_with("shared.") && host.ends_with(".steamstatic.com") => {
+            let folder = path.strip_suffix("/header.jpg")?;
+            let hash = folder.rsplit('/').next()?;
+            (hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+                .then(|| format!("{folder}/header_2x.jpg"))
         }
         _ => None,
     }
@@ -4924,6 +4933,10 @@ pub(crate) mod tests {
                 "https://github.com/someone.png?size=40",
                 "https://github.com/someone.png?size=460",
             ),
+            (
+                "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/730/162664aa5da85f418105350c5d67ca565f6c3713/header.jpg?t=1",
+                "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/730/162664aa5da85f418105350c5d67ca565f6c3713/header_2x.jpg?t=1",
+            ),
         ] {
             assert_eq!(upgrade_image(small).as_deref(), Some(large));
             assert_eq!(upgrade_image(large), None, "{large}");
@@ -4932,6 +4945,7 @@ pub(crate) mod tests {
             "https://i.wpimg.pl/1280x/x",
             "https://site.example/images/card-1200x630.png",
             "https://blog.example/assets/avatar.jpeg",
+            "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/440/header.jpg",
             "https://upload.wikimedia.org/wikipedia/commons/1/1e/A.jpg",
         ] {
             assert_eq!(upgrade_image(as_it_is), None);

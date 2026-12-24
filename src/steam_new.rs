@@ -557,6 +557,8 @@ mod tests {
         let witcher = &entries[0];
         assert_eq!(witcher["title"], "The Witcher 4");
         assert_eq!(witcher["author"], "CD PROJEKT RED");
+        // The larger of its two pictures.
+        assert!(text(&witcher["enclosure"]).contains("/header_2x.jpg?t="));
         assert_eq!(witcher["identityKey"], witcher["guid"]);
         assert_eq!(witcher["isoDate"], Value::Null);
         assert_eq!(witcher["categories"], json!(["Coming soon", "Steam"]));

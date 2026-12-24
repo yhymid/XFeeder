@@ -1498,25 +1498,34 @@ fn atom_is_html(node: &Value) -> bool {
 /// <br><br><a href="…"><img src="…"/></a>`): two tags that no prose has are
 /// taken as markup.
 fn atom_body(node: &Value) -> String {
-    static MARKUP: OnceLock<Regex> = OnceLock::new();
     let text = node_text(node);
-    let is_markup = || {
-        text.contains('<')
-            && re(
-                &MARKUP,
-                r#"(?i)<br\s*/?>|</(?:p|a|li|ul|div|strong|em)>|<a\s[^<>]*href=["'][^<>]*>|<img\s[^<>]*src=["'][^<>]*>"#,
-            )
-            .find_iter(&text)
-            .nth(1)
-            .is_some()
-    };
-    if atom_is_html(node) || text.is_empty() || is_markup() {
-        text
-    } else {
-        text.replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
+    match atom_is_html(node) {
+        true => text,
+        false => as_markup(text),
     }
+}
+
+/// A text that may be HTML or not, as HTML.
+fn as_markup(text: String) -> String {
+    static MARKUP: OnceLock<Regex> = OnceLock::new();
+    let is_markup = text.contains('<')
+        && re(
+            &MARKUP,
+            r#"(?i)<br\s*/?>|</(?:p|a|li|ul|div|strong|em)>|<a\s[^<>]*href=["'][^<>]*>|<img\s[^<>]*src=["'][^<>]*>"#,
+        )
+        .find_iter(&text)
+        .nth(1)
+        .is_some();
+    match text.is_empty() || is_markup {
+        true => text,
+        false => escaped(&text),
+    }
+}
+
+fn escaped(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 /// An Atom title as plain text. HTML titles lose their tags; plain ones
@@ -1868,6 +1877,19 @@ fn plain(value: &Value) -> String {
     }
 }
 
+/// The files of a JSON Feed's item, as those of an RSS item are.
+fn attachments(item: &Value) -> Value {
+    let files = get(item, "attachments").as_array().into_iter().flatten();
+    let files = files.map(|file| {
+        json!({ "ATTR": {
+            "url": get(file, "url"),
+            "type": get(file, "mime_type"),
+            "length": js::to_string_or_empty(get(file, "size_in_bytes")),
+        } })
+    });
+    json!({ "enclosure": files.collect::<Vec<_>>() })
+}
+
 pub fn parse_json(url: &str, body: &Body) -> Vec<Value> {
     let Some(data) = &body.json else {
         return Vec::new();
@@ -1884,9 +1906,20 @@ pub fn parse_json(url: &str, body: &Body) -> Vec<Value> {
                     get(item, "date_published"),
                     get(item, "date_modified"),
                 ]));
+                let full = match truthy(get(item, "content_html")) {
+                    true => plain(get(item, "content_html")),
+                    false if truthy(get(item, "content_text")) => {
+                        escaped(&plain(get(item, "content_text")))
+                    }
+                    false => as_markup(plain(get(item, "summary"))),
+                };
+                let files = attachments(item);
                 let image = js::or_else(
                     &[get(item, "image"), get(item, "banner_image")],
-                    Value::Null,
+                    item_image(&files)
+                        .or_else(|| first_image_in_html(&full))
+                        .or_else(|| first_video_still(&full))
+                        .map_or(Value::Null, Value::String),
                 );
                 // 1.1 `authors`, then 1.0 `author`; item, then feed.
                 let author = or(&[
@@ -1913,7 +1946,7 @@ pub fn parse_json(url: &str, body: &Body) -> Vec<Value> {
                         &[&title, &iso, &author, &json!(description)]
                     ))
                 };
-                entry(
+                let entry = entry(
                     js::to_string(&title),
                     link,
                     prefix16(&description, 500).to_string(),
@@ -1922,7 +1955,10 @@ pub fn parse_json(url: &str, body: &Body) -> Vec<Value> {
                     author,
                     guid,
                     js::or_else(&[get(item, "tags")], json!([])),
-                )
+                );
+                let mut entry = with_text(entry, &full, url);
+                crate::video::attach_elements(&mut entry, &files);
+                entry
             })
             .collect();
         crate::info!(
@@ -1981,6 +2017,12 @@ pub fn parse_json(url: &str, body: &Body) -> Vec<Value> {
                 get(e, "snippet"),
             ])));
             let description = js::trim(&js::collapse_ws(&raw)).to_string();
+            let full = as_markup(plain(or(&[
+                get(e, "content"),
+                get(e, "description"),
+                get(e, "summary"),
+                get(e, "snippet"),
+            ])));
             let guid = js::or_else(&[get(e, "guid"), &link], Value::Null);
             let guid = if truthy(&guid) {
                 guid
@@ -1990,7 +2032,7 @@ pub fn parse_json(url: &str, body: &Body) -> Vec<Value> {
                     &[&title, &iso, &author, &json!(description)]
                 ))
             };
-            entry(
+            let entry = entry(
                 js::to_string(&title),
                 link,
                 prefix16(&description, 500).to_string(),
@@ -1999,7 +2041,8 @@ pub fn parse_json(url: &str, body: &Body) -> Vec<Value> {
                 author,
                 guid,
                 js::or_else(&[get(e, "categories"), get(e, "tags")], json!([])),
-            )
+            );
+            with_text(entry, &full, url)
         })
         .collect();
     crate::info!(
@@ -3860,6 +3903,41 @@ mod tests {
             &Body::new(fixture("feed-pipeline/json-feed.json")),
         );
         assert!(!items.is_empty());
+    }
+
+    /// Links, paragraphs, pictures and files of a JSON Feed are in the post,
+    /// as those of an RSS feed are.
+    #[test]
+    fn json_feeds_have_their_whole_text() {
+        let feed = json!({ "version": "https://jsonfeed.org/version/1.1", "title": "S", "items": [
+            { "id": "1", "url": "https://s.example/1", "title": "One",
+                "content_html": "<p>See <a href=\"/a?b=1\">this</a>.</p><p><img src=\"/p.jpg\"></p><ul><li>x</li></ul>",
+                "content_text": "See this. x" },
+            { "id": "2", "url": "https://s.example/2", "title": "Two", "content_text": "a < b\n\nVec<T> & c" },
+            { "id": "3", "url": "https://s.example/3", "title": "Three", "summary": "<p>A <b>word</b></p><p>more</p>",
+                "attachments": [{ "url": "https://s.example/3.png", "mime_type": "image/png" }] },
+            { "id": "4", "url": "https://s.example/4", "title": "Four", "content_text": "A film",
+                "attachments": [{ "url": "https://s.example/4.mp4", "mime_type": "video/mp4", "size_in_bytes": 1000 }] },
+            { "id": "5", "url": "https://s.example/5", "content_text": "Without a title" },
+        ] });
+        let url = "https://s.example/feed.json";
+        let items = finish(url, parse_json(url, &Body::new(feed.to_string())));
+        let text = |at: usize| items[at]["contentText"].as_str().unwrap_or("");
+        assert_eq!(text(0), "See [this](https://s.example/a?b=1).\n• x");
+        assert_eq!(items[0]["enclosure"], "https://s.example/p.jpg");
+        // The snippet is what it was: the plain text, on one line.
+        assert_eq!(items[0]["contentSnippet"], "See this. x");
+        assert_eq!(text(1), "a < b\nVec<T> & c");
+        assert_eq!(text(2), "A word\nmore");
+        assert_eq!(items[2]["enclosure"], "https://s.example/3.png");
+        assert_eq!(items[3]["video"], "https://s.example/4.mp4");
+        assert_eq!(items[4]["title"], "Without a title");
+        // A list under other names.
+        let list = json!({ "posts": [{ "name": "P", "url": "https://s.example/p",
+            "content": "<p>One</p><p><a href=\"https://b.example\">two</a></p>" }] });
+        let items = parse_json("https://s.example/api", &Body::new(list.to_string()));
+        assert_eq!(items[0]["contentText"], "One\n[two](https://b.example)");
+        assert_eq!(items[0]["contentSnippet"], "One two");
     }
 
     #[test]

@@ -1191,6 +1191,11 @@ section below as its description.
   Gemini API's changelog) keep it. The first note of a day had another one, made from the day's
   address, until a second note was added to the day: the first then went out again. Histories with
   the old keys stay valid.
+- **JSON feeds were posted as one line of 500 characters**, without links, paragraphs, lists and
+  mostly without a picture. Now their text goes the way of every other feed's, the first picture in
+  it is the post's when the entry names none, and the files of an entry count as in RSS (a video
+  plays, an audio file is a link). 16 JSON feeds with 397 entries: 368 have a whole text (none had),
+  108 a picture (18 had); snippets and identities are the same.
 - `MovedEntries` knows the entries of a list that is written in another way now: it lost its dates
   or has some for the first time, with other addresses or keys. The same title and text are enough
   then. Without it, 30 old entries of the Gemini API's changelog went out again.

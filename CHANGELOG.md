@@ -1172,6 +1172,10 @@ section below as its description.
   "this is the entry that was at …" went to every entry there, also to new ones at the next checks,
   and those then counted as sent. The mark now stays with its entry (same key and the same guid or
   title). Not in 3.1, which has no `MovedEntries`.
+- Notes that have a key made by their parser (Overwatch's patch notes, OpenAI's release notes, the
+  Gemini API's changelog) keep it. The first note of a day had another one, made from the day's
+  address, until a second note was added to the day: the first then went out again. Histories with
+  the old keys stay valid.
 - Deals of Pepper, hotukdeals, dealabs and mydealz no longer have lines like
   `[shortcode id="5877328"/]`, where a picture or a video stood (10 of 1,050 deals of a day).
 - **A shortened post no longer ends with the bracket of a link** ("in the [Prompting Claude…"), a

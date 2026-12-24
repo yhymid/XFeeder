@@ -1257,6 +1257,11 @@ fn mark_same_link_and_guid(items: &mut [Value]) {
 /// identity, so only the first one would ever be sent. Give those entries
 /// `identityKey` = `link#guid`. Entries with a unique link keep their
 /// identity, so the history of every other feed stays valid.
+///
+/// A key that the parser made stays as well: with the rule above the first
+/// note of a day (its address is the day's) had another key, and went out
+/// again, as soon as a second one was added below it. Until 24.12.2026 the
+/// rule was for them, too.
 fn mark_shared_links(items: &mut [Value]) {
     let link_of = |item: &Value| {
         crate::text::normalize_link(&js::to_string_or_empty(or(&[
@@ -1288,10 +1293,19 @@ fn mark_shared_links(items: &mut [Value]) {
             && guid.trim() != link
             && let Some(map) = item.as_object_mut()
         {
-            map.insert(
-                "identityKey".into(),
-                json!(format!("{link}#{}", guid.trim())),
-            );
+            let key = json!(format!("{link}#{}", guid.trim()));
+            match map.get("identityKey").filter(|own| truthy(own)) {
+                None => {
+                    map.insert("identityKey".into(), key);
+                }
+                Some(own) if *own == key => {}
+                Some(_) => {
+                    let former = map.entry("formerIdentity").or_insert_with(|| json!([]));
+                    if let Some(former) = former.as_array_mut().filter(|f| !f.contains(&key)) {
+                        former.push(key);
+                    }
+                }
+            }
         }
     }
 }
@@ -4800,5 +4814,34 @@ mod tests {
             crate::text::normalize_link("https://www.kernel.org/other")
         );
         assert_eq!(finish(url, items.clone()), items);
+    }
+
+    /// Notes under a day's heading have the day's address. The key that the
+    /// parser made for one stays when a second one appears there.
+    #[test]
+    fn a_key_of_the_parser_stays() {
+        let page = "https://help.example/notes";
+        let note = |day: &str, title: &str| {
+            let address = format!("{page}#{day}");
+            json!({ "title": title, "link": address, "guid": address,
+                "identityKey": format!("notes:{day}:{title}"), "contentSnippet": "Text." })
+        };
+        let former = |entry: &Value| -> Vec<String> {
+            let former = crate::moved::former_identities(entry);
+            former.map(str::to_string).collect()
+        };
+        let one = finish(page, vec![note("d2", "b"), note("d1", "a")]);
+        let key = |entry: &Value| crate::text::entry_identity(entry, false);
+        assert_eq!(key(&one[0]), "notes:d2:b");
+        // What it was known by until 24.12.2026.
+        assert_eq!(former(&one[0]), [format!("{page}#{page}#d2")]);
+        assert_eq!(finish(page, one.clone()), one);
+        let two = finish(
+            page,
+            vec![note("d2", "c"), note("d2", "b"), note("d1", "a")],
+        );
+        assert_eq!(key(&two[1]), "notes:d2:b");
+        assert_eq!(key(&two[0]), "notes:d2:c");
+        assert_eq!((former(&two[0]), former(&two[1])), (vec![], vec![]));
     }
 }

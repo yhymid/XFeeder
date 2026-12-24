@@ -8,6 +8,7 @@
 //! https://store.steampowered.com/charts/mostplayed
 //! https://api.steampowered.com/IGCVersion_1422450/GetClientVersion/v1/
 //! https://api.steampowered.com/ISteamApps/UpToDateCheck/v1/?appid=730&version=1
+//! https://steamcommunity.com/stats/1245620/achievements
 //! ```
 //!
 //! None of them has a feed, an account or a key. Found in SteamDB's lists of
@@ -26,6 +27,7 @@
 //! * A **version** is what the servers of a game by Valve let in. It goes up
 //!   when an update is out, also for a game whose builds Steam hides
 //!   (Deadlock). `UpToDateCheck` says what version a game server needs.
+//! * A game's **achievements**: see `achievements.rs`.
 
 use std::fmt::Write as _;
 
@@ -44,6 +46,8 @@ enum List {
     MostPlayed,
     /// The app, and who needs the version.
     Version(u32, Side),
+    /// The app's (`achievements.rs`).
+    Achievements(u32),
 }
 
 #[derive(Debug, PartialEq, Clone, Copy)]
@@ -92,6 +96,13 @@ fn list(url: &str) -> Option<List> {
             let app = asked(&page, "appid")?.parse().ok()?;
             Some(List::Version(app, Side::Server))
         }
+        ("steamcommunity.com", ["stats", app, "achievements"]) => {
+            Some(List::Achievements(app.parse().ok()?))
+        }
+        ("api.steampowered.com", ["IPlayerService", "GetGameAchievements", ..]) => {
+            let app = asked(&page, "appid")?.parse().ok()?;
+            Some(List::Achievements(app))
+        }
         ("api.steampowered.com", [service, what, ..]) => {
             let app = service.strip_prefix("IGCVersion_")?.parse().ok()?;
             match *what {
@@ -107,9 +118,10 @@ fn list(url: &str) -> Option<List> {
 /// The question behind the store's page of best sellers
 /// (`/charts/topselling/PL`, `…/global`): prices are those of the country
 /// (`cc` for the global list, US without it), names in the language `l`. And
-/// behind that of the most played games (`/charts/mostplayed`).
+/// behind those of the most played games (`/charts/mostplayed`) and of a
+/// game's achievements.
 pub fn chart_page(url: &str) -> Option<String> {
-    let page = page(url).filter(|page| page.host_str() == Some("store.steampowered.com"))?;
+    let page = page(url).filter(|page| page.host_str() != Some("api.steampowered.com"))?;
     let language = word(&page, "l").unwrap_or_else(|| "english".into());
     let ask = |what: &str, input: &Value| {
         let api = format!("https://api.steampowered.com/{what}/v1/");
@@ -118,6 +130,7 @@ pub fn chart_page(url: &str) -> Option<String> {
     };
     match list(url)? {
         List::TopSellers => {}
+        List::Achievements(app) => return Some(crate::achievements::api(app, &language)),
         List::MostPlayed => {
             // (A hundred games: 7 KB like this, 33 with pictures and prices.)
             let input = json!({
@@ -154,6 +167,12 @@ pub fn is_api(url: &str) -> bool {
     list(url).is_some()
 }
 
+/// Whether an entry is told from the list of the last check
+/// (`achievements::since`).
+pub fn is_compared(url: &str) -> bool {
+    matches!(list(url), Some(List::Achievements(_)))
+}
+
 /// A valid answer, even when it lists nothing.
 pub fn answered(url: &str, body: &Body) -> bool {
     let Some(json) = body.json.as_ref() else {
@@ -166,6 +185,7 @@ pub fn answered(url: &str, body: &Body) -> bool {
             let answer = js::or(&[get(json, "result"), get(json, "response")]);
             get(answer, "success").as_bool() == Some(true)
         }
+        Some(List::Achievements(_)) => crate::achievements::answered(json),
         None => false,
     }
 }
@@ -182,6 +202,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
         List::TopSellers => top_sellers(url, json).into_iter().collect(),
         List::MostPlayed => most_played(json).into_iter().collect(),
         List::Version(app, side) => version(json, app, side).into_iter().collect(),
+        List::Achievements(app) => crate::achievements::parse(app, body),
     }
 }
 

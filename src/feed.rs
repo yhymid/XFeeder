@@ -1504,10 +1504,15 @@ impl Pipeline<'_> {
             crate::moved::enabled(&self.config.root),
             crate::moved::skips_old(&self.config.root, url),
         );
-        let before = match moves || skips {
+        let compared = crate::steam_lists::is_compared(url);
+        let before = match moves || skips || compared {
             true => self.state.feed_items(url),
             false => Vec::new(),
         };
+        if compared {
+            let now = crate::text::iso(chrono::Utc::now());
+            items = crate::achievements::since(&before, items, &now);
+        }
         if skips {
             let old = crate::moved::mark_old(&before, &mut items);
             if old > 0 {

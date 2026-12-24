@@ -1185,6 +1185,17 @@ fn version_title(link: Option<&Value>, title: &str) -> Option<String> {
     (version == title.trim()).then(|| format!("{name} {version}"))
 }
 
+/// Eight digits for a text (FNV-1a: stable across Rust versions, unlike the
+/// hasher of the standard library).
+pub(crate) fn fnv(text: &str) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in text.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{:08x}", hash >> 32)
+}
+
 /// Different posts that share both link and guid (OpenAI listed two
 /// "retell-ai" posts, 2025 and 2026, under one address) would share one
 /// identity, so the newer one could never be sent. The oldest keeps the
@@ -1201,18 +1212,11 @@ fn mark_same_link_and_guid(items: &mut [Value]) {
         (!link.is_empty() && !truthy(get(item, "identityKey"))).then_some((link, guid))
     };
     let fingerprint = |item: &Value| {
-        // FNV-1a: stable across Rust versions, unlike the std hasher.
-        let text = format!(
+        fnv(&format!(
             "{}\n{}",
             js::to_string_or_empty(get(item, "title")).trim(),
             js::to_string_or_empty(get(item, "contentSnippet")).trim()
-        );
-        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-        for byte in text.bytes() {
-            hash ^= u64::from(byte);
-            hash = hash.wrapping_mul(0x0100_0000_01b3);
-        }
-        format!("{:08x}", hash >> 32)
+        ))
     };
     let mut groups: std::collections::HashMap<(String, String), Vec<usize>> = Default::default();
     for (i, item) in items.iter().enumerate() {

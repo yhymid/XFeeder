@@ -7,6 +7,12 @@ section below as its description.
 
 ### Added
 
+- **New achievements of a game on Steam as a source** (`src/achievements.rs`): the address of the
+  page with them, `https://steamcommunity.com/stats/1245620/achievements?l=polish`. A game gets them
+  with an update or an add-on, now and then before one is announced. One post for all that are new,
+  with their names, what they are for (behind a spoiler where the game hides it) and the picture of
+  the first. Steam lists what there is and not since when, so XFeeder compares with its last list; a
+  name that goes missing for a check is not new when it is back. No key or account.
 - **Many new entries at once as one message** (channel `"DigestFrom": 4`, off by default, also in
   `ChannelDefaults` and the dashboard's form): a check that finds four or more new entries of one
   feed sends one message with their linked titles, "🗂️ 11 new posts · xbox.com", instead of a post

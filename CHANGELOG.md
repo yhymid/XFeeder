@@ -7,6 +7,12 @@ section below as its description.
 
 ### Added
 
+- **Many new entries at once as one message** (channel `"DigestFrom": 4`, off by default, also in
+  `ChannelDefaults` and the dashboard's form): a check that finds four or more new entries of one
+  feed sends one message with their linked titles, "🗂️ 11 new posts · xbox.com", instead of a post
+  for each. For lists that change all at once (Game Pass, a studio's add-ons), sites that publish
+  a whole day at noon and the first check after XFeeder was off. Each entry is recorded as sent; a
+  message that Discord refuses becomes the usual posts at the same check.
 - **The log says when all entries of a feed lost something**: "none of its 30 entries has a date
   now, and most of the last ones had. The site may have changed its format". Once, when it happens.
   Two changelogs were read wrongly for some days in December (see "Fixed"), and nothing said so.

@@ -876,6 +876,8 @@ pub struct Channel {
     /// Newest entries delivered when a feed is seen for the first time; the
     /// rest of its current entries are only recorded as seen.
     pub first_run_send: usize,
+    /// `DigestFrom`: that many new entries of a feed at once are one message.
+    pub digest_from: Option<usize>,
     /// Entry filter (`Filters`), if configured.
     pub filter: Option<crate::filter::Filter>,
     /// Mentions above Discord posts (`Ping`), if configured.
@@ -1260,6 +1262,7 @@ pub fn collect_channels(root: &Value) -> Vec<Channel> {
                 time_checker: positive_floor(js::get(&raw, "TimeChecker"), 30),
                 request_send: positive_floor(js::get(&raw, "RequestSend"), 5) as usize,
                 first_run_send: first_run_send(&raw, root),
+                digest_from: non_negative(js::get(&raw, "DigestFrom")).filter(|from| *from >= 2),
                 filter: crate::filter::Filter::parse(js::get(&raw, "Filters")).0,
                 ping: crate::ping::Ping::parse(js::get(&raw, "Ping")).0,
                 adaptive: crate::adaptive::from_config(&raw, root),
@@ -1499,11 +1502,13 @@ pub fn validate(raw: &Value, env: &Env) -> (Vec<String>, Vec<String>, Vec<Issue>
         errors.push("Settings.FirstRunSend must be a whole number (0 or more).".into());
     }
     for channel in &channels {
-        if !whole(js::get(&channel.raw, "FirstRunSend")) {
-            errors.push(format!(
-                "{}: FirstRunSend must be a whole number (0 or more).",
-                channel.label()
-            ));
+        for key in ["FirstRunSend", "DigestFrom"] {
+            if !whole(js::get(&channel.raw, key)) {
+                errors.push(format!(
+                    "{}: {key} must be a whole number (0 or more).",
+                    channel.label()
+                ));
+            }
         }
     }
     let mut warnings = unsupported_sections(&resolved, &channels);

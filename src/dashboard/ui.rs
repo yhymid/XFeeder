@@ -29,7 +29,7 @@ const STYLES: &str = include_str!("styles.css");
 const FAVICON: &str = include_str!("favicon.svg");
 /// Channel keys edited through dedicated form fields.
 const FEED_KEYS: [&str; 4] = ["RSS", "Feeds", "URLs", "Sources"];
-const HANDLED: [&str; 10] = [
+const HANDLED: [&str; 11] = [
     "Label",
     "RSS",
     "Feeds",
@@ -40,6 +40,7 @@ const HANDLED: [&str; 10] = [
     "TimeChecker",
     "RequestSend",
     "FirstRunSend",
+    "DigestFrom",
 ];
 
 /// Channel switches the form shows: key, field, label.
@@ -3299,6 +3300,7 @@ struct ChannelForm {
     time_checker: String,
     request_send: String,
     first_run_send: String,
+    digest_from: String,
     include: String,
     exclude: String,
     fields: String,
@@ -3444,6 +3446,7 @@ impl ChannelForm {
             time_checker: get("TimeChecker"),
             request_send: get("RequestSend"),
             first_run_send: get("FirstRunSend"),
+            digest_from: get("DigestFrom"),
             include: lines(js::get(&filters, "Include")),
             exclude: lines(js::get(&filters, "Exclude")),
             fields: lines(js::get(&filters, "Fields")).replace('\n', ", "),
@@ -3475,6 +3478,7 @@ impl ChannelForm {
             time_checker: f("time_checker"),
             request_send: f("request_send"),
             first_run_send: f("first_run_send"),
+            digest_from: f("digest_from"),
             include: req.f("include").into(),
             exclude: req.f("exclude").into(),
             fields: f("fields"),
@@ -3563,6 +3567,7 @@ impl ChannelForm {
             ("TimeChecker", "Check every", &self.time_checker),
             ("RequestSend", "Max entries per run", &self.request_send),
             ("FirstRunSend", "First-run send", &self.first_run_send),
+            ("DigestFrom", "One message from", &self.digest_from),
         ] {
             if let Some(v) = number(label, text)? {
                 handled.insert(key.into(), v);
@@ -3723,7 +3728,7 @@ fn channel_form_html(form: &ChannelForm, rev: &str, groups: &[String], notice: &
     );
     let _ = write!(
         out,
-        "<fieldset><legend>Schedule</legend><div class=\"grid3\">{}{}{}</div></fieldset>",
+        "<fieldset><legend>Schedule</legend><div class=\"grid2\">{}{}{}{}</div></fieldset>",
         text_input(
             "Check every (minutes)",
             "time_checker",
@@ -3743,6 +3748,13 @@ fn channel_form_html(form: &ChannelForm, rev: &str, groups: &[String], notice: &
             "first_run_send",
             &form.first_run_send,
             "Newest N entries posted when a feed is first seen. Empty = global setting.",
+            "number"
+        ),
+        text_input(
+            "One message from",
+            "digest_from",
+            &form.digest_from,
+            "That many new entries of a feed at once are one message that lists them. Empty = a post for each.",
             "number"
         ),
     );

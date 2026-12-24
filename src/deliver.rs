@@ -2780,13 +2780,51 @@ fn digest_link(entry: &Value) -> Option<String> {
     http_url(get(entry, "link")).filter(|link| len16(link) <= 1000)
 }
 
+/// What a digest is about.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Heading {
+    /// What came in during the quiet hours (`QuietHours.Digest`).
+    Quiet,
+    /// Many entries of one feed at once (`DigestFrom`).
+    Many,
+}
+
+impl Heading {
+    /// The words of the first line, and who all entries are from when the
+    /// lines need not say it: a feed's are mostly of one site or game.
+    fn words(self, entries: &[&Value]) -> (String, Option<String>) {
+        let count = entries.len();
+        if self == Heading::Quiet {
+            return (format!("Quiet hours: {count} new posts"), None);
+        }
+        let who = entries.first().map(|entry| digest_who(entry));
+        let who = who
+            .filter(|who| !who.is_empty() && entries.iter().all(|entry| digest_who(entry) == *who));
+        let about = who.as_ref().map(|who| format!(" · {who}"));
+        (
+            format!("{count} new posts{}", about.unwrap_or_default()),
+            who,
+        )
+    }
+
+    fn sign(self) -> &'static str {
+        match self {
+            Heading::Quiet => "🌙",
+            Heading::Many => "🗂️",
+        }
+    }
+}
+
 /// Digest lines as Discord markdown: the title linked to the entry, then
 /// who it is from.
-fn digest_line_discord(entry: &Value) -> String {
+fn digest_line_discord(entry: &Value, named: bool) -> String {
     // A bracket in the link text would end the link early.
     let title = digest_title(entry).replace('[', "(").replace(']', ")");
     let title = crate::text::escape_markdown(&title);
-    let who = crate::text::escape_markdown(&digest_who(entry));
+    let who = match named {
+        true => String::new(),
+        false => crate::text::escape_markdown(&digest_who(entry)),
+    };
     let item = match digest_link(entry) {
         Some(link) => format!("[{title}]({})", crate::text::markdown_url(&link)),
         None => title,
@@ -2799,9 +2837,12 @@ fn digest_line_discord(entry: &Value) -> String {
 }
 
 /// Digest lines as Telegram HTML.
-fn digest_line_telegram(entry: &Value) -> String {
+fn digest_line_telegram(entry: &Value, named: bool) -> String {
     let title = escape_html(&digest_title(entry));
-    let who = escape_html(&digest_who(entry));
+    let who = match named {
+        true => String::new(),
+        false => escape_html(&digest_who(entry)),
+    };
     // (Each `&` takes five characters here.)
     let link = digest_link(entry).map(|link| escape_html(&link));
     let item = match link.filter(|link| len16(link) <= 2000) {
@@ -2851,13 +2892,17 @@ fn digest_messages(
         .collect()
 }
 
-/// A digest of `entries` as Discord messages (`QuietHours.Digest`).
-pub fn digest_discord(entries: &[&Value]) -> Vec<(String, Vec<usize>)> {
-    let lines: Vec<String> = entries.iter().map(|e| digest_line_discord(e)).collect();
-    let count = entries.len();
+/// A digest of `entries` as Discord messages.
+pub fn digest_discord(entries: &[&Value], heading: Heading) -> Vec<(String, Vec<usize>)> {
+    let (words, who) = heading.words(entries);
+    let lines = entries.iter();
+    let lines: Vec<String> = lines
+        .map(|e| digest_line_discord(e, who.is_some()))
+        .collect();
+    let words = crate::text::escape_markdown(&words);
     let size = |line: &str| len16(line).max(line.len() * (TOTAL_TEXT - 200) / (TOTAL_BYTES - 200));
     digest_messages(&lines, TOTAL_TEXT - 200, size, |part, parts| {
-        let heading = format!("🌙 **Quiet hours: {count} new posts**");
+        let heading = format!("{} **{words}**", heading.sign());
         if parts > 1 {
             format!("{heading} ({part}/{parts})")
         } else {
@@ -2866,12 +2911,16 @@ pub fn digest_discord(entries: &[&Value]) -> Vec<(String, Vec<usize>)> {
     })
 }
 
-/// A digest of `entries` as Telegram messages (`QuietHours.Digest`).
-pub fn digest_telegram(entries: &[&Value]) -> Vec<(String, Vec<usize>)> {
-    let lines: Vec<String> = entries.iter().map(|e| digest_line_telegram(e)).collect();
-    let count = entries.len();
+/// A digest of `entries` as Telegram messages.
+pub fn digest_telegram(entries: &[&Value], heading: Heading) -> Vec<(String, Vec<usize>)> {
+    let (words, who) = heading.words(entries);
+    let lines = entries.iter();
+    let lines: Vec<String> = lines
+        .map(|e| digest_line_telegram(e, who.is_some()))
+        .collect();
+    let words = escape_html(&words);
     digest_messages(&lines, TELEGRAM_TEXT_MAX, len16, |part, parts| {
-        let heading = format!("🌙 <b>Quiet hours: {count} new posts</b>");
+        let heading = format!("{} <b>{words}</b>", heading.sign());
         if parts > 1 {
             format!("{heading} ({part}/{parts})")
         } else {
@@ -3490,17 +3539,29 @@ mod tests {
             json!({ "title": "No link" }),
         ];
         let refs: Vec<&Value> = entries.iter().collect();
-        let discord = digest_discord(&refs);
+        let discord = digest_discord(&refs, Heading::Quiet);
         assert_eq!(discord.len(), 1);
         assert_eq!(discord[0].1, [0, 1, 2]);
         assert_eq!(
             discord[0].0,
             "🌙 **Quiet hours: 3 new posts**\n\n• [Patch \\*1.2\\* (beta)](https://example.com/a) · Dev Team\n• [News & more](https://www.site.example/n?a=1&b=2) · site.example\n• No link"
         );
-        let telegram = digest_telegram(&refs);
+        let telegram = digest_telegram(&refs, Heading::Quiet);
         assert_eq!(
             telegram[0].0,
             "🌙 <b>Quiet hours: 3 new posts</b>\n\n• <a href=\"https://example.com/a\">Patch *1.2* [beta]</a> · Dev Team\n• <a href=\"https://www.site.example/n?a=1&amp;b=2\">News &amp; more</a> · site.example\n• No link"
+        );
+        // Of one feed: what they are all from is said once.
+        let game = |title: &str| json!({ "title": title, "link": "https://store.example/1", "subject": "Half-Life *3*" });
+        let games = [game("One"), game("Two")];
+        let refs_of_games: Vec<&Value> = games.iter().collect();
+        assert_eq!(
+            digest_discord(&refs_of_games, Heading::Many)[0].0,
+            "🗂️ **2 new posts · Half-Life \\*3\\***\n\n• [One](https://store.example/1)\n• [Two](https://store.example/1)"
+        );
+        assert_eq!(
+            digest_telegram(&refs, Heading::Many)[0].0,
+            "🗂️ <b>3 new posts</b>\n\n• <a href=\"https://example.com/a\">Patch *1.2* [beta]</a> · Dev Team\n• <a href=\"https://www.site.example/n?a=1&amp;b=2\">News &amp; more</a> · site.example\n• No link"
         );
         // Many entries: several messages, each within the limit, every entry once.
         let many: Vec<Value> = (0..120)
@@ -3508,8 +3569,8 @@ mod tests {
             .collect();
         let refs: Vec<&Value> = many.iter().collect();
         for (messages, max) in [
-            (digest_discord(&refs), TOTAL_TEXT - 200),
-            (digest_telegram(&refs), TELEGRAM_TEXT_MAX),
+            (digest_discord(&refs, Heading::Quiet), TOTAL_TEXT - 200),
+            (digest_telegram(&refs, Heading::Quiet), TELEGRAM_TEXT_MAX),
         ] {
             assert!(messages.len() > 1);
             assert!(messages.iter().all(|(text, _)| len16(text) <= max));
@@ -3575,23 +3636,23 @@ mod tests {
         let wiki =
             json!({ "title": "Foo", "link": "https://en.wikipedia.org/wiki/Foo_(bar)?a=1&b=2" });
         assert_eq!(
-            digest_line_discord(&wiki),
+            digest_line_discord(&wiki, false),
             "• [Foo](https://en.wikipedia.org/wiki/Foo_%28bar%29?a=1&b=2) · en.wikipedia.org"
         );
         assert_eq!(
-            digest_line_telegram(&wiki),
+            digest_line_telegram(&wiki, false),
             "• <a href=\"https://en.wikipedia.org/wiki/Foo_(bar)?a=1&amp;b=2\">Foo</a> · en.wikipedia.org"
         );
         let long =
             json!({ "title": "T", "link": format!("https://a.example/{}", "x".repeat(5000)) });
-        assert_eq!(digest_line_discord(&long), "• T · a.example");
-        assert_eq!(digest_line_telegram(&long), "• T · a.example");
+        assert_eq!(digest_line_discord(&long, false), "• T · a.example");
+        assert_eq!(digest_line_telegram(&long, false), "• T · a.example");
         let many = format!("https://a.example/?{}", "&".repeat(900));
         let many = json!({ "title": "T", "link": many });
-        assert_eq!(digest_line_telegram(&many), "• T · a.example");
+        assert_eq!(digest_line_telegram(&many, false), "• T · a.example");
         let host = json!({ "title": "T", "link": format!("https://{}/", "a&".repeat(2000)) });
         assert_eq!(
-            digest_line_telegram(&host),
+            digest_line_telegram(&host, false),
             format!("• T · {}", "a&amp;".repeat(30))
         );
         // `[{title}]({link})` in a template keeps its link too.

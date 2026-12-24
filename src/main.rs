@@ -84,6 +84,7 @@ mod steam_free;
 mod steam_lists;
 mod steam_merge;
 mod steam_net;
+mod steam_new;
 mod steam_pics;
 mod steam_tokens;
 mod stopper;

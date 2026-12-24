@@ -15,6 +15,15 @@ section below as its description.
   repository's events (`…/events`) without pushes and stars. **Not tried on GitHub's API itself**:
   it cannot be reached where this was written; made after its documentation and after the
   prompts in `SteamTracking/GameTracking`, which say what a comment looks like.
+- **New games of a studio, new add-ons of a game, the big announcements** from Steam's store
+  (`src/steam_new.rs`), which has no feed for any of them. The page of a developer, a publisher or a
+  series is a source now (`https://store.steampowered.com/developer/FromSoftware`), so are a game's
+  page and three lists of the store's search with `#new` at the end: what players put on their
+  wishlist now (The Witcher 4, BioShock and Persona 6 on 24.12.2026), what they want most, and which new
+  games sell best. One post when the page appears, one when the game gets a day or another one, one
+  when it is out, with day, price and studio. Steam's own query answers without a key, 1–10 KB a
+  check; its filters and orders were found in the store's scripts and definitions that SteamDB
+  collects. Tried on Steam: six studios, two games, three lists.
 - **Names and commands in a sentence are code in a post, too**: `cargo update`, `--locked`, `Vec<T>`.
   An article's `<code>` (and `<kbd>`, `<samp>`, `<tt>`) was a word like any other, and `mod_storage`
   had to be escaped. Only where Discord shows no backticks: not next to a letter (`Vec`s), at most 80

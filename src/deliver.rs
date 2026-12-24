@@ -2111,6 +2111,14 @@ fn telegram_time(value: &Value) -> String {
     }
 }
 
+/// A piece of text as the target shows it literally.
+fn plain(text: &str, telegram: bool) -> String {
+    match telegram {
+        true => escape_html(text),
+        false => crate::text::escape_markdown(text),
+    }
+}
+
 /// The `offer` of a discount (`free_games.rs`), not of a free game.
 fn on_sale(status: &str) -> bool {
     status.starts_with("Sale") || status.ends_with("deal") || status == "On sale now"
@@ -2132,16 +2140,37 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
             format!("<t:{at}:f> (<t:{at}:R>)")
         })
     };
-    let (icon, when) = if status == "Upcoming" {
-        ("⏳", time("starts").map(|t| format!("from {t}")))
-    } else {
-        let icon = match status {
-            _ if on_sale(status) => "🏷️",
-            "Free now" | "Free weekend" => "🎁",
-            _ => "📣",
-        };
-        (icon, time("until").map(|t| format!("until {t}")))
+    // The day of a game to come (`steam_new.rs`), with the hour when Steam
+    // knows it: midnight in Seattle stands for the day alone.
+    let day = || {
+        let raw = js::trimmed_str(get(offer, "starts"))?;
+        let at = crate::text::parse_date_str(raw)?.timestamp();
+        if !matches!(at % 86_400, 25_200 | 28_800) {
+            return time("starts");
+        }
+        Some(match telegram {
+            true => format!(
+                r#"<tg-time unix="{at}" format="D">{}</tg-time>"#,
+                raw.get(..10).unwrap_or(raw)
+            ),
+            false => format!("<t:{at}:D> (<t:{at}:R>)"),
+        })
     };
+    let words = || short("when").map(|words| plain(words, telegram));
+    let (icon, when) = match status {
+        "Upcoming" => ("⏳", time("starts").map(|t| format!("from {t}"))),
+        "Coming soon" | "Release date" | "New release date" => ("📅", words().or_else(day)),
+        "Out now" | "Early Access" | "Out of Early Access" => ("🚀", None),
+        _ => {
+            let icon = match status {
+                _ if on_sale(status) => "🏷️",
+                "Free now" | "Free weekend" => "🎁",
+                _ => "📣",
+            };
+            (icon, time("until").map(|t| format!("until {t}")))
+        }
+    };
+    let costs = short("now").map(|costs| plain(costs, telegram));
     let price = short("price").map(|p| {
         if telegram {
             format!("<s>{}</s>", escape_html(p))
@@ -2153,6 +2182,10 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
         format!("<b>{}</b>", escape_html(status))
     } else {
         format!("**{}**", crate::text::escape_markdown(status))
+    };
+    let price = match (costs, price) {
+        (Some(costs), Some(price)) => Some(format!("{costs} {price}")),
+        (costs, price) => costs.or(price),
     };
     let parts: Vec<String> = [Some(format!("{icon} {status}")), when, price]
         .into_iter()
@@ -3768,6 +3801,46 @@ mod tests {
             telegram_text(&commit)
                 .unwrap()
                 .contains("Ann · yhymid/XFeeder · ")
+        );
+    }
+
+    /// The steps of a game in Steam's store (`steam_new`).
+    #[test]
+    fn coming_and_released_games() {
+        let line = |offer: Value, telegram: bool| {
+            offer_line(&json!({ "title": "X", "offer": offer }), telegram).unwrap()
+        };
+        let soon = |starts: &str, when: Value| json!({ "status": "Coming soon", "starts": starts, "when": when });
+        assert_eq!(
+            line(soon("", json!("Q1 2027")), false),
+            "📅 **Coming soon** · Q1 2027"
+        );
+        assert_eq!(line(soon("", Value::Null), false), "📅 **Coming soon**");
+        // Midnight in Seattle: only the day is known.
+        assert_eq!(
+            line(soon("2027-01-15T08:00:00.000Z", Value::Null), false),
+            "📅 **Coming soon** · <t:1800000000:D> (<t:1800000000:R>)"
+        );
+        assert_eq!(
+            line(soon("2027-01-15T08:00:00.000Z", Value::Null), true),
+            r#"📅 <b>Coming soon</b> · <tg-time unix="1800000000" format="D">2027-01-15</tg-time>"#
+        );
+        let mut dated = soon("2027-02-12T18:00:00.000Z", Value::Null);
+        dated["status"] = json!("New release date");
+        dated["now"] = json!("259,00 zł");
+        assert_eq!(
+            line(dated, false),
+            "📅 **New release date** · <t:1802455200:f> (<t:1802455200:R>) · 259,00 zł"
+        );
+        let out = json!({ "status": "Out now", "starts": "2026-12-16T14:59:00.000Z",
+                          "now": "49,47 zł (−29%)", "price": "69,69 zł" });
+        assert_eq!(
+            line(out.clone(), false),
+            "🚀 **Out now** · 49,47 zł (−29%) ~~69,69 zł~~"
+        );
+        assert_eq!(
+            line(out, true),
+            "🚀 <b>Out now</b> · 49,47 zł (−29%) <s>69,69 zł</s>"
         );
     }
 

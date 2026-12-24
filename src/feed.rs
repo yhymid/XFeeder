@@ -372,6 +372,23 @@ impl Ctx<'_> {
     /// Direct/Scrapling download, then the optional `Solver` backend when the
     /// feed is listed in `Solver.Feeds` or (with `Solver.Auto`) the result is
     /// a challenge or a configured error status.
+    /// An answer that takes two questions (`steam_new::halves`), as one.
+    async fn download_halves(&self, [one, two]: &[String; 2]) -> Result<Download, Stop> {
+        let mut dl = self.download_direct(one, None, false).await?;
+        if !dl.ok {
+            return Ok(dl);
+        }
+        let rest = self.download_direct(two, None, false).await?;
+        if !rest.ok {
+            return Ok(rest);
+        }
+        if let Some(all) = crate::steam_new::joined(&dl.data, &rest.data) {
+            dl.data = all;
+            (dl.body_key, dl.unchanged) = self.recognise(&dl.data);
+        }
+        Ok(dl)
+    }
+
     async fn download(
         &self,
         url: &str,
@@ -381,6 +398,9 @@ impl Ctx<'_> {
         let solver = crate::solver::SolverConfig::from_root(&self.config.root)
             .filter(|_| !self.config.network.public_only() && !crate::http::forced_public());
         let forced = solver.as_ref().is_some_and(|s| s.forced(url));
+        if let Some(halves) = crate::steam_new::halves(url) {
+            return self.download_halves(&halves).await;
+        }
         if !forced {
             let dl = self.download_direct(url, validator, allow_browser).await?;
             let Some(solver) = solver.as_ref().filter(|_| allow_browser) else {
@@ -1618,6 +1638,7 @@ impl Pipeline<'_> {
             }
             None => crate::free_games::sale_page(url)
                 .or_else(|| crate::steam_lists::chart_page(url))
+                .or_else(|| crate::steam_new::api_address(url))
                 .or_else(|| crate::github_api::count_comments(url))
                 .unwrap_or_else(|| url.to_string()),
         };
@@ -2040,14 +2061,20 @@ impl Pipeline<'_> {
         // a store answer with no free game today is an empty feed, and the
         // generic parsers would turn its JSON or HTML into junk entries.
         // A package's page leads to the registry's answer, which is read by
-        // the address it is from; a mod's page to its change notes.
+        // the address it is from; a mod's page to its change notes, a studio's
+        // to its games.
         let read = via.as_ref().map(|found| found.url.as_str());
-        let read =
-            read.filter(|read| crate::registries::is_api(read) || crate::workshop::is_page(read));
+        let read = read.filter(|read| {
+            crate::registries::is_api(read)
+                || crate::workshop::is_page(read)
+                || crate::steam_new::is_api(read)
+        });
         let own = if crate::free_games::is_api(url) {
             Some("parseFreeGames")
         } else if crate::steam_lists::is_api(url) {
             Some("parseSteamLists")
+        } else if crate::steam_new::is_api(read.unwrap_or(url)) {
+            Some("parseSteamNew")
         } else if crate::riot::is_page(url) {
             Some("parseRiot")
         } else if crate::blizzard::is_api(url) {
@@ -2133,6 +2160,9 @@ impl Pipeline<'_> {
             Some("parseSteamLists") => {
                 Some((crate::steam_lists::parse, crate::steam_lists::answered))
             }
+            Some("parseSteamNew") => Some((crate::steam_new::parse, |_, b| {
+                crate::steam_new::answered(b)
+            })),
             Some("parseRegistry") => Some((crate::registries::parse, crate::registries::answered)),
             Some("parseWorkshop") => {
                 Some((crate::workshop::parse, |_, b| crate::workshop::answered(b)))

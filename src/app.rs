@@ -1811,7 +1811,9 @@ impl App {
         } else {
             crate::parsers::finish(source, entries)
         };
-        if crate::free_games::is_api(source) {
+        let given = crate::free_games::is_api(source);
+        let store = entries.iter().any(crate::steam_new::is_entry);
+        if given || store {
             let ids: Vec<&str> = kinds
                 .iter()
                 .filter_map(|target| cache.get(&format!("{source}::{}", target.kind())))
@@ -1819,7 +1821,11 @@ impl App {
                 .flatten()
                 .filter_map(Value::as_str)
                 .collect();
-            crate::free_games::given_again(&mut entries, &ids);
+            if given {
+                crate::free_games::given_again(&mut entries, &ids);
+            } else {
+                crate::steam_new::since_then(&mut entries, &ids);
+            }
         }
         let fetched = entries.len();
         // Ids of everything the feed lists now (filtered or not): history

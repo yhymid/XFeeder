@@ -55,7 +55,8 @@ enum Store {
 
 fn store(url: &str) -> Option<Store> {
     let u = url::Url::parse(url).ok()?;
-    if u.scheme() != "https" {
+    // (`#new`: `steam_new`.)
+    if u.scheme() != "https" || u.fragment() == Some("new") {
         return None;
     }
     match (u.host_str()?, u.path()) {

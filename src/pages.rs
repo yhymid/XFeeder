@@ -257,7 +257,7 @@ pub fn no_feed(page: &str) -> Option<String> {
 }
 
 /// The feed that the page itself has somewhere in its data, not as a link: a
-/// podcast at Apple, a musician at SoundCloud.
+/// podcast at Apple, a musician at SoundCloud, a studio at Steam.
 pub fn feed_in_page(page: &str, html: &str) -> Option<String> {
     static PODCAST: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#""feedUrl":"(https?://[^"\\]+)""#).expect("static regex"));
@@ -270,6 +270,7 @@ pub fn feed_in_page(page: &str, html: &str) -> Option<String> {
             "https://feeds.soundcloud.com/users/soundcloud:users:{}/sounds.rss",
             &MUSICIAN.captures(html)?[1]
         )),
+        "store.steampowered.com" => crate::steam_new::of_creator(page, html),
         _ => None,
     }
 }

@@ -1,0 +1,514 @@
+{
+ "response": {
+  "metadata": {
+   "total_matching_records": 13,
+   "start": 0,
+   "count": 13
+  },
+  "store_items": [
+   {
+    "item_type": 0,
+    "id": 5660540,
+    "success": 1,
+    "visible": true,
+    "name": "The Witcher 4",
+    "store_url_path": "app/5660540/The_Witcher_4",
+    "appid": 5660540,
+    "type": 0,
+    "is_coming_soon": true,
+    "release": {
+     "is_coming_soon": true,
+     "custom_release_date_message": "To be announced",
+     "coming_soon_display": "text_tba"
+    },
+    "basic_info": {
+     "short_description": "Embark upon the Path to become a professional monster slayer as Ciri, and overcome new terrors caused by the looming Conjunction of the Spheres. For as magic begins to unravel and dark anomalies surge, this world needs no chosen one — it needs a witcher.",
+     "publishers": [
+      {
+       "name": "CD PROJEKT RED",
+       "creator_clan_account_id": 32989758
+      }
+     ],
+     "developers": [
+      {
+       "name": "CD PROJEKT RED",
+       "creator_clan_account_id": 32989758
+      }
+     ]
+    },
+    "assets": {
+     "asset_url_format": "steam/apps/5660540/${FILENAME}?t=1797610662",
+     "main_capsule": "dd649e0234aa31c71e580f7e1c68bdbb85443abe/capsule_616x353.jpg",
+     "header": "51bc49afd5d0ea7b6cd7f8939e13dc25223ee218/header.jpg",
+     "header_2x": "51bc49afd5d0ea7b6cd7f8939e13dc25223ee218/header_2x.jpg"
+    }
+   },
+   {
+    "item_type": 0,
+    "id": 4029400,
+    "success": 1,
+    "visible": true,
+    "name": "BioShock",
+    "store_url_path": "app/4029400/BioShock",
+    "appid": 4029400,
+    "type": 0,
+    "is_coming_soon": true,
+    "release": {
+     "steam_release_date": 1861862400,
+     "is_coming_soon": true,
+     "coming_soon_display": "date_year"
+    },
+    "basic_info": {
+     "short_description": "Descend into a drowned utopia, surface the truth behind its fall, and confront a nightmare born from an impossible dream. BioShock returns, rebuilt from the ground up with new horrors to face, depths to explore, and secrets the city never gave up.",
+     "publishers": [
+      {
+       "name": "2K",
+       "creator_clan_account_id": 2428135
+      }
+     ],
+     "developers": [
+      {
+       "name": "Certain Affinity"
+      },
+      {
+       "name": "Lightkeeper"
+      }
+     ]
+    },
+    "assets": {
+     "asset_url_format": "steam/apps/4029400/${FILENAME}?t=1797288061",
+     "main_capsule": "736d018d2abb8df32a64823766590424ae79d746/capsule_616x353.jpg",
+     "header": "2927f0fa5a7a94999fb6244afd47a1a2ea3bca39/header.jpg",
+     "header_2x": "2927f0fa5a7a94999fb6244afd47a1a2ea3bca39/header_2x.jpg"
+    }
+   },
+   {
+    "item_type": 0,
+    "id": 4200110,
+    "success": 1,
+    "visible": true,
+    "name": "Nekome: Nazi Hunter ",
+    "store_url_path": "app/4200110/Nekome_Nazi_Hunter",
+    "appid": 4200110,
+    "type": 0,
+    "is_coming_soon": true,
+    "release": {
+     "steam_release_date": 1806476400,
+     "is_coming_soon": true,
+     "coming_soon_display": "date_quarter"
+    },
+    "basic_info": {
+     "short_description": "Hunt and kill Nazis in a stealthy single-player campaign with bloody and brutal melee combat. Study your enemies, confirm your approach, and become an unexpected assassin fueled by violent revenge.",
+     "publishers": [
+      {
+       "name": "ProbablyMonsters",
+       "creator_clan_account_id": 45865798
+      }
+     ],
+     "developers": [
+      {
+       "name": "ProbablyMonsters",
+       "creator_clan_account_id": 45865798
+      }
+     ]
+    },
+    "assets": {
+     "asset_url_format": "steam/apps/4200110/${FILENAME}?t=1796959857",
+     "main_capsule": "e2d2640a8c0e3966eadfc40ba8b126a80a2842e8/capsule_616x353.jpg",
+     "header": "e83850231b28a06bb57543b802b299d71871d350/header.jpg",
+     "header_2x": "e83850231b28a06bb57543b802b299d71871d350/header_2x.jpg"
+    }
+   },
+   {
+    "item_type": 0,
+    "id": 2861080,
+    "success": 1,
+    "visible": true,
+    "name": "Haunted Paws",
+    "store_url_path": "app/2861080/Haunted_Paws",
+    "appid": 2861080,
+    "type": 0,
+    "is_coming_soon": true,
+    "release": {
+     "steam_release_date": 1811746800,
+     "is_coming_soon": true,
+     "coming_soon_display": "date_month"
+    },
+    "basic_info": {
+     "short_description": "A cozy and spooky co-op adventure where two puppies rescue their owner from a haunted mansion. Customize your puppy, solve puzzles together, and defeat evil creatures. Play locally or invite a friend for free with Friend’s Pass.",
+     "publishers": [
+      {
+       "name": "LazyFlock",
+       "creator_clan_account_id": 45042363
+      }
+     ],
+     "developers": [
+      {
+       "name": "LazyFlock",
+       "creator_clan_account_id": 45042363
+      }
+     ]
+    },
+    "assets": {
+     "asset_url_format": "steam/apps/2861080/${FILENAME}?t=1793198245",
+     "main_capsule": "d3cdc62d04ea7a6bd0bbc7058091127c23d4cd99/capsule_616x353.jpg",
+     "header": "5663ddbf2c3536ce85bdde73c9b6eb7381f0896d/header.jpg",
+     "header_2x": "5663ddbf2c3536ce85bdde73c9b6eb7381f0896d/header_2x.jpg"
+    }
+   },
+   {
+    "item_type": 0,
+    "id": 3558670,
+    "success": 1,
+    "visible": true,
+    "name": "Tomb Raider: Legacy of Atlantis",
+    "store_url_path": "app/3558670/Tomb_Raider_Legacy_of_Atlantis",
+    "appid": 3558670,
+    "type": 0,
+    "is_coming_soon": true,
+    "release": {
+     "steam_release_date": 1802455200,
+     "is_coming_soon": true,
+     "coming_soon_display": "date_full"
+    },
+    "basic_info": {
+     "short_description": "Experience a stunning reimagining of Lara Croft’s debut adventure to discover the lost secrets of Atlantis with jaw-dropping visuals, modern gameplay, and new surprises that honor the spirit of the original.",
+     "publishers": [
+      {
+       "name": "Amazon Game Studios",
+       "creator_clan_account_id": 39322141
+      }
+     ],
+     "developers": [
+      {
+       "name": "Crystal Dynamics",
+       "creator_clan_account_id": 44339928
+      },
+      {
+       "name": "Flying Wild Hog"
+      }
+     ]
+    },
+    "assets": {
+     "asset_url_format": "steam/apps/3558670/${FILENAME}?t=1797006732",
+     "main_capsule": "18e4755e24df05a0de0672d32b9e859fb87af3b1/capsule_616x353.jpg",
+     "header": "d0d4229807e9bd939c2374cb94a1264aa1386398/header.jpg",
+     "header_2x": "d0d4229807e9bd939c2374cb94a1264aa1386398/header_2x.jpg"
+    },
+    "best_purchase_option": {
+     "packageid": 1566435,
+     "purchase_option_name": "Tomb Raider: Legacy of Atlantis - Standard Edition",
+     "final_price_in_cents": "25900",
+     "formatted_final_price": "259,00 zł"
+    }
+   },
+   {
+    "item_type": 0,
+    "id": 1637460,
+    "success": 1,
+    "visible": true,
+    "name": "TankRat",
+    "store_url_path": "app/1637460/TankRat",
+    "appid": 1637460,
+    "type": 0,
+    "is_coming_soon": true,
+    "release": {
+     "steam_release_date": 1800000000,
+     "is_coming_soon": true,
+     "coming_soon_display": "date_full"
+    },
+    "basic_info": {
+     "short_description": "A dying world, flesh given way to steel. Swarms of corrupted mech-monsters roam a desolated land. Search and destroy, scavenge and dismantle, rebuild yourself from the wreckage. What you take becomes what you are.\r\nSurvive the wasteland. Make it to Highpoint.",
+     "publishers": [
+      {
+       "name": "Kepler Interactive",
+       "creator_clan_account_id": 44017243
+      }
+     ],
+     "developers": [
+      {
+       "name": "Alpha Channel Inc."
+      }
+     ]
+    },
+    "assets": {
+     "asset_url_format": "steam/apps/1637460/${FILENAME}?t=1796950354",
+     "main_capsule": "43fa7592ebe720d798c60b018e124557e37126b5/capsule_616x353.jpg",
+     "header": "2c6d522ef6026113b561b60000c813d7e2df6a93/header.jpg",
+     "header_2x": "2c6d522ef6026113b561b60000c813d7e2df6a93/header_2x.jpg"
+    }
+   },
+   {
+    "item_type": 0,
+    "id": 4123270,
+    "success": 1,
+    "visible": true,
+    "name": "Monster Hunter Wilds - Pendant: Rolling Poogie: Sakura",
+    "store_url_path": "app/4123270/Monster_Hunter_Wilds_Pendant_Rolling_Poogie_Sakura",
+    "appid": 4123270,
+    "type": 4,
+    "is_free": true,
+    "release": {
+     "steam_release_date": 1798642800
+    },
+    "basic_info": {
+     "short_description": "A pendant of a Poogie happily ball balancing. Poogie's outift is a cute Sakura design.",
+     "developers": [
+      {
+       "name": "CAPCOM Co., Ltd.",
+       "creator_clan_account_id": 33273264
+      }
+     ]
+    },
+    "assets": {
+     "asset_url_format": "steam/apps/4123270/${FILENAME}?t=1785801644",
+     "main_capsule": "95338f8a2a9d41e4edd9079509591296cc9c95dc/capsule_616x353.jpg",
+     "header": "558ba17585ceb5c2a33e6d64225c9a82b48ffc4b/header.jpg",
+     "header_2x": "558ba17585ceb5c2a33e6d64225c9a82b48ffc4b/header_2x.jpg"
+    }
+   },
+   {
+    "item_type": 0,
+    "id": 2694490,
+    "success": 1,
+    "visible": true,
+    "name": "Path of Exile 2",
+    "store_url_path": "app/2694490/Path_of_Exile_2",
+    "appid": 2694490,
+    "type": 0,
+    "is_free": true,
+    "release": {
+     "steam_release_date": 1797012583,
+     "release_from_early_access_date": 1797015600,
+     "release_from_early_access_style": 1
+    },
+    "basic_info": {
+     "short_description": "Path of Exile 2 is a next generation Action RPG from Grinding Gear Games, featuring co-op for up to six players. Set years after the original Path of Exile, you will return to the dark world of Wraeclast and seek to end the corruption that is spreading.",
+     "publishers": [
+      {
+       "name": "Grinding Gear Games",
+       "creator_clan_account_id": 46656122
+      }
+     ],
+     "developers": [
+      {
+       "name": "Grinding Gear Games",
+       "creator_clan_account_id": 46656122
+      }
+     ]
+    },
+    "assets": {
+     "asset_url_format": "steam/apps/2694490/${FILENAME}?t=1797984923",
+     "main_capsule": "846a619244ec494aef2d80571c40dc60ce30d67a/capsule_616x353.jpg",
+     "header": "4de5b38ea6defe96eb537cc99c001075aefd94a3/header.jpg",
+     "header_2x": "4de5b38ea6defe96eb537cc99c001075aefd94a3/header_2x.jpg"
+    }
+   },
+   {
+    "item_type": 0,
+    "id": 5246700,
+    "success": 1,
+    "visible": true,
+    "name": "Defilade",
+    "store_url_path": "app/5246700/Defilade",
+    "appid": 5246700,
+    "type": 0,
+    "is_early_access": true,
+    "release": {
+     "steam_release_date": 1797343000,
+     "is_early_access": true
+    },
+    "basic_info": {
+     "short_description": "Defilade is an ambitious real-time strategy game that brings a never-before-seen smart AI soldier system to the genre. Set in the modern day, it has three factions (West, East and Rebels) fighting it out from advanced trench warfare to urban combat to the desert plains.",
+     "publishers": [
+      {
+       "name": "RBGames"
+      }
+     ],
+     "developers": [
+      {
+       "name": "RBGames"
+      }
+     ]
+    },
+    "assets": {
+     "asset_url_format": "steam/apps/5246700/${FILENAME}?t=1797346593",
+     "main_capsule": "b9250f297021c48f6e31aba010b69d2ac990e30a/capsule_616x353.jpg",
+     "header": "318c61bb0156ded3e25429d95f92d09a50b56f8c/header.jpg",
+     "header_2x": "318c61bb0156ded3e25429d95f92d09a50b56f8c/header_2x.jpg"
+    },
+    "best_purchase_option": {
+     "packageid": 1814646,
+     "purchase_option_name": "Defilade",
+     "final_price_in_cents": "7698",
+     "formatted_final_price": "76,98 zł"
+    }
+   },
+   {
+    "item_type": 0,
+    "id": 2845310,
+    "success": 1,
+    "visible": true,
+    "name": "Hoodies Squad: Alcoholypse",
+    "store_url_path": "app/2845310/Hoodies_Squad_Alcoholypse",
+    "appid": 2845310,
+    "type": 0,
+    "release": {
+     "steam_release_date": 1797433140
+    },
+    "basic_info": {
+     "short_description": "In Grochów, something strange is causing the residents to behave abnormally. Three inseparable buddies must restore balance by discovering the causes of this confusion and heading deep into the mysterious Alcoholypse. Will they succeed in restoring normalcy before the neighborhood collapses?",
+     "publishers": [
+      {
+       "name": "SPInka Film Studio"
+      }
+     ],
+     "developers": [
+      {
+       "name": "Simplicity Games",
+       "creator_clan_account_id": 44600234
+      }
+     ]
+    },
+    "assets": {
+     "asset_url_format": "steam/apps/2845310/${FILENAME}?t=1797433138",
+     "main_capsule": "c54e97e5a9b387d906dd14c85d2a5110076a4623/capsule_616x353.jpg",
+     "header": "66f059e65b54f753eb3e70c898c4c61e49872573/header.jpg",
+     "header_2x": "66f059e65b54f753eb3e70c898c4c61e49872573/header_2x.jpg"
+    },
+    "best_purchase_option": {
+     "packageid": 1015186,
+     "purchase_option_name": "Hoodies Squad: Alcoholypse",
+     "final_price_in_cents": "4947",
+     "original_price_in_cents": "6969",
+     "formatted_final_price": "49,47 zł",
+     "formatted_original_price": "69,69 zł",
+     "discount_pct": 29,
+     "active_discounts": [
+      {
+       "discount_amount": "2022",
+       "discount_description": "#discount_desc_preset_launch",
+       "discount_end_date": 1798653656
+      }
+     ]
+    }
+   },
+   {
+    "item_type": 0,
+    "id": 336290,
+    "success": 1,
+    "visible": true,
+    "name": "Alien Isolation: Trauma",
+    "store_url_path": "app/336290/Alien_Isolation_Trauma",
+    "appid": 336290,
+    "type": 4,
+    "release": {},
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Creative Assembly",
+       "creator_clan_account_id": 32528477
+      }
+     ]
+    },
+    "assets": {
+     "asset_url_format": "steam/apps/336290/${FILENAME}?t=1725294338"
+    }
+   },
+   {
+    "item_type": 0,
+    "id": 4836560,
+    "success": 1,
+    "visible": true,
+    "name": "Sonic Racing: CrossWorlds - Godzilla Pack",
+    "store_url_path": "app/4836560/Sonic_Racing_CrossWorlds_Godzilla_Pack",
+    "appid": 4836560,
+    "type": 4,
+    "release": {
+     "steam_release_date": 1793750436
+    },
+    "basic_info": {
+     "short_description": "The King of Monsters comes to Sonic Racing: CrossWorlds! Escape from Godzilla's rampage with 3 new machines and a new course.",
+     "publishers": [
+      {
+       "name": "SEGA",
+       "creator_clan_account_id": 32528477
+      }
+     ],
+     "developers": [
+      {
+       "name": "Sonic Team",
+       "creator_clan_account_id": 34987537
+      }
+     ]
+    },
+    "assets": {
+     "asset_url_format": "steam/apps/4836560/${FILENAME}?t=1795743308",
+     "main_capsule": "ac55926f91f68502214683307efabff1be37153a/capsule_616x353.jpg",
+     "header": "4c652d688f6141349cfe38d5f2a2c992b2ae1a10/header.jpg",
+     "header_2x": "4c652d688f6141349cfe38d5f2a2c992b2ae1a10/header_2x.jpg"
+    },
+    "best_purchase_option": {
+     "packageid": 1680314,
+     "purchase_option_name": "Sonic Racing: CrossWorlds - Godzilla Pack",
+     "final_price_in_cents": "2700",
+     "formatted_final_price": "27,00 zł"
+    }
+   },
+   {
+    "item_type": 0,
+    "id": 1128580,
+    "success": 1,
+    "visible": true,
+    "name": "Metal Wolf Chaos XD: Soundtrack",
+    "store_url_path": "app/1128580/Metal_Wolf_Chaos_XD_Soundtrack",
+    "appid": 1128580,
+    "type": 11,
+    "release": {
+     "steam_release_date": 1565138700
+    },
+    "basic_info": {
+     "short_description": "The full soundtrack for Metal Wolf Chaos XD.",
+     "publishers": [
+      {
+       "name": "Devolver Digital",
+       "creator_clan_account_id": 6638525
+      }
+     ],
+     "developers": [
+      {
+       "name": "General Arcade",
+       "creator_clan_account_id": 6887496
+      },
+      {
+       "name": "FromSoftware, Inc",
+       "creator_clan_account_id": 45188208
+      }
+     ]
+    },
+    "assets": {
+     "asset_url_format": "steam/apps/1128580/${FILENAME}?t=1612481847",
+     "main_capsule": "capsule_616x353.jpg",
+     "header": "header.jpg",
+     "header_2x": "header.jpg"
+    },
+    "best_purchase_option": {
+     "packageid": 383488,
+     "purchase_option_name": "Metal Wolf Chaos XD: Soundtrack",
+     "final_price_in_cents": "4599",
+     "original_price_in_cents": "9199",
+     "formatted_final_price": "45,99 zł",
+     "formatted_original_price": "91,99 zł",
+     "discount_pct": 50,
+     "active_discounts": [
+      {
+       "discount_amount": "4600",
+       "discount_description": "#discount_desc_preset_special",
+       "discount_end_date": 1799085600
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

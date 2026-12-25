@@ -35,7 +35,6 @@ Tried on 2026-12-25, each with the address alone:
 | `https://www.marvelrivals.com/news/` | 9 | 9 / 9 |
 | `https://www.vlr.gg/news` (VALORANT esports) | 30 | 30 / 0 |
 | `https://www.nintendo.com/us/whatsnew/` | 30 | 0 / 30 |
-| `https://histmag.org/` | 37 | 0 / 29 |
 | `https://www.projektpulsar.pl/` | 60 | 5 / 58 |
 
 With `"FullText": true` the post has the article, with `"OgImage": true` the picture of its page.

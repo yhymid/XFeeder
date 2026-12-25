@@ -36,7 +36,6 @@ Sprawdzone 2026-12-25, za każdym razem samym adresem:
 | `https://www.marvelrivals.com/news/` | 9 | 9 / 9 |
 | `https://www.vlr.gg/news` (esport VALORANT) | 30 | 30 / 0 |
 | `https://www.nintendo.com/us/whatsnew/` | 30 | 0 / 30 |
-| `https://histmag.org/` | 37 | 0 / 29 |
 | `https://www.projektpulsar.pl/` | 60 | 5 / 58 |
 
 Z `"FullText": true` post ma cały artykuł, a z `"OgImage": true` obrazek z jego strony.

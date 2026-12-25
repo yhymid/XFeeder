@@ -168,8 +168,8 @@ pub fn chat_payload(hook: &ChatHook, entry: &Value, source: &str) -> Value {
         attachment["text"] = json!(shown(text.trim(), 1_000));
     }
     let author = crate::deliver::author_name(get(entry, "author"));
-    let subject = js::trimmed_str(get(entry, "subject")).unwrap_or("");
-    let from = [author.as_str(), subject].map(|name| shown(name, 100));
+    let subject = crate::subject::about(entry).unwrap_or_default();
+    let from = [author, subject].map(|name| shown(&name, 100));
     let from: Vec<String> = from.into_iter().filter(|name| !name.is_empty()).collect();
     if !from.is_empty() {
         attachment["author_name"] = json!(from.join(" · "));

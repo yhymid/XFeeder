@@ -947,9 +947,9 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
         // Who wrote it and what it is about, or else which site it is from
         // (feeds like Steam, SteamDB and onet name no author), and when.
         let author = author_name(get(entry, "author"));
-        let about = js::trimmed_str(get(entry, "subject")).map(|subject| {
+        let about = crate::subject::about(entry).map(|subject| {
             let sign = crate::subject::sign(link);
-            format!("{sign} {}", crate::text::escape_markdown(subject))
+            format!("{sign} {}", crate::text::escape_markdown(&subject))
         });
         let who = if !author.is_empty() {
             Some(format!("👤 {}", crate::text::escape_markdown(&author)))
@@ -2225,7 +2225,7 @@ fn plain(text: &str, telegram: bool) -> String {
 }
 
 /// The `offer` of a discount (`free_games.rs`), not of a free game.
-fn on_sale(status: &str) -> bool {
+pub fn on_sale(status: &str) -> bool {
     status.starts_with("Sale") || status.ends_with("deal") || status == "On sale now"
 }
 
@@ -2365,7 +2365,7 @@ fn telegram_template(entry: &Value) -> Option<String> {
 
 /// Who wrote it, what it is about and when.
 fn telegram_meta(author: String, entry: &Value) -> String {
-    let about = escape_limited(get(entry, "subject"), 100);
+    let about = escape_limited(&json!(crate::subject::about(entry)), 100);
     let date = telegram_time(get(entry, "isoDate"));
     let parts = [author, about, date].into_iter();
     parts
@@ -2852,8 +2852,8 @@ async fn telegram_post(
 /// Who an entry is from, for a digest line: what it is about, its author,
 /// else its site.
 fn digest_who(entry: &Value) -> String {
-    if let Some(subject) = js::trimmed_str(get(entry, "subject")) {
-        return js::prefix16(subject, 60).to_string();
+    if let Some(subject) = crate::subject::about(entry) {
+        return js::prefix16(&subject, 60).to_string();
     }
     let author = author_name(get(entry, "author"));
     if !author.is_empty() {
@@ -2903,7 +2903,7 @@ impl Heading {
     /// The words of the first line, and who all entries are from when the
     /// lines need not say it: a feed's are mostly of one site or game.
     fn words(self, entries: &[&Value]) -> (String, Option<String>) {
-        let posts = crate::words::new_posts(entries.len());
+        let posts = crate::things::counted(entries);
         if self == Heading::Quiet {
             let quiet = pick("Quiet hours", "Godziny ciszy");
             return (format!("{quiet}: {posts}"), None);
@@ -2911,7 +2911,9 @@ impl Heading {
         let who = entries.first().map(|entry| digest_who(entry));
         let who = who
             .filter(|who| !who.is_empty() && entries.iter().all(|entry| digest_who(entry) == *who));
-        let about = who.as_ref().map(|who| format!(" · {who}"));
+        // (Each game has its own studio: the shop they are all in.)
+        let place = who.clone().or_else(|| crate::things::site(entries));
+        let about = place.map(|place| format!(" · {place}"));
         (format!("{posts}{}", about.unwrap_or_default()), who)
     }
 
@@ -3533,10 +3535,13 @@ mod tests {
             );
             let many = [&sale, &soon, &free, &sale, &sale];
             let digest = &digest_discord(&many, Heading::Many)[0].0;
-            assert!(digest.starts_with("🗂️ **5 nowych postów"), "{digest}");
+            assert!(
+                digest.starts_with("🗂️ **5 nowych odcinków · a.example"),
+                "{digest}"
+            );
             let quiet = &digest_discord(&many[..2], Heading::Quiet)[0].0;
             assert!(
-                quiet.starts_with("🌙 **Godziny ciszy: 2 nowe posty"),
+                quiet.starts_with("🌙 **Godziny ciszy: 2 nowe odcinki"),
                 "{quiet}"
             );
         });
@@ -4080,6 +4085,19 @@ mod tests {
             telegram_text(&commit)
                 .unwrap()
                 .contains("Ann · yhymid/XFeeder · ")
+        );
+        // The branch, when the feed is of one.
+        commit["branch"] = json!("Beta");
+        assert!(discord(&commit).contains("👤 Ann • 📦 yhymid/XFeeder · Beta • 🕒"));
+        assert!(
+            telegram_text(&commit)
+                .unwrap()
+                .contains("Ann · yhymid/XFeeder · Beta · ")
+        );
+        let (list, _) = &digest_discord(&[&commit, &commit], Heading::Many)[0];
+        assert!(
+            list.starts_with("🗂️ **2 new commits · yhymid/XFeeder · Beta**\n\n• [Update 2.11.0]"),
+            "{list}"
         );
     }
 

@@ -20,6 +20,8 @@ use crate::js::{self, get};
 
 /// The entry field that carries it to the layouts.
 pub const FIELD: &str = "subject";
+/// The branch of a commit, from the address of its feed.
+const BRANCH: &str = "branch";
 
 const STEAM: &str = "https://store.steampowered.com";
 /// A post does not wait longer than this for its game's name.
@@ -85,6 +87,43 @@ fn in_link(link: &str) -> Option<String> {
     }
 }
 
+/// The branch that a feed of commits is of: the feeds and the APIs of
+/// GitHub, GitLab, Gitea and cgit.
+fn branch(source: &str) -> Option<String> {
+    let url = Url::parse(source).ok()?;
+    let asked = |name: &str| {
+        let mut pairs = url.query_pairs();
+        pairs
+            .find(|(key, value)| key == name && !value.is_empty())
+            .map(|(_, value)| value.into_owned())
+    };
+    let parts: Vec<&str> = url.path_segments()?.filter(|s| !s.is_empty()).collect();
+    let after = |start: usize| {
+        let name = parts.get(start..)?.join("/");
+        let name = name.strip_suffix(".atom").unwrap_or(&name);
+        Some(crate::text::percent_decode_lossy(name)).filter(|name| !name.is_empty())
+    };
+    match (url.host_str()?, parts.as_slice()) {
+        ("api.github.com", ["repos", _, _, "commits"]) => asked("sha"),
+        ("github.com", [_, _, "commits", ..]) => after(3),
+        (_, [_, _, "rss" | "atom", "branch", ..]) => after(4),
+        (_, [.., "atom"]) => asked("h"),
+        _ => {
+            let at = parts.windows(2).position(|two| two == ["-", "commits"])?;
+            after(at + 2)
+        }
+    }
+}
+
+/// What a post is about, as posts show it: "yhymid/XFeeder · Beta".
+pub fn about(entry: &Value) -> Option<String> {
+    let subject = js::trimmed_str(get(entry, FIELD))?;
+    let branch = js::trimmed_str(get(entry, BRANCH));
+    Some(branch.map_or(subject.to_string(), |branch| {
+        format!("{subject} · {branch}")
+    }))
+}
+
 /// Whether the title has the name, or of a repository the last part, as
 /// words of its own.
 fn says(title: &str, name: &str) -> bool {
@@ -140,6 +179,11 @@ impl Subjects {
         };
         let mut entry = entry.clone();
         entry[FIELD] = json!(crate::text::cut_text(&subject, LONGEST));
+        if link.contains("/commit/")
+            && let Some(branch) = branch(source)
+        {
+            entry[BRANCH] = json!(crate::text::cut_text(&branch, LONGEST));
+        }
         Some(entry)
     }
 
@@ -240,6 +284,36 @@ mod tests {
         ] {
             assert_eq!(in_link(link).unwrap_or_default(), name, "{link}");
         }
+        for (source, name) in [
+            (
+                "https://github.com/yhymid/XFeeder/commits/Beta.atom",
+                "Beta",
+            ),
+            (
+                "https://github.com/a/b/commits/feature/x%2B1.atom",
+                "feature/x+1",
+            ),
+            ("https://github.com/a/b/commits.atom", ""),
+            ("https://github.com/a/b/releases.atom", ""),
+            (
+                "https://api.github.com/repos/a/b/commits?sha=next&per_page=30",
+                "next",
+            ),
+            ("https://api.github.com/repos/a/b/commits", ""),
+            (
+                "https://gitlab.com/a/b/c/-/commits/main?format=atom",
+                "main",
+            ),
+            (
+                "https://codeberg.org/a/b/rss/branch/v14.0/forgejo",
+                "v14.0/forgejo",
+            ),
+            ("https://git.example/cgit/linux.git/atom/?h=wip", "wip"),
+            ("https://git.example/cgit/linux.git/atom/", ""),
+            ("#steam", ""),
+        ] {
+            assert_eq!(branch(source).unwrap_or_default(), name, "{source}");
+        }
         assert_eq!(sign(&json!(steam)), "🎮");
         assert_eq!(sign(&json!("https://pypi.org/project/ruff/1/")), "📦");
     }
@@ -267,6 +341,20 @@ mod tests {
                 .as_deref(),
             Some("yhymid/XFeeder")
         );
+        // The branch, from the feed's address; of a commit alone.
+        let beta = "https://github.com/yhymid/XFeeder/commits/Beta.atom";
+        let entry = json!({ "title": "Fix a typo", "link": commit });
+        let named = subjects.attach(&json!({}), beta, &entry, &cancel).await;
+        let named = named.unwrap();
+        assert_eq!(named[FIELD], "yhymid/XFeeder");
+        assert_eq!(
+            super::about(&named).as_deref(),
+            Some("yhymid/XFeeder · Beta")
+        );
+        let entry = json!({ "title": "3.1", "link": "https://github.com/a/b/releases/tag/3.1" });
+        let named = subjects.attach(&json!({}), beta, &entry, &cancel).await;
+        assert_eq!(super::about(&named.unwrap()).as_deref(), Some("a/b"));
+        assert_eq!(super::about(&entry), None);
         let off = json!({ "Settings": { "PostSubject": false } });
         assert_eq!(about(off.clone(), "Fix a typo", commit).await, None);
         let workshop = json!({ "title": "Harmony updated", "subject": "RimWorld",

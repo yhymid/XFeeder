@@ -33,7 +33,8 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `ahead.rs` | Czyta kilka feedów kanału naraz (`Settings.MaxConcurrentFeeds`) i oddaje je w ich kolejności; czytanie trwa dalej, gdy wychodzą posty jednego feedu. |
 | `once.rs` | Wpis, który mają dwa feedy kanału, albo darmowa gra, którą podają dwa źródła (`free_games::giveaway`), jest wysyłany raz (`Settings.OncePerChannel`): który feed co wysłał, z pamięci, z `__xfeeder.posted` w `cache.json` (100 ostatnich postów, zapisywane z każdym postem) i z `sent.json`. |
 | `whole.rs` | Czy wpis ma już wszystko, co jest do przeczytania, dla `FullText`: co parsery mówią o swoich listach (`whole`), wpisy ze wspólną stroną. |
-| `subject.rs` | Czego dotyczy post, gdy nie mówi tego tytuł (`Settings.PostSubject`): nazwa gry ze Steama, o którą XFeeder pyta raz; repozytorium albo pakiet z linku. |
+| `subject.rs` | Czego dotyczy post, gdy nie mówi tego tytuł (`Settings.PostSubject`): nazwa gry ze Steama, o którą XFeeder pyta raz; repozytorium albo pakiet z linku, gałąź commita z adresu jego feedu. |
+| `things.rs` | Czym są wpisy jednej wiadomości, która zbiera wiele: commity, gry, filmy, … |
 | `video.rs` | Film, który odtwarza się w poście wpisu na Discordzie (`Settings.PostVideos`): z tekstu, z elementów wpisu albo z Bluesky, i jego klatka. |
 | `stopper.rs` | Feed, przy którym zatrzymał się sam XFeeder (panic): jego adres trafia do `cache.stopped.json`, a następny start omija go przez kilka godzin (`Settings.SkipCrashingFeeds`). |
 | `in_flight.rs` | Post w drodze (`Settings.SendJournal`): zapisany w `cache.sending.json` przed zapytaniem, rozliczany przy następnym starcie, gdy XFeeder skończył w trakcie. |

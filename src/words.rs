@@ -202,19 +202,13 @@ pub fn thousands(number: i64) -> String {
 }
 
 /// The form of a Polish noun after a number: 1 post, 2 posty, 5 postów.
-fn form<'a>(count: usize, one: &'a str, few: &'a str, many: &'a str) -> &'a str {
+pub fn form<'a>(count: usize, one: &'a str, few: &'a str, many: &'a str) -> &'a str {
     match (count, count % 10, count % 100) {
         (1, ..) => one,
         (_, _, 12..=14) => many,
         (_, 2..=4, _) => few,
         _ => many,
     }
-}
-
-/// "12 new posts".
-pub fn new_posts(count: usize) -> String {
-    let what = form(count, "nowy post", "nowe posty", "nowych postów");
-    format!("{count} {}", pick("new posts", what))
 }
 
 /// "318 achievements".
@@ -358,25 +352,11 @@ mod tests {
     fn words_and_numbers() {
         assert_eq!(pick("Open", "Otwórz"), "Open");
         assert_eq!(status("Sale −35%"), "Sale −35%");
-        assert_eq!(new_posts(5), "5 new posts");
         in_polish(|| {
             assert_eq!(pick("Open", "Otwórz"), "Otwórz");
             assert_eq!(status("Sale −35%"), "Promocja −35%");
             // Of the page's own words: as they are.
             assert_eq!(status("Coupon"), "Coupon");
-            let posts: Vec<String> = [1, 2, 5, 12, 22, 25, 112].map(new_posts).into();
-            assert_eq!(
-                posts,
-                [
-                    "1 nowy post",
-                    "2 nowe posty",
-                    "5 nowych postów",
-                    "12 nowych postów",
-                    "22 nowe posty",
-                    "25 nowych postów",
-                    "112 nowych postów",
-                ]
-            );
             assert_eq!(new_achievements(2, 44), "2 nowe osiągnięcia (razem 44)");
             assert_eq!(quarter(4, "2027"), "IV kwartał 2027");
             let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 5).unwrap();

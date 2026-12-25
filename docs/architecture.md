@@ -33,7 +33,8 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `ahead.rs` | Reads a channel's feeds a few at a time (`Settings.MaxConcurrentFeeds`) and hands them over in their order; the reading goes on while the posts of one feed go out. |
 | `once.rs` | An entry that two feeds of a channel have, or a giveaway that two sources list (`free_games::giveaway`), is posted once (`Settings.OncePerChannel`): which feed posted what, from memory, `__xfeeder.posted` in `cache.json` (the last 100 posts, written with every post) and `sent.json`. |
 | `whole.rs` | Whether an entry has all there is to read, for `FullText`: what the parsers say about their lists (`whole`), entries that share a page. |
-| `subject.rs` | What a post is about where its title does not say it (`Settings.PostSubject`): a Steam game's name, asked for once; a repository or a package from the link. |
+| `subject.rs` | What a post is about where its title does not say it (`Settings.PostSubject`): a Steam game's name, asked for once; a repository or a package from the link, the branch of a commit from its feed's address. |
+| `things.rs` | What the entries of one message with many of them are: commits, games, videos, … |
 | `video.rs` | The video that plays in an entry's Discord post (`Settings.PostVideos`): from the text, the entry's elements or Bluesky, and its still. |
 | `stopper.rs` | A feed at which XFeeder itself stopped (a panic): its address goes to `cache.stopped.json`, the next start leaves it alone for some hours (`Settings.SkipCrashingFeeds`). |
 | `in_flight.rs` | The post on its way (`Settings.SendJournal`): noted in `cache.sending.json` before its request, settled at the next start when XFeeder ended in between. |

@@ -100,7 +100,7 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   25.12.2026, 7 had a next best price, 6 an end, 5 a code. One page for each deal, only in a channel
   with `FullText`. `TidyPosts: false` = as before.
 - **Posts in Polish** (`Settings.Language`: `"pl"`, `"en"` = as before): "Otwórz", "Odbierz",
-  "Posłuchaj (52 min)", "Promocja −90% · do …", "Za darmo", "Data premiery", "12 nowych postów",
+  "Posłuchaj (52 min)", "Promocja −90% · do …", "Za darmo", "Data premiery", "15 nowych commitów",
   "Bestsellery Steama, 15–21 grudnia 2026", "Film na YouTube". XFeeder's own words only: texts of
   feeds, categories and the posts on builds stay as they are. On Discord, Telegram and in the
   dashboard's settings.
@@ -143,9 +143,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   name that goes missing for a check is not new when it is back. No key or account.
 - **Many new entries at once as one message** (channel `"DigestFrom": 4`, off by default, also in
   `ChannelDefaults` and the dashboard's form): a check that finds four or more new entries of one
-  feed sends one message with their linked titles, "🗂️ 11 new posts · xbox.com", instead of a post
-  for each. For lists that change all at once (Game Pass, a studio's add-ons), sites that publish
-  a whole day at noon and the first check after XFeeder was off. Each entry is recorded as sent; a
+  feed sends one message with their linked titles instead of a post for each. Its first line says
+  what came and from where: "🗂️ 15 new commits · yhymid/XFeeder · Beta", "11 new games · Xbox",
+  "6 new videos · …". For lists that change all at once (Game Pass, a studio's add-ons), sites that
+  publish a whole day at noon and the first check after XFeeder was off. Each entry is recorded as sent; a
   message that Discord refuses becomes the usual posts at the same check.
 - **The log says when all entries of a feed lost something**: "none of its 30 entries has a date
   now, and most of the last ones had. The site may have changed its format". Once, when it happens.
@@ -284,8 +285,9 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   `store.steampowered.com` could be any of two hundred games: Steam's feeds have only the game's
   number, even as their own title. The line under a Steam post now has the game's name
   (`🎮 ARC Raiders • 🕒 …`) in place of the site's, that of a commit or a release the repository next
-  to its author (`👤 yhymid • 📦 yhymid/XFeeder`), unless the title says it; also for GitLab, Codeberg
-  and other forges and for PyPI, whose titles are only a version. A game's name is asked for once,
+  to its author (`👤 yhymid • 📦 yhymid/XFeeder · Beta`: a commit with the branch whose feed it came
+  from), unless the title says it; also for GitLab, Codeberg and other forges and for PyPI, whose
+  titles are only a version. A game's name is asked for once,
   right before the first post about it (3 KB), and found in `sent.json` after a restart. Also in
   digests, on Telegram, Slack and Mattermost, for `JsonWebhook` (`subject`), in templates
   (`{subject}`) and when a post is edited later.

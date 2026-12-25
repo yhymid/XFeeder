@@ -99,7 +99,7 @@ fn page(url: &str) -> Option<Page> {
         ("xnotify.xboxlive.com", ["servicestatusv6", _, _])
         | ("support.xbox.com", [_, "xbox-live-status"]) => Some(Page::Xbox),
         ("www.nintendo.co.jp", ["netinfo", _, "status.json"]) => Some(Page::Nintendo),
-        (_, ["api", "v2", "summary.json"]) => Some(Page::Statuspage),
+        (_, ["api", "v2", "summary.json" | "incidents.json"]) => Some(Page::Statuspage),
         _ => None,
     }
 }
@@ -146,8 +146,10 @@ pub fn answered(url: &str, body: &Body) -> bool {
         return false;
     };
     match page(url) {
+        // (incident.io, which has the same API, leaves out what is empty.)
         Some(Page::Statuspage) => {
-            get(json, "page").is_object() && get(json, "incidents").is_array()
+            get(json, "page").is_object()
+                && (get(json, "incidents").is_array() || get(json, "status").is_object())
         }
         Some(Page::Riot(..)) => get(json, "incidents").is_array(),
         Some(Page::PlayStation(_)) => get(json, "countries").is_array(),
@@ -561,7 +563,8 @@ fn lasted(took: Duration) -> Option<String> {
 
 /// `api/v2/summary.json` of a page made with Statuspage: the incidents that
 /// are not resolved and the maintenance to come or under way, each with its
-/// updates, the newest first.
+/// updates, the newest first. Pages of incident.io have the same (OpenAI,
+/// Docker, Notion, FACEIT, …).
 fn statuspage(json: &Value) -> (Service, Vec<Problem>) {
     let page = get(json, "page");
     let link = text(get(page, "url")).replacen("http://", "https://", 1);
@@ -609,9 +612,39 @@ fn statuspage(json: &Value) -> (Service, Vec<Problem>) {
                 .collect(),
         })
     };
-    let incidents = self::list(get(json, "incidents")).filter_map(|i| read(i, false));
-    let work = self::list(get(json, "scheduled_maintenances")).filter_map(|i| read(i, true));
-    let problems = incidents.chain(work).collect();
+    // (`incidents.json` has the solved ones, too.)
+    let open = |incident: &&Value| {
+        let status = get(incident, "status").as_str().unwrap_or("");
+        !matches!(status, "resolved" | "postmortem" | "completed")
+    };
+    let incidents = self::list(get(json, "incidents")).filter(open);
+    let incidents = incidents.filter_map(|incident| read(incident, false));
+    let work = self::list(get(json, "scheduled_maintenances")).filter(open);
+    let work = work.filter_map(|work| read(work, true));
+    let mut problems: Vec<Problem> = incidents.chain(work).collect();
+    // Something is wrong, and no incident says what.
+    let state = get(json, "status");
+    let indicator = get(state, "indicator").as_str().unwrap_or("none");
+    if !get(json, "incidents").is_array() && !matches!(indicator, "none" | "maintenance") {
+        let parts = self::list(get(json, "components"));
+        let broken = parts.filter(|part| {
+            let state = get(part, "status").as_str().unwrap_or("operational");
+            !matches!(state, "operational" | "under_maintenance")
+        });
+        problems.push(Problem {
+            id: "state".into(),
+            title: text(get(state, "description")),
+            text: String::new(),
+            level: match indicator {
+                "minor" => Level::Some,
+                _ => Level::Bad,
+            },
+            since: None,
+            until: None,
+            about: broken.map(|part| text(get(part, "name"))).collect(),
+            link: None,
+        });
+    }
     (service, problems)
 }
 
@@ -1099,6 +1132,45 @@ mod tests {
         let quiet = format!("{DISCORD}#incidents");
         let first = check(&quiet, &[], &statuspage(json!([]), json!([])), NOW);
         assert_eq!(check(&quiet, &first, &planned, NOW), first);
+    }
+
+    /// OpenAI's page, made with incident.io.
+    #[test]
+    fn a_page_that_leaves_out_what_is_empty() {
+        let page = json!({ "id": "01J", "name": "OpenAI", "url": "https://status.openai.com/" });
+        let state =
+            |indicator: &str, words: &str| json!({ "indicator": indicator, "description": words });
+        let part = |name: &str, status: &str| json!({ "name": name, "status": status });
+        let quiet = json!({ "page": page, "status": state("none", "All Systems Operational"),
+            "components": [part("Sora", "operational"), part("Login", "operational")] });
+        let url = "https://status.openai.com/api/v2/summary.json";
+        let first = check(url, &[], &quiet, NOW);
+        assert_eq!(first[0]["title"], "🟢 OpenAI: all systems work");
+        let mut broken = quiet.clone();
+        broken["incidents"] = json!([incident("01M", "Errors", "critical")]);
+        broken["status"] = state("critical", "Major Outage");
+        let list = check(url, &first, &broken, NOW);
+        assert_eq!(list[0]["title"], "🔴 OpenAI: Errors");
+        assert_eq!(list[0]["link"], "https://status.openai.com/incidents/01M");
+        // Broken, and no incident that says what.
+        let mut dumb = quiet.clone();
+        dumb["status"] = state("minor", "Partially Degraded Service");
+        dumb["components"] = json!([part("Sora", "partial_outage"), part("Login", "operational")]);
+        let list = check(url, &first, &dumb, NOW);
+        assert_eq!(list[0]["title"], "🟠 OpenAI: Partially Degraded Service");
+        assert_eq!(list[0]["contentText"], "Affected: Sora");
+        // The list of all incidents: the solved ones do not count.
+        let url = "https://status.openai.com/api/v2/incidents.json";
+        let mut solved = incident("01L", "Older", "major");
+        solved["status"] = json!("resolved");
+        let list = |incidents: Value| json!({ "page": page, "incidents": incidents });
+        let first = check(url, &[], &list(json!([solved])), NOW);
+        assert_eq!(first[0]["title"], "🟢 OpenAI: all systems work");
+        let answer = list(json!([incident("01M", "Errors", "critical"), solved]));
+        assert_eq!(
+            check(url, &first, &answer, NOW)[0]["title"],
+            "🔴 OpenAI: Errors"
+        );
     }
 
     // Shortened from the file of 25.12.2026.

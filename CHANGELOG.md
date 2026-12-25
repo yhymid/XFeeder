@@ -1464,6 +1464,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **Pages in an old encoding that do not say so** (The Teletext Museum, written with FrontPage 4.0)
+  are read as browsers do it: in the encoding of Windows for the language of the page (Polish: 1250).
+  The article had "it�s" for "it’s". A text with other letters in UTF-8 stays UTF-8.
+  `TidyPosts: false` = as before.
 - On Telegram "Attachment 1" is "Załącznik 1" with `Settings.Language: "pl"`: the last of XFeeder's own
   words in posts that stayed English.
 - A text with `<p>` between its paragraphs and no `</p>` (Hacker News writes them so) is read as HTML

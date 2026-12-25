@@ -1228,10 +1228,32 @@ fn declared_charset(bytes: &[u8]) -> Option<&'static encoding_rs::Encoding> {
     encoding_rs::Encoding::for_label(label)
 }
 
+/// What browsers take a page for that is no UTF-8 and does not say what it is:
+/// the encoding of Windows for its language, else that of the West.
+fn old_encoding(bytes: &[u8]) -> &'static encoding_rs::Encoding {
+    static LANGUAGE: std::sync::OnceLock<regex::bytes::Regex> = std::sync::OnceLock::new();
+    let language = LANGUAGE.get_or_init(|| {
+        regex::bytes::Regex::new(r#"(?i)(?:\blang\s*=\s*["']?|<language>\s*)([a-z]{2})\b"#)
+            .expect("language regex")
+    });
+    let head = &bytes[..bytes.len().min(2048)];
+    let language = language.captures(head).and_then(|found| found.get(1));
+    let language = language.map(|found| found.as_bytes().to_ascii_lowercase());
+    match language.as_deref() {
+        Some(b"pl" | b"cs" | b"sk" | b"hu" | b"sl" | b"hr" | b"ro") => encoding_rs::WINDOWS_1250,
+        Some(b"ru" | b"uk" | b"be" | b"bg" | b"sr" | b"mk") => encoding_rs::WINDOWS_1251,
+        Some(b"el") => encoding_rs::WINDOWS_1253,
+        Some(b"tr") => encoding_rs::WINDOWS_1254,
+        Some(b"lt" | b"lv" | b"et") => encoding_rs::WINDOWS_1257,
+        _ => encoding_rs::WINDOWS_1252,
+    }
+}
+
 /// Decode a response body: a BOM wins; valid UTF-8 stays UTF-8 (servers
 /// and documents often mislabel UTF-8 as ISO-8859-x); otherwise the
-/// `Content-Type` charset, then the document's own declaration, then lossy
-/// UTF-8.
+/// `Content-Type` charset, then the document's own declaration. Without
+/// either, a text that has letters in UTF-8 is that, with one of them broken,
+/// and one that has none is in the old encoding of its language.
 /// Takes the bytes so that a UTF-8 body (most feeds) becomes the text
 /// without a copy.
 fn decode_body(bytes: Vec<u8>, charset: Option<&str>) -> String {
@@ -1263,7 +1285,13 @@ fn decode_body(bytes: Vec<u8>, charset: Option<&str>) -> String {
         .and_then(|c| Encoding::for_label(c.trim().as_bytes()))
         .filter(usable)
         .or_else(|| declared_charset(bytes).filter(usable))
-        .unwrap_or(UTF_8);
+        .unwrap_or_else(|| {
+            let mut texts = bytes.utf8_chunks().map(|chunk| chunk.valid());
+            match crate::text::tidy() && texts.all(str::is_ascii) {
+                true => old_encoding(bytes),
+                false => UTF_8,
+            }
+        });
     encoding.decode_without_bom_handling(bytes).0.into_owned()
 }
 
@@ -2063,7 +2091,17 @@ pub(crate) mod tests {
             "abc"
         );
         assert_eq!(decode_body(b"caf\xe9".to_vec(), Some("latin1")), "café");
-        assert_eq!(decode_body(b"caf\xe9".to_vec(), None), "caf\u{FFFD}");
+        // Nobody says what it is: the old encoding of the page's language.
+        assert_eq!(
+            decode_body(b"caf\xe9, it\x92s".to_vec(), None),
+            "café, it’s"
+        );
+        assert_eq!(decode_body(b"caf\xe9".to_vec(), Some("utf-8")), "café");
+        let polish = b"<html lang=\"pl-PL\">\x9cl\xb9ski</html>";
+        assert!(decode_body(polish.to_vec(), None).contains("śląski"));
+        // UTF-8 that was cut in the middle of a letter.
+        let cut = ["zażó".as_bytes(), b"\xc5..."].concat();
+        assert_eq!(decode_body(cut, None), "zażó\u{FFFD}...");
     }
 
     #[tokio::test]

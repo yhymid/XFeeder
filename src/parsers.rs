@@ -498,12 +498,38 @@ fn without_home_lines(text: &str, link: &str, guid: &str, title: &str) -> String
                 .nth(1)
                 .is_none();
             if !drop(lines[at], first, only) {
+                // "… for $7 per month. The article [X](…) appeared first on
+                // [Colossal](…)."
+                let tail = (!first)
+                    .then(|| last_sentence(lines[at], &title))
+                    .flatten()
+                    .filter(|tail| drop(&lines[at][*tail..], false, false));
+                if let Some(tail) = tail {
+                    lines[at] = lines[at][..tail].trim_end();
+                }
                 break;
             }
             lines.remove(at);
         }
     }
     js::trim(&lines.join("\n")).to_string()
+}
+
+/// Where the sentence begins, not the first of a line, in which a link has the
+/// title for its words.
+fn last_sentence(line: &str, title: &str) -> Option<usize> {
+    let end = line.rfind("](").filter(|_| !title.is_empty())?;
+    let mut links = line[..end + 2].match_indices("](").map(|(at, _)| at);
+    let start = links.find_map(|at| {
+        let start = line[..at].rfind('[')?;
+        (letters(&line[start + 1..at]) == title).then_some(start)
+    })?;
+    let ends = [". ", "! ", "? ", "… "];
+    let ends = ends.iter().filter_map(|end| {
+        let at = line[..start].rfind(end)?;
+        Some(at + end.len())
+    });
+    ends.max()
 }
 
 /// First lines that are only the date of the post ("Oct 7, 2026", "22 grudnia
@@ -3456,6 +3482,25 @@ mod tests {
             "[Read more](https://site.example/?p=12)".to_string(),
         ] {
             assert_eq!(clean(&format!("Tekst.\n{last}")), "Tekst.", "{last}");
+        }
+        // The last sentence of a line (Colossal).
+        let ask = "Become a [Member](https://site.example/members) today for $7 per month.";
+        for (last, kept) in [
+            (
+                format!(
+                    "{ask} The article {named} appeared first on [Site](https://site.example)."
+                ),
+                ask.to_string(),
+            ),
+            (
+                format!(
+                    "{ask} O tym jest {named}, a o reszcie [gdzie indziej](https://other.example)."
+                ),
+                String::new(),
+            ),
+        ] {
+            let kept = if kept.is_empty() { &last } else { &kept };
+            assert_eq!(clean(&format!("Tekst.\n{last}")), format!("Tekst.\n{kept}"));
         }
         for first in [
             link.to_string(),

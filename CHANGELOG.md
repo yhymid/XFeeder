@@ -1348,6 +1348,9 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   "RUSTSEC-2026-0709: Unsoundness in tao", "**Hotfix Deployment**" under "[Resolved] Hotfix
   Deployment". So do the three lines that NASA has above every Astronomy Picture of the Day. 46
   entries of 10 of the 526 saved feeds. `TidyPosts: false` = as before.
+- "The article X appeared first on Colossal." goes from the end of a post when it stands behind other
+  sentences in one paragraph, too, and with it what the site says there each time. 9 of 10 entries of
+  thisiscolossal.com. `TidyPosts: false` = as before.
 - `FullText`: cards that lead to other articles of the site, a link around a picture, a title and a
   sentence, are left out: half of a post on a film of aeon.co, the author's name above the articles of
   therecord.media. 5 of 499 saved articles. `TidyPosts: false` = as before.

@@ -58,7 +58,7 @@ w `RSS`.
 |---|---|---|
 | Gry bez feedu | Rozdawnictwa z Epic, Steam, GOG i GamerPower; Riot, Blizzard, HoYoverse, Wuthering Waves, AION 2, Path of Exile 2, osu!, Fortnite, Rocket League, Fall Guys, Rockstar, EA, Ubisoft; Xbox Game Pass; awarie i prace serwisowe Epic, Discorda, Riotu, PlayStation, Xboksa, Nintendo i każdej strony Statuspage | źródła |
 | Na co dzień | Ostrzeżenia przed pogodą, stanem rzek i innymi zagrożeniami dla powiatu, województwa albo kraju w Europie (IMGW, RSO, MeteoAlarm) | źródła |
-| Programy bez feedu | Sterowniki NVIDIA i AMD, Unity, changelogi API OpenAI, Gemini i xAI, nowości ChatGPT; nowe wersje z Flathuba, AUR, Archa, npm, App Store, Google Play, Modrintha i innych rejestrów; Warsztat Steam | źródła |
+| Programy bez feedu | Sterowniki NVIDIA i AMD, Unity, changelogi API OpenAI, Gemini i xAI, nowości ChatGPT; nowe wersje z Flathuba, AUR, Archa, npm, App Store, Google Play, Modrintha i innych rejestrów; bety i alphy Discorda i Chrome'a na Androida; Warsztat Steam | źródła |
 | Dowolna strona, dowolne API | Listy kart (`Settings.HtmlLists`), JSON dowolnego API (`Settings.JsonLists`), sitemapy; strona kategorii, tagu, forum, pakietu, gry albo projektu na GitLabie prowadzi do swojego feedu (`Settings.FindFeeds`) | `HtmlLists`, `JsonLists` wyłączone, `FindFeeds` włączone |
 | Steam | Buildy bez SteamCMD (`SteamPics.Direct`), w kilka sekund (`Live`), ukrytych gier (`Tokens`), ze zmianami opisanymi słowami (`Details`) | wyłączone |
 | | Każda rozdawana gra i darmowy weekend (`steampics://free`), przeceny wybranych gier (`#sales`), listy życzeń, nowe gry studia, osiągnięcia, bestsellery, najczęściej grane, promocje ze strony głównej, zmiany w buildach CS2, Dota 2 i Deadlock | źródła |

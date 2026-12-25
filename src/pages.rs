@@ -171,6 +171,14 @@ pub fn feed_url(page: &str) -> Option<String> {
             "https://itunes.apple.com/lookup?id={}&country={country}",
             id.strip_prefix("id").filter(|id| number(id))?
         ),
+        ("chromiumdash.appspot.com", ["releases"]) => {
+            let asked = ["platform", "channel"]
+                .map(|name| query(name).map_or(String::new(), |value| format!("{name}={value}&")));
+            format!(
+                "https://chromiumdash.appspot.com/fetch_releases?{}num=3",
+                asked.concat()
+            )
+        }
         ("open-vsx.org", ["extension", owner, name, ..]) => {
             format!("https://open-vsx.org/api/{owner}/{name}")
         }
@@ -285,6 +293,10 @@ pub fn no_feed(page: &str) -> Option<String> {
                 "{site} has no feeds; with an RSSHub of your own: rsshub://twitter/user/{name} (Settings.RssHub)"
             ))
         }
+        "play.google.com" if parts.next() == Some("apps") => Some(
+            "Google Play shows what testers get only to an account in the test. The version of everybody else: https://play.google.com/store/apps/details?id=…"
+                .to_string(),
+        ),
         "discord.com" if parts.next() == Some("channels") => Some(
             "a Discord channel is read with \"Discord\" in the channel, not with RSS".to_string(),
         ),
@@ -326,6 +338,14 @@ mod tests {
                 "https://pypi.org/rss/project/ruff/releases.xml",
             ),
             ("https://pypi.org/project/ruff/0.14.9/#history", ""),
+            (
+                "https://chromiumdash.appspot.com/releases?platform=Android",
+                "https://chromiumdash.appspot.com/fetch_releases?platform=Android&num=3",
+            ),
+            (
+                "https://chromiumdash.appspot.com/releases",
+                "https://chromiumdash.appspot.com/fetch_releases?num=3",
+            ),
             (
                 "https://crates.io/crates/tokio",
                 "https://static.crates.io/rss/crates/tokio.xml",

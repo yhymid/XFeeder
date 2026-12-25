@@ -14,6 +14,10 @@
 //! endoflife.date/NAME                      endoflife.date/api/v1/products/NAME/
 //! huggingface.co/NAME                      huggingface.co/api/models?author=NAME&…
 //! play.google.com/store/apps/details?id=…  the page itself
+//! NAME.en.uptodown.com/android             the page itself
+//! www.apkmirror.com/feed/                  the feed itself
+//! chromiumdash.appspot.com/releases        …/fetch_releases?platform=…&num=3
+//! tracker.vendetta.rocks/tracker/index     Discord for Android
 //! ```
 //!
 //! Most know only the current version: the next one is a new entry. Several
@@ -46,6 +50,10 @@ enum Registry {
     EndOfLife,
     HuggingFace,
     GooglePlay,
+    Uptodown,
+    ApkMirror,
+    ChromiumDash,
+    DiscordTracker,
 }
 
 /// The registry behind an address, and the name in it.
@@ -91,13 +99,25 @@ fn registry(url: &str) -> Option<(Registry, String)> {
                 Some(id).filter(|id| id.contains('.'))?.into_owned(),
             )
         }
+        // (Of all apps. Those of single apps are behind a check for browsers.)
+        ("www.apkmirror.com", ["feed"]) => (Registry::ApkMirror, String::new()),
+        ("chromiumdash.appspot.com", ["fetch_releases"]) => (Registry::ChromiumDash, String::new()),
+        ("tracker.vendetta.rocks", ["tracker", "index"]) => {
+            (Registry::DiscordTracker, String::new())
+        }
+        (host, [system @ ("android" | "windows" | "mac")]) => {
+            // "instagram.en.uptodown.com", not "en.uptodown.com".
+            let name = host.strip_suffix(".uptodown.com")?.split('.').next()?;
+            let name = Some(name).filter(|name| name.len() > 3 || host.matches('.').count() > 2)?;
+            (Registry::Uptodown, format!("{name}:{system}"))
+        }
         _ => return None,
     };
     Some((registry, name))
 }
 
 /// A page of Google Play in the language of the posts, unless the address
-/// names one: else Google takes the one of the country the server is in.
+/// names one: else Google takes that of the country the server is in.
 pub fn in_language(url: &str) -> Option<String> {
     let (Registry::GooglePlay, id) = registry(url)? else {
         return None;
@@ -124,8 +144,11 @@ pub fn is_api(url: &str) -> bool {
 
 /// The registry knows the name (an answer without a version is no failure).
 pub fn answered(url: &str, body: &Body) -> bool {
-    if let Some((Registry::GooglePlay, id)) = registry(url) {
-        return play_app(&id, &body.text).is_some();
+    match registry(url) {
+        Some((Registry::GooglePlay, id)) => return play_app(&id, &body.text).is_some(),
+        Some((Registry::ApkMirror, _)) => return crate::parsers::is_feed_document(body),
+        Some((Registry::Uptodown, _)) => return false,
+        _ => {}
     }
     let (Some((registry, _)), Some(json)) = (registry(url), &body.json) else {
         return false;
@@ -134,7 +157,7 @@ pub fn answered(url: &str, body: &Body) -> bool {
         Registry::Aur | Registry::AppStore => get(json, "results")
             .as_array()
             .is_some_and(|found| !found.is_empty()),
-        Registry::Modrinth | Registry::HuggingFace => json.is_array(),
+        Registry::Modrinth | Registry::HuggingFace | Registry::ChromiumDash => json.is_array(),
         Registry::EndOfLife => get(json, "result").is_object(),
         _ => json.is_object() && get(json, "error").is_null(),
     }
@@ -226,10 +249,18 @@ fn day(seconds: Option<i64>) -> Value {
 }
 
 pub fn parse(url: &str, body: &Body) -> Vec<Value> {
-    if let Some((Registry::GooglePlay, id)) = registry(url) {
-        let app = play_app(&id, &body.text);
-        let version = app.and_then(|app| google_play(&id, &app).entry());
-        return version.into_iter().collect();
+    let page = match registry(url) {
+        Some((Registry::ApkMirror, _)) => return apk_mirror(url, body),
+        Some((Registry::GooglePlay, id)) => {
+            let app = play_app(&id, &body.text);
+            Some(app.map(|app| google_play(&id, &app)).into_iter().collect())
+        }
+        Some((Registry::Uptodown, name)) => Some(vec![uptodown(url, &name, &body.text)]),
+        _ => None,
+    };
+    if let Some(versions) = page {
+        let versions: Vec<Version> = versions;
+        return versions.into_iter().filter_map(Version::entry).collect();
     }
     let (Some((registry, name)), Some(json)) = (registry(url), &body.json) else {
         return Vec::new();
@@ -246,7 +277,9 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
         Registry::Modrinth => list(json).iter().map(|v| modrinth(&name, v)).collect(),
         Registry::EndOfLife => end_of_life(&name, get(json, "result")),
         Registry::HuggingFace => list(json).iter().map(|m| model(&name, m)).collect(),
-        Registry::GooglePlay => Vec::new(),
+        Registry::ChromiumDash => chrome(&list(json), !url.contains("platform=")),
+        Registry::DiscordTracker => discord(get(json, "latest")),
+        Registry::GooglePlay | Registry::Uptodown | Registry::ApkMirror => Vec::new(),
     };
     let entries = versions.into_iter().filter_map(Version::entry);
     entries.take(MOST).collect()
@@ -485,6 +518,169 @@ fn google_play(id: &str, app: &Value) -> Version {
         categories: vec!["Google Play".into()],
         ..Default::default()
     }
+}
+
+/// "Pre-release", and which kind, when a version or a name says so.
+fn kind(text: &str) -> Vec<&'static str> {
+    static ALPHA: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)(?:^|[^a-z])(?:alpha|canary|nightly)(?:[^a-z]|$)|\d\.\d+a\d{1,2}(?:\D|$)")
+            .expect("static regex")
+    });
+    static BETA: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)beta(?:[^a-z]|$)|\d\.\d+b\d{1,2}(?:\D|$)").expect("static regex")
+    });
+    match (ALPHA.is_match(text), BETA.is_match(text)) {
+        (true, _) => vec!["Pre-release", "Alpha"],
+        (_, true) => vec!["Pre-release", "Beta"],
+        _ => vec![],
+    }
+}
+
+fn categories(own: &[&str], text: &str) -> Vec<String> {
+    let all = own.iter().copied().chain(kind(text));
+    all.map(str::to_string).collect()
+}
+
+/// What people put on APKMirror from Google Play, betas and alphas that only
+/// testers get as well. The entries are those of its feed, by their links.
+fn apk_mirror(url: &str, body: &Body) -> Vec<Value> {
+    let mut entries = crate::parsers::parse_xml(url, body);
+    for entry in &mut entries {
+        let title = text(get(entry, "title"));
+        entry["categories"] = json!(categories(&["APKMirror"], &title));
+        if !crate::text::tidy() {
+            continue;
+        }
+        // "X 12.55.0-beta.01 by X Corp.", and a text that says the same once
+        // more and what it costs without ads.
+        if let Some((name, developer)) = title.rsplit_once(" by ") {
+            entry["title"] = json!(name);
+            entry["author"] = json!(developer);
+        }
+        entry["contentSnippet"] = json!("");
+        entry["contentText"] = Value::Null;
+        entry[crate::subject::FIELD] = json!("APKMirror");
+    }
+    entries
+}
+
+/// The version that Uptodown has of a program, with the second it came: often
+/// Google Play's, for some (Instagram) an alpha.
+fn uptodown(url: &str, name: &str, page: &str) -> Version {
+    let has_version = |value: &Value| js::trimmed_str(get(value, "softwareVersion")).is_some();
+    let Some(app) =
+        crate::ld::in_page(page).find_map(|data| crate::ld::find(&data, &has_version).cloned())
+    else {
+        return Version::default();
+    };
+    let version = text(get(&app, "softwareVersion"));
+    let title = format!("{} {version}", text(get(&app, "name")));
+    let published = get(&app, "datePublished");
+    let published = published
+        .as_i64()
+        .or_else(|| published.as_str()?.parse().ok());
+    Version {
+        key: format!("uptodown:{name}:{version}"),
+        categories: categories(&["Uptodown"], &title),
+        title,
+        link: url.split(['?', '#']).next().unwrap_or(url).to_string(),
+        date: day(published),
+        image: some(get(&app, "image")),
+        author: some(path(&app, &["author", "name"])),
+        place: Some("Uptodown"),
+        ..Default::default()
+    }
+}
+
+/// Chrome on every system, minutes after a version went out and before
+/// Google Play shows it. One version for several systems is one entry;
+/// `all`: it was asked for all of them.
+fn chrome(releases: &[Value], all: bool) -> Vec<Version> {
+    const CHANNELS: [&str; 5] = ["Stable", "Extended", "Beta", "Dev", "Canary"];
+    let mut versions: Vec<(String, Vec<String>, Version)> = Vec::new();
+    for release in releases {
+        let part = |key: &str| text(get(release, key));
+        let (channel, version, system) = (part("channel"), part("version"), part("platform"));
+        if version.is_empty() || !CHANNELS.contains(&channel.as_str()) {
+            continue;
+        }
+        let key = format!("chrome:{channel}:{version}");
+        if let Some((_, systems, _)) = versions.iter_mut().find(|(known, _, _)| *known == key) {
+            systems.push(system);
+            continue;
+        }
+        let before = part("previous_version");
+        let link = match before.is_empty() || before == version {
+            true => "https://chromiumdash.appspot.com/releases".to_string(),
+            false => format!(
+                "https://chromium.googlesource.com/chromium/src/+log/{before}..{version}?pretty=fuller"
+            ),
+        };
+        let seconds = get(release, "time").as_i64().map(|time| time / 1000);
+        let entry = Version {
+            title: format!("{version} {channel}"),
+            link,
+            date: day(seconds),
+            html: match before.is_empty() || before == version {
+                true => String::new(),
+                false => format!("{} {}", pick("Changes since", "Zmiany od"), escape(&before)),
+            },
+            ..Default::default()
+        };
+        versions.push((key, vec![system], entry));
+    }
+    let entries = versions.into_iter().map(|(key, mut systems, mut version)| {
+        systems.sort();
+        systems.dedup();
+        if systems.iter().any(|system| system == "Windows") {
+            systems.retain(|system| system != "Win32");
+        }
+        let web_view = systems.iter().all(|system| system == "Webview");
+        version.title = match web_view {
+            true => format!("Android System WebView {}", version.title),
+            false => format!("Chrome {} ({})", version.title, systems.join(", ")),
+        };
+        // (Asked for all, a version loses systems when newer ones come.)
+        version.key = match all {
+            true => key.clone(),
+            false => format!("{key}:{}", systems.join("+")),
+        };
+        let channel = key.split(':').nth(1).unwrap_or("").to_string();
+        let early = !matches!(channel.as_str(), "Stable" | "Extended");
+        let early = early.then(|| "Pre-release".to_string());
+        version.categories = ["Chrome".to_string(), channel]
+            .into_iter()
+            .chain(early)
+            .chain(systems)
+            .collect();
+        version
+    });
+    entries.collect()
+}
+
+/// The versions of Discord for Android that Google Play gives to accounts in
+/// its three channels, as a tracker of its fans asks for them:
+/// `{"alpha": 361205, "beta": 360112, "stable": 359024}`.
+fn discord(latest: &Value) -> Vec<Version> {
+    let channel = |key: &str, name: &str| {
+        let code = get(latest, key).as_i64().filter(|code| *code > 100_000)?;
+        let version = format!("{}.{} - {name}", code / 1000, code % 100);
+        Some(Version {
+            // (Known like the one from Google Play.)
+            key: format!("play:com.discord:{version}"),
+            title: format!("Discord {version}"),
+            link: "https://play.google.com/store/apps/details?id=com.discord".into(),
+            author: Some("Discord Inc.".into()),
+            place: Some("Google Play"),
+            categories: categories(&["Google Play"], name),
+            ..Default::default()
+        })
+    };
+    let channels = [("alpha", "Alpha"), ("beta", "Beta"), ("stable", "Stable")];
+    channels
+        .iter()
+        .filter_map(|(key, name)| channel(key, name))
+        .collect()
 }
 
 fn open_vsx(name: &str, extension: &Value) -> Version {
@@ -853,6 +1049,181 @@ mod tests {
         let other = store_page("com.other", &fields(json!("1")), false);
         assert!(!answered(url, &other) && parse(url, &other).is_empty());
         assert!(!answered(url, &Body::new("<html>Sign in</html>".into())));
+    }
+
+    #[test]
+    fn discord_for_testers() {
+        let url = "https://tracker.vendetta.rocks/tracker/index";
+        let all = read(
+            url,
+            json!({ "latest": { "alpha": 361205, "beta": 360112, "stable": 359024 } }),
+        );
+        let named: Vec<(&str, &str)> = all
+            .iter()
+            .map(|entry| {
+                let part = |key: &str| entry[key].as_str().unwrap();
+                (part("title"), part("identityKey"))
+            })
+            .collect();
+        // The last is the one that Google Play's page has.
+        assert_eq!(
+            named,
+            [
+                ("Discord 361.5 - Alpha", "play:com.discord:361.5 - Alpha"),
+                ("Discord 360.12 - Beta", "play:com.discord:360.12 - Beta"),
+                (
+                    "Discord 359.24 - Stable",
+                    "play:com.discord:359.24 - Stable"
+                ),
+            ]
+        );
+        assert_eq!(
+            all[0]["categories"],
+            json!(["Google Play", "Pre-release", "Alpha"])
+        );
+        assert_eq!(all[2]["categories"], json!(["Google Play"]));
+        assert_eq!(all[2]["isoDate"], Value::Null);
+        assert!(read(url, json!({ "latest": { "alpha": null } })).is_empty());
+    }
+
+    #[test]
+    fn chrome_on_its_way_out() {
+        let release = |channel: &str, system: &str, version: &str, before: &str| {
+            json!({ "channel": channel, "platform": system, "version": version, "milestone": 161,
+                "previous_version": before, "time": 1797428018078_i64, "hashes": {} })
+        };
+        let one = "https://chromiumdash.appspot.com/fetch_releases?platform=Android&num=3";
+        let beta = release("Beta", "Android", "161.0.8219.7", "160.0.8195.35");
+        let asan = release("Canary_asan", "Android", "117.0.5890.1", "117.0.5888.1");
+        assert_eq!(
+            read(one, json!([beta, asan])),
+            [json!({
+                "title": "Chrome 161.0.8219.7 Beta (Android)",
+                "link": "https://chromium.googlesource.com/chromium/src/+log/160.0.8195.35..161.0.8219.7?pretty=fuller",
+                "whole": true,
+                "contentSnippet": "Changes since 160.0.8195.35",
+                "contentText": "Changes since 160.0.8195.35",
+                "isoDate": "2026-12-16T13:33:38.000Z",
+                "enclosure": null,
+                "author": null,
+                "guid": "https://chromium.googlesource.com/chromium/src/+log/160.0.8195.35..161.0.8219.7?pretty=fuller",
+                "identityKey": "chrome:Beta:161.0.8219.7:Android",
+                "categories": ["Chrome", "Beta", "Pre-release", "Android"],
+            })]
+        );
+        let all = "https://chromiumdash.appspot.com/fetch_releases?num=3";
+        let stable = |system: &str| release("Stable", system, "159.0.8154.112", "");
+        let list = json!([
+            stable("Win32"),
+            stable("Linux"),
+            stable("Windows"),
+            release("Stable", "Webview", "160.0.8195.60", "160.0.8195.60"),
+        ]);
+        let all = read(all, list);
+        assert_eq!(all.len(), 2);
+        assert_eq!(
+            all[0]["title"],
+            "Chrome 159.0.8154.112 Stable (Linux, Windows)"
+        );
+        assert_eq!(all[0]["identityKey"], "chrome:Stable:159.0.8154.112");
+        assert_eq!(all[0]["link"], "https://chromiumdash.appspot.com/releases");
+        assert_eq!(
+            all[0]["categories"],
+            json!(["Chrome", "Stable", "Linux", "Windows"])
+        );
+        assert_eq!(
+            all[1]["title"],
+            "Android System WebView 160.0.8195.60 Stable"
+        );
+    }
+
+    #[test]
+    fn programs_at_uptodown() {
+        let url = "https://instagram.en.uptodown.com/android";
+        let data = json!({ "@context": "https://schema.org", "@type": "WebPage", "url": url, "mainEntity": {
+            "@type": "MobileApplication", "name": "Instagram", "softwareVersion": "461.0.0.0.82",
+            "image": "https://img.utdstc.com/icon/847/f33/847f", "datePublished": "1798193129",
+            "author": { "@type": "Organization", "name": "Instagram" } } });
+        let page = |data: &Value| {
+            Body::new(format!(
+                "<html><script type=\"application/ld+json\">{{\"@type\": \"Organization\"}}</script><script type=\"application/ld+json\">\n{data}\n</script></html>"
+            ))
+        };
+        let read = parse(url, &page(&data));
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0]["title"], "Instagram 461.0.0.0.82");
+        assert_eq!(read[0]["isoDate"], "2026-12-25T10:05:29.000Z");
+        assert_eq!(
+            read[0]["identityKey"],
+            "uptodown:instagram:android:461.0.0.0.82"
+        );
+        assert_eq!(read[0]["subject"], "Uptodown");
+        assert!(crate::text::is_avatar(&read[0]["enclosure"]));
+        assert!(parse(url, &page(&json!({}))).is_empty());
+        for (address, known) in [
+            ("https://telegram.uptodown.com/android", true),
+            ("https://vlc.en.uptodown.com/windows", true),
+            ("https://en.uptodown.com/android", false),
+            ("https://uptodown.com/android", false),
+            ("https://instagram.en.uptodown.com/android/versions", false),
+            ("https://example.com/android", false),
+        ] {
+            assert_eq!(is_api(address), known, "{address}");
+        }
+    }
+
+    #[test]
+    fn new_versions_on_apkmirror() {
+        let url = "https://www.apkmirror.com/feed/";
+        let item = |title: &str, slug: &str| {
+            format!(
+                "<item><title>{title}</title><link>https://www.apkmirror.com/apk/x/y/{slug}/</link><pubDate>Fri, 25 Dec 2026 16:42:49 +0000</pubDate><guid isPermaLink=\"false\">http://www.apkmirror.com/?p={slug}</guid><description><![CDATA[<p>The <a href=\"https://www.apkmirror.com/apk/x/y/{slug}/\">{title}</a> APK appeared first on <a href=\"https://www.apkmirror.com\">APKMirror</a>.</p><p>Get <a href=\"https://www.apkmirror.com/premium\">APKMirror PREMIUM</a>: ad-free, dark theme, faster downloads, and more.</p>]]></description></item>"
+            )
+        };
+        let titles = [
+            ("X 12.55.0-beta.01 by X Corp.", "X 12.55.0-beta.01", "Beta"),
+            (
+                "Firefox Nightly for Developers 164.0a1 by Mozilla",
+                "Firefox Nightly for Developers 164.0a1",
+                "Alpha",
+            ),
+            (
+                "Phone by Google 251.0.1-publicbeta-go beta by Google LLC",
+                "Phone by Google 251.0.1-publicbeta-go beta",
+                "Beta",
+            ),
+            (
+                "KLWP Live Wallpaper Maker 3.83b635712 by Kustom Industries",
+                "KLWP Live Wallpaper Maker 3.83b635712",
+                "",
+            ),
+            ("Alphabet Games 1.2", "Alphabet Games 1.2", ""),
+        ];
+        let items: String = (1..)
+            .zip(titles)
+            .map(|(n, (title, _, _))| item(title, &n.to_string()))
+            .collect();
+        let feed = format!(
+            "<rss version=\"2.0\"><channel><title>APKMirror</title>{items}</channel></rss>"
+        );
+        let body = Body::new(feed);
+        assert!(is_api(url) && answered(url, &body));
+        let entries = crate::parsers::finish(url, parse(url, &body));
+        for (entry, (_, title, kind)) in entries.iter().zip(titles) {
+            assert_eq!(entry["title"], title);
+            let categories = match kind {
+                "" => json!(["APKMirror"]),
+                kind => json!(["APKMirror", "Pre-release", kind]),
+            };
+            assert_eq!(entry["categories"], categories, "{title}");
+            assert_eq!(entry["contentText"], Value::Null);
+        }
+        assert_eq!(entries[0]["author"], "X Corp.");
+        // The same entry as before, by its link.
+        assert_eq!(
+            crate::text::entry_identity(&entries[0], false),
+            "https://www.apkmirror.com/apk/x/y/1/"
+        );
     }
 
     #[test]

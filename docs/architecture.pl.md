@@ -46,7 +46,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `find_feed.rs` | Gdzie może być feed strony internetowej (`Settings.FindFeeds`): feedy, które wskazuje, linki, które na feed wyglądają, blog serwisu, typowe adresy. Tylko czyta stronę; o adresy pyta `feed.rs`. |
 | `pages.rs` | Strony, których feed wynika z ich adresu (pakiet, gra na Steamie, tag), i takie, które mają go w swoich danych. |
 | `html_list.rs`, `json_list.rs` | To, co opisuje config: strona jako lista kart (`Settings.HtmlLists`), JSON dowolnego API (`Settings.JsonLists`), razem ze śledzonymi w nim wartościami. |
-| `registries.rs` | Nowe wersje z rejestrów bez feedu (Flathub, AUR, Arch, npm, dodatki Firefoksa, App Store, Google Play, Open VSX, Modrinth, endoflife.date) i nowe modele konta na Hugging Face, z ich JSON-a. |
+| `registries.rs` | Nowe wersje z rejestrów bez feedu (Flathub, AUR, Arch, npm, dodatki Firefoksa, App Store, Google Play, Uptodown, APKMirror, Chrome, Discord dla testerów, Open VSX, Modrinth, endoflife.date) i nowe modele konta na Hugging Face, z ich JSON-a. |
 | `youtube.rs`, `telegram_channel.rs`, `bluesky.rs`, `wordpress.rs`, `rsshub.rs` | Źródła czytane po swojemu: kanały i playlisty YouTube, publiczne kanały Telegrama, Bluesky, WordPress przez swoje API, trasy RSSHuba. |
 | `riot.rs`, `runeterra.rs`, `blizzard.rs`, `overwatch.rs`, `hoyoverse.rs`, `kuro.rs`, `plaync.rs`, `poe2.rs`, `osu.rs`, `epic_news.rs`, `rockstar.rs`, `ea_news.rs`, `ubisoft_news.rs` | Newsy i patch notes gier, których producenci nie mają feedu, z danych, które wczytują ich własne strony. |
 | `nvidia.rs`, `amd.rs`, `unity.rs`, `md_changelog.rs`, `helpcenter.rs` | Sterowniki, wersje Unity, changelogi w plikach Markdown (OpenAI, Gemini, xAI) albo w jednym długim artykule pomocy (ChatGPT). |
@@ -93,7 +93,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `preview.rs`, `rerender.rs` | `xfeeder preview` (co daje feed, czasy, benchmarki) i `xfeeder rerender` (przebudowa wysłanych postów). |
 | `profile_tests.rs` | Testy migawkowe na zapisanych feedach z produkcji (`profiles/`). |
 | `build.rs` (główny folder) | Wpisuje krótki commit gita (`XFEEDER_GIT_COMMIT`) pokazywany w dashboardzie. |
-| `text.rs`, `dates.rs`, `js.rs`, `diag.rs` | Pomocnicze funkcje HTML, encji i dat oraz normalizacja linków, daty tak, jak naprawdę piszą je feedy i strony, semantyka wartości zgodna z JavaScriptem, logger maskujący sekrety. |
+| `text.rs`, `dates.rs`, `js.rs`, `ld.rs`, `diag.rs` | Pomocnicze funkcje HTML, encji i dat oraz normalizacja linków, daty tak, jak naprawdę piszą je feedy i strony, semantyka wartości zgodna z JavaScriptem, dane stron dla wyszukiwarek (schema.org), logger maskujący sekrety. |
 
 ## Tożsamość wpisu i cache
 

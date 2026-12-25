@@ -48,6 +48,16 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   shows to an account in the test and to nobody else; a beta with a page of its own works (Chrome
   Beta, Firefox Beta, Edge Canary, Brave Nightly). 200 KB for a check, 4 to 6 ms to read (debug
   build).
+- **Betas and alphas of Android apps, from where they come first.** Discord's three channels
+  (`https://tracker.vendetta.rocks/tracker/index`), Chrome on every system
+  (`https://chromiumdash.appspot.com/releases?platform=Android`), a program's page at Uptodown
+  (`https://instagram.en.uptodown.com/android`), and APKMirror's feed with the name and the developer
+  apart and without the sentence that says it all again. Their categories are `Pre-release`, `Alpha`
+  and `Beta`, for `Filters`. Measured on 25 December 2026 with 61 apps that had the same version in
+  both places: APKMirror had it 48 hours after Google Play (median; a quarter within 3 hours, a
+  quarter after 129 or more). Chrome's own list was 7 and 15 minutes before Google Play. Discord,
+  WhatsApp and Instagram were not among 240 entries of APKMirror's feed. What a page says for search
+  engines is read by `src/ld.rs`.
 - An address on store.steampowered.com that gets `l=polish` or loses it keeps its history: the entries
   are the same ones. Tried with four feeds: nothing was posted again.
 - **A post about a YouTube video says whose it is and when it came out.** It had the title, the

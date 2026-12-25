@@ -58,6 +58,7 @@ mod in_flight;
 mod js;
 mod json_list;
 mod kuro;
+mod ld;
 mod mail;
 mod markdown;
 mod md_changelog;

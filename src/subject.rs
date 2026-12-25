@@ -42,7 +42,8 @@ pub fn steam_app(link: &str) -> Option<u32> {
     let parts: Vec<&str> = url.path_segments()?.collect();
     let app = match (url.host_str()?, parts.as_slice()) {
         ("store.steampowered.com", ["news", "app", app, ..])
-        | ("steamcommunity.com", ["games" | "app" | "ogg" | "stats", app, ..]) => app,
+        | ("steamcommunity.com", ["games" | "app" | "ogg" | "stats", app, ..])
+        | ("www.protondb.com", ["app", app]) => app,
         _ => return None,
     };
     app.parse().ok()

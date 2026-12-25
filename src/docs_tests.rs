@@ -80,6 +80,6 @@ fn the_json_lists_to_copy() {
             );
             examples += 1;
         }
-        assert_eq!(examples, 7, "{page}");
+        assert_eq!(examples, 3, "{page}");
     }
 }

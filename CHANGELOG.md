@@ -50,12 +50,16 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   of its own, as ways (`mission.description`, `tags.name`) or texts with ways in them
   (`{title}: {price.final}`). `watch` is a value that changes, a price, a state, a date: when it is
   another than at the last check the entry comes again with what it was ("**Before:** 100 zł"). An
-  empty list is an answer. [docs/json-lists.md](docs/json-lists.md) has seven examples, each tried on
-  25.12.2026: launches into space, prices on GOG, 1,167 games with an anti-cheat and whether they run
-  on Linux, words on Hacker News, the euro and gold of the Polish central bank, the air of a station. Thirteen steps on a server of its own (new, cheaper,
-  dearer, cheaper again, a price gone for once, a game gone and back): each change once, none twice.
-  When the setting is added for a source that was followed before, changed or taken away, what the
-  list has then counts as seen.
+  empty list is an answer. Thirteen steps on a server of its own (new, cheaper, dearer, cheaper again,
+  a price gone for once, a game gone and back): each change once, none twice. When the setting is
+  added for a source that was followed before, changed or taken away, what the list has then counts
+  as seen.
+- **APIs whose address is enough**, or that of the page people see: the rating of a game on ProtonDB
+  (`https://www.protondb.com/app/1245620`, a post when it changes), 1,167 games with an anti-cheat and
+  whether they run on Linux (`https://areweanticheatyet.com/`), a word on Hacker News
+  (`https://hn.algolia.com/?query=rust`), launches into space, currencies and gold of the Polish
+  central bank, the air at a station in Poland. [docs/json-lists.md](docs/json-lists.md) has them all
+  and says how to read any other, with prices on GOG as an example. Tried on 25.12.2026.
 - **Warnings of weather, rivers and other dangers as a source** (`src/alarms.rs`): for Poland the
   lists of IMGW by county or voivodeship (`…/api/data/warningsmeteo#tczewski`, `…/warningshydro`) and
   the regional warning system (RSO: also roads, drinking water, air, attacks from the air), for the

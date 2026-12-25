@@ -16,10 +16,14 @@
 //! itself (`parsers::parse_api_x`); this says where they are when an API calls
 //! them something else, or puts them deeper. `HtmlLists` is the same for pages.
 //!
+//! Some APIs it knows (`known`): their address is enough, or that of the page
+//! that people see (`https://www.protondb.com/app/1245620`).
+//!
 //! A value is a path into an entry: names and numbers with dots between them
 //! (`mission.description`, `images.0.url`, `-1` for the last), `*` or a name on a list for each
 //! of its members (`tags.name`), `|` for the first of several that is there
-//! (`url|story_url`). With `{…}` in it, it is a text with paths in it. A list
+//! (`url|story_url`), `/` in front of what stands in the answer itself, next to
+//! the list (`/currency`). With `{…}` in it, it is a text with paths in it. A list
 //! of values is read until one says something. What stands in `items` is the
 //! list; without it the answer itself is, or the one
 //! entry. In an object of entries `@key` is the name of each.
@@ -28,6 +32,7 @@
 //! something in it that changes, a price, a state: when it is not what it was
 //! at the last check, the entry comes again and says what it was (`since`).
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
@@ -63,14 +68,151 @@ fn lists(root: &Value) -> &Value {
     js::path(root, &["Settings", "JsonLists"])
 }
 
-/// The options for `url`: those of the longest beginning of it.
-pub fn options<'a>(root: &'a Value, url: &str) -> Option<&'a Map<String, Value>> {
-    let lists = lists(root).as_object()?;
-    let ours = lists
-        .iter()
-        .filter(|(prefix, _)| !prefix.is_empty() && url.starts_with(prefix.as_str()));
-    let (_, options) = ours.max_by_key(|(prefix, _)| prefix.len())?;
-    options.as_object()
+/// The options for `url`: those of the longest beginning of it in the config,
+/// else those of an API that is known.
+pub fn options<'a>(root: &'a Value, url: &str) -> Option<Cow<'a, Map<String, Value>>> {
+    let written = lists(root).as_object().and_then(|lists| {
+        let ours = lists
+            .iter()
+            .filter(|(prefix, _)| !prefix.is_empty() && url.starts_with(prefix.as_str()));
+        ours.max_by_key(|(prefix, _)| prefix.len())
+    });
+    match written {
+        Some((_, options)) => options.as_object().map(Cow::Borrowed),
+        None => match known(url)? {
+            (_, Value::Object(options)) => Some(Cow::Owned(options)),
+            _ => None,
+        },
+    }
+}
+
+/// The address of the API behind the page that people see.
+pub fn api(url: &str) -> Option<String> {
+    let (address, _) = known(url)?;
+    (address != url.split('#').next().unwrap_or(url)).then_some(address)
+}
+
+/// APIs that XFeeder knows, looked at on 25.12.2026: the address to ask and
+/// what stands where. None of them wants a key.
+fn known(url: &str) -> Option<(String, Value)> {
+    let parsed = url::Url::parse(url).ok()?;
+    let host = parsed.host_str()?;
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    let parts: Vec<&str> = parsed.path_segments()?.filter(|p| !p.is_empty()).collect();
+    let asked = |names: [&str; 2]| {
+        let mut pairs = parsed.query_pairs();
+        let found = pairs.find(|(key, value)| names.contains(&key.as_ref()) && !value.is_empty());
+        found.map(|(_, value)| value.into_owned())
+    };
+    let same = || url.split('#').next().unwrap_or(url).to_string();
+    Some(match (host, parts.as_slice()) {
+        // How well a game runs on Linux and the Steam Deck, by its players.
+        ("protondb.com", ["app", app] | ["api", "v1", "reports", "summaries", app]) => {
+            let app: u32 = app.strip_suffix(".json").unwrap_or(app).parse().ok()?;
+            let address = format!("https://www.protondb.com/api/v1/reports/summaries/{app}.json");
+            let how = json!({
+                "title": "ProtonDB: {tier}",
+                "text": pick(
+                    "**Reports:** {total}<br>**Lately:** {trendingTier}<br>**At best:** {bestReportedTier}",
+                    "**Raporty:** {total}<br>**Ostatnio:** {trendingTier}<br>**Najlepiej:** {bestReportedTier}",
+                ),
+                "link": format!("https://www.protondb.com/app/{app}"),
+                "watch": "tier",
+            });
+            (address, how)
+        }
+        // Games with an anti-cheat, and whether they run on Linux.
+        ("areweanticheatyet.com", []) => {
+            let address = "https://raw.githubusercontent.com/AreWeAntiCheatYet/AreWeAntiCheatYet/master/games.json";
+            let how = json!({
+                "title": "{name}: {status}",
+                "text": "**Anti-cheat:** {anticheats}<br>{updates.-1.name}<br>{notes.*.0}",
+                "image": ["logo", "https://cdn.cloudflare.steamstatic.com/steam/apps/{storeIds.steam}/header.jpg"],
+                "link": "https://areweanticheatyet.com/game/{slug}",
+                "date": "dateChanged",
+                "categories": "status",
+                "id": "slug",
+                "watch": "status",
+            });
+            (address.into(), how)
+        }
+        // Launches into space; one that is put off comes again.
+        ("ll.thespacedevs.com", [_, "launches", "upcoming"]) => {
+            let text = pick(
+                "{mission.description}<br>**From:** {pad.name}, {pad.location.name}<br>**Status:** {status.name}",
+                "{mission.description}<br>**Skąd:** {pad.name}, {pad.location.name}<br>**Stan:** {status.name}",
+            );
+            let how = json!({
+                "items": "results",
+                "title": "{name}",
+                "text": text,
+                "image": "image.image_url",
+                "author": "launch_service_provider.name",
+                "link": "https://spacelaunchnow.me/launch/{slug}",
+                "date": "last_updated",
+                "starts": "net",
+                "id": "id",
+                "watch": "net",
+            });
+            (same(), how)
+        }
+        // Stories on Hacker News with a word in them: the search page's address.
+        ("hn.algolia.com", [] | ["api", "v1", "search" | "search_by_date"]) => {
+            let address = match parts.is_empty() {
+                true => {
+                    let word = asked(["query", "q"])?;
+                    let form = url::form_urlencoded::byte_serialize(word.as_bytes());
+                    let word: String = form.collect();
+                    format!("https://hn.algolia.com/api/v1/search_by_date?tags=story&query={word}")
+                }
+                false => same(),
+            };
+            let discussion = "https://news.ycombinator.com/item?id={objectID}";
+            let comments = pick("Comments", "Komentarze");
+            let how = json!({
+                "items": "hits",
+                "title": "title|story_title",
+                "link": ["url", discussion],
+                "text": format!("{{story_text|comment_text}}<br><a href=\"{discussion}\">{comments} ({{num_comments}})</a>"),
+                "date": "created_at",
+                "author": "author",
+                "id": "objectID",
+            });
+            (address, how)
+        }
+        // The Polish central bank: currencies and gold.
+        ("api.nbp.pl", ["api", "exchangerates", "rates", _, _, ..]) => {
+            let how = json!({
+                "items": "rates",
+                "title": "1 {/code} = {mid|ask} zł",
+                "text": pick("Table {no}", "Tabela {no}"),
+                "date": "effectiveDate",
+                "id": "no",
+            });
+            (same(), how)
+        }
+        ("api.nbp.pl", ["api", "cenyzlota", ..]) => {
+            let title = pick("Gold: {cena} zł/g", "Złoto: {cena} zł/g");
+            (
+                same(),
+                json!({ "title": title, "date": "data", "id": "data" }),
+            )
+        }
+        // The air at a station in Poland.
+        ("api.gios.gov.pl", ["pjp-api", _, "rest", "aqindex", "getIndex", station]) => {
+            let title = match pick("", "pl") {
+                "" => format!("Air at station {station}: {{AqIndex.Nazwa kategorii indeksu}}"),
+                _ => format!("Powietrze, stacja {station}: {{AqIndex.Nazwa kategorii indeksu}}"),
+            };
+            let how = json!({
+                "title": title,
+                "id": "AqIndex.Identyfikator stacji pomiarowej",
+                "watch": "AqIndex.Nazwa kategorii indeksu",
+            });
+            (same(), how)
+        }
+        _ => return None,
+    })
 }
 
 /// What is wrong with `Settings.JsonLists`.
@@ -125,6 +267,17 @@ fn texts(value: &Value) -> bool {
 struct Item<'a> {
     key: Option<&'a str>,
     value: &'a Value,
+    /// The whole answer.
+    root: &'a Value,
+}
+
+impl<'a> Item<'a> {
+    fn at(&self, path: &str) -> Vec<&'a Value> {
+        match path.trim_start().strip_prefix('/') {
+            Some(path) => at(self.root, path),
+            None => at(self.value, path),
+        }
+    }
 }
 
 /// What stands at `path`: nothing, one thing or several.
@@ -173,7 +326,7 @@ fn first(item: Item<'_>, paths: &str) -> String {
         if path == "@key" {
             return item.key.unwrap_or("").to_string();
         }
-        let found = at(item.value, path).into_iter().map(said);
+        let found = item.at(path).into_iter().map(said);
         let found: Vec<String> = found.filter(|text| !text.is_empty()).collect();
         if !found.is_empty() {
             return found.join(", ");
@@ -202,6 +355,10 @@ fn fill(item: Item<'_>, how: &str, goal: For) -> String {
             _ => value,
         }
     };
+    // (An address is itself.)
+    if how.starts_with("https://") && !how.contains('{') {
+        return how.to_string();
+    }
     if !how.contains('{') {
         return value(how);
     }
@@ -266,7 +423,11 @@ pub fn parse(url: &str, data: &Value, options: &Map<String, Value>) -> Option<Ve
         "" => Some(data),
         path => at(data, path).into_iter().next(),
     }?;
-    let one = |value| Item { key: None, value };
+    let one = |value| Item {
+        key: None,
+        value,
+        root: data,
+    };
     let items: Vec<Item> = match (list, place_of) {
         (Value::Array(list), _) => list.iter().map(one).collect(),
         // The answer is the entry.
@@ -276,6 +437,7 @@ pub fn parse(url: &str, data: &Value, options: &Map<String, Value>) -> Option<Ve
             .map(|(key, value)| Item {
                 key: Some(key),
                 value,
+                root: data,
             })
             .collect(),
         _ => return None,
@@ -311,7 +473,7 @@ pub fn parse(url: &str, data: &Value, options: &Map<String, Value>) -> Option<Ve
             ways(key).into_iter().find_map(|how| {
                 // (A number is a time as well.)
                 let own = match how.contains(['{', '|']) {
-                    false => at(item.value, how).into_iter().next().cloned(),
+                    false => item.at(how).into_iter().next().cloned(),
                     true => Some(some(fill(item, how, For::Line))),
                 };
                 crate::text::parse_date(&own?)
@@ -365,7 +527,7 @@ pub fn parse(url: &str, data: &Value, options: &Map<String, Value>) -> Option<Ve
 pub fn has_ids(root: &Value, url: &str) -> bool {
     let own =
         |options: &Map<String, Value>| options.contains_key("id") || options.contains_key("watch");
-    options(root, url).is_some_and(own)
+    options(root, url).is_some_and(|options| own(&options))
 }
 
 /// How a list was read, when it was by `JsonLists`.
@@ -656,6 +818,65 @@ mod tests {
         assert_eq!(back[0]["identityKey"], short[1]["identityKey"]);
     }
 
+    #[test]
+    fn apis_that_are_known() {
+        let summary = "https://www.protondb.com/api/v1/reports/summaries/1245620.json";
+        for (page, address) in [
+            ("https://www.protondb.com/app/1245620", Some(summary)),
+            ("https://www.protondb.com/app/1245620/", Some(summary)),
+            (summary, None),
+            ("https://www.protondb.com/app/elden", None),
+            ("https://www.protondb.com/explore", None),
+            (
+                "https://areweanticheatyet.com/",
+                Some(
+                    "https://raw.githubusercontent.com/AreWeAntiCheatYet/AreWeAntiCheatYet/master/games.json",
+                ),
+            ),
+            (
+                "https://hn.algolia.com/?dateRange=all&query=steam%20deck",
+                Some("https://hn.algolia.com/api/v1/search_by_date?tags=story&query=steam+deck"),
+            ),
+            ("https://hn.algolia.com/", None),
+            ("https://a.example/app/730", None),
+        ] {
+            assert_eq!(api(page).as_deref(), address, "{page}");
+        }
+        let read = |url: &str, data: Value| {
+            let none = json!({});
+            let how = options(&none, url).unwrap();
+            parse(url, &data, &how).unwrap().remove(0)
+        };
+        let tier = json!({ "bestReportedTier": "platinum", "score": 0.79, "tier": "gold", "total": 2115, "trendingTier": "platinum" });
+        let entry = read("https://www.protondb.com/app/1245620", tier);
+        assert_eq!(entry["title"], "ProtonDB: gold");
+        assert_eq!(entry["link"], "https://www.protondb.com/app/1245620");
+        assert_eq!(
+            entry["contentText"],
+            "**Reports:** 2115\n**Lately:** platinum\n**At best:** platinum"
+        );
+        assert_eq!(
+            entry["watched"],
+            json!(["https://www.protondb.com/app/1245620", "gold"])
+        );
+        let euro = json!({ "table": "A", "currency": "euro", "code": "EUR",
+                           "rates": [{ "no": "249/A/NBP/2026", "effectiveDate": "2026-12-23", "mid": 4.4388 }] });
+        let entry = read(
+            "https://api.nbp.pl/api/exchangerates/rates/a/eur/last/5/",
+            euro,
+        );
+        assert_eq!(entry["title"], "1 EUR = 4.4388 zł");
+        let air = json!({ "AqIndex": { "Identyfikator stacji pomiarowej": 729, "Nazwa kategorii indeksu": "Dobry" } });
+        let entry = crate::words::in_polish(|| {
+            read(
+                "https://api.gios.gov.pl/pjp-api/v1/rest/aqindex/getIndex/729",
+                air,
+            )
+        });
+        assert_eq!(entry["title"], "Powietrze, stacja 729: Dobry");
+        assert_eq!(entry["watched"], json!(["729", "Dobry"]));
+    }
+
     /// The setting is added to a source that was followed, or changed.
     #[test]
     fn a_list_read_in_another_way() {
@@ -699,6 +920,11 @@ mod tests {
             "https://c.example/": "title",
         } } });
         let title = |url: &str| options(&root, url).map(|options| options["title"].clone());
+        // One of a known API goes before what is known.
+        let own = json!({ "Settings": { "JsonLists": { "https://www.protondb.com/": { "title": "x" } } } });
+        let page = "https://www.protondb.com/app/730";
+        assert_eq!(options(&own, page).unwrap().len(), 1);
+        assert_eq!(options(&root, page).unwrap()["watch"], "tier");
         assert_eq!(title("https://api.example/v1/list"), Some(json!("b")));
         assert_eq!(title("https://api.example/v2"), Some(json!("a")));
         assert_eq!(title("https://other.example/"), None);

@@ -3,10 +3,26 @@
 *[English version](json-lists.md)*
 
 Wiele stron nie ma feedu, ale ma API: adres, który odpowiada JSON-em. XFeeder czyta go sam, gdy
-wszystko nazywa się tak jak zwykle (`title`, `url`, `published_at`, …). Dla pozostałych
-`Settings.JsonLists` mówi, gdzie jest tytuł, link i reszta. Opcje opisuje
+wszystko nazywa się tak jak zwykle (`title`, `url`, `published_at`, …), a API z pierwszej tabeli po
+prostu zna. Dla pozostałych `Settings.JsonLists` mówi, gdzie jest tytuł, link i reszta. Opcje opisuje
 [configuration.pl.md](configuration.pl.md#4-settings-ustawienia-ogólne); tu są przykłady do
-skopiowania. Każdy został wypróbowany 25 grudnia 2026.
+skopiowania. Wszystko zostało wypróbowane 25 grudnia 2026.
+
+## Co działa bez ustawień
+
+Wpisz adres w `RSS` kanału i nic więcej.
+
+| Adres | Post przychodzi |
+|---|---|
+| `https://www.protondb.com/app/1245620` | gdy zmieni się ocena gry na [ProtonDB](https://www.protondb.com/), czyli to, jak działa na Linuksie i Steam Decku. Strona gry, po jednym adresie na grę |
+| `https://areweanticheatyet.com/` | gdy jedna z 1167 gier z anti-cheatem dostanie na Linuksie inny stan (Supported – wspierana, Running – działa, Planned – w planach, Broken – nie działa, Denied – odmowa), i na każdą nową grę na liście |
+| `https://hn.algolia.com/?query=rust` | na każdą nową historię na Hacker News z tym słowem: to adres tamtejszej wyszukiwarki |
+| `https://ll.thespacedevs.com/2.3.0/launches/upcoming/?limit=10` | na każdy start rakiety i znowu, gdy zostanie przełożony. Wolno pytać 15 razy na godzinę: `"TimeChecker": 15` albo więcej |
+| `https://api.nbp.pl/api/exchangerates/rates/a/eur/last/5/?format=json` | w każdy dzień roboczy, kurs euro (`eur`, `usd`, `gbp`, …) w NBP |
+| `https://api.nbp.pl/api/cenyzlota/last/5/?format=json` | w każdy dzień roboczy, cena złota w NBP |
+| `https://api.gios.gov.pl/pjp-api/v1/rest/aqindex/getIndex/729` | gdy powietrze na stacji zrobi się lepsze albo gorsze. Numery są na [mapie GIOŚ](https://powietrze.gios.gov.pl/pjp/current) |
+
+To, co wpiszesz dla któregoś z nich w `JsonLists`, ma pierwszeństwo.
 
 ## Jak to napisać
 
@@ -21,9 +37,9 @@ która coś daje.
 
 ## Starty rakiet
 
-[The Space Devs](https://thespacedevs.com/llapi) pozwala bez klucza na 15 zapytań na godzinę, więc daj
-kanałowi `"TimeChecker": 15` albo więcej. `net` to godzina startu: jest śledzona, więc przełożony
-start przychodzi znowu, razem z tym, kiedy miał być.
+Tak XFeeder czyta [The Space Devs](https://thespacedevs.com/llapi), wypisane w całości. `net` to godzina
+startu: widać ją w czasie czytającego (`starts`) i jest śledzona, więc przełożony start przychodzi
+znowu, razem z tym, kiedy miał być.
 
 Adres: `https://ll.thespacedevs.com/2.3.0/launches/upcoming/?limit=10`
 
@@ -62,76 +78,11 @@ Adres: `https://catalog.gog.com/v1/catalog?limit=20&query=like:witcher&countryCo
 }
 ```
 
-## Gry z anti-cheatem na Linuksie i Steam Decku
-
-[Are We Anti-Cheat Yet?](https://areweanticheatyet.com/) prowadzi listę 1167 gier z anti-cheatem i tego,
-czy działają: Supported (wspierana), Running (działa), Planned (w planach), Broken (nie działa), Denied
-(odmowa). Post przychodzi, gdy gra dostanie inny stan, i na każdą nową grę na liście.
-
-Adres: `https://raw.githubusercontent.com/AreWeAntiCheatYet/AreWeAntiCheatYet/master/games.json`
-
-```json
-"https://raw.githubusercontent.com/AreWeAntiCheatYet/AreWeAntiCheatYet/": {
-  "title": "{name}: {status}",
-  "text": "**Anti-cheat:** {anticheats}<br>{updates.-1.name}<br>{notes.*.0}",
-  "image": ["logo", "https://cdn.cloudflare.steamstatic.com/steam/apps/{storeIds.steam}/header.jpg"],
-  "link": "https://areweanticheatyet.com/game/{slug}",
-  "date": "dateChanged",
-  "categories": "status",
-  "id": "slug",
-  "watch": "status"
-}
-```
-
-## Słowa na Hacker News
-
-Każda nowa historia ze słowem w środku, z [wyszukiwarki](https://hn.algolia.com/api) tej strony.
-
-Adres: `https://hn.algolia.com/api/v1/search_by_date?tags=story&query=rust&hitsPerPage=20`
-
-```json
-"https://hn.algolia.com/api/v1/search_by_date": {
-  "items": "hits",
-  "title": "title",
-  "link": ["url", "https://news.ycombinator.com/item?id={objectID}"],
-  "text": "{story_text}<br><a href=\"https://news.ycombinator.com/item?id={objectID}\">Komentarze ({num_comments})</a>",
-  "date": "created_at",
-  "author": "author",
-  "id": "objectID"
-}
-```
-
-## Euro i złoto z NBP
-
-[NBP](https://api.nbp.pl/) ma nową tabelę w każdy dzień roboczy.
-
-Adres: `https://api.nbp.pl/api/exchangerates/rates/a/eur/last/5/?format=json`
-
-```json
-"https://api.nbp.pl/api/exchangerates/rates/a/eur/": {
-  "items": "rates",
-  "title": "Euro: {mid} zł",
-  "text": "Tabela {no}",
-  "date": "effectiveDate",
-  "id": "no"
-}
-```
-
-Adres: `https://api.nbp.pl/api/cenyzlota/last/5/?format=json`
-
-```json
-"https://api.nbp.pl/api/cenyzlota/": {
-  "title": "Złoto: {cena} zł/g",
-  "date": "data",
-  "id": "data"
-}
-```
-
 ## Powietrze na stacji w Polsce
 
 Odpowiedź nie jest listą, tylko jedną rzeczą: bez `items` ona sama jest wpisem. Śledzone jest słowo
 opisujące powietrze, więc post przychodzi, gdy zrobi się lepiej albo gorzej, a nie, gdy jest tak samo.
-Numery stacji są na [mapie GIOŚ](https://powietrze.gios.gov.pl/pjp/current).
+Dzięki ustawieniu w tytule jest nazwa miejsca, a nie numer stacji.
 
 Adres: `https://api.gios.gov.pl/pjp-api/v1/rest/aqindex/getIndex/729`
 

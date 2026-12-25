@@ -1717,6 +1717,7 @@ impl Pipeline<'_> {
                 .or_else(|| crate::steam_new::api_address(url))
                 .or_else(|| crate::service_status::api(url))
                 .or_else(|| crate::alarms::api(url))
+                .or_else(|| crate::json_list::api(url))
                 .or_else(|| crate::words::steam_news(url))
                 .or_else(|| crate::github_api::count_comments(url))
                 .unwrap_or_else(|| url.to_string()),
@@ -2132,7 +2133,7 @@ impl Pipeline<'_> {
         if let Some(options) = crate::json_list::options(&self.config.root, url)
             && let Some(json) = &body.json
         {
-            if let Some(items) = crate::json_list::parse(url, json, options) {
+            if let Some(items) = crate::json_list::parse(url, json, &options) {
                 crate::info!(
                     "Feed pipeline",
                     "JSON list: {} entries from {}",

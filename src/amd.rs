@@ -455,6 +455,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                 "title": e.title,
                 "link": link,
                 "identityKey": e.key,
+                "whole": e.notes.is_none(),
                 "contentSnippet": crate::parsers::snippet(&html, 500),
                 "contentText": crate::parsers::rich(&html),
                 "isoDate": format!("{}T00:00:00.000Z", e.day),

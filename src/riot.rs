@@ -122,6 +122,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
             Some(json!({
                 "title": title.trim(),
                 "link": link,
+                "whole": false,
                 "contentSnippet": crate::parsers::snippet(&html, 500),
                 "contentText": crate::parsers::rich(&html),
                 "isoDate": js::or(&[get(card, "publishedAt"), path(card, &["analytics", "publishDate"])]),

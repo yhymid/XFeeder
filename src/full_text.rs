@@ -25,6 +25,7 @@ use crate::byline::is_byline;
 use crate::discussion;
 use crate::http;
 use crate::js;
+use crate::whole;
 
 const TTL: Duration = Duration::from_secs(3600);
 const MAX_REMEMBERED: usize = 300;
@@ -60,11 +61,13 @@ pub const INLINE: [&str; 17] = [
 
 /// What a page gave: its text, the beginning of it, and whether that is an
 /// article or only what the page says about itself (`about.rs`).
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Found {
     text: String,
     snippet: String,
     article: bool,
+    /// The first picture in the text (only of a file, `details`).
+    image: Option<String>,
     /// The page of a deal: it is the entry's own, and its `offer`.
     deal: Option<Value>,
 }
@@ -140,9 +143,21 @@ fn chars(element: &ElementRef) -> usize {
     element.text().map(|t| t.trim().chars().count()).sum()
 }
 
-/// Whether an entry gets the text of its page for that (`FullText`).
-pub fn has_little_text(entry: &Value) -> bool {
+fn has_little_text(entry: &Value) -> bool {
     text_len(entry) < SHORT
+}
+
+/// Whether `FullText` looks for more text than an entry of `source` has.
+pub fn could_have_more<'l>(
+    source: &str,
+    entry: &Value,
+    entries: impl Iterator<Item = &'l Value>,
+) -> bool {
+    match whole::of(source, entry, entries) {
+        whole::Text::Whole => false,
+        whole::Text::Summary | whole::Text::At(_) => true,
+        whole::Text::AsLong => has_little_text(entry),
+    }
 }
 
 /// What of a page is around an article, not in it.
@@ -198,8 +213,31 @@ fn holds_comments(block: ElementRef) -> bool {
     names.any(|name| COMMENTS.iter().any(|c| c.eq_ignore_ascii_case(name)))
 }
 
+/// Whether a block is the foot of a page or a question about cookies. World
+/// of Tanks has its news in many small blocks, and the longest paragraph of
+/// the page says who owns the trademarks.
+fn is_foot(block: ElementRef) -> bool {
+    static FOOT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)^(?:[a-z0-9]+[_-]+)*(?:footer|copyrights?|disclaimer|cookies?|consent|gdpr)(?:[_-]+[a-z0-9]+)*$",
+        )
+        .expect("static")
+    });
+    let value = block.value();
+    match value.name() {
+        "footer" => return true,
+        "html" | "body" => return false,
+        _ => {}
+    }
+    let names = [value.attr("class"), value.attr("id")];
+    let mut names = names.into_iter().flatten().flat_map(str::split_whitespace);
+    // (Around the whole page such a name says how its foot looks.)
+    names.any(|name| FOOT.is_match(name)) && block.select(&selector("h1, main")).next().is_none()
+}
+
 /// The element that holds the article.
 fn container<'a>(page: &'a Html, url: &Place) -> Option<ElementRef<'a>> {
+    let tidy = crate::text::tidy();
     // A forum topic is its first post, not the longest answer.
     let forum = r#"meta[name="generator"][content^="Discourse"]"#;
     if page.select(&selector(forum)).next().is_some() {
@@ -225,7 +263,8 @@ fn container<'a>(page: &'a Html, url: &Place) -> Option<ElementRef<'a>> {
     let block = scores.into_iter().find(|(id, _)| {
         let block = page.tree.get(*id).into_iter();
         let around = block.flat_map(|b| std::iter::once(b).chain(b.ancestors()));
-        !around.filter_map(ElementRef::wrap).any(holds_comments)
+        let mut around = around.filter_map(ElementRef::wrap);
+        !around.any(|block| holds_comments(block) || tidy && is_foot(block))
     });
     // Next to it an `<article>` with little text is a teaser of another one.
     let enough = MIN_TEXT.max(block.map_or(0, |(_, score)| score / 2));
@@ -848,8 +887,94 @@ fn article_body(page: &Html) -> Option<String> {
     })
 }
 
+/// A part of a page that an address names: `…/release-notes#v2-1`.
+#[derive(Clone, Copy)]
+enum Part<'a> {
+    /// What follows this heading, up to the next one that is as high.
+    Under(ElementRef<'a>),
+    /// All in this element.
+    In(ElementRef<'a>),
+}
+
+fn level(element: ElementRef) -> Option<u8> {
+    match element.value().name().as_bytes() {
+        [b'h', level @ b'1'..=b'6'] => Some(level - b'0'),
+        _ => None,
+    }
+}
+
+/// The part with the id `name`, when it is a heading or has one. Other names
+/// in addresses say nothing about what an entry is about: `#comments`,
+/// `#more-12` in the middle of a text, `#atom-everything` that no element has.
+fn part_of<'a>(page: &'a Html, name: &str) -> Option<Part<'a>> {
+    let name = crate::text::percent_decode_lossy(name);
+    if name.is_empty() || COMMENTS.contains(&name.as_str()) {
+        return None;
+    }
+    let anchors = selector("[id], a[name]");
+    let is = |element: &ElementRef| {
+        let id = element.value().attr("id").unwrap_or("");
+        // (GitHub's prefix for what comes from a file.)
+        id.strip_prefix("user-content-").unwrap_or(id) == name
+            || element.value().attr("name") == Some(name.as_str())
+    };
+    let named = page.select(&anchors).find(is)?;
+    let around = |element: ElementRef<'a>| {
+        let mut around = element.ancestors().take(3).filter_map(ElementRef::wrap);
+        around.find(|a| level(*a).is_some())
+    };
+    let has_text = |element: ElementRef| element.text().any(|text| !text.trim().is_empty());
+    if let Some(heading) = std::iter::once(named)
+        .chain(around(named))
+        .find(|element| level(*element).is_some())
+    {
+        return Some(Part::Under(heading));
+    }
+    let holds = |css: &str| named.select(&selector(css)).next().is_some();
+    if holds("h1, main, article") || matches!(named.value().name(), "main" | "body") {
+        return None;
+    }
+    if has_text(named) {
+        let heading = heading_first(named).flatten();
+        return match (heading, named.value().name()) {
+            (Some(heading), _) if chars(&heading) >= chars(&named) => Some(Part::Under(heading)),
+            (Some(_), "section" | "article" | "div" | "li" | "details") => Some(Part::In(named)),
+            (None, "li") => Some(Part::In(named)),
+            _ => None,
+        };
+    }
+    // An empty anchor: next to its heading, or right before it.
+    let mut before = named.prev_siblings().filter_map(ElementRef::wrap);
+    let before = before.next().filter(|element| level(*element).is_some());
+    if let Some(heading) = before {
+        return Some(Part::Under(heading));
+    }
+    let outside = named.parent().into_iter();
+    let outside = outside.flat_map(|parent| parent.next_siblings().take(2));
+    for node in named.next_siblings().chain(outside) {
+        if node.value().as_text().is_some_and(|t| !t.trim().is_empty()) {
+            return None;
+        }
+        if let Some(found) = ElementRef::wrap(node).and_then(heading_first) {
+            return found.map(Part::Under);
+        }
+    }
+    None
+}
+
+/// The heading that the first text of an element is in, if it is in one;
+/// `None` without any text.
+fn heading_first(element: ElementRef) -> Option<Option<ElementRef>> {
+    let mut nodes = element.descendants();
+    let is_text = |text: &str| !text.trim().is_empty();
+    let first = nodes.find(|node| node.value().as_text().is_some_and(|text| is_text(text)))?;
+    let mut around = first.ancestors().take(4).filter_map(ElementRef::wrap);
+    Some(around.find(|a| level(*a).is_some()))
+}
+
 /// The article of a page as simple HTML (headings, paragraphs, lists,
-/// quotes, code with their links), or `None` when there is none.
+/// quotes, code with their links), or `None` when there is none. When its
+/// address names a part of it, that part.
 #[cfg(test)]
 pub fn extract(html: &str, page_url: &str) -> Option<String> {
     article(html, page_url, &mut Vec::new(), None)
@@ -889,8 +1014,25 @@ pub fn article(
         return Some(crate::text::absolute_hrefs(&mail, &place.base).into_owned());
     }
     let page = Html::parse_document(html);
-    let root = container(&page, &place);
-    if tidy && let Some(block) = lines_in_a_block(&page, root.is_some()) {
+    let name = place.page.fragment().filter(|_| tidy);
+    let part = name.and_then(|name| part_of(&page, name));
+    // A thread in the forum of Path of Exile is its first post, however short
+    // that is; the site has its patch notes there.
+    let post = selector("table.forumPostListTable .content");
+    if tidy && let Some(post) = page.select(&post).next() {
+        let html = format!("<div>{}</div>", inner_html(post, &place.base));
+        let html = (chars_of(&html) > 0).then_some(html)?;
+        return Some(crate::text::absolute_hrefs(&html, &place.base).into_owned());
+    }
+    let root = match part {
+        Some(Part::Under(_)) => Some(page.root_element()),
+        Some(Part::In(block)) => Some(block),
+        None => container(&page, &place),
+    };
+    if part.is_none()
+        && tidy
+        && let Some(block) = lines_in_a_block(&page, root.is_some())
+    {
         let html = format!("<p>{}</p>", inner_html(block, &place.base));
         return Some(crate::text::absolute_hrefs(&html, &place.base).into_owned());
     }
@@ -914,7 +1056,23 @@ pub fn article(
     let mut left_out = false;
     let mut looked_at = 0;
     let mut videos = 0;
+    // The heading of the part that is wanted, until it comes.
+    let mut wanted = match part {
+        Some(Part::Under(heading)) => Some(heading.id()),
+        _ => None,
+    };
+    let ends = match part {
+        Some(Part::Under(heading)) => level(heading),
+        _ => None,
+    };
     for part in root.select(&parts) {
+        if let Some(heading) = wanted {
+            wanted = (part.id() != heading).then_some(heading);
+            continue;
+        }
+        if ends.is_some_and(|ends| level(part).is_some_and(|level| level <= ends)) {
+            break;
+        }
         // Inside a part already looked at (a <p> in an <li>).
         if part.ancestors().any(|a| kept.contains(&a.id())) {
             continue;
@@ -1043,9 +1201,22 @@ pub fn article(
         }
         without_head(&mut pieces);
         without_tail(&mut pieces);
-        without_the_sites(&mut pieces, page_url, others);
+        if part.is_none() {
+            without_the_sites(&mut pieces, page_url, others);
+        }
     }
     let out: String = pieces.into_iter().map(|piece| piece.html).collect();
+    if let Some(part) = part {
+        let out = match part {
+            // Without paragraphs or lists in it.
+            Part::In(block) if out.is_empty() => {
+                format!("<p>{}</p>", inner_html(block, &place.base))
+            }
+            _ => out,
+        };
+        let out = (chars_of(&out) > 0).then_some(out)?;
+        return Some(crate::text::absolute_hrefs(&out, &place.base).into_owned());
+    }
     // Pages that show the rest of the article with JavaScript.
     let length = chars_of(&out);
     if length < 1_000
@@ -1345,18 +1516,103 @@ fn chars_of(html: &str) -> usize {
     crate::text::strip_html(html).chars().count()
 }
 
-async fn lookup(link: &str, excerpt: Option<&str>, cancel: &CancellationToken) -> Option<Found> {
+/// A text without its table of contents (`<div class="fr-toc">`), of which a
+/// post has the first part only.
+fn without_contents(html: &str) -> String {
+    let mut text = Html::parse_fragment(html);
+    let is_contents = |block: &ElementRef| {
+        let class = block.value().attr("class").unwrap_or("");
+        let mut words = class.split(|c: char| !c.is_ascii_alphanumeric());
+        let links = selector("a[href]");
+        let mut links = block.select(&links).peekable();
+        words.any(|word| word.eq_ignore_ascii_case("toc"))
+            && links.peek().is_some()
+            && links.all(|a| a.value().attr("href").is_some_and(|to| to.starts_with('#')))
+    };
+    let block = text.select(&selector("[class*=\"toc\"]")).find(is_contents);
+    let Some(id) = block.map(|block| block.id()) else {
+        return html.to_string();
+    };
+    if let Some(mut block) = text.tree.get_mut(id) {
+        block.detach();
+    }
+    text.root_element().inner_html()
+}
+
+/// The text in a JSON file, at `a/b/c` of it. Its links are seen from `page`.
+fn details(json: &str, field: &str, page: &str) -> Option<Found> {
+    let json: Value = serde_json::from_str(json).ok()?;
+    let html = field.split('/').try_fold(&json, |value, key| {
+        let value = js::get(value, key);
+        (!value.is_null()).then_some(value)
+    })?;
+    let html = html
+        .as_str()
+        .filter(|html| !crate::parsers::html_too_deep(html))?;
+    let html = without_contents(html);
+    let html = match url::Url::parse(page) {
+        Ok(page) => crate::text::absolute_hrefs(&html, &page).into_owned(),
+        Err(_) => html,
+    };
+    Some(Found {
+        snippet: crate::parsers::snippet(&html, 500),
+        text: crate::parsers::rich(&html),
+        article: true,
+        image: crate::text::first_image_in_html(&html),
+        deal: None,
+    })
+}
+
+/// What the page at `link` has for an entry with this `excerpt`.
+fn of_page(answer: &http::Response, link: &str, excerpt: Option<&str>) -> Option<Found> {
+    let html = answer.header("content-type").is_none_or(|t| {
+        let t = t.trim_start().to_ascii_lowercase();
+        t.starts_with("text/html") || t.starts_with("application/xhtml")
+    });
+    if !html {
+        return None;
+    }
+    let tidy = crate::text::tidy();
+    // (A redirect leads to the same part of the page.)
+    let mut address = answer.address(link).to_string();
+    if let Some((_, part)) = link.split_once('#')
+        && !address.contains('#')
+    {
+        address = format!("{address}#{part}");
+    }
+    let deal = tidy.then(|| crate::deal::of(&answer.body, &address));
+    let (article, deal) = match deal.flatten() {
+        Some(deal) => (Some(deal.html), Some(deal.offer.unwrap_or(Value::Null))),
+        None => (read(&answer.body, &address, excerpt), None),
+    };
+    let is_article = article.is_some();
+    let text = article.or_else(|| crate::about::page(&answer.body, &address))?;
+    Some(Found {
+        snippet: crate::parsers::snippet(&text, 500),
+        text: crate::parsers::rich(&text),
+        article: is_article,
+        image: None,
+        deal,
+    })
+}
+
+/// What `read` makes of the answer to `address`; remembered for an hour.
+async fn lookup(
+    address: &str,
+    cancel: &CancellationToken,
+    read: impl FnOnce(&http::Response) -> Option<Found>,
+) -> Option<Found> {
     if let Some((text, at)) = PAGES
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .get(link)
+        .get(address)
         .cloned()
         && at.elapsed() < TTL
     {
         return text;
     }
     let response = http::public(http::get(http::Get {
-        url: link,
+        url: address,
         headers: Vec::new(),
         cancel,
         timeout_ms: Some(10_000),
@@ -1364,29 +1620,9 @@ async fn lookup(link: &str, excerpt: Option<&str>, cancel: &CancellationToken) -
     }))
     .await;
     let (text, remember) = match &response {
-        Ok(page) => {
-            let html = page.header("content-type").is_none_or(|t| {
-                let t = t.trim_start().to_ascii_lowercase();
-                t.starts_with("text/html") || t.starts_with("application/xhtml")
-            });
-            let address = page.address(link);
-            let text = ((200..300).contains(&page.status) && html).then(|| {
-                let tidy = crate::text::tidy();
-                let deal = tidy.then(|| crate::deal::of(&page.body, address));
-                let (article, deal) = match deal.flatten() {
-                    Some(deal) => (Some(deal.html), Some(deal.offer.unwrap_or(Value::Null))),
-                    None => (read(&page.body, address, excerpt), None),
-                };
-                let is_article = article.is_some();
-                let text = article.or_else(|| crate::about::page(&page.body, address))?;
-                Some(Found {
-                    snippet: crate::parsers::snippet(&text, 500),
-                    text: crate::parsers::rich(&text),
-                    article: is_article,
-                    deal,
-                })
-            });
-            (text.flatten(), true)
+        Ok(answer) => {
+            let good = (200..300).contains(&answer.status);
+            (good.then(|| read(answer)).flatten(), true)
         }
         // A network failure is tried again next time.
         Err(error) => (None, error.status().is_some()),
@@ -1394,7 +1630,7 @@ async fn lookup(link: &str, excerpt: Option<&str>, cancel: &CancellationToken) -
     crate::diag::expert(
         "delivery.fulltext",
         serde_json::json!({
-            "url": link,
+            "url": address,
             "found": text.as_ref().is_some_and(|found| found.article),
             "about": text.as_ref().is_some_and(|found| !found.article),
         }),
@@ -1407,32 +1643,68 @@ async fn lookup(link: &str, excerpt: Option<&str>, cancel: &CancellationToken) -
                 pages.clear();
             }
         }
-        pages.insert(link.to_string(), (text.clone(), Instant::now()));
+        pages.insert(address.to_string(), (text.clone(), Instant::now()));
     }
     text
 }
 
 /// The entry with its article's text, when the channel wants it and the
-/// entry has little text of its own.
+/// entry, one of the `entries` of `source`, has little text of its own.
 pub async fn with_text(
     channel_raw: &Value,
+    source: &str,
     entry: &Value,
+    entries: impl Iterator<Item = &Value>,
     cancel: &CancellationToken,
 ) -> Option<Value> {
     let wanted = wanted(channel_raw);
-    let excerpt = (wanted == Wanted::Yes)
-        .then(|| crate::excerpt::of(entry))
-        .flatten();
-    if wanted == Wanted::No || excerpt.is_none() && !has_little_text(entry) {
+    if wanted == Wanted::No {
+        return None;
+    }
+    let all = wanted == Wanted::Yes;
+    let little = has_little_text(entry);
+    let excerpt = all.then(|| crate::excerpt::of(entry)).flatten();
+    let own = match crate::text::tidy() {
+        true => whole::of(source, entry, entries),
+        false => whole::Text::AsLong,
+    };
+    let more = match own {
+        whole::Text::Whole => false,
+        whole::Text::Summary | whole::Text::At(_) => all || little,
+        whole::Text::AsLong => excerpt.is_some() || little,
+    };
+    if !more {
         return None;
     }
     let link = js::trimmed_str(js::get(entry, "link"))
-        .filter(|l| l.starts_with("https://") || l.starts_with("http://"))?;
-    let found = lookup(link, excerpt, cancel).await?;
+        .filter(|l| l.starts_with("https://") || l.starts_with("http://"));
+    let longer = |text: &str| text.chars().count() > text_len(entry);
+    if let whole::Text::At(place) = own {
+        let (_, field) = whole::place(place)?;
+        let found = lookup(place, cancel, |answer| {
+            details(&answer.body, field, link.unwrap_or(place))
+        });
+        let found = found.await.filter(|found| longer(&found.text))?;
+        // The beginning that the list has stays the short text of the post.
+        let said = js::get(entry, "contentSnippet").as_str().unwrap_or("");
+        let snippet = match said.is_empty() {
+            true => found.snippet,
+            false => said.to_string(),
+        };
+        let mut entry = filled(entry, found.text, snippet);
+        if let Some(image) = found.image
+            && js::trimmed_str(js::get(&entry, "enclosure")).is_none()
+        {
+            entry["enclosure"] = Value::String(image);
+        }
+        return Some(entry);
+    }
+    let link = link?;
+    let found = lookup(link, cancel, |answer| of_page(answer, link, excerpt)).await?;
     let (text, snippet) = (found.text, found.snippet);
     if !found.article {
         let title = js::get(entry, "title").as_str().unwrap_or("");
-        let bare = wanted == Wanted::Yes && text_len(entry) < crate::about::LEAST;
+        let bare = all && text_len(entry) < crate::about::LEAST;
         if !bare || !crate::about::fits(title, &text, link) {
             return None;
         }
@@ -1446,12 +1718,28 @@ pub async fn with_text(
         return Some(entry);
     }
     let Some(excerpt) = excerpt else {
-        return Some(filled(entry, text, snippet));
+        let more = !crate::text::tidy() || longer(&text) && tells(&text, entry);
+        return more.then(|| filled(entry, text, snippet));
     };
     // The feed's own beginning stays the short text of the post.
     let snippet = js::get(entry, "contentSnippet").as_str().unwrap_or(excerpt);
     let text = crate::excerpt::continued(excerpt, &text)?;
     Some(filled(entry, text, snippet.to_string()))
+}
+
+/// Whether the text of a page is about its entry: it says what the entry's
+/// summary says, or much more. A page made of many small blocks (World of
+/// Tanks) gives one of them.
+fn tells(text: &str, entry: &Value) -> bool {
+    let words = |text: &str| -> HashSet<String> {
+        let words = text.split(|c: char| !c.is_alphanumeric());
+        let long = words.filter(|word| word.chars().count() >= 4);
+        long.map(str::to_lowercase).collect()
+    };
+    let said = js::get(entry, "contentSnippet").as_str().unwrap_or("");
+    let said = words(said);
+    let same = said.intersection(&words(text)).count();
+    same * 3 >= said.len() || text.chars().count() > text_len(entry) * 4
 }
 
 fn filled(entry: &Value, text: String, snippet: String) -> Value {
@@ -2000,6 +2288,123 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn the_part_of_a_page_that_an_address_names() {
+        let whole = long("whole");
+        let page = |parts: &str| {
+            format!(
+                "<html><head><title>Releases</title></head><body><nav><a href=\"#v2\">2</a></nav>\
+                 <main><h1 id=\"top\">Releases</h1><p>{whole}</p>{parts}\
+                 <h2>Older</h2><p>None.</p></main></body></html>"
+            )
+        };
+        let part = |parts: &str, name: &str| {
+            let text = extract(&page(parts), &format!("https://a.example/log#{name}"));
+            text.unwrap_or_default()
+        };
+        let two = "<p>Two is out.</p><h3>Fixed</h3><ul><li>A crash</li></ul>";
+        // The id is on the heading, in it, or next to it.
+        for heading in [
+            "<h2 id=\"v2\">2</h2>",
+            "<h2><a id=\"v2\"></a>2</h2>",
+            "<h2>2 <a href=\"#v2\" name=\"v2\">#</a></h2>",
+            "<a id=\"v2\"></a><h2>2</h2>",
+            "<div class=\"heading\"><h2>2</h2><a id=\"user-content-v2\" href=\"#v2\"></a></div>",
+            "<div id=\"v2\"><h2>2</h2></div>",
+        ] {
+            let html = format!("{heading}{two}<h2 id=\"v1\">1</h2><p>One is out.</p>");
+            assert_eq!(part(&html, "v2"), two, "{heading}");
+        }
+        let one = "<h2 id=\"v2\">2</h2><p>Two.</p><h2 id=\"v1.0\">1</h2><p>One is out.</p>";
+        assert_eq!(part(one, "v1.0"), "<p>One is out.</p>");
+        // Or it is on all that belongs to it.
+        let html = format!("<section id=\"v2\"><h2>2</h2>{two}</section><h2>1</h2><p>One.</p>");
+        assert_eq!(part(&html, "v2"), format!("<h2>2</h2>{two}"));
+        let list = "<ul><li id=\"v2\"><b>2</b> is out</li><li id=\"v1\">1 is out</li></ul>";
+        assert_eq!(part(list, "v2"), "<p><b>2</b> is out</p>");
+        // Names that say nothing about the entry: all of the page.
+        let html = "<h2 id=\"v2\">2</h2><p>Two<span id=\"more-1\"></span> is out.</p>\
+                    <div id=\"comments\"><h3>Comments</h3><p>First!</p></div>";
+        for name in ["", "atom-everything", "more-1", "comments", "top"] {
+            assert!(part(html, name).contains(whole.trim()), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_foot_of_a_page_is_no_article() {
+        let block = format!("<div class=\"a\"><p>{}</p></div>", "News. ".repeat(20));
+        for foot in [
+            "<div class=\"footer_copyright\"><p>{}</p></div>",
+            "<footer><div><p>{}</p></div></footer>",
+            "<div id=\"cookie-consent\"><div><p>{}</p></div></div>",
+        ] {
+            let foot = foot.replace("{}", &long("trademarks"));
+            let page = format!("<html><body><h1>T</h1>{block}{foot}</body></html>");
+            assert_eq!(extract(&page, "https://a.example/1"), None, "{foot}");
+        }
+        // A name for the look of the whole page.
+        let page = format!(
+            "<html><body><div class=\"footer-dark\"><h1>T</h1><p>{}</p></div></body></html>",
+            long("article")
+        );
+        assert!(extract(&page, "https://a.example/1").is_some());
+    }
+
+    /// www.pathofexile.com/forum/view-thread/…, shortened.
+    #[test]
+    fn a_thread_is_its_first_post() {
+        let page = format!(
+            "<html><body><h1 class=\"topBar\">3.30.0f Hotfix</h1><table class=\"forumTable \
+             forumPostListTable\"><tr class=\"staff\"><td class=\"content-container\"><div class=\"content\">\
+             <h3>3.30.0f Hotfix</h3><br><ul><li>Fixed a crash.</li></ul></div><div class=\"signature\">\
+             Exile</div></td></tr><tr><td class=\"content-container\"><div class=\"content\">{}</div></td></tr>\
+             </table></body></html>",
+            long("thanks")
+        );
+        assert_eq!(
+            extract(&page, "https://www.pathofexile.com/forum/view-thread/1").unwrap(),
+            "<div><h3>3.30.0f Hotfix</h3><br><ul><li>Fixed a crash.</li></ul></div>"
+        );
+    }
+
+    #[test]
+    fn the_text_in_a_file() {
+        let html = "<div class=\"fr-toc fr-disabled\"><ol><li><a href=\"#a\">[Fixes]</a></li></ol></div>\
+                    <h2 id=\"a\">[Fixes]</h2><ul><li>A <a href=\"/bug/1\">crash</a></li></ul>\
+                    <img src=\"https://a.example/i.jpg\">";
+        let file = serde_json::json!({ "article": { "body": html, "id": 5 } }).to_string();
+        let page = "https://a.example/news/1";
+        let found = details(&file, "article/body", page).unwrap();
+        assert_eq!(
+            found.text,
+            "**[Fixes]**\n• A [crash](https://a.example/bug/1)"
+        );
+        assert_eq!(found.image.as_deref(), Some("https://a.example/i.jpg"));
+        assert!(found.article);
+        for field in ["article/id", "article", "body", "article/body/x"] {
+            assert!(details(&file, field, page).is_none(), "{field}");
+        }
+        assert!(details("<html>", "article/body", page).is_none());
+        let deep = serde_json::json!({ "body": "<div>".repeat(100_000) }).to_string();
+        assert!(details(&deep, "body", page).is_none());
+    }
+
+    #[test]
+    fn the_text_of_a_page_is_about_its_entry() {
+        let entry = serde_json::json!({ "contentSnippet": "The festivities are not over yet! Explore \
+            a fresh selection of special offers and enjoy extra discounts on useful items." });
+        // One of the blocks of the page, and an article that begins as its
+        // summary does.
+        let block = "Two crew members from last year are making a return, each with a collection of \
+                     themed customization items for your vehicles and your garage.";
+        assert!(!tells(block, &entry));
+        let article =
+            "Explore our fresh selection of special offers: extra discounts on many items.";
+        assert!(tells(article, &entry));
+        assert!(tells(&block.repeat(5), &entry));
+        assert!(tells(block, &serde_json::json!({})));
     }
 
     #[test]

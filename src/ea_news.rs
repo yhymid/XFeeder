@@ -119,6 +119,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                 "title": title.trim(),
                 "link": link,
                 "identityKey": format!("ea:{game}:{slug}"),
+                "whole": false,
                 "contentSnippet": crate::parsers::snippet(
                     js::trimmed_str(get(item, "summary")).unwrap_or_default(), 500),
                 "isoDate": date,

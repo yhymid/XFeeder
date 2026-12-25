@@ -145,6 +145,7 @@ impl Version {
         let mut entry = json!({
             "title": self.title,
             "link": self.link,
+            "whole": true,
             "contentSnippet": snippet,
             "isoDate": date,
             "enclosure": self.image,

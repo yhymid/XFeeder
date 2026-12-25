@@ -304,6 +304,7 @@ fn entry(message: ElementRef) -> Option<Value> {
         "title": title,
         "link": link,
         "guid": link,
+        "whole": true,
         "contentSnippet": crate::parsers::snippet(&html, 800),
         "contentText": crate::parsers::rich(&html),
         "isoDate": date,

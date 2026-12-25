@@ -163,6 +163,9 @@ pub async fn with_page_image(
         return None;
     }
     let link = js::trimmed_str(js::get(entry, "link"))?;
+    if !crate::whole::may_ask(link) {
+        return None;
+    }
     let image = lookup(link, cancel).await?;
     let mut entry = entry.clone();
     entry["enclosure"] = Value::String(image);

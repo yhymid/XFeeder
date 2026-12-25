@@ -1307,6 +1307,16 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **`FullText` took the wrong text where many entries share a page.** Of the 69 newest entries in the
+  live run's lists of game publishers, drivers and AI services, five got a text that was not theirs:
+  a short note in the changelog of the Grok API became the whole page from its newest note on, the
+  driver for Linux the license that NVIDIA asks to accept, an article of World of Tanks what stands
+  at the foot of the page about trademarks. An entry that leads to a part of a page
+  (`…/release-notes/29/#29102` of Docker) now gets that part. One whose page has the other versions,
+  too, or no more than its feed, keeps its text, and the text of a page has to be about its entry.
+  The feet of pages and questions about cookies are no articles. Pages of steamdb.info, to which the
+  posts on Steam builds link and which does not want programs there, are never asked for, neither
+  for a text nor for a picture. `TidyPosts: false` = as before, except the last.
 - What NASA's sites have below every text, also in their feeds, is left out: the day, the editor, the
   subjects, other articles, and whom a journalist can call. A letter that a feed cut in two ("do grona
   dost�...") goes, and the name of a game on Steam has no double spaces ("Company of Heroes  Definitive

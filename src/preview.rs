@@ -286,17 +286,20 @@ fn hints(url: &str, items: &[Value]) -> Vec<String> {
         .iter()
         .filter(|item| crate::excerpt::of(item).is_some())
         .count();
-    let short = items
+    // (Enough to tell: each is compared with the others.)
+    let some = &items[..n.min(100)];
+    let short = some
         .iter()
-        .filter(|item| crate::full_text::has_little_text(item))
+        .filter(|item| crate::full_text::could_have_more(url, item, some.iter()))
         .count();
     if cut * 2 > n {
         out.push(format!(
             "only the beginning of the text: {cut}/{n} entries (FullText takes the articles)"
         ));
-    } else if short * 2 > n {
+    } else if short * 2 > some.len() {
         out.push(format!(
-            "little text: {short}/{n} entries (FullText takes the articles)"
+            "little text: {short}/{} entries (FullText takes the articles)",
+            some.len()
         ));
     }
     if count("enclosure") * 2 < n {
@@ -316,13 +319,15 @@ fn hints(url: &str, items: &[Value]) -> Vec<String> {
 }
 
 /// The entries as a channel with `OgImage` and `FullText` posts them.
-async fn read_pages(items: &mut [Value], cancel: &CancellationToken) {
+async fn read_pages(source: &str, items: &mut [Value], shown: usize, cancel: &CancellationToken) {
     let channel = json!({ "OgImage": true, "FullText": true });
-    for item in items {
+    let all = items.to_vec();
+    for item in items.iter_mut().take(shown) {
         if let Some(with) = crate::og_image::with_page_image(&channel, item, cancel).await {
             *item = with;
         }
-        if let Some(with) = crate::full_text::with_text(&channel, item, cancel).await {
+        let with = crate::full_text::with_text(&channel, source, item, all.iter(), cancel);
+        if let Some(with) = with.await {
             *item = with;
             item["fromPage"] = json!(true);
         }
@@ -548,7 +553,7 @@ pub async fn run(args: Vec<String>) -> ExitCode {
         let hints = hints(url, &runs[0].items);
         if args.pages {
             let shown = args.items.min(runs[0].items.len());
-            read_pages(&mut runs[0].items[..shown], &cancel).await;
+            read_pages(url, &mut runs[0].items, shown, &cancel).await;
         }
         if args.json {
             print_json(url, &runs, args.items, args.payload, &hints);

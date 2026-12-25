@@ -359,6 +359,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
             let mut item = json!({
                 "title": if title.is_empty() { "No title".to_string() } else { title },
                 "link": link,
+                "whole": true,
                 "contentSnippet": crate::parsers::snippet(&html, 500),
                 "contentText": crate::parsers::rich(&html),
                 "isoDate": iso(started),

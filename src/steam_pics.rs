@@ -763,6 +763,7 @@ impl Ctx<'_> {
             "title": title,
             "link": link,
             "contentSnippet": text,
+            "whole": true,
             "isoDate": iso(if when > 0 { when } else { self.now }),
             "enclosure": self.image.clone().map_or(Value::Null, Value::String),
             "author": Value::Null,

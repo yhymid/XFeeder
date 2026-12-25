@@ -120,6 +120,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                 "title": format!("{name} {shown}"),
                 "link": link,
                 "identityKey": format!("osu:{stream}:{}", id.trim()),
+                "whole": true,
                 "contentSnippet": crate::parsers::snippet(&html, 500),
                 "contentText": crate::parsers::rich(&html),
                 "isoDate": get(build, "created_at"),

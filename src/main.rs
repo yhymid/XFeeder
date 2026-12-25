@@ -110,6 +110,7 @@ mod typed;
 mod ubisoft_news;
 mod unity;
 mod video;
+mod whole;
 mod wordpress;
 mod words;
 mod workshop;

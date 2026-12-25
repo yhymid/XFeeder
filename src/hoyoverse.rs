@@ -203,6 +203,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                 "title": title,
                 "link": link,
                 "identityKey": format!("hoyo:{key}:{id}"),
+                "whole": true,
                 "contentSnippet": snippet,
                 "contentText": crate::parsers::rich(if content.trim().is_empty() { &intro } else { &content }),
                 "isoDate": date,

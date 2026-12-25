@@ -72,6 +72,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                 "title": format!("{name} updated"),
                 "link": format!("{page}#{time}"),
                 "identityKey": format!("workshop:{id}:{time}"),
+                "whole": true,
                 "contentSnippet": crate::parsers::snippet(&html, 500),
                 "contentText": crate::parsers::rich(&html),
                 "isoDate": crate::text::iso(date),

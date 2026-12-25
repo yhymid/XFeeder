@@ -90,6 +90,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                 "title": title,
                 "link": link,
                 "identityKey": format!("rockstar:{id}"),
+                "whole": false,
                 "contentSnippet": "",
                 "isoDate": date,
                 "enclosure": Value::Null,

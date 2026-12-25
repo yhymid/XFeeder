@@ -106,6 +106,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                 "title": title.trim(),
                 "link": link,
                 "identityKey": format!("ubisoft:{id}"),
+                "whole": false,
                 "contentSnippet": crate::parsers::snippet(
                     js::trimmed_str(get(item, "abstract")).unwrap_or_default(), 500),
                 "isoDate": date,

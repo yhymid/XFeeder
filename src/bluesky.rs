@@ -371,6 +371,7 @@ fn entry(item: &Value) -> Option<(String, Value)> {
         "title": title,
         "link": link,
         "identityKey": identity,
+        "whole": true,
         "contentSnippet": crate::parsers::snippet(&escape(&snippet).replace('\n', "<br>"), 800),
         "contentText": crate::parsers::rich(&body),
         "isoDate": date,

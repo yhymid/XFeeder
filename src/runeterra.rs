@@ -113,6 +113,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                 "title": title.trim(),
                 "link": link,
                 "identityKey": format!("runeterra:{uid}"),
+                "whole": false,
                 "contentSnippet": js::trimmed_str(get(article, "summary")).unwrap_or_default(),
                 "isoDate": date,
                 "enclosure": http_url(path(article, &["cover_image", "url"])),

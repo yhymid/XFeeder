@@ -96,6 +96,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                 "title": title,
                 "link": link,
                 "identityKey": format!("blizzard:{}", id.trim()),
+                "whole": false,
                 "contentSnippet": crate::parsers::snippet(&summary, 500),
                 "contentText": crate::parsers::rich(&summary),
                 "isoDate": get(props, "lastUpdated"),

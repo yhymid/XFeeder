@@ -396,6 +396,9 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
     if oldest_first {
         entries.reverse();
     }
+    for entry in &mut entries {
+        entry["whole"] = json!(true);
+    }
     entries
 }
 

@@ -2024,7 +2024,9 @@ impl App {
             let page_text = if self.dry_run {
                 None
             } else {
-                crate::full_text::with_text(&channel.raw, entry, &self.cancel).await
+                let entries = identified.iter().map(|(_, entry)| entry);
+                crate::full_text::with_text(&channel.raw, source, entry, entries, &self.cancel)
+                    .await
             };
             let entry = page_text.as_ref().unwrap_or(entry);
             let entry = &self.with_working_image(entry).await;

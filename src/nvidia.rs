@@ -139,6 +139,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                 "title": title,
                 "link": link,
                 "identityKey": format!("nvidia:{id}"),
+                "whole": true,
                 "contentSnippet": crate::parsers::snippet(&notes, 500),
                 "contentText": crate::parsers::rich(&notes),
                 "isoDate": release_day(&field(info, "ReleaseDateTime")),

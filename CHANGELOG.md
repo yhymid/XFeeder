@@ -810,6 +810,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
     and lengths are looked for many bytes at a time             40.88 G
   only the beginning of a long text is read                     27.11 G
   links, elements, lists and the lines of a post by hand        22.08 G   2.39 s
+  with this version's rules for tables, formulas, typed lists,
+    captions and sentences without a space between them         22.83 G
   ```
 
   A summary shows 500 characters and a post 4,000, but feeds with whole articles have many times

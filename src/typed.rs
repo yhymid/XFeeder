@@ -88,11 +88,16 @@ pub fn stars(line: &str) -> Option<String> {
             return Some(format!("**{title}:**"));
         }
     }
-    // (With a third one somewhere, "**40% off* boots**", it is not clear
+    // Four of them, two and two, are what bold text has.
+    let stars = line.bytes().filter(|byte| *byte == b'*').count();
+    if stars < 3 || stars == 4 && !line.contains("***") || !line.contains("**") {
+        return None;
+    }
+    // (With a third run somewhere, "**40% off* boots**", it is not clear
     // which belong together.)
-    let runs = line.split('*').filter(|text| !text.is_empty()).count();
+    let texts = line.split('*').filter(|text| !text.is_empty()).count();
     let edges = usize::from(!line.starts_with('*')) + usize::from(!line.ends_with('*'));
-    if !line.contains("**") || runs != 1 + edges {
+    if texts != 1 + edges {
         return None;
     }
     let even = UNEVEN.replace_all(line, |found: &regex::Captures| {

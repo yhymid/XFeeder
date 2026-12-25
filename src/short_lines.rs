@@ -84,11 +84,12 @@ fn is_name(line: &str) -> bool {
     let marks = [
         '•', '◦', '▪', '-', '–', '—', '·', '>', '#', '`', '*', '\u{2003}', '=',
     ];
+    // (Asked for every line: most are too long or have a third word.)
     !line.is_empty()
         && line.len() <= LONGEST * 4
-        && line.split_whitespace().count() <= 2
-        && line.chars().count() <= LONGEST
         && !line.starts_with(marks)
+        && line.split_whitespace().nth(2).is_none()
+        && line.chars().count() <= LONGEST
         && !line.starts_with("\\#")
         && !line.starts_with("\\>")
         && !line.ends_with([':', '.', '!', '?', '…', ',', ';'])

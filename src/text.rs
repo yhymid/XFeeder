@@ -2113,7 +2113,6 @@ fn render_tables(html: &str, tidy: bool) -> String {
 /// cell with paragraphs), not for data: a cell holds a picture or blocks.
 fn layout_table(inner: &str) -> bool {
     static MEDIA: OnceLock<Regex> = OnceLock::new();
-    static CELL: OnceLock<Regex> = OnceLock::new();
     static BREAK: OnceLock<Regex> = OnceLock::new();
     if re(
         &MEDIA,
@@ -2125,15 +2124,32 @@ fn layout_table(inner: &str) -> bool {
     }
     // More than one paragraph or line of text in one cell (a callout box).
     let breaks = re(&BREAK, r"(?i)</?(?:p|div|br)(?-u:\b)[^>]*>");
-    re(&CELL, r"(?is)<t[hd](?-u:\b)[^>]*>(.*?)(?:</t[hd]\s*>|$)")
-        .captures_iter(inner)
-        .any(|c| {
+    parts(inner, is_cell)
+        .filter(|(_, cell)| cell.contains('<'))
+        .any(|(_, cell)| {
             breaks
-                .split(&c[1])
+                .split(cell)
                 .filter(|part| !strip_html(part).trim().is_empty())
                 .count()
                 > 1
         })
+}
+
+fn is_cell(name: &[u8]) -> bool {
+    matches!(name, b"td" | b"th")
+}
+
+/// The rows of a table or the cells of a row: the tag of each, and what is in
+/// it up to its end (the last one's may be missing). These have no others of
+/// their name in them: tables are drawn from the inside out.
+fn parts(html: &str, named: impl Fn(&[u8]) -> bool + Copy) -> impl Iterator<Item = (&str, &str)> {
+    let mut tags = TagFinder::new(html);
+    std::iter::from_fn(move || {
+        let open = tags.next(Some(false), named, |_| true)?;
+        let end = tags.next(Some(true), named, |rest| rest.trim_start().is_empty());
+        let end = end.map_or(html.len(), |end| end.start);
+        Some((&html[open.clone()], &html[open.end..end]))
+    })
 }
 
 /// Puts the cells of a table under its columns: one that spans two of them, or
@@ -2174,9 +2190,12 @@ impl Columns {
 }
 
 /// `colspan="3"` of a cell; 1 without it.
-fn span(attributes: &str, name: &str) -> usize {
+fn span(tag: &str, name: &str) -> usize {
     const MOST: usize = 30;
-    let lower = attributes.to_ascii_lowercase();
+    if tag.len() <= name.len() {
+        return 1;
+    }
+    let lower = tag.to_ascii_lowercase();
     let value = lower.split_once(name).map_or("", |(_, value)| value);
     let value = value.trim_start_matches(|c: char| c.is_whitespace() || "=\"'".contains(c));
     let digits = value.bytes().take_while(u8::is_ascii_digit).count();
@@ -2184,14 +2203,7 @@ fn span(attributes: &str, name: &str) -> usize {
 }
 
 fn render_table(inner: &str, tidy: bool) -> String {
-    static ROW: OnceLock<Regex> = OnceLock::new();
-    static CELL: OnceLock<Regex> = OnceLock::new();
     static BOLD: OnceLock<Regex> = OnceLock::new();
-    let row_re = re(&ROW, r"(?is)<tr(?-u:\b)[^>]*>(.*?)(?:</tr\s*>|$)");
-    let cell_re = re(
-        &CELL,
-        r"(?is)<(th|td)((?-u:\b)[^>]*)>(.*?)(?:</t[hd]\s*>|$)",
-    );
     let bold_re = re(
         &BOLD,
         r"(?is)^\s*(?:<p(?-u:\b)[^>]*>\s*)?<(?:b|strong)>.*</(?:b|strong)>\s*(?:</p>\s*)?$",
@@ -2202,27 +2214,25 @@ fn render_table(inner: &str, tidy: bool) -> String {
             .replace('>', "&gt;")
     };
     let mut columns = Columns::default();
-    let mut rows: Vec<Vec<(String, bool)>> = row_re
-        .captures_iter(inner)
-        .map(|r| {
-            let cells = cell_re
-                .captures_iter(r.get(1).map_or("", |row| row.as_str()))
-                .map(|c| {
-                    let raw = &c[3];
-                    let headed = raw.contains(HEAD_OPEN);
-                    let text = strip_html(&raw.replace([HEAD_OPEN, HEAD_CLOSE], ""))
-                        .split_whitespace()
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    // (A list of one item that was typed.)
-                    let text = match text.strip_prefix("• ").filter(|_| tidy) {
-                        Some(item) if !item.contains('•') => item.to_string(),
-                        _ => text,
-                    };
-                    let header = c[1].eq_ignore_ascii_case("th") || headed || bold_re.is_match(raw);
-                    let spans = |name| if tidy { span(&c[2], name) } else { 1 };
-                    ((text, header), spans("colspan"), spans("rowspan"))
-                });
+    let mut rows: Vec<Vec<(String, bool)>> = parts(inner, |name| name == b"tr")
+        .map(|(_, row)| {
+            let cells = parts(row, is_cell).map(|(tag, raw)| {
+                let headed = raw.contains(HEAD_OPEN);
+                let text = strip_html(&raw.replace([HEAD_OPEN, HEAD_CLOSE], ""))
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                // (A list of one item that was typed.)
+                let text = match text.strip_prefix("• ").filter(|_| tidy) {
+                    Some(item) if !item.contains('•') => item.to_string(),
+                    _ => text,
+                };
+                let header = tag.as_bytes()[2].eq_ignore_ascii_case(&b'h')
+                    || headed
+                    || raw.contains('<') && bold_re.is_match(raw);
+                let spans = |name| if tidy { span(tag, name) } else { 1 };
+                ((text, header), spans("colspan"), spans("rowspan"))
+            });
             columns.row(cells)
         })
         .collect();

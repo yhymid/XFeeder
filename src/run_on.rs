@@ -74,44 +74,63 @@ fn is_emoji(c: char) -> bool {
 
 /// Every place in `text` where a sentence begins right after another one.
 fn found(text: &str) -> Vec<Place<'_>> {
+    /// So many bytes are looked at together: the compiler makes a few
+    /// instructions of it, and hardly any have such a place.
+    const STEP: usize = 64;
     let mut found = Vec::new();
-    // Nearly all texts have none: one look at the bytes says so.
-    let may = |pair: &[u8]| match pair[0] {
-        b'.' | b'!' | b'?' | b')' | b'"' | b'*' => {
-            pair[1].is_ascii_uppercase() || pair[1] == b'[' || !pair[1].is_ascii()
+    let bytes = text.as_bytes();
+    let mut from = 1;
+    while from < bytes.len() {
+        let to = (from + STEP).min(bytes.len());
+        let pairs = bytes[from - 1..to - 1].iter().zip(&bytes[from..to]);
+        if pairs.fold(false, |some, (&a, &b)| some | may_be(a, b)) {
+            let places = (from..to).filter(|at| may_be(bytes[at - 1], bytes[*at]));
+            found.extend(places.filter_map(|at| place_at(text, at)));
         }
-        // (The end of "…" or of an emoji.)
-        byte => !byte.is_ascii() && pair[1].is_ascii_uppercase(),
-    };
-    if !text.as_bytes().windows(2).any(may) {
-        return found;
-    }
-    let mut code = false;
-    for line in text.split('\n') {
-        if line.starts_with("```") {
-            code = !code;
-        }
-        if code {
-            continue;
-        }
-        for token in line.split(' ') {
-            // An address, code, somebody's name on a site.
-            if token.contains("://") && !token.contains("](") || token.contains(['`', '@', '_']) {
-                continue;
-            }
-            // (Not in the address of a link.)
-            let token = token.split_once("](").map_or(token, |(shown, _)| shown);
-            let start = token.as_ptr() as usize - text.as_ptr() as usize;
-            for (at, c) in token.char_indices().skip(1) {
-                let begins =
-                    c.is_uppercase() || c == '[' && token[at + 1..].starts_with(char::is_uppercase);
-                if begins && let Some(place) = place(text, start, token, at) {
-                    found.push(place);
-                }
-            }
-        }
+        from = to;
     }
     found
+}
+
+/// Whether a sentence can end with the byte `before` and one begin with `byte`.
+/// (Every text of every feed comes here.)
+#[inline(always)]
+fn may_be(before: u8, byte: u8) -> bool {
+    let ends = (before == b'.') | (before == b'!') | (before == b'?') | (before == b')');
+    let ends = ends | (before == b'"') | (before == b'*') | (before >= 0x80);
+    ends & (byte.is_ascii_uppercase() | (byte == b'[') | (byte >= 0xC3))
+}
+
+/// The place at the byte `at`, if a sentence does begin there.
+fn place_at(text: &str, at: usize) -> Option<Place<'_>> {
+    let rest = &text[at..];
+    let link = rest.strip_prefix('[');
+    if !link.unwrap_or(rest).starts_with(char::is_uppercase) {
+        return None;
+    }
+    let space = [' ', '\n'];
+    let start = text[..at].rfind(space).map_or(0, |space| space + 1);
+    let end = rest.find(space).map_or(text.len(), |space| at + space);
+    let token = &text[start..end];
+    // An address, code, somebody's name on a site.
+    if token.contains("://") && !token.contains("](") || token.contains(['`', '@', '_']) {
+        return None;
+    }
+    // (Not in the address of a link.)
+    let token = token.split_once("](").map_or(token, |(shown, _)| shown);
+    if at - start >= token.len() {
+        return None;
+    }
+    place(text, start, token, at - start).filter(|_| !in_code(&text[..at]))
+}
+
+/// Whether a block of code is open at the end of `text`.
+fn in_code(text: &str) -> bool {
+    text.split('\n')
+        .filter(|line| line.starts_with("```"))
+        .count()
+        % 2
+        == 1
 }
 
 /// Whether a sentence begins at `at` in the `token` that is at `start`.
@@ -245,6 +264,14 @@ mod tests {
         );
         assert_eq!(clear("Stare.Nowe"), [("Now".to_string(), false)]);
         assert_eq!(clear("wait...What is"), [("Wha".to_string(), true)]);
+        // (A text with no other place than one of these.)
+        assert_eq!(clear("jak raj…Żółw"), [("Żół".to_string(), true)]);
+        assert_eq!(clear("jak raj…[Żółw]"), [("[Żó".to_string(), false)]);
+        // At every place of a step of the search.
+        for before in 0..200 {
+            let text = format!("{}osobę.Czekają", " ".repeat(before));
+            assert_eq!(found(&text).len(), 1, "{before}");
+        }
         for text in [
             "",
             "A.B.C",

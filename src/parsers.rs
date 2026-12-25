@@ -676,6 +676,9 @@ pub(crate) fn without_edges(text: &str, entry: &serde_json::Map<String, Value>) 
 /// What NASA's sites have below every text, and in their feeds, too: the day,
 /// the editor, the subjects, other articles, and whom a journalist can call.
 fn without_page_end(text: &str) -> &str {
+    if !text.contains("Last Updated") && !text.contains("-end-") {
+        return text;
+    }
     let page = text.find("\n**Details**\nLast Updated\n");
     let text = page.map_or(text, |at| text[..at].trim_end());
     let text = match page {

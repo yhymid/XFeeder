@@ -103,7 +103,9 @@ fn of(html: &str, wanted: usize, what: For) -> Option<&str> {
         return None;
     }
     // Steam's tables, blocks in each other, are none of the kinds.
-    let table = html.find("bb_table").filter(|_| post).unwrap_or(html.len());
+    let has_table = post && html.contains("bb_table");
+    let table = has_table.then(|| html.find("bb_table")).flatten();
+    let table = table.unwrap_or(html.len());
     let mut open: Vec<Kind> = Vec::new();
     // And how many elements were open around it.
     let mut class: Option<(Class, usize)> = None;

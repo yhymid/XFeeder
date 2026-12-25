@@ -116,6 +116,20 @@ impl Targets {
         crate::quiet::silent(&self.raw, chrono::Utc::now())
     }
 
+    /// How a post on these entries, sent now, comes to Discord.
+    fn manner<'a>(
+        &self,
+        mention: Option<crate::ping::Mention>,
+        entries: impl Iterator<Item = &'a Value> + Clone,
+    ) -> deliver::Manner {
+        deliver::Manner {
+            mention,
+            silent: self.silent(),
+            tags: crate::forum::tags(&self.raw),
+            sender: crate::sender::of(&self.raw, entries),
+        }
+    }
+
     /// Telegram's settings for a post sent now.
     fn telegram_now(&self) -> Option<config::Telegram> {
         let mut telegram = self.telegram.clone()?;
@@ -1085,13 +1099,10 @@ impl App {
                     &targets.webhook,
                     targets.thread.as_deref(),
                     entry,
-                    targets
-                        .ping
-                        .as_ref()
-                        .and_then(|p| p.mention(entry, source))
-                        .as_ref(),
-                    targets.silent(),
-                    &crate::forum::tags(&targets.raw),
+                    &targets.manner(
+                        targets.ping.as_ref().and_then(|p| p.mention(entry, source)),
+                        std::iter::once(entry),
+                    ),
                     &self.cancel,
                 )
                 .await
@@ -2229,9 +2240,10 @@ impl App {
                             &targets.webhook,
                             targets.thread.as_deref(),
                             text,
-                            mention.as_ref(),
-                            targets.silent(),
-                            &crate::forum::tags(&targets.raw),
+                            &targets.manner(
+                                mention,
+                                members.iter().copied().flatten().map(|item| &item.entry),
+                            ),
                             &self.cancel,
                         )
                         .await

@@ -841,13 +841,7 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
         // offer and author lines.
         let templated = crate::template::of(entry, "Discord")
             .map(|template| {
-                let site = http_url(link)
-                    .and_then(|l| url::Url::parse(&l).ok())
-                    .and_then(|u| {
-                        u.host_str()
-                            .map(|h| h.trim_start_matches("www.").to_string())
-                    })
-                    .unwrap_or_default();
+                let site = crate::sender::site(entry);
                 let author = crate::text::escape_markdown(&author_name(get(entry, "author")));
                 let categories = get(entry, "categories")
                     .as_array()
@@ -1243,7 +1237,7 @@ async fn webhook_call(
         let result = if edit {
             http::patch_json(url.as_str(), payload, None, cancel).await
         } else {
-            let payload = crate::forum::outgoing(payload, url);
+            let payload = crate::sender::outgoing(crate::forum::outgoing(payload, url));
             http::post_json(url.as_str(), &payload, None, cancel).await
         };
         if pacing {
@@ -1310,8 +1304,17 @@ async fn webhook_call(
             }
             Err(HttpError::Status(response))
                 if !edit
-                    && kinds < 2
-                    && crate::forum::other_kind(url, payload, response.status, &response.body) =>
+                    && kinds < 3
+                    && (crate::forum::other_kind(
+                        url,
+                        payload,
+                        response.status,
+                        &response.body,
+                    ) || crate::sender::is_refused(
+                        payload,
+                        response.status,
+                        &response.body,
+                    )) =>
             {
                 kinds += 1;
             }
@@ -1706,24 +1709,37 @@ fn text_only(payload: &Value) -> Option<Value> {
     )
 }
 
-/// `tags`: those of the thread a post opens in a forum channel.
+/// How the posts of a channel come to Discord.
+#[derive(Default)]
+pub struct Manner {
+    /// Whom they ping (`Ping`).
+    pub mention: Option<crate::ping::Mention>,
+    pub silent: bool,
+    /// The tags of the thread a post opens in a forum channel.
+    pub tags: Vec<String>,
+    pub sender: crate::sender::Sender,
+}
+
+impl Manner {
+    /// A new post, named `name` where it opens a thread.
+    fn dress(&self, payload: Value, name: &str) -> Value {
+        let payload = with_mention(payload, self.mention.as_ref(), true);
+        let payload = self.sender.sign(quietly(payload, self.silent));
+        crate::forum::named(payload, name, &self.tags)
+    }
+}
+
 pub async fn send_webhook(
     webhook: &str,
     thread: Option<&str>,
     entry: &Value,
-    mention: Option<&crate::ping::Mention>,
-    silent: bool,
-    tags: &[String],
+    manner: &Manner,
     cancel: &CancellationToken,
 ) -> Result<Option<SentMessage>, SendError> {
     let url = webhook_url(webhook, thread, None)?;
     let (payload, label) = webhook_payload(entry);
     let title = one_line_title(get(entry, "title"));
-    let ready = |payload: Value| {
-        let name = if title.is_empty() { &label } else { &title };
-        let payload = quietly(with_mention(payload, mention, true), silent);
-        crate::forum::named(payload, name, tags)
-    };
+    let name = if title.is_empty() { &label } else { &title };
     let empty_embeds = payload["embeds"].as_array().is_none_or(Vec::is_empty);
     if empty_embeds
         && payload["components"][0]["components"]
@@ -1735,7 +1751,7 @@ pub async fn send_webhook(
         ));
     }
     let started = std::time::Instant::now();
-    let mut sent = ready(payload.clone());
+    let mut sent = manner.dress(payload.clone(), name);
     let mut answer = webhook_call(&url, &sent, false, &label, cancel).await;
     if matches!(answer, Err(SendError::Refused(_)))
         && let Some(plain) = text_only(&payload)
@@ -1745,7 +1761,7 @@ pub async fn send_webhook(
             "Discord refused the post, sending its text only: {}",
             crate::diag::sanitize_text(&label)
         );
-        sent = ready(plain);
+        sent = manner.dress(plain, name);
         answer = webhook_call(&url, &sent, false, &label, cancel).await;
     }
     let response = answer?;
@@ -2964,17 +2980,14 @@ pub async fn send_webhook_digest(
     webhook: &str,
     thread: Option<&str>,
     text: &str,
-    mention: Option<&crate::ping::Mention>,
-    silent: bool,
-    tags: &[String],
+    manner: &Manner,
     cancel: &CancellationToken,
 ) -> Result<(), SendError> {
     let url = webhook_url(webhook, thread, None)?;
     let payload = json!({ "flags": COMPONENTS_V2,
         "components": [{ "type": 17, "components": [text_display(text)] }] });
-    let payload = quietly(with_mention(payload, mention, true), silent);
     let name = text.lines().next().unwrap_or("").replace('*', "");
-    let payload = crate::forum::named(payload, &name, tags);
+    let payload = manner.dress(payload, &name);
     webhook_call(&url, &payload, false, "digest", cancel).await?;
     Ok(())
 }
@@ -4398,7 +4411,7 @@ mod pacing_tests {
             (200, r#"{"id":"7","channel_id":"8"}"#),
         ])
         .await;
-        let sent = send_webhook(&url, None, &entry, None, false, &[], &cancel)
+        let sent = send_webhook(&url, None, &entry, &Manner::default(), &cancel)
             .await
             .unwrap();
         assert_eq!(sent.unwrap().id, "7");
@@ -4417,17 +4430,50 @@ mod pacing_tests {
         assert_eq!(seen[1]["allowed_mentions"], json!({ "parse": [] }));
         // Refused again: not posted, and not asked a third time.
         let (url, seen) = answering(vec![(413, "{}"), (400, "{}"), (200, "{}")]).await;
-        let result = send_webhook(&url, None, &entry, None, false, &[], &cancel).await;
+        let result = send_webhook(&url, None, &entry, &Manner::default(), &cancel).await;
         assert!(matches!(result, Err(SendError::Refused(_))), "{result:?}");
         assert_eq!(seen.lock().unwrap().len(), 2);
         // A dead thread is not a refused message.
         let (url, seen) = answering(vec![(400, r#"{"code":50083}"#), (200, "{}")]).await;
-        let result = send_webhook(&url, None, &entry, None, false, &[], &cancel).await;
+        let result = send_webhook(&url, None, &entry, &Manner::default(), &cancel).await;
         assert!(
             matches!(result, Err(SendError::Unreachable(_))),
             "{result:?}"
         );
         assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_post_refused_for_its_sender_keeps_all_but_that() {
+        let cancel = CancellationToken::new();
+        let entry = json!({ "title": "A", "link": "https://a.example/1", "contentText": "Text." });
+        let channel = json!({ "Username": "A name nobody may have", "Silent": true });
+        let manner = Manner {
+            silent: true,
+            sender: crate::sender::of(&channel, std::iter::once(&entry)),
+            ..Default::default()
+        };
+        let why = r#"{"username":["Username cannot contain \"nobody\""]}"#;
+        let (url, seen) = answering(vec![
+            (400, why),
+            (200, r#"{"id":"7"}"#),
+            (200, r#"{"id":"8"}"#),
+        ])
+        .await;
+        for _ in 0..2 {
+            let sent = send_webhook(&url, None, &entry, &manner, &cancel).await;
+            assert!(sent.unwrap().is_some());
+        }
+        let seen = std::mem::take(&mut *seen.lock().unwrap());
+        // Refused once, sent again as it was but for the name; the second
+        // post does not try the name any more.
+        assert_eq!(seen.len(), 3);
+        assert_eq!(seen[0]["username"], "A name nobody may have");
+        for later in &seen[1..] {
+            assert!(later.get("username").is_none());
+            assert_eq!(later["components"], seen[0]["components"]);
+            assert_eq!(later["flags"], seen[0]["flags"]);
+        }
     }
 
     /// A message as Discord returned it on 22.12.2026, by loading state and
@@ -4514,7 +4560,7 @@ mod pacing_tests {
         };
         let run = async |answers: Vec<(u16, &'static str)>| {
             let (url, seen) = answering(answers).await;
-            send_webhook(&url, None, &entry, None, false, &[], &cancel)
+            send_webhook(&url, None, &entry, &Manner::default(), &cancel)
                 .await
                 .unwrap();
             settle_pictures().await;
@@ -4572,7 +4618,7 @@ mod pacing_tests {
         };
         // Known at once: one edit, no look.
         let (url, seen) = answering(vec![(200, answer(3, 0)), (200, "{}")]).await;
-        send_webhook(&url, None, &entry, None, false, &[], &cancel)
+        send_webhook(&url, None, &entry, &Manner::default(), &cancel)
             .await
             .unwrap();
         settle_pictures().await;
@@ -4593,7 +4639,7 @@ mod pacing_tests {
         // Shown, or nothing known about it: left alone.
         for body in [answer(2, 640), r#"{"id":"7"}"#] {
             let (url, seen) = answering(vec![(200, body), (200, "{}")]).await;
-            send_webhook(&url, None, &entry, None, false, &[], &cancel)
+            send_webhook(&url, None, &entry, &Manner::default(), &cancel)
                 .await
                 .unwrap();
             settle_pictures().await;
@@ -4602,7 +4648,7 @@ mod pacing_tests {
         // Switched off.
         set_drop_broken(&json!({ "Settings": { "DropBrokenImages": false } }));
         let (url, seen) = answering(vec![(200, answer(3, 0)), (200, "{}")]).await;
-        send_webhook(&url, None, &entry, None, false, &[], &cancel)
+        send_webhook(&url, None, &entry, &Manner::default(), &cancel)
             .await
             .unwrap();
         settle_pictures().await;

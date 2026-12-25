@@ -203,6 +203,16 @@ const EXACT: &[(&str, &str)] = &[
         "Tylko dla wpisów z małą ilością tekstu",
     ),
     ("One message from", "Jedna wiadomość od"),
+    ("Name of the sender", "Nazwa nadawcy"),
+    (
+        "Over the posts instead of the webhook's name (optional). {site}, {author} and {subject} are those of the entry.",
+        "Nad postami zamiast nazwy webhooka (opcjonalnie). {site}, {author} i {subject} to strona, autor i temat wpisu.",
+    ),
+    ("Picture of the sender", "Obrazek nadawcy"),
+    (
+        "Address of an image, next to that name (optional). {site} is the entry's.",
+        "Adres obrazka obok tej nazwy (opcjonalnie). {site} to strona wpisu.",
+    ),
     (
         "That many new entries of a feed at once are one message that lists them. Empty = a post for each.",
         "Tyle nowych wpisów feedu naraz idzie jedną wiadomością z ich listą. Puste = osobny post na każdy wpis.",

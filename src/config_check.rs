@@ -180,6 +180,8 @@ const CHANNEL: &[&str] = &[
     "Webhook",
     "Thread",
     "ForumTags",
+    "Username",
+    "AvatarUrl",
     "Slack",
     "Mattermost",
     "JsonWebhook",

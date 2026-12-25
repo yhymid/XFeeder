@@ -43,6 +43,9 @@ const HANDLED: [&str; 11] = [
     "DigestFrom",
 ];
 
+/// Under which name and picture a channel posts on Discord: key, field.
+const SENDER: [(&str, &str); 2] = [("Username", "username"), ("AvatarUrl", "avatar_url")];
+
 /// Channel switches the form shows: key, field, label.
 const SWITCHES: [(&str, &str, &str); 3] = [
     ("Silent", "silent", "Silent posts"),
@@ -3296,6 +3299,8 @@ struct ChannelForm {
     webhook: String,
     thread: String,
     forum_tags: String,
+    /// [`SENDER`].
+    sender: [String; 2],
     sources: String,
     time_checker: String,
     request_send: String,
@@ -3438,6 +3443,14 @@ impl ChannelForm {
         if !forum_tags.is_empty() {
             extra.shift_remove("ForumTags");
         }
+        let sender = SENDER.map(|(key, _)| match extra.get(key) {
+            Some(Value::String(text)) => {
+                let text = text.clone();
+                extra.shift_remove(key);
+                text
+            }
+            _ => String::new(),
+        });
         Self {
             orig_group: group.into(),
             orig_key: key.into(),
@@ -3447,6 +3460,7 @@ impl ChannelForm {
             webhook: get("Webhook"),
             thread: get("Thread"),
             forum_tags,
+            sender,
             sources: feed_list(&data).join("\n"),
             time_checker: get("TimeChecker"),
             request_send: get("RequestSend"),
@@ -3479,6 +3493,7 @@ impl ChannelForm {
             webhook: f("webhook"),
             thread: f("thread"),
             forum_tags: f("forum_tags"),
+            sender: SENDER.map(|(_, field)| f(field)),
             sources: req.f("sources").into(),
             time_checker: f("time_checker"),
             request_send: f("request_send"),
@@ -3567,6 +3582,11 @@ impl ChannelForm {
             let as_before = crate::forum::tags(&Value::Object(original.clone())) == tags;
             let before = original.get("ForumTags").filter(|_| as_before);
             handled.insert("ForumTags".into(), before.cloned().unwrap_or(json!(tags)));
+        }
+        for ((key, _), text) in SENDER.iter().zip(&self.sender) {
+            if !text.is_empty() {
+                handled.insert((*key).into(), json!(text));
+            }
         }
         for (key, label, text) in [
             ("TimeChecker", "Check every", &self.time_checker),
@@ -3712,7 +3732,7 @@ fn channel_form_html(form: &ChannelForm, rev: &str, groups: &[String], notice: &
     );
     let _ = write!(
         out,
-        "<fieldset><legend>Discord</legend><div class=\"grid2\">{}{}{}</div></fieldset>",
+        "<fieldset><legend>Discord</legend><div class=\"grid2\">{}{}{}{}{}</div></fieldset>",
         text_input(
             "Webhook URL",
             "webhook",
@@ -3732,6 +3752,20 @@ fn channel_form_html(form: &ChannelForm, rev: &str, groups: &[String], notice: &
             "forum_tags",
             &form.forum_tags,
             "IDs of the tags such posts get, at most five, with commas (optional).",
+            "text"
+        ),
+        text_input(
+            "Name of the sender",
+            "username",
+            &form.sender[0],
+            "Over the posts instead of the webhook's name (optional). {site}, {author} and {subject} are those of the entry.",
+            "text"
+        ),
+        text_input(
+            "Picture of the sender",
+            "avatar_url",
+            &form.sender[1],
+            "Address of an image, next to that name (optional). {site} is the entry's.",
             "text"
         ),
     );
@@ -5635,6 +5669,17 @@ mod tests {
             crate::dashboard::i18n::untranslated(&html),
             ["a.example/feed", "JSON"]
         );
+        // The sender; what is no text stays in the box.
+        let signed = json!({ "RSS": ["https://a.example/feed"], "Username": "{site}",
+                             "AvatarUrl": "https://i.example/?d={site}&s=1" });
+        let of_signed = ChannelForm::from_value("channels", "0", &signed);
+        assert_eq!(of_signed.sender[0], "{site}");
+        assert!(of_signed.extra.is_empty());
+        assert_eq!(of_signed.build(Some(&signed)).unwrap(), signed);
+        let odd = json!({ "RSS": ["https://a.example/feed"], "Username": 5 });
+        let of_odd = ChannelForm::from_value("channels", "0", &odd);
+        assert!(of_odd.extra.contains("Username"));
+        assert_eq!(of_odd.build(Some(&odd)).unwrap(), odd);
         // Tags of a forum: as they were written, or as a list.
         form.forum_tags = "12, 34".into();
         let built = form.build(Some(&raw)).unwrap();

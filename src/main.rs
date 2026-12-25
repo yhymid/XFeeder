@@ -80,6 +80,7 @@ mod rockstar;
 mod rsshub;
 mod runeterra;
 mod scrapling;
+mod sender;
 mod sent;
 mod solver;
 mod state;

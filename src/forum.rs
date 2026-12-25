@@ -139,6 +139,10 @@ mod tests {
 
     #[test]
     fn only_a_webhook_that_asked_gets_a_name() {
+        // (Another test turns the switch off for a while.)
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let url = |query: &str| {
             let url = format!("https://discord.com/api/webhooks/1/forum-test{query}");
             url::Url::parse(&url).unwrap()

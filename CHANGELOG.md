@@ -7,6 +7,11 @@ section below as its description.
 
 ### Added
 
+- **A name and a picture of its own for a channel's posts on Discord** (channel `Username`,
+  `AvatarUrl`): channels that write through one webhook can be told apart, and with `{site}` each
+  post comes from its site, with the site's icon. Tried on a real webhook: Discord refuses the whole
+  post for a name with "discord" or "clyde" in it or for a wrong address; XFeeder leaves such a name
+  out, and a post that is refused for its sender goes out again without it.
 - **The wishlist of a Steam account as a source** (`src/steam_wishlist.rs`): the address of its page,
   `https://store.steampowered.com/wishlist/id/<name>/?cc=pl&l=polish`. A post when a game on it costs
   less, is given away, gets a release day or another one, and when it is out; `#sales=50` only

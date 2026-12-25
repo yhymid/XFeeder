@@ -1771,6 +1771,23 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
                 )
             },
         ),
+        // `steam_wishlist`: what is wrong with one.
+        rule(r"^this wishlist is not public: .+ at (\S+)$", |c| {
+            format!(
+                "ta lista życzeń nie jest publiczna: podaj adres, który robi jej przycisk „Udostępnij” (Share), albo ustaw „Game details” (szczegóły gier) na publiczne na {}",
+                &c[1]
+            )
+        }),
+        rule(
+            r"^this shared address of a wishlist does not work .+$",
+            |_| {
+                "ten udostępniony adres listy życzeń już nie działa: zrób nowy jej przyciskiem „Udostępnij”"
+                .to_string()
+            },
+        ),
+        rule(r#"^Steam has no profile "(.+)"$"#, |c| {
+            format!("Steam nie ma profilu „{}”", &c[1])
+        }),
         rule(r"^few images \(OgImage takes those of the pages\)$", |_| {
             "mało obrazków (OgImage bierze je ze stron)".to_string()
         }),
@@ -1962,6 +1979,9 @@ mod tests {
             "a: x.com has no feeds; with an RSSHub of your own: rsshub://twitter/user/nasa (Settings.RssHub).",
             "a: reddit.com ended its feeds in November 2026.",
             "a: a Discord channel is read with \"Discord\" in the channel, not with RSS.",
+            "this wishlist is not public: give the address that its Share button makes, or set \"Game details\" to public at https://steamcommunity.com/my/edit/settings",
+            "this shared address of a wishlist does not work any more: make a new one with its Share button",
+            "Steam has no profile \"abc\"",
             "tiktok.com has no feeds",
             "x.com has no feeds; with an RSSHub of your own: rsshub://twitter/user/nasa (Settings.RssHub)",
             "reddit.com ended its feeds in November 2026",

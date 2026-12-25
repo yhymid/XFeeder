@@ -1,0 +1,159 @@
+{
+ "response": {
+  "items": [
+   {
+    "appid": 1355090,
+    "priority": 18,
+    "date_added": 1700000000,
+    "store_item": {
+     "item_type": 0,
+     "id": 1355090,
+     "success": 1,
+     "visible": true,
+     "name": "RAILGRADE",
+     "store_url_path": "app/1355090/RAILGRADE",
+     "appid": 1355090,
+     "type": 0,
+     "release": {
+      "steam_release_date": 1697180411
+     },
+     "platforms": {
+      "windows": true,
+      "steam_deck_compat_category": 3
+     },
+     "best_purchase_option": {
+      "final_price_in_cents": "1389",
+      "original_price_in_cents": "1389",
+      "formatted_final_price": "13,89 zł",
+      "formatted_original_price": "13,89 zł",
+      "discount_pct": 0,
+      "active_discounts": [
+       {
+        "discount_amount": "12510",
+        "discount_description": "#discount_desc_preset_special",
+        "discount_end_date": 1799085600
+       }
+      ],
+      "lowest_recent_price_in_cents": "1389",
+      "formatted_lowest_recent_price": "13,89 zł"
+     },
+     "basic_info": {
+      "short_description": "RAILGRADE to symulator zarządzania, w którym transportuje się zasoby i napędza przemysł na pozaziemskiej kolonii. Jako administrator planety musisz przywrócić produkcję przemysłową po katastrofalnym upadku infrastruktury.",
+      "developers": [
+       {
+        "name": "Minakata Dynamics",
+        "creator_clan_account_id": 44369575
+       }
+      ]
+     },
+     "assets": {
+      "asset_url_format": "steam/apps/1355090/${FILENAME}?t=1795481253",
+      "header": "6d8e359d4faeb3927e64e89daac860f92a8a713b/header.jpg",
+      "header_2x": "6d8e359d4faeb3927e64e89daac860f92a8a713b/header_2x.jpg"
+     }
+    }
+   },
+   {
+    "appid": 774171,
+    "priority": 2,
+    "date_added": 1700000000,
+    "store_item": {
+     "item_type": 0,
+     "id": 774171,
+     "success": 1,
+     "visible": true,
+     "name": "Muse Dash",
+     "store_url_path": "app/774171/Muse_Dash",
+     "appid": 774171,
+     "type": 0,
+     "release": {
+      "steam_release_date": 1560996120,
+      "original_release_date": 1561014000
+     },
+     "platforms": {
+      "windows": true,
+      "steam_deck_compat_category": 3
+     },
+     "best_purchase_option": {
+      "final_price_in_cents": "404",
+      "original_price_in_cents": "1349",
+      "formatted_final_price": "4,04 zł",
+      "formatted_original_price": "13,49 zł",
+      "discount_pct": 70,
+      "active_discounts": [
+       {
+        "discount_amount": "945",
+        "discount_description": "#discount_desc_preset_special",
+        "discount_end_date": 1799085600
+       }
+      ],
+      "lowest_recent_price_in_cents": "404",
+      "formatted_lowest_recent_price": "4,04 zł"
+     },
+     "basic_info": {
+      "short_description": "Paradise of parkour & rhythm game ★★★ — Muse Dash!!",
+      "developers": [
+       {
+        "name": "peropero"
+       }
+      ]
+     },
+     "assets": {
+      "asset_url_format": "steam/apps/774171/${FILENAME}?t=1797229345",
+      "header": "header.jpg"
+     }
+    }
+   },
+   {
+    "appid": 2934330,
+    "priority": 0,
+    "date_added": 1700000000,
+    "store_item": {
+     "item_type": 0,
+     "id": 2934330,
+     "success": 1,
+     "visible": true,
+     "name": "RADIOSOL",
+     "store_url_path": "app/2934330/RADIOSOL",
+     "appid": 2934330,
+     "type": 0,
+     "release": {
+      "steam_release_date": 1790790287
+     },
+     "platforms": {
+      "windows": true,
+      "steam_deck_compat_category": 2
+     },
+     "best_purchase_option": {
+      "final_price_in_cents": "2399",
+      "original_price_in_cents": "2999",
+      "formatted_final_price": "23,99 zł",
+      "formatted_original_price": "29,99 zł",
+      "discount_pct": 20,
+      "active_discounts": [
+       {
+        "discount_amount": "600",
+        "discount_description": "#discount_desc_preset_special",
+        "discount_end_date": 1799085600
+       }
+      ],
+      "lowest_recent_price_in_cents": "2399",
+      "formatted_lowest_recent_price": "23,99 zł"
+     },
+     "basic_info": {
+      "short_description": "RADIOSOL is a journey through a desolate world burned by a planetary cataclysm. In search of answers, you will have to navigate through the ruins of megastructures and abandoned cities, avoiding the scorching rays of the Sun.",
+      "developers": [
+       {
+        "name": "TripletConcept"
+       }
+      ]
+     },
+     "assets": {
+      "asset_url_format": "steam/apps/2934330/${FILENAME}?t=1791472347",
+      "header": "header.jpg"
+     }
+    }
+   }
+  ]
+ }
+}

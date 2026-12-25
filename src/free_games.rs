@@ -636,37 +636,41 @@ fn steam(json: &Value, now: i64, least: Option<i64>) -> Vec<Value> {
                 .or_else(|| get(item, "appid").as_i64());
             id.is_none_or(|id| seen.insert((get(item, "item_type").as_i64(), id)))
         })
-        .filter_map(|item| {
-            let option = get(item, "best_purchase_option");
-            if let Some(weekend) = steam_free_weekend(item, now) {
-                return Some(weekend);
-            }
-            if let Some(sale) = least.and_then(|least| steam_sale(item, now, least)) {
-                return Some(sale);
-            }
-            // Free to keep: nothing to pay now, but normally paid.
-            if cents(get(option, "final_price_in_cents"))? != 0
-                || cents(get(option, "original_price_in_cents")).unwrap_or(0) <= 0
-            {
-                return None;
-            }
-            // Free-to-keep promotions carry their end in `free_to_keep_ends`
-            // (checked 2026-12-16; `active_discounts` was absent); an older
-            // answer had it only in `active_discounts`.
-            let until = get(option, "free_to_keep_ends")
-                .as_i64()
-                .filter(|&t| t > 0)
-                .or_else(|| {
-                    get(option, "active_discounts")
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|d| get(d, "discount_end_date").as_i64())
-                        .max()
-                });
-            steam_giveaway(item, None, until)
-        })
+        .filter_map(|item| of_item(item, now, least))
         .collect()
+}
+
+/// The offer for a game of Steam's store: a free weekend, a discount of at
+/// least `least` percent, or free to keep.
+pub fn of_item(item: &Value, now: i64, least: Option<i64>) -> Option<Value> {
+    let option = get(item, "best_purchase_option");
+    if let Some(weekend) = steam_free_weekend(item, now) {
+        return Some(weekend);
+    }
+    if let Some(sale) = least.and_then(|least| steam_sale(item, now, least)) {
+        return Some(sale);
+    }
+    // Free to keep: nothing to pay now, but normally paid.
+    if cents(get(option, "final_price_in_cents"))? != 0
+        || cents(get(option, "original_price_in_cents")).unwrap_or(0) <= 0
+    {
+        return None;
+    }
+    // Free-to-keep promotions carry their end in `free_to_keep_ends`
+    // (checked 2026-12-16; `active_discounts` was absent); an older
+    // answer had it only in `active_discounts`.
+    let until = get(option, "free_to_keep_ends")
+        .as_i64()
+        .filter(|&t| t > 0)
+        .or_else(|| {
+            get(option, "active_discounts")
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|d| get(d, "discount_end_date").as_i64())
+                .max()
+        });
+    steam_giveaway(item, None, until)
 }
 
 /// A game to keep for nothing, from `starts` (`None` = already) to `until`.

@@ -28,7 +28,7 @@ use crate::parsers::Body;
 const API: &str = "https://api.steampowered.com/IStoreQueryService/Query/v1/";
 const DAY: i64 = 86_400;
 /// How long a release is new.
-const RECENT: i64 = 60 * DAY;
+pub const RECENT: i64 = 60 * DAY;
 /// How long a game counts among the new ones that sell best.
 const FRESH: i64 = 14 * DAY;
 /// Orders of the store's lists, seen in its scripts and by asking.
@@ -262,7 +262,7 @@ fn entries(json: &Value, now: i64) -> Vec<Value> {
     items
         .into_iter()
         .flatten()
-        .filter_map(|item| entry(item, now))
+        .filter_map(|item| of_item(item, now))
         .filter(|entry| seen.insert(get(entry, "guid").to_string()))
         .collect()
 }
@@ -324,7 +324,8 @@ fn day(release: &Value) -> (Option<i64>, Option<String>) {
     }
 }
 
-fn entry(item: &Value, now: i64) -> Option<Value> {
+/// What is new about an item of the store.
+pub fn of_item(item: &Value, now: i64) -> Option<Value> {
     let name = text(get(item, "name"));
     let id = js::or(&[get(item, "appid"), get(item, "id")]).as_i64()?;
     let of = match get(item, "item_type").as_i64().unwrap_or(0) {
@@ -455,6 +456,10 @@ pub fn since_then(entries: &mut [Value], known: &[&str]) {
         };
         entry["offer"]["status"] = json!(status);
         entry["categories"][0] = json!(status);
+        // (`steam_wishlist`: that it is to come was none.)
+        if let Some(entry) = entry.as_object_mut() {
+            entry.shift_remove("oldEntry");
+        }
     }
 }
 

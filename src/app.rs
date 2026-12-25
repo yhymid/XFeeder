@@ -1811,7 +1811,7 @@ impl App {
         } else {
             crate::parsers::finish(source, entries)
         };
-        let given = crate::free_games::is_api(source);
+        let given = crate::free_games::is_api(source) || crate::steam_wishlist::is_url(source);
         let store = entries.iter().any(crate::steam_new::is_entry);
         if given || store {
             let ids: Vec<&str> = kinds
@@ -1823,7 +1823,8 @@ impl App {
                 .collect();
             if given {
                 crate::free_games::given_again(&mut entries, &ids);
-            } else {
+            }
+            if store {
                 crate::steam_new::since_then(&mut entries, &ids);
             }
         }
@@ -3263,10 +3264,6 @@ fn handle_done(
     }
 }
 
-/// Whether a delivery bucket holds a real history. One holding nothing but
-/// the feed's own address does not: feeds whose entries had no link or guid
-/// (Mojang's patch note JSON) gave every entry that identity, and once they
-/// get real identities the first check must not replay the whole feed.
 /// Link and guid of an entry that the parsers would key `link#guid` when the
 /// link is shared (see `parsers::mark_shared_links`).
 fn link_and_guid(entry: &Value) -> Option<(String, String)> {
@@ -3279,27 +3276,11 @@ fn link_and_guid(entry: &Value) -> Option<(String, String)> {
     (!link.is_empty() && !guid.is_empty() && guid != link).then_some((link, guid))
 }
 
-/// Keeps identities of entries that share a link stable across checks.
-///
-/// The parsers key an entry `link#guid` only while another entry of the same
-/// fetch has that link, so one entry could change identity between checks:
-/// sent again when a second entry with its link appeared, or a new entry
-/// swallowed when it was alone again with a link already in history. Here:
-/// - a link that history already holds as `link#…` keeps `link#guid` for
-///   every entry with it, even when it is alone in this fetch;
-/// - the first time a link is seen shared while history has only the bare
-///   link (sent when it was alone), the bare link's place goes to the entry
-///   that was really sent under it: `sent_guid(link)` is the guid recorded
-///   when it was sent (sent.json). Without that proof, or when the sent entry
-///   is not in this fetch (it left the feed, or a filter hid it), nothing is
-///   handed over and every entry with the link is sent: at worst one post
-///   twice, never a new post skipped.
-///
-/// Returns whether the history was changed.
 /// First check of a feed: which entries are sent (the newest `first_run_send`
-/// by date among those the filter accepts; feed order breaks ties) and which
-/// ids are recorded as seen (every other listed entry, filtered or not, so a
-/// later edit cannot bring an old one back).
+/// by date among those the filter accepts and that are not only for the
+/// history; feed order breaks ties) and which ids are recorded as seen (every
+/// other listed entry, filtered or not, so a later edit cannot bring an old
+/// one back).
 fn first_check_split(
     identified: &[(String, Value)],
     accepted: &[bool],
@@ -3308,6 +3289,7 @@ fn first_check_split(
 ) -> (Vec<usize>, Vec<Value>) {
     let mut order: Vec<usize> = (0..identified.len())
         .filter(|&i| accepted.get(i).copied().unwrap_or(true))
+        .filter(|&i| !crate::moved::is_old(&identified[i].1))
         .collect();
     order.sort_by_key(|&i| {
         std::cmp::Reverse(
@@ -3344,6 +3326,23 @@ fn shares_link(id: &str, link: &str) -> bool {
         })
 }
 
+/// Keeps identities of entries that share a link stable across checks.
+///
+/// The parsers key an entry `link#guid` only while another entry of the same
+/// fetch has that link, so one entry could change identity between checks:
+/// sent again when a second entry with its link appeared, or a new entry
+/// swallowed when it was alone again with a link already in history. Here:
+/// - a link that history already holds as `link#…` keeps `link#guid` for
+///   every entry with it, even when it is alone in this fetch;
+/// - the first time a link is seen shared while history has only the bare
+///   link (sent when it was alone), the bare link's place goes to the entry
+///   that was really sent under it: `sent_guid(link)` is the guid recorded
+///   when it was sent (sent.json). Without that proof, or when the sent entry
+///   is not in this fetch (it left the feed, or a filter hid it), nothing is
+///   handed over and every entry with the link is sent: at worst one post
+///   twice, never a new post skipped.
+///
+/// Returns whether the history was changed.
 fn stabilize_shared_links(
     cache: &mut Map<String, Value>,
     source: &str,
@@ -5150,6 +5149,12 @@ mod tests {
         // FirstRunSend picks among accepted entries only.
         let accepted = [false, true, false];
         let (send, seen) = first_check_split(&identified, &accepted, 1, &none);
+        assert_eq!(send, [1]);
+        assert_eq!(seen, [json!("https://r/new"), json!("https://r/older")]);
+        // And none that is only for the history.
+        let mut identified = identified;
+        identified[0].1["oldEntry"] = json!(true);
+        let (send, seen) = first_check_split(&identified, &[true; 3], 1, &none);
         assert_eq!(send, [1]);
         assert_eq!(seen, [json!("https://r/new"), json!("https://r/older")]);
     }

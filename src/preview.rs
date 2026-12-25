@@ -398,6 +398,9 @@ fn print_text(url: &str, runs: &[Run], items_shown: usize, hints: &[String]) {
     }
     for (index, item) in first.items.iter().take(items_shown).enumerate() {
         crate::out!("  [{}] {}", index + 1, js::to_string(get(item, "title")));
+        if crate::moved::is_old(item) {
+            crate::out!("             (goes to the history only, no post)");
+        }
         crate::out!("{}", line("author", get(item, "author")));
         crate::out!("{}", line("date", get(item, "isoDate")));
         let image = match (

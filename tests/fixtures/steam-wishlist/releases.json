@@ -1,0 +1,231 @@
+{
+ "response": {
+  "items": [
+   {
+    "appid": 5168090,
+    "priority": 0,
+    "date_added": 1700000000,
+    "store_item": {
+     "item_type": 0,
+     "id": 5168090,
+     "success": 1,
+     "visible": true,
+     "name": "TsundereSQL",
+     "store_url_path": "app/5168090/TsundereSQL",
+     "appid": 5168090,
+     "type": 0,
+     "is_coming_soon": true,
+     "release": {
+      "steam_release_date": 1801382400,
+      "is_coming_soon": true,
+      "coming_soon_display": "date_month"
+     },
+     "platforms": {
+      "windows": true,
+      "steam_deck_compat_category": 0
+     },
+     "basic_info": {
+      "short_description": "Type real SQL to answer each question in this anime visual novel. Every query you submit is checked against hidden data, across 224 problems in 14 modules, from your first SELECT to window functions, cohorts and messy production data. Romance can be switched off. English only.",
+      "developers": [
+       {
+        "name": "Orphan Rows"
+       }
+      ]
+     },
+     "assets": {
+      "asset_url_format": "steam/apps/5168090/${FILENAME}?t=1798018388",
+      "header": "36ebb1cae129417d7b76ab1e1d7ab2617a199634/header.jpg",
+      "header_2x": "36ebb1cae129417d7b76ab1e1d7ab2617a199634/header_2x.jpg"
+     }
+    }
+   },
+   {
+    "appid": 3230960,
+    "priority": 0,
+    "date_added": 1700000000,
+    "store_item": {
+     "item_type": 0,
+     "id": 3230960,
+     "success": 1,
+     "visible": true,
+     "name": "EXODUS",
+     "store_url_path": "app/3230960/EXODUS",
+     "appid": 3230960,
+     "type": 0,
+     "is_coming_soon": true,
+     "release": {
+      "steam_release_date": 1807113600,
+      "is_coming_soon": true,
+      "coming_soon_display": "date_full"
+     },
+     "platforms": {
+      "windows": true,
+      "steam_deck_compat_category": 0
+     },
+     "best_purchase_option": {
+      "final_price_in_cents": "29900",
+      "formatted_final_price": "299,00 zł"
+     },
+     "basic_info": {
+      "short_description": "Wkrocz do świata EXODUS™ – gry akcji RPG dla jednego gracza, osadzonej w nowym uniwersum science fiction. Zacznij jako złomiarz i zostań Obieżyświatem. Odkrywaj nowe światy spustoszone przez czas. Przemierzaj niebezpieczne zakątki kosmosu w poszukiwaniu klucza do przetrwania ludzkości.",
+      "developers": [
+       {
+        "name": "Archetype Entertainment"
+       }
+      ]
+     },
+     "assets": {
+      "asset_url_format": "steam/apps/3230960/${FILENAME}?t=1797624577",
+      "header": "c7daff445142b7d24677b2e962bd84314da0b813/header.jpg",
+      "header_2x": "c7daff445142b7d24677b2e962bd84314da0b813/header_2x.jpg"
+     }
+    }
+   },
+   {
+    "appid": 2934330,
+    "priority": 0,
+    "date_added": 1700000000,
+    "store_item": {
+     "item_type": 0,
+     "id": 2934330,
+     "success": 1,
+     "visible": true,
+     "name": "RADIOSOL",
+     "store_url_path": "app/2934330/RADIOSOL",
+     "appid": 2934330,
+     "type": 0,
+     "release": {
+      "steam_release_date": 1790790287
+     },
+     "platforms": {
+      "windows": true,
+      "steam_deck_compat_category": 2
+     },
+     "best_purchase_option": {
+      "final_price_in_cents": "2399",
+      "original_price_in_cents": "2999",
+      "formatted_final_price": "23,99 zł",
+      "formatted_original_price": "29,99 zł",
+      "discount_pct": 20,
+      "active_discounts": [
+       {
+        "discount_amount": "600",
+        "discount_description": "#discount_desc_preset_special",
+        "discount_end_date": 1799085600
+       }
+      ],
+      "lowest_recent_price_in_cents": "2399",
+      "formatted_lowest_recent_price": "23,99 zł"
+     },
+     "basic_info": {
+      "short_description": "RADIOSOL is a journey through a desolate world burned by a planetary cataclysm. In search of answers, you will have to navigate through the ruins of megastructures and abandoned cities, avoiding the scorching rays of the Sun.",
+      "developers": [
+       {
+        "name": "TripletConcept"
+       }
+      ]
+     },
+     "assets": {
+      "asset_url_format": "steam/apps/2934330/${FILENAME}?t=1791472347",
+      "header": "header.jpg"
+     }
+    }
+   },
+   {
+    "appid": 774171,
+    "priority": 2,
+    "date_added": 1700000000,
+    "store_item": {
+     "item_type": 0,
+     "id": 774171,
+     "success": 1,
+     "visible": true,
+     "name": "Muse Dash",
+     "store_url_path": "app/774171/Muse_Dash",
+     "appid": 774171,
+     "type": 0,
+     "release": {
+      "steam_release_date": 1560996120,
+      "original_release_date": 1561014000
+     },
+     "platforms": {
+      "windows": true,
+      "steam_deck_compat_category": 3
+     },
+     "best_purchase_option": {
+      "final_price_in_cents": "404",
+      "original_price_in_cents": "1349",
+      "formatted_final_price": "4,04 zł",
+      "formatted_original_price": "13,49 zł",
+      "discount_pct": 70,
+      "active_discounts": [
+       {
+        "discount_amount": "945",
+        "discount_description": "#discount_desc_preset_special",
+        "discount_end_date": 1799085600
+       }
+      ],
+      "lowest_recent_price_in_cents": "404",
+      "formatted_lowest_recent_price": "4,04 zł"
+     },
+     "basic_info": {
+      "short_description": "Paradise of parkour & rhythm game ★★★ — Muse Dash!!",
+      "developers": [
+       {
+        "name": "peropero"
+       }
+      ]
+     },
+     "assets": {
+      "asset_url_format": "steam/apps/774171/${FILENAME}?t=1797229345",
+      "header": "header.jpg"
+     }
+    }
+   },
+   {
+    "appid": 3012600,
+    "priority": 35,
+    "date_added": 1700000000,
+    "store_item": {
+     "item_type": 0,
+     "id": 3012600,
+     "success": 1,
+     "visible": true,
+     "name": "Substructure",
+     "store_url_path": "app/3012600/Substructure",
+     "appid": 3012600,
+     "type": 0,
+     "is_coming_soon": true,
+     "release": {
+      "is_coming_soon": true,
+      "custom_release_date_message": "Wkrótce dostępne",
+      "coming_soon_display": "text_comingsoon"
+     },
+     "platforms": {
+      "windows": true,
+      "steam_deck_compat_category": 0
+     },
+     "basic_info": {
+      "short_description": "Okiełznaj moc automatyzacji w grze o budowaniu fabryk na zbłąkanej planecie w najdalszych zakątkach układu słonecznego. Kop coraz głębiej, by odkrywać tajemnice obcego świata, wykorzystać nowe zasoby w złożonych łańcuchach produkcyjnych i dotrzeć do samego jądra.",
+      "developers": [
+       {
+        "name": "Dubious Design",
+        "creator_clan_account_id": 45870415
+       }
+      ]
+     },
+     "assets": {
+      "asset_url_format": "steam/apps/3012600/${FILENAME}?t=1797516953",
+      "header": "9b755c605e76eb4c974af0100961ce9c18ef26e0/header.jpg",
+      "header_2x": "9b755c605e76eb4c974af0100961ce9c18ef26e0/header_2x.jpg"
+     }
+    }
+   },
+   {
+    "appid": 50650,
+    "priority": 0,
+    "date_added": 1433965886
+   }
+  ]
+ }
+}

@@ -1642,12 +1642,32 @@ impl Pipeline<'_> {
                 report,
             ));
         }
+        // A wishlist takes some questions to Steam.
+        if crate::steam_wishlist::is_url(url) {
+            let got = crate::steam_wishlist::fetch(url, self.cancel).await;
+            if got.cancelled {
+                return Err(Stop::Cancelled);
+            }
+            if let Some(problem) = &got.failure {
+                told_once(url, problem);
+            }
+            let failed = |_: &String| ("STEAM_WISHLIST_FAILED".to_string(), false);
+            let report = got.failure.as_ref().map(failed);
+            return Ok((
+                Outcome {
+                    items: got.items,
+                    failure: got.failure,
+                    ..Default::default()
+                },
+                report,
+            ));
+        }
         // `rsshub://<route>`: fetched from Settings.RssHub, known everywhere
         // else by its own address.
         let fetch_url = match crate::rsshub::expand(&self.config.root, url) {
             Some(Ok(expanded)) => expanded,
             Some(Err(problem)) => {
-                rsshub_problem(url, &problem);
+                told_once(url, &problem);
                 return Ok((
                     Outcome {
                         items: Vec::new(),
@@ -2357,7 +2377,7 @@ impl Pipeline<'_> {
 
 /// An `rsshub://` feed that cannot be fetched (no `Settings.RssHub`, no
 /// route): said once per feed.
-fn rsshub_problem(url: &str, problem: &str) {
+fn told_once(url: &str, problem: &str) {
     static TOLD: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> =
         std::sync::LazyLock::new(Default::default);
     if TOLD

@@ -76,6 +76,7 @@ pub fn sanitize_url(input: &str) -> String {
     static HOOK: OnceLock<Regex> = OnceLock::new();
     static BOT_RAW: OnceLock<Regex> = OnceLock::new();
     static HOOK_RAW: OnceLock<Regex> = OnceLock::new();
+    static TOKEN: OnceLock<Regex> = OnceLock::new();
     let trailing = re(&TRAIL, r"[),.;]+$")
         .find(input)
         .map_or("", |m| m.as_str());
@@ -84,20 +85,27 @@ pub fn sanitize_url(input: &str) -> String {
         let _ = parsed.set_username("");
         let _ = parsed.set_password(None);
         let query = re(&QUERY, SENSITIVE_QUERY);
+        // The address of a Steam wishlist that is not public.
+        let shared = parsed.path().contains("wishlist");
         if parsed.query().is_some() {
             let pairs: Vec<(String, String)> = parsed
                 .query_pairs()
                 .map(|(key, value)| {
                     let harmless = HARMLESS_QUERY.iter().any(|k| key.eq_ignore_ascii_case(k));
-                    let value = if !harmless && query.is_match(&key) {
+                    let value = if !harmless && query.is_match(&key) || key == "st" && shared {
                         "[REDACTED]".to_string()
+                    } else if key == "input_json" {
+                        // What Steam's Web API is asked.
+                        re(&TOKEN, r#"("\w*token"\s*:\s*")[^"]*"#)
+                            .replace_all(&value, "${1}[REDACTED]")
+                            .into_owned()
                     } else {
                         value.into_owned()
                     };
                     (key.into_owned(), value)
                 })
                 .collect();
-            if pairs.iter().any(|(_, value)| value == "[REDACTED]") {
+            if pairs.iter().any(|(_, value)| value.contains("[REDACTED]")) {
                 parsed.query_pairs_mut().clear().extend_pairs(pairs);
             }
         }

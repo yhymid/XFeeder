@@ -7,6 +7,16 @@ section below as its description.
 
 ### Added
 
+- **The wishlist of a Steam account as a source** (`src/steam_wishlist.rs`): the address of its page,
+  `https://store.steampowered.com/wishlist/id/<name>/?cc=pl&l=polish`. A post when a game on it costs
+  less, is given away, gets a release day or another one, and when it is out; `#sales=50` only
+  discounts from 50 %, `#new` only days and releases. Most wishlists are for friends only: the
+  address of the "Share" button is enough, and one that Steam does not show says what to do. What
+  the owner knows makes no post (a game added with its discount in sight or after its release), and
+  the discount a game comes out with is in the post on its release. The page's filters count. From
+  a documented part of Steam's Web API (`IWishlistService/GetWishlistSortedFiltered`), without a key:
+  on 25.12.2026 a list of 44 games gave 28 discounts and 10 games to come in 0.9 s, 193 KB unpacked.
+  The token of a shared address is hidden in the logs.
 - **The videos of an article are in its text** (`FullText`): "Watch the trailer:" had nothing under
   it, and a post about a video did not lead to it. Players of YouTube and Vimeo and files with
   controls are links where they stand; 27 of 388 saved articles have one. Not those beside the

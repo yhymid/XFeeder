@@ -7,13 +7,13 @@ If the Beta app does not appear in your library, paste the following line in you
 > steam://launch/3432970
 
 **Known Issues**
-- Communication lines appear twice during goal replay
-- Some volley actions canceled by another player show no cancel feedback
-- Some players might experience occasional performance hitches
-- Rollback on the ball can be seen when a player is tackled after controlling the ball during dive recovery
-- Lobs direction might be incorrectly registered in some occasions because of input delay
-- Goalkeeper dives might visually displace the ball on catch or deflect
-- Goalkeeper catch can be canceled by another player ball control during a specific time frame
-- Volley actions can be self-canceled by an Extra Effort deflect
-- Player displacement can happen during a shot in control
-- The wrong animation is sometimes played when a player takes possession of the ball
+• Communication lines appear twice during goal replay
+• Some volley actions canceled by another player show no cancel feedback
+• Some players might experience occasional performance hitches
+• Rollback on the ball can be seen when a player is tackled after controlling the ball during dive recovery
+• Lobs direction might be incorrectly registered in some occasions because of input delay
+• Goalkeeper dives might visually displace the ball on catch or deflect
+• Goalkeeper catch can be canceled by another player ball control during a specific time frame
+• Volley actions can be self-canceled by an Extra Effort deflect
+• Player displacement can happen during a shot in control
+• The wrong animation is sometimes played when a player takes possession of the ball

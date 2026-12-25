@@ -1464,6 +1464,7 @@ fn rich_from(input: &str, tidy: bool) -> String {
         out.push(line);
     }
     if tidy {
+        crate::typed::lists(&mut out);
         crate::contents::leave_out(&mut out);
     }
     out.join("\n")
@@ -2692,6 +2693,12 @@ fn rich_line_body(line: &str, tidy: bool) -> Option<String> {
         if rule.is_match(&line) {
             return None;
         }
+    }
+    if tidy
+        && line.contains('*')
+        && let Some(even) = crate::typed::stars(&line)
+    {
+        line = even.into();
     }
     // Bold the author wrote around whole phrases, links included
     // (Cursor: "**[Google Drive](…):** search files"), is kept: its `**`
@@ -4527,7 +4534,7 @@ pub(crate) mod tests {
             r("<p>1. Back up saves</p><p>2. Right-click</p>"),
             "1\\. Back up saves\n2\\. Right-click"
         );
-        assert_eq!(r("<p>- White Fox</p>"), "- White Fox");
+        assert_eq!(r("<p>- White Fox</p>"), "• White Fox");
         assert_eq!(r("<p>Use `npx init` now</p>"), "Use `npx init` now");
         assert_eq!(
             r(r#"<p><a href="https://a.example/x">snake_case beta</a></p>"#),
@@ -4574,7 +4581,7 @@ pub(crate) mod tests {
             <p>https://youtu.be/2UNC9EkMWHY</p><p>Text with <b>bold</b> inside.</p>";
         assert_eq!(
             html_to_rich(html),
-            "**All-New Content**\n**New In Store**\n- White Fox\n- Jeff\n\n**New Events**\n\
+            "**All-New Content**\n**New In Store**\n• White Fox\n• Jeff\n\n**New Events**\n\
              Read [the notes](https://a.example/notes) now.\n\
              [ELDEN RING NIGHTREIGN The Forsaken Hollows on Steam](https://store.steampowered.com/app/3531720/ELDEN_RING_NIGHTREIGN_The_Forsaken_Hollows/)\n\
              [YouTube video](https://youtu.be/2UNC9EkMWHY)\n\

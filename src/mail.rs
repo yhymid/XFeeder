@@ -90,7 +90,7 @@ mod tests {
              Thank you, see <https://a.example/x>. I was not aware of this change, nor were the others on the list who wrote about it in the last weeks.\n\
              Only this version has it, which is the one that everybody can install.\n\
              The library will have the correction in its next version (2.0). Limits are for those who cannot update.\n\
-             - one\n- two\nCheers,\nPeter"
+             • one\n• two\nCheers,\nPeter"
         );
         assert_eq!(text(&format!("{PRE}+1\n</pre>")), "+1");
         assert!(super::of_archive(&page("<pre>\n</pre>")).is_none());

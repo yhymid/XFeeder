@@ -3399,7 +3399,7 @@ mod tests {
             entries[0]["contentText"],
             "Since pages lead to their feeds, the report had two rows for such an address: the page \
              with its downloads, the feed with the age of its entries. And each of Epic's announced \
-             games counted as an entry from the future at every check.\n- one row\n- no more"
+             games counted as an entry from the future at every check.\n• one row\n• no more"
         );
     }
 

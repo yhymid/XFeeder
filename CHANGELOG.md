@@ -1288,6 +1288,11 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **Lists typed with "- " look like all others** (`src/typed.rs`). Discord makes a list of its own of
+  such lines, further to the right than the "• " of the same post, and also of what is no list: who
+  signs a text ("– The Ghost Ship crew") and what somebody says ("– To ważne - dodał.") have a dash
+  now. 151 entries of 52 of the 526 saved feeds. A bold text with a star too many ("**Same price at
+  Amazon***") is bold, and so is a heading between single stars. `TidyPosts: false` = as before.
 - **Sentences that a site runs into each other are lines again** (`src/run_on.rs`): "…za 5 529 PLN za
   osobę.Czekają na Was 31°C" at Wakacyjni Piraci, whose feed loses the line breaks (26 of 31 entries),
   and in 104 older ones of technotim.com. `http.Client` in an article on Go is a name, so one text

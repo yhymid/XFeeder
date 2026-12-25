@@ -103,6 +103,7 @@ mod telegram_channel;
 mod telemetry;
 mod template;
 mod text;
+mod typed;
 mod ubisoft_news;
 mod unity;
 mod video;

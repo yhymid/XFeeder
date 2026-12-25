@@ -68,6 +68,7 @@ mod parsers;
 mod pics_live;
 mod ping;
 mod plaync;
+mod poe2;
 mod preview;
 #[cfg(test)]
 mod profile_tests;

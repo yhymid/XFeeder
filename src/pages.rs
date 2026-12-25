@@ -198,6 +198,15 @@ pub fn feed_url(page: &str) -> Option<String> {
         ("store.steampowered.com", ["news"]) => {
             "https://store.steampowered.com/feeds/news/".to_string()
         }
+        // A tag of the forum, in the order of the page or the newest first.
+        ("pathofexile2.com", ["community", tag] | ["community", tag, "new" | "top"])
+            if !matches!(*tag, "new" | "top" | "search" | "post" | "new-post") =>
+        {
+            crate::poe2::list(Some(tag))
+        }
+        ("pathofexile2.com", ["community"] | ["community", "new" | "top"]) => {
+            crate::poe2::list(None)
+        }
         (
             "steamcommunity.com",
             [kind @ ("games" | "groups"), name]

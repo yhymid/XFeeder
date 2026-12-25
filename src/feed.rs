@@ -2103,12 +2103,13 @@ impl Pipeline<'_> {
         // generic parsers would turn its JSON or HTML into junk entries.
         // A package's page leads to the registry's answer, which is read by
         // the address it is from; a mod's page to its change notes, a studio's
-        // to its games.
+        // to its games, a forum's tag to its posts.
         let read = via.as_ref().map(|found| found.url.as_str());
         let read = read.filter(|read| {
             crate::registries::is_api(read)
                 || crate::workshop::is_page(read)
                 || crate::steam_new::is_api(read)
+                || crate::poe2::is_api(read)
         });
         let own = if crate::free_games::is_api(url) {
             Some("parseFreeGames")
@@ -2160,6 +2161,8 @@ impl Pipeline<'_> {
             Some("parseRegistry")
         } else if crate::workshop::is_page(read.unwrap_or(url)) {
             Some("parseWorkshop")
+        } else if crate::poe2::is_api(read.unwrap_or(url)) {
+            Some("parsePathOfExile2")
         } else {
             None
         };
@@ -2207,6 +2210,9 @@ impl Pipeline<'_> {
             Some("parseRegistry") => Some((crate::registries::parse, crate::registries::answered)),
             Some("parseWorkshop") => {
                 Some((crate::workshop::parse, |_, b| crate::workshop::answered(b)))
+            }
+            Some("parsePathOfExile2") => {
+                Some((crate::poe2::parse, |_, b| crate::poe2::answered(b)))
             }
             _ => None,
         };

@@ -56,7 +56,7 @@ w `RSS`.
 
 | Dziedzina | Co doszło | Domyślnie |
 |---|---|---|
-| Gry bez feedu | Rozdawnictwa z Epic, Steam, GOG i GamerPower; Riot, Blizzard, HoYoverse, Wuthering Waves, AION 2, osu!, Fortnite, Rocket League, Fall Guys, Rockstar, EA, Ubisoft; Xbox Game Pass | źródła |
+| Gry bez feedu | Rozdawnictwa z Epic, Steam, GOG i GamerPower; Riot, Blizzard, HoYoverse, Wuthering Waves, AION 2, Path of Exile 2, osu!, Fortnite, Rocket League, Fall Guys, Rockstar, EA, Ubisoft; Xbox Game Pass | źródła |
 | Programy bez feedu | Sterowniki NVIDIA i AMD, Unity, changelogi API OpenAI, Gemini i xAI, nowości ChatGPT; nowe wersje z Flathuba, AUR, Archa, npm, App Store, Modrintha i innych rejestrów; Warsztat Steam | źródła |
 | Dowolna strona | Listy kart (`Settings.HtmlLists`), sitemapy; strona kategorii, tagu, forum, pakietu, gry albo projektu na GitLabie prowadzi do swojego feedu (`Settings.FindFeeds`) | `HtmlLists` wyłączone, `FindFeeds` włączone |
 | Steam | Buildy bez SteamCMD (`SteamPics.Direct`), w kilka sekund (`Live`), ukrytych gier (`Tokens`), ze zmianami opisanymi słowami (`Details`) | wyłączone |

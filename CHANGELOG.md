@@ -38,6 +38,12 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **Path of Exile 2: patch notes and news from its own forum** (`src/poe2.rs`). With the full release
+  in December 2026 they moved from www.pathofexile.com to a site that is a program without a feed:
+  the old address has had none since, while the new one had five hotfixes from 23 to 25 December.
+  `https://pathofexile2.com/community/patch-notes` and `https://pathofexile2.com/community/announcement`
+  (the news) are enough. With the whole text, pictures, videos and the parts that the page has
+  folded up.
 - **Whole patch notes for more games** (`FullText`, `src/whole.rs`). The lists of news of game
   publishers have a title and a sentence. For Minecraft (Java and Bedrock), AION 2 and Wuthering
   Waves the text now comes from the file that the game's page or launcher reads: 26.70 of Minecraft

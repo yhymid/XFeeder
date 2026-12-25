@@ -32,10 +32,14 @@ pub fn parts<'a>(url: &str, body: &'a str, keep: &mut impl FnMut(&'a str)) {
     let host = host(url);
     if start.starts_with('{') || start.starts_with('[') {
         // Votes, comments, followers and views: Steam events, NC boards.
-        if host == "store.steampowered.com" || host.ends_with(".plaync.com") {
+        // And those of the forum of Path of Exile 2.
+        if host == "store.steampowered.com"
+            || host.ends_with(".plaync.com")
+            || host == "pathofexile2.com"
+        {
             let counts = re(
                 &JSON,
-                r#""(?:votes_up|votes_down|voteupcount|votedowncount|commentcount|follower_count|rtime32_last_modified|viewCount)":[0-9]+"#,
+                r#""(?:votes_up|votes_down|voteupcount|votedowncount|commentcount|follower_count|rtime32_last_modified|viewCount|commentCount|voteCount)":[0-9]+"#,
             );
             return without(body, counts, keep);
         }

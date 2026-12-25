@@ -54,6 +54,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `nvidia.rs`, `amd.rs`, `unity.rs`, `md_changelog.rs`, `helpcenter.rs` | Drivers, versions of Unity, changelogs that are Markdown files (OpenAI, Gemini, xAI) or one long help article (ChatGPT). |
 | `free_games.rs`, `gamepass.rs` | What stores give away (Epic, Steam, GOG, GamerPower), and what comes to and leaves Xbox Game Pass. |
 | `workshop.rs` | Updates of a Steam Workshop item from its page of change notes. |
+| `steam_calendar.rs` | The sales and fests of Steam from Valve's calendar for developers: an entry when one begins, and when a large one is announced or called off. |
 | `essence.rs` | Which parts of an answer decide its entries (`Settings.SkipUnchangedBody`): generation times, counters and Steam's image host are left out of the key that recognises an answer without news. |
 | `http.rs` | Shared `reqwest` client(s), GET retries with `Retry-After`, bandwidth shaping and concurrency permits, optional public-only outbound policy, byte/rate accounting. |
 | `parsers.rs`, `xmltree.rs` | Feed parsers (YouTube, Atom, XML/RSS, JSON, API, regex RSS, HTML fallback) and an xml2js-compatible XML tree; blocked/challenge page detection. |

@@ -101,6 +101,7 @@ mod service_status;
 mod short_lines;
 mod solver;
 mod state;
+mod steam_calendar;
 mod steam_changes;
 mod steam_events;
 mod steam_free;

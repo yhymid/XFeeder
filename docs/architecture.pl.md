@@ -54,6 +54,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `nvidia.rs`, `amd.rs`, `unity.rs`, `md_changelog.rs`, `helpcenter.rs` | Sterowniki, wersje Unity, changelogi w plikach Markdown (OpenAI, Gemini, xAI) albo w jednym długim artykule pomocy (ChatGPT). |
 | `free_games.rs`, `gamepass.rs` | Co sklepy dają za darmo (Epic, Steam, GOG, GamerPower) i co przychodzi do Xbox Game Pass i z niego znika. |
 | `workshop.rs` | Aktualizacje przedmiotu z Warsztatu Steam ze strony z informacjami o zmianach. |
+| `steam_calendar.rs` | Wyprzedaże i festiwale Steama z kalendarza, który Valve prowadzi dla twórców: wpis, gdy któryś się zaczyna, i gdy duży zostaje zapowiedziany albo odwołany. |
 | `essence.rs` | Które części odpowiedzi decydują o jej wpisach (`Settings.SkipUnchangedBody`): czas wygenerowania, liczniki i host obrazków Steama nie wchodzą do klucza, po którym poznaje się odpowiedź bez nowości. |
 | `http.rs` | Wspólne klienty `reqwest`, ponawianie GET z `Retry-After`, ograniczanie pasma i liczby połączeń, opcjonalna polityka tylko adresów publicznych, liczniki bajtów i zapytań. |
 | `parsers.rs`, `xmltree.rs` | Parsery feedów (YouTube, Atom, XML/RSS, JSON, API, RSS przez regex, zapasowy HTML) i drzewo XML zgodne z xml2js; wykrywanie stron blokady i wyzwań. |

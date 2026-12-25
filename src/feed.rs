@@ -1638,11 +1638,13 @@ impl Pipeline<'_> {
     /// the one the saved snapshot was parsed from, but for what no entry is
     /// made of (`essence`), replays that snapshot like a 304 instead of
     /// parsing again. Not in dry runs (no snapshots) and not
-    /// for the free-game APIs, whose entries also depend on the time (an
-    /// upcoming Epic offer becomes a current one with the same answer).
+    /// for the free-game APIs and Steam's calendar, whose entries also depend on
+    /// the time (an upcoming Epic offer becomes a current one with the same
+    /// answer).
     fn skip_unchanged(&self, url: &str) -> bool {
         self.state.persist
             && !crate::free_games::is_api(url)
+            && !crate::steam_calendar::is_page(url)
             && crate::js::get(
                 crate::js::get(&self.config.root, "Settings"),
                 "SkipUnchangedBody",
@@ -2268,6 +2270,8 @@ impl Pipeline<'_> {
             Some("parseRegistry")
         } else if crate::workshop::is_page(read.unwrap_or(url)) {
             Some("parseWorkshop")
+        } else if crate::steam_calendar::is_page(url) {
+            Some("parseSteamCalendar")
         } else if crate::poe2::is_api(read.unwrap_or(url)) {
             Some("parsePathOfExile2")
         } else {
@@ -2323,6 +2327,9 @@ impl Pipeline<'_> {
             Some("parseWorkshop") => {
                 Some((crate::workshop::parse, |_, b| crate::workshop::answered(b)))
             }
+            Some("parseSteamCalendar") => Some((crate::steam_calendar::parse, |_, b| {
+                crate::steam_calendar::answered(b)
+            })),
             Some("parsePathOfExile2") => {
                 Some((crate::poe2::parse, |_, b| crate::poe2::answered(b)))
             }

@@ -58,6 +58,13 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   address reads the links also where the page names a feed. An address that says it is a feed
   (`/feed.xml`) is not read so, and neither is a source that had a feed. `false` = such pages give
   nothing, as before.
+- **When Steam has a sale** (`src/steam_calendar.rs`):
+  `https://partner.steamgames.com/doc/marketing/upcoming_events`, the calendar that Valve keeps for
+  developers. "🏷️ Steam Winter Sale 2026 · On sale now · until 4 January 2027, 19:00" when it begins,
+  and so for the fests for one kind of games; the four sales in the whole store and Next Fest are
+  posts also when their days are known, change, or are called off. Some thirty events a year, all
+  from ten in the morning in Seattle, summer time or not. The categories (`Sale`, `Next Fest`,
+  `Fest`, `Started`, `Announced`, `Cancelled`) say what to filter.
 - **Prices, ads, flats and events of pages without a feed** (`Settings.PageLists`, on by default;
   `src/page_list.rs`, `src/price.rs`, [docs/prices.md](docs/prices.md)). Many pages say what they
   show a second time, for search engines (schema.org). The page of a product is a post when the

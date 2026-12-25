@@ -2,15 +2,16 @@
 
 [← Index](README.md) · [Polski](android.pl.md)
 
-Compared on **2026-12-25** with plain public GET requests, without a key or a login. Times are UTC. XFeeder reads every address in the tables since Beta c060d9a (`registries.rs`).
+Compared on **2026-12-25** with plain public GET requests, without a key or a login. Times are UTC. XFeeder reads every address in the tables since Beta 91faccc (`registries.rs`); GitHub's feeds could not be asked from here, so those repositories were checked with git alone.
 
 **In short:**
 
 1. **The app is on GitHub** → its tags or releases. First in all six cases that were checked: an hour to two days before Google Play, half an hour to three days before APKMirror.
 2. **The beta is an app of its own** (Chrome Beta, Firefox Beta, Edge Canary, …) → its page at Google Play.
-3. **Discord and Chrome** → have lists of all their channels, see below.
-4. **An ordinary stable version** → the page at Google Play. APKMirror mostly has it two days later.
-5. **Everything else (X's alpha, betas of Viber, LinkedIn, Google)** → APKMirror, and Uptodown for Instagram, WhatsApp and Signal.
+3. **Discord** → a tracker of its community: it had the seven versions that were checked 5 to 63 hours before APKMirror. **Chrome** → its own list.
+4. **Instagram and WhatsApp** → two repositories on GitHub that note every version: 13 alphas of Instagram in nine days (APKMirror had two), WhatsApp 3.5 days before Uptodown.
+5. **An ordinary stable version** → the page at Google Play. APKMirror mostly has it two days later.
+6. **Everything else (X's alpha, betas of Viber, LinkedIn, Google)** → APKMirror.
 
 The test channels of Google Play itself cannot be read without an account: `play.google.com/apps/testing/…` leads to the sign-in, a beta is shown to an account that joined the test, and a closed test (alpha) needs an invitation. XFeeder signs in nowhere.
 
@@ -31,18 +32,24 @@ The test channels of Google Play itself cannot be read without an account: `play
 | Brave Nightly | https://play.google.com/store/apps/details?id=com.brave.browser_nightly | 1.104.11, Dec 21 |
 | Opera Beta | https://play.google.com/store/apps/details?id=com.opera.browser.beta | 106.0.5311.92041, Dec 21 |
 | Vivaldi Snapshot | https://play.google.com/store/apps/details?id=com.vivaldi.browser.snapshot | 8.4.4254.120, Dec 22 |
+| Vivaldi: snapshots and releases with what changed (Android, iOS, computers) | https://vivaldi.com/feed/ | 4254.120, Dec 22 |
 | Samsung Browser Beta | https://play.google.com/store/apps/details?id=com.sec.android.app.sbrowser.beta | 31.0.1.8, Dec 22 |
-| Instagram (alphas) | https://instagram.en.uptodown.com/android | 461.0.0.0.82, Dec 25 |
+| Instagram: every alpha ⚠️ | https://github.com/Iamzainnnn/InstaAlpha/releases | 461.0.0.0.95, Dec 25 |
+| Instagram (some alphas) | https://instagram.en.uptodown.com/android | 461.0.0.0.82, Dec 25 |
 | Threads (betas) | https://threads.en.uptodown.com/android | 461.0.0.0.71, Dec 24 |
+| WhatsApp: versions from its own site, how many screens and texts are new | https://github.com/Elimeshi1/whatsapp-tracker/commits/master | 2.27.1.71, Dec 18 |
 | WhatsApp (release candidate) | https://whatsapp-messenger.en.uptodown.com/android | 2.27.1.71, Dec 22 |
 | Signal (betas, too) | https://signal-private-messenger.en.uptodown.com/android | 8.40.2, Dec 19 |
 | Signal, tags on GitHub | https://github.com/signalapp/Signal-Android/tags | v8.40.2, Dec 18 (checked with git alone) |
+| Telegram Beta, the official channel with what changed | https://t.me/TAndroidBeta | 13.5.0 (7483), Dec 25 |
 | Telegram | https://t.me/TAndroidAPK | 13.4.6, Dec 7 |
 | Telegram X | https://t.me/tgx_log | 0.29.3.1840, Dec 21 |
 | WhatsApp: what a beta brings | https://t.me/WABetaInfo | new features described, almost every day |
 | X, Viber, Google, LinkedIn, Duolingo, Adobe, Proton VPN and others | https://www.apkmirror.com/feed/ | X 12.55.0-beta.01, Viber 30.0.2 beta, F-Droid 2.1.0-alpha1 |
 
 Discord's tracker is run by the community, so it may disappear one day ⚠️. It gives the numbers alone, not what changed; it asks Google Play with accounts that are in the tests.
+
+InstaAlpha is a **modified** Instagram of somebody nobody knows ⚠️: its releases are here only as a sign that a new alpha is out. Do not install it; APKMirror or Uptodown have the real one.
 
 ## Stable versions at Google Play
 
@@ -72,6 +79,47 @@ The address of an app's page: `https://play.google.com/store/apps/details?id=<pa
 
 **Without a number.** Apps with another version for every device come with the day of the update alone: Chrome, YouTube, WhatsApp, Instagram, Facebook, Spotify, Netflix, TikTok, Reddit, Viber, Duolingo, Telegram, Google Maps. Uptodown has a number for them: `https://youtube.en.uptodown.com/android`, `https://spotify.en.uptodown.com/android`, `https://tiktok.en.uptodown.com/android`, `https://telegram.en.uptodown.com/android`, …
 
+## Open-source apps: releases on GitHub
+
+A version is mostly here before it reaches a store (six cases below). Releases say what changed, betas and release candidates included. The third column is the newest tag and its day.
+
+| App | Address | What it had on 2026-12-25 |
+|---|---|---|
+| Home Assistant (betas) | https://github.com/home-assistant/android/releases | 2026.12.4, Dec 23 |
+| Brave: Nightly, Beta and stable, for every system | https://github.com/brave/brave-browser/releases | v1.104.11, Dec 21 |
+| Thunderbird and K-9 Mail (betas) | https://github.com/thunderbird/thunderbird-android/releases | THUNDERBIRD_27_0b3, Dec 14 |
+| Telegram X (betas) | https://github.com/TGX-Android/Telegram-X/releases | v0.29.3.1840-beta, Dec 21 |
+| Element X | https://github.com/element-hq/element-x-android/releases | v26.12.3, Dec 17 |
+| SimpleX Chat | https://github.com/simplex-chat/simplex-chat/releases | v7.1.10, Dec 18 |
+| Bluesky | https://github.com/bluesky-social/social-app/releases | 1.139.1, Dec 9 |
+| Mastodon | https://github.com/mastodon/mastodon-android/releases | v2.13.8, Nov 18 |
+| Bitwarden | https://github.com/bitwarden/android/releases | v2026.12.0-bwpm, Dec 9 |
+| KeePassDX | https://github.com/Kunzisoft/KeePassDX/releases | 4.6.3, Dec 24 |
+| Proton VPN | https://github.com/ProtonVPN/android-app/releases | 5.22.38.0, Dec 15 |
+| Proton Mail | https://github.com/ProtonMail/android-mail/releases | 7.12.14, Dec 8 |
+| AdGuard | https://github.com/AdguardTeam/AdguardForAndroid/releases | v4.16.3, Dec 4 |
+| Tailscale | https://github.com/tailscale/tailscale-android/releases | 1.106.7, Dec 16 |
+| Syncthing-Fork (release candidates) | https://github.com/researchxxl/syncthing-android/releases | v2.2.1.0-rc.1, Dec 20 |
+| Nextcloud (a developers' build every day) | https://github.com/nextcloud/android/releases | dev-20261224, Dec 24 |
+| Immich (release candidates) | https://github.com/immich-app/immich/releases | v4.0.1, Dec 21 |
+| Ente Photos and Auth (betas) | https://github.com/ente-io/ente/releases | auth-v4.4.28-beta, Dec 24 |
+| KDE Connect | https://github.com/KDE/kdeconnect-android/releases | v1.37.8, Dec 22 |
+| Obtainium | https://github.com/ImranR98/Obtainium/releases | v1.7.6, Dec 17 |
+| Lawnchair (betas) | https://github.com/LawnchairLauncher/lawnchair/releases | v16.0.0-beta1.0, Dec 23 |
+| Key Mapper | https://github.com/keymapperorg/KeyMapper/releases | v4.7.3, Dec 17 |
+| microG | https://github.com/microg/GmsCore/releases | v0.3.19, Dec 18 |
+| KernelSU | https://github.com/tiann/KernelSU/releases | v3.3.2, Dec 12 |
+| Magisk | https://github.com/topjohnwu/Magisk/releases | v31.1, Oct 25 |
+| Organic Maps | https://github.com/organicmaps/organicmaps/releases | 2026.12.23-1-android, Dec 23 |
+| NewPipe | https://github.com/TeamNewPipe/NewPipe/releases | v0.29.3, Nov 10 |
+| AntennaPod | https://github.com/AntennaPod/AntennaPod/releases | 3.13.0, Nov 8 |
+| Kodi (alphas, betas, release candidates) | https://github.com/xbmc/xbmc/releases | 22.0rc2-Piers, Nov 9 |
+| VLC (alphas) | https://github.com/videolan/vlc-android/releases | 3.80.0-alpha07, Oct 15 |
+| Dolphin (GameCube, Wii) | https://github.com/dolphin-emu/dolphin/releases | 2612, Dec 24 |
+| PPSSPP (PSP) | https://github.com/hrydgard/ppsspp/releases | v2.0.2, Dec 22 |
+| Azahar (3DS, alphas) | https://github.com/azahar-emu/azahar/releases | 2128.0-alpha1, Dec 14 |
+| Moonlight | https://github.com/moonlight-stream/moonlight-android/releases | v12.2, Sep 12 |
+
 ## Measured: who was first
 
 The same version in several places. The earliest is bold; "–" means that this version was not found there, or the app is not there.
@@ -92,7 +140,18 @@ The same version in several places. The earliest is bold; "–" means that this 
 | Edge 159.0.4402.72 | – | **Dec 22 01:22** | Dec 24 03:40 | Dec 25 11:53 |
 | Opera Beta 106.0.5311.92041 | – | **Dec 21 13:32** | – | Dec 21 14:56 |
 | Samsung Browser Beta 31.0.1.8 | – | **Dec 22 07:13** | Dec 23 08:16 | Dec 25 11:54 |
-| Discord 359.24 | – | **Dec 19 19:45** | – | Dec 21 22:26 |
+| Discord 361.5 (alpha) | **Dec 25 11:04** (tracker) | – | – | Dec 25 16:11 |
+| Discord 360.12 (beta) | **Dec 24 05:47** (tracker) | – | – | Dec 25 16:11 |
+| Discord 360.11 (alpha) | **Dec 21 07:49** (tracker) | – | – | Dec 22 17:14 |
+| Discord 359.23 (beta) | **Dec 20 01:58** (tracker) | – | – | Dec 22 17:14 |
+| Discord 360.8 (alpha) | **Dec 19 11:47** (tracker) | – | – | Dec 19 16:41 |
+| Discord 359.21 (beta) | **Dec 19 05:50** (tracker) | – | – | Dec 19 16:41 |
+| Discord 359.24 (stable) | Dec 20 07:55 (tracker) | **Dec 19 19:45** | – | Dec 21 22:26 |
+| Instagram 461.0.0.0.82 (alpha) | **Dec 24 12:53** (GitHub) | – | Dec 25 10:05 | – |
+| Instagram 461.0.0.0.65 (alpha) | Dec 23 14:09 (GitHub) | – | – | **Dec 23 13:22** |
+| Instagram 461.0.0.0.22 (alpha) | **Dec 19 08:59** (GitHub) | – | – | Dec 19 15:41 |
+| WhatsApp 2.27.1.71 | **Dec 18 22:00** (GitHub) | – | Dec 22 12:52 | – |
+| Vivaldi Snapshot 4254.120 | Dec 22 13:11 (its blog) | **Dec 22 10:58** | – | – |
 | X 12.54.3-prod.01 | – | **Dec 25 14:42** | Dec 25 19:22 | Dec 25 15:37 |
 | Telegram 13.4.6 | **Dec 7 12:14** (its channel) | – | Dec 7 12:45 | – |
 | Telegram X 0.29.3.1840 | **Dec 21 17:36** (its channel) | – | Dec 22 07:50 | – |
@@ -101,6 +160,10 @@ The same version in several places. The earliest is bold; "–" means that this 
 | Opera Mini 99.10.2254.3733 | – | – | **Dec 24 10:09** | Dec 25 14:30 |
 | YouTube Music 9.51.51 | – | – | Dec 24 06:54 | **Dec 23 02:06** |
 | Threads 461.0.0.0.71 (beta) | – | – | Dec 24 04:16 | **Dec 23 19:13** |
+
+The hours of Discord's tracker are from the history of [sunbird-tools/discord-tracker](https://github.com/sunbird-tools/discord-tracker), which asks it all the time and notes what changed: the tracker had the version at that hour at the latest. APKMirror's hours for Discord and Instagram are from copies of its pages in a search engine.
+
+**Instagram's alphas from December 17 to 25.** GitHub: 461.0.0.0.0, .5, .22, .26, .32, .43, .50, .61, .65, .82, .88, .95 and one whose number was not seen. APKMirror: .22 and .65.
 
 **Google Play and APKMirror in a larger sample.** From 240 entries of APKMirror (Dec 21–25) 111 apps were looked up at Google Play. 61 times both had the same version: APKMirror had it **48 hours later (median)**; a quarter came within 3 hours, a quarter after 129 or more. Five times APKMirror was earlier.
 
@@ -121,11 +184,15 @@ How often to ask: a check every 5 minutes missed nothing, every 10 minutes 1 of 
 | Site | Betas and alphas | How fast | For XFeeder |
 |---|---|---|---|
 | Uptodown | some: Instagram, Threads, Signal, WhatsApp's candidates | first 7 times of 11 versions that APKMirror had, too | ✅ a program's page, with the second of publication. Discord, Viber and Reddit were not found there |
+| Galaxy Store | Samsung Browser Beta; Samsung's own apps (Good Lock, One UI Home, Galaxy Wearable), many of them nowhere else | the same day as Google Play; it tells the day, not the hour | ✅ `https://galaxystore.samsung.com/detail/com.samsung.android.goodlock` |
+| product-details.mozilla.org | Firefox Beta for Android | 163.0b7 at 15:30, an hour after Google Play | – (Google Play is faster and says what is new) |
 | APKPure | for Discord, Viber and X only stable ones | Discord 359.24 on Dec 21, two days after Google Play | ❌ 403 for programs |
 | APKCombo | for Discord and Viber only stable ones | Discord 359.24 on Dec 22 | ❌ 403 for programs |
 | Aptoide | WhatsApp 2.27.2.2 on Dec 22, the newest beta of that day | X 12.54.2 on the same day as APKPure | ❌ pages 403; from here the API gave versions from other people's stores |
 | Malavida | no | Discord 356.11 of Dec 4, three weeks behind | – |
 | Softpedia | in the past | Discord 174.16, out of date | – |
+| Softonic | no | Discord's page last changed on Nov 7, seven weeks before | – |
+| AppBrain, APKFab | – | – | ❌ 403 for programs |
 | edgeupdates.microsoft.com | Edge Beta and Canary for Android | slower than Google Play: Canary 4481 when the store had 4485 | – |
 
 What is said of APKPure, APKCombo, Aptoide, Malavida and Softpedia is from copies of their pages in a search engine, not from the pages.

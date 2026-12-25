@@ -1855,16 +1855,27 @@ fn without_captions(html: &str) -> Option<String> {
     }
     let caption = re(
         &CAPTION,
-        r#"(?is)<figure(?-u:\b)[^>]*>.*?</figure\s*>|<(?:p|dd)\s[^>]*wp-caption-(?:text|dd)[^>]*>.*?</(?:p|dd)\s*>"#,
+        r#"(?is)<figure(?-u:\b)[^>]*>.*?</figure\s*>|<figcaption(?-u:\b)[^>]*>.*?</figcaption\s*>|<(?:p|dd)\s[^>]*wp-caption-(?:text|dd)[^>]*>.*?</(?:p|dd)\s*>"#,
     );
     let shown = |html: &str| -> usize {
         let text = strip_html(html);
         text.chars().filter(|c| !c.is_whitespace()).count()
     };
+    // A caption with a link in bold is a deal under its picture.
+    let is_deal = |caption: &str| {
+        let bold = ["<strong", "<b>"].iter().any(|b| caption.contains(b));
+        bold && caption.contains("<a ")
+    };
     let mut captions = 0;
     let rest = replace_matches(caption, html, |whole| {
         let lower = whole.to_ascii_lowercase();
+        // (chip.pl has it after the `</figure>`.)
         if !lower.starts_with("<figure") {
+            let at = whole.as_ptr() as usize - html.as_ptr() as usize;
+            let of_a_quote = || html[..at].trim_end().ends_with("</blockquote>");
+            if lower.starts_with("<figcaption") && (is_deal(&lower) || of_a_quote()) {
+                return None;
+            }
             captions += shown(whole);
             return Some(" ".into());
         }
@@ -1872,12 +1883,10 @@ fn without_captions(html: &str) -> Option<String> {
         let start = lower.find("<figcaption")?;
         let end = start + lower[start..].rfind("</figcaption")?;
         let end = end + lower[end..].find('>')? + 1;
-        // A caption with a link in bold is a deal under its picture.
-        let deal = lower[start..end].contains("<a ")
-            && ["<strong", "<b>"]
-                .iter()
-                .any(|b| lower[start..end].contains(b));
-        if deal || !lower.contains("<img") || other.iter().any(|tag| lower.contains(tag)) {
+        if is_deal(&lower[start..end])
+            || !lower.contains("<img")
+            || other.iter().any(|tag| lower.contains(tag))
+        {
             return None;
         }
         captions += shown(&whole[start..end]);
@@ -4782,6 +4791,13 @@ pub(crate) mod tests {
         assert!(rich_from(&format!("<p>{text}</p>{quote}"), true).contains("A. Author"));
         let deal = picture("<strong>Mouse: <a href=\"https://shop.example/1\">99 zł</a></strong>");
         assert!(rich_from(&format!("<p>{text}</p>{deal}"), true).contains("99 zł"));
+        // Without a figure around it (chip.pl).
+        let outside = |before: &str| {
+            let html = format!("<p>{text}</p>{before}<figcaption><p>By a tool.</p></figcaption>");
+            rich_from(&html, true).contains("By a tool.")
+        };
+        assert!(!outside("<figure><img src=\"/a.jpg\"></figure>"));
+        assert!(outside("<blockquote>Said.</blockquote>\n"));
         let gallery = picture("The first picture of the day.") + &picture("And the second one.");
         assert_eq!(
             rich_from(&format!("<p>Today:</p>{gallery}"), true),

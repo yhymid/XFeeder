@@ -1288,6 +1288,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **Captions next to a picture's `<figure>` are left out as those inside of it are** (chip.pl, NASA,
+  rascal.pl, android.com.pl): a post began with "NASA/Frank Michaux", or had "Grafika reprezentatywna
+  wygenerowana przez AI" between two paragraphs. Under a quote it names the author and stays. 26
+  entries of 5 of the 526 saved feeds. `TidyPosts: false` = as before.
 - **Powers, indexes and formulas can be read** (`src/formula.rs`). Discord and Telegram have no
   superscripts, so the 10²⁶ of an article was "1026", 2³¹ was "231" and the number of a footnote a
   part of its word ("proton1"). Digits, signs and single letters are small characters now: 10⁶, CO₂,

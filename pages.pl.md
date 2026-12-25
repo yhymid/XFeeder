@@ -33,7 +33,6 @@ Sprawdzone **2026-12-26** zwykłymi publicznymi zapytaniami GET, przed każdą s
 
 | Źródło | Adres | Wpisy | O czym |
 |---|---|---|---|
-| Histmag | https://histmag.org/ | 37, bez dni | historia: artykuły, recenzje, wystawy |
 | pulsar (Polityka) | https://www.projektpulsar.pl/ | 60, dzień ma 5 | nauka: artykuły i podcast |
 
 ## Do skopiowania

@@ -33,7 +33,6 @@ Checked on **2026-12-26** with plain public GET requests; before each page its `
 
 | Source | Address | Entries | About |
 |---|---|---|---|
-| Histmag | https://histmag.org/ | 37, without days | history: articles, reviews, exhibitions |
 | pulsar (Polityka) | https://www.projektpulsar.pl/ | 60, 5 of them with a day | science: articles and a podcast |
 
 ## To copy

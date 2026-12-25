@@ -120,6 +120,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 69 feeds, two entries of each went all
 | ⭐ | Wikipedia: Czy wiesz | https://pl.wikipedia.org/w/api.php?action=featuredfeed&feed=dyk&feedformat=atom | 7 a week | — | A few unusual facts a day, with links |
 | ⭐ | Wikipedia: Rocznice | https://pl.wikipedia.org/w/api.php?action=featuredfeed&feed=onthisday&feedformat=atom | 7 a week | — | What happened on this day |
 | ⭐ | Wielka Historia | https://wielkahistoria.pl/feed/ | 2 a day | `FullText`, `OgImage` | History of everyday life |
+|  | Histmag | https://api.n.histmag.org/rss?utm_source=Histmag.org | 2 a day | — | Finds, articles, anniversaries (added 2026-12-26: the page links to its feed) |
 |  | Ciekawostki Historyczne | https://ciekawostkihistoryczne.pl/feed/ | 2 a week | `OgImage` | Stories from history, fragments of books |
 |  | Joe Monster | https://joemonster.org/backend.php | 8 a week | — | Humour and oddities, some for adults |
 
@@ -252,7 +253,7 @@ How many posts that is: Security and privacy: about 3 a day, Technology: about 1
 
 | Site | Why (2026-12-23) |
 |---|---|
-| Histmag, pulsar (Polityka) | no feed; read by their links since 2026-12-26: [pages.md](../pages.md) |
+| pulsar (Polityka) | no feed; read by its links since 2026-12-26: [pages.md](../pages.md) |
 | Polygamia | has a feed (`https://polygamia.pl/rss/aktualnosci`), but its last entry is of 9 November and the newest ones are sponsored |
 | Morfitronik, Culture.pl | no answer; 403 |
 | Miastogier, Upoluj Ebooka, Crazy Nauka | ask for proof of being human (403, JDM Shield) |

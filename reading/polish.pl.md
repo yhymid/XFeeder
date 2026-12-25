@@ -120,6 +120,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 69 feedów, po dwa wpisy z każd
 | ⭐ | Wikipedia: Czy wiesz | https://pl.wikipedia.org/w/api.php?action=featuredfeed&feed=dyk&feedformat=atom | 7 w tygodniu | — | Kilka niezwykłych faktów dziennie, z linkami |
 | ⭐ | Wikipedia: Rocznice | https://pl.wikipedia.org/w/api.php?action=featuredfeed&feed=onthisday&feedformat=atom | 7 w tygodniu | — | Co się wydarzyło tego dnia |
 | ⭐ | Wielka Historia | https://wielkahistoria.pl/feed/ | 2 dziennie | `FullText`, `OgImage` | Historia życia codziennego |
+|  | Histmag | https://api.n.histmag.org/rss?utm_source=Histmag.org | 2 dziennie | — | Odkrycia, artykuły, rocznice (dodane 2026-12-26: strona ma link do feedu) |
 |  | Ciekawostki Historyczne | https://ciekawostkihistoryczne.pl/feed/ | 2 w tygodniu | `OgImage` | Opowieści z historii, fragmenty książek |
 |  | Joe Monster | https://joemonster.org/backend.php | 8 w tygodniu | — | Humor i dziwności, część dla dorosłych |
 
@@ -252,7 +253,7 @@ Ile to wpisów: Bezpieczeństwo i prywatność: około 3 dziennie, Technologia: 
 
 | Strona | Powód (23.12.2026) |
 |---|---|
-| Histmag, pulsar (Polityka) | brak feedu; od 2026-12-26 czytane po linkach: [pages.pl.md](../pages.pl.md) |
+| pulsar (Polityka) | brak feedu; od 2026-12-26 czytany po linkach: [pages.pl.md](../pages.pl.md) |
 | Polygamia | feed jest (`https://polygamia.pl/rss/aktualnosci`), ale ostatni wpis jest z 9 listopada, a najnowsze są sponsorowane |
 | Morfitronik, Culture.pl | nie odpowiada; 403 |
 | Miastogier, Upoluj Ebooka, Crazy Nauka | proszą o potwierdzenie, że nie jest się robotem (403, JDM Shield) |

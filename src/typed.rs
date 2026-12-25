@@ -69,11 +69,11 @@ fn is_said(words: &str) -> bool {
 }
 
 /// Bold text with a star too many or too few on one side, "**Same price at
-/// Amazon***", and a heading between single ones, "*Product details:*": as
-/// `**…**`, which is known. `None`: there is none.
+/// Amazon***" or "*Contenu**", and a heading between single ones, "*Product
+/// details:*": as `**…**`, which is known. `None`: there is none.
 pub fn stars(line: &str) -> Option<String> {
     static UNEVEN: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(^|[^\w*\\])\*{2,3}([^*\s](?:[^*\n]*[^*\s])?)\*{2,3}($|[^\w*])")
+        Regex::new(r"(^|[^\w*\\])(\*{1,3})([^*\s](?:[^*\n]*[^*\s])?)(\*{1,3})($|[^\w*])")
             .expect("static regex")
     });
     let trimmed = line.trim();
@@ -88,10 +88,20 @@ pub fn stars(line: &str) -> Option<String> {
             return Some(format!("**{title}:**"));
         }
     }
-    if !line.contains("***") {
+    // (With a third one somewhere, "**40% off* boots**", it is not clear
+    // which belong together.)
+    let runs = line.split('*').filter(|text| !text.is_empty()).count();
+    let edges = usize::from(!line.starts_with('*')) + usize::from(!line.ends_with('*'));
+    if !line.contains("**") || runs != 1 + edges {
         return None;
     }
-    let even = UNEVEN.replace_all(line, "$1**$2**$3");
+    let even = UNEVEN.replace_all(line, |found: &regex::Captures| {
+        // (Single ones on both sides stay as they are: *sigh*.)
+        match found[2].len() + found[4].len() {
+            2 => found[0].to_string(),
+            _ => format!("{}**{}**{}", &found[1], &found[3], &found[5]),
+        }
+    });
     (even != line).then(|| even.into_owned())
 }
 
@@ -232,6 +242,9 @@ mod tests {
                 Some("**product specifications:**"),
             ),
             ("*Details:*", Some("**Details:**")),
+            ("• *Contenu** : le jeu", Some("• **Contenu** : le jeu")),
+            ("a *new* and **big** one", None),
+            ("**up to 40% off* boots**", None),
             ("*** Update: again", None),
             ("**Bold** and more", None),
             ("f***ing and C***t", None),

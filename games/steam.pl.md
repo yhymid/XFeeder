@@ -118,7 +118,7 @@ Protokół klienta Steam ma `CMsgClientPICSChangesSinceRequest`: „które aplik
 
 ## Na co Steam odpowiada bez klucza
 
-Znalezione w spisach API Steama prowadzonych przez SteamDB ([SteamTracking/SteamTracking](https://github.com/SteamTracking/SteamTracking), pliki `API/` i `Protobufs/`) i sprawdzone **2026-12-24**. Żaden adres nie wymaga klucza ani konta. „Pobiera” to skompresowany rozmiar jednego sprawdzenia. Valve nie dokumentuje żadnego poza `UpToDateCheck`, więc każdy może kiedyś przestać działać.
+Znalezione w spisach API Steama prowadzonych przez SteamDB ([SteamTracking/SteamTracking](https://github.com/SteamTracking/SteamTracking), pliki `API/` i `Protobufs/`) i sprawdzone **2026-12-24**. Żaden adres nie wymaga klucza ani konta. „Pobiera” to skompresowany rozmiar jednego sprawdzenia. Valve nie dokumentuje żadnego poza `UpToDateCheck` i listą życzeń, więc każdy może kiedyś przestać działać.
 
 | Co | Adres dla XFeedera | O co pyta | Pobiera |
 |---|---|---|---|
@@ -133,12 +133,14 @@ Znalezione w spisach API Steama prowadzonych przez SteamDB ([SteamTracking/Steam
 | Duże zapowiedzi (najczęściej teraz dodawane do list życzeń) | https://store.steampowered.com/search/?filter=popularcomingsoon#new | `Query`, `sort` 20 | 17 KB |
 | Najbardziej wyczekiwane / najlepiej sprzedające się nowości | https://store.steampowered.com/search/?filter=popularwishlist#new, `popularnew#new` | `Query`, `sort` 23 / 10 z `release_date_filter` | 17 KB |
 | Nowe osiągnięcia gry (przychodzą z aktualizacjami i dodatkami) | https://steamcommunity.com/stats/1245620/achievements?l=polish | `IPlayerService/GetGameAchievements` | od 3 KB (42 osiągnięcia) do 25 KB (318) |
+| **Lista życzeń**: przeceny, daty premier i premiery jej gier (25.12.2026) | https://store.steampowered.com/wishlist/id/NAZWA/ albo `/wishlist/profiles/<17 cyfr>/`, `?cc=pl&l=polish`; `#sales=50`, `#new` | `IWishlistService/GetWishlistSortedFiltered`, dwa razy | 10–60 KB (44 gry: 16 + 24 KB) |
 
 - `&tags=<ID>` zostawia gry z danym tagiem sklepu, `&deck_compatibility=3` te zweryfikowane na Steam Decku.
 - **Kolejności w `Query`** (`sort`, nazwy z `saletags.js` samego sklepu, sprawdzone na odpowiedziach): 10 bestsellery, 20 najświeżej dodawane do list życzeń, 23 najwięcej list życzeń, 40 najnowsza premiera pierwsza (bez daty na końcu), 41 najstarsza pierwsza.
 - **Daty zapowiedzianych gier**: `coming_soon_display` mówi, jak dokładna jest data (`date_full`, `date_month`, `date_quarter`, `date_year`, `text_comingsoon`, `text_tba`). Miesiąc albo kwartał jest zapisany jako swój ostatni dzień, więc data bez tego pola wygląda na dokładną, a nią nie jest.
 - **Obrazki**: obok każdego `header.jpg` z hashem jest `header_2x.jpg` 920×430 (62 z 62 gier); z 90 popularnych gier ma go 73.
 - **Adres studia** to adres jego strony w sklepie, a to nie zawsze jego nazwa: CD PROJEKT RED ma `/developer/CDPR`. Adres bez strony prowadzi do wyszukiwarki sklepu (`/search/?developer=…`, 2 MB ze wszystkim o tej nazwie).
+- **Listy życzeń** widzą tylko znajomi, chyba że „Game details” (szczegóły gier) są publiczne w [ustawieniach prywatności](https://steamcommunity.com/my/edit/settings): Steam odpowiada wtedy `x-eresult: 15`. Przycisk „Udostępnij” na stronie robi adres, który otwiera listę każdemu, kto go ma (`?st=<token>`, w API `share_token`; stary: 27). Odpowiedź wymienia wszystkie gry, a więcej mówi o `page_size` z nich. Kolejności (`sort_order`): 0 właściciela, 1 nazwa, 2 cena, 3 przecena, 4 dodane, 5 bestsellery, 6 premiera (najpierw nadchodzące, potem najnowsze, bez daty na końcu), 7 recenzje. Filtry: `min_discount_percent`, `tagids_must_match`, `steam_deck_filters`, `only_games` i inne. Numer konta o danej nazwie jest w `https://steamcommunity.com/id/NAZWA/?xml=1`.
 - **Osiągnięcia** nie mają dat: Steam podaje, jakie są, więc nowe widać tylko w porównaniu ze starszą listą. Ich ikony są pod `https://shared.fastly.steamstatic.com/community_assets/images/apps/<APPID>/<plik>`; pod starszym adresem (`cdn.fastly.steamstatic.com/steamcommunity/public/images/apps/…`) brakuje 11 z 40 nowych.
 - Jest tam też, ale XFeeder tego nie czyta: `ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=730` (gracze teraz, 0,1 KB).
 - Steam nie oddaje historii liczby graczy. Wykresy SteamDB to jego własne pomiary: 800 najpopularniejszych gier co 5 minut, pozostałe co 10 (jego FAQ).

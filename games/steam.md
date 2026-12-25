@@ -118,7 +118,7 @@ Steam's client protocol has `CMsgClientPICSChangesSinceRequest`: "which apps cha
 
 ## What Steam answers without a key
 
-Found in SteamDB's lists of Steam's API ([SteamTracking/SteamTracking](https://github.com/SteamTracking/SteamTracking), files `API/` and `Protobufs/`) and tried on **2026-12-24**. None needs a key or an account. "On the wire" is the compressed size of one check. Nothing is documented by Valve but `UpToDateCheck`, so any of them may stop one day.
+Found in SteamDB's lists of Steam's API ([SteamTracking/SteamTracking](https://github.com/SteamTracking/SteamTracking), files `API/` and `Protobufs/`) and tried on **2026-12-24**. None needs a key or an account. "On the wire" is the compressed size of one check. Nothing is documented by Valve but `UpToDateCheck` and the wishlist, so any of them may stop one day.
 
 | What | Address for XFeeder | What it asks | On the wire |
 |---|---|---|---|
@@ -133,12 +133,14 @@ Found in SteamDB's lists of Steam's API ([SteamTracking/SteamTracking](https://g
 | Big announcements (most put on wishlists now) | https://store.steampowered.com/search/?filter=popularcomingsoon#new | `Query`, `sort` 20 | 17 KB |
 | Most wanted / best-selling new games | https://store.steampowered.com/search/?filter=popularwishlist#new, `popularnew#new` | `Query`, `sort` 23 / 10 with `release_date_filter` | 17 KB |
 | New achievements of a game (they come with updates and add-ons) | https://steamcommunity.com/stats/1245620/achievements?l=polish | `IPlayerService/GetGameAchievements` | 3 KB (42 of them) to 25 KB (318) |
+| **A wishlist**: discounts, release dates and releases of its games (2026-12-25) | https://store.steampowered.com/wishlist/id/NAME/ or `/wishlist/profiles/<17 digits>/`, `?cc=pl&l=polish`; `#sales=50`, `#new` | `IWishlistService/GetWishlistSortedFiltered`, twice | 10–60 KB (44 games: 16 + 24 KB) |
 
 - `&tags=<ID>` keeps the games with a tag of the store, `&deck_compatibility=3` those verified on the Steam Deck.
 - **Orders of `Query`** (`sort`, names from the store's own `saletags.js`, checked by looking at the answers): 10 best sellers, 20 newly put on wishlists, 23 most wishlisted, 40 newest release first (those without a date last), 41 oldest first.
 - **Dates of announced games**: `coming_soon_display` says how exact a date is (`date_full`, `date_month`, `date_quarter`, `date_year`, `text_comingsoon`, `text_tba`). A month or a quarter is stored as its last day, so a date without this field looks exact and is not.
 - **Pictures**: next to every hashed `header.jpg` there is a `header_2x.jpg` of 920×430 (62 of 62 games); of 90 popular games 73 have one.
 - **The address of a studio** is the one of its page in the store, which is not always its name: CD PROJEKT RED has `/developer/CDPR`. An address without a page leads to the store's search (`/search/?developer=…`, 2 MB with everything of that name).
+- **Wishlists** are for friends only unless "Game details" is set to public in the [privacy settings](https://steamcommunity.com/my/edit/settings): Steam answers `x-eresult: 15` then. The "Share" button of the page makes an address that opens it for whoever has it (`?st=<token>`, in the API `share_token`; an old one: 27). The answer lists all games and says more of `page_size` of them. Orders (`sort_order`): 0 the owner's, 1 name, 2 price, 3 discount, 4 when it was added, 5 best sellers, 6 release (to come first, then the newest, without a date last), 7 reviews. Filters: `min_discount_percent`, `tagids_must_match`, `steam_deck_filters`, `only_games` and others. The number behind a name is in `https://steamcommunity.com/id/NAME/?xml=1`.
 - **Achievements** have no dates: Steam lists what there is, so what is new shows only in comparison with an older list. Their icons are at `https://shared.fastly.steamstatic.com/community_assets/images/apps/<APPID>/<file>`; the older address (`cdn.fastly.steamstatic.com/steamcommunity/public/images/apps/…`) lacks 11 of 40 new ones.
 - Also there, not read by XFeeder: `ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=730` (players now, 0.1 KB).
 - Steam gives no history of players. SteamDB's charts are its own measurements: the 800 most popular games every 5 minutes, the others every 10 (its FAQ).

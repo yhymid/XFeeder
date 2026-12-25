@@ -267,6 +267,7 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | Steam: free weekend | [free-stuff.pl.md](free-stuff.pl.md) | free games | ✅ każdej gry: `steampics://free` (Beta 801a458); wybranych gier: `IStoreBrowseService/GetItems` z ich appid (Beta c3d1491) |
 | Steam: duże zapowiedzi, nowe gry studia, wydawcy albo serii, nowe dodatki do gry | [games/steam.pl.md](games/steam.pl.md#na-co-steam-odpowiada-bez-klucza) | Steam | ✅ strony sklepu z `#new` (Beta 715f335, a768da2) |
 | Steam: wyprzedaże i oferty, które Valve pokazuje graczom | [games/steam.pl.md](games/steam.pl.md#na-co-steam-odpowiada-bez-klucza) | Steam | ✅ komunikaty klienta i okazje ze strony głównej (Beta 40c448d, e206973) |
+| Steam: przeceny i premiery gier z listy życzeń | [games/steam.pl.md](games/steam.pl.md#na-co-steam-odpowiada-bez-klucza) | Steam | ✅ strona listy życzeń, także z adresem z jej przycisku „Udostępnij” (Beta 8650395) |
 | Steam: bestsellery i najczęściej grane gry tygodnia | [games/steam.pl.md](games/steam.pl.md#na-co-steam-odpowiada-bez-klucza) | Steam | ✅ `store.steampowered.com/charts/…` (Beta 40c448d, 12d8218) |
 | Steam: co zmieniło się w każdym buildzie CS2, Dota 2, Deadlocka | [games/steam.pl.md](games/steam.pl.md#gametracking-zmiany-plików-w-grach-valve) | SteamDB na GitHubie | ✅ komentarze do commitów (Beta 889d20c) |
 | Stellaris | [games/steam.pl.md](games/steam.pl.md) | Steam 281990 | ✅ JSON wydarzeń / RSS |

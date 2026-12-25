@@ -173,6 +173,15 @@ fn canonical_name(name: &str, scopes: &[Vec<(String, &'static str)>]) -> Option<
     (canon != prefix).then(|| format!("{canon}:{local}"))
 }
 
+/// A piece of the document, which is text already. (`from_utf8_lossy` looks at
+/// its bytes one by one.)
+fn decoded(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.into(),
+        Err(_) => String::from_utf8_lossy(bytes),
+    }
+}
+
 pub fn parse(xml: &str) -> Result<Value, String> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().check_end_names = true;
@@ -200,12 +209,12 @@ pub fn parse(xml: &str) -> Result<Value, String> {
         }
     };
     let start = |e: &quick_xml::events::BytesStart| -> Result<Frame, String> {
-        let name = String::from_utf8_lossy(e.name().as_ref()).into_owned();
+        let name = decoded(e.name().as_ref()).into_owned();
         let mut attrs = Map::new();
         for attr in e.attributes() {
             let attr = attr.map_err(|err| err.to_string())?;
-            let key = String::from_utf8_lossy(attr.key.as_ref()).into_owned();
-            let raw = String::from_utf8_lossy(&attr.value);
+            let key = decoded(attr.key.as_ref()).into_owned();
+            let raw = decoded(&attr.value);
             // A value without references is kept as read (one copy, not two).
             let value = match quick_xml::escape::unescape_with(&raw, crate::text::html_entity) {
                 Ok(std::borrow::Cow::Owned(unescaped)) => unescaped,
@@ -253,8 +262,8 @@ pub fn parse(xml: &str) -> Result<Value, String> {
                 let mut frame = start(&e)?;
                 open(&mut frame, &mut scopes);
                 if !stack.is_empty() && holds_markup(&frame.name) {
-                    let written = String::from_utf8_lossy(e.name().as_ref()).into_owned();
-                    frame.source = Some((reader.buffer_position() as usize, written));
+                    let name = decoded(e.name().as_ref()).into_owned();
+                    frame.source = Some((reader.buffer_position() as usize, name));
                 }
                 stack.push(frame);
             }
@@ -298,7 +307,7 @@ pub fn parse(xml: &str) -> Result<Value, String> {
             }
             Event::CData(c) => {
                 if let Some(frame) = stack.last_mut() {
-                    frame.text.push_str(&String::from_utf8_lossy(&c));
+                    frame.text.push_str(&decoded(&c));
                     frame.cdata = true;
                 }
             }

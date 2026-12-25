@@ -10,7 +10,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 69 feedów, po dwa wpisy z każd
 
 - ⭐: od tych warto zacząć.
 - **Wpisy**: jak często strona pisała przez ostatnie cztery tygodnie (albo przez czas, który obejmuje jej feed).
-- **Kanał**: ustawienia kanału, z którymi posty są całe. `FullText` bierze tekst ze strony artykułu, gdy feed ma sam tytuł albo jedno zdanie, a `OgImage` jej obrazek. Oba nie ruszają wpisów, które mają własne, więc można je włączyć dla całego kanału.
+- **Kanał**: ustawienia kanału, z którymi posty są całe. `FullText` bierze tekst ze strony artykułu, gdy feed ma sam tytuł, jedno zdanie albo początek artykułu („[…]”), a `OgImage` jej obrazek. Oba nie ruszają wpisów, które mają własne, więc można je włączyć dla całego kanału.
 - Feed działa w XFeederze bez niczego więcej, chyba że uwaga pod tabelami mówi inaczej.
 
 ## Bezpieczeństwo i prywatność
@@ -40,9 +40,9 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 69 feedów, po dwa wpisy z każd
 |  | ThinkApple | https://thinkapple.pl/feed/ | 4 dziennie | — | Newsy i porady o Apple |
 |  | Tabletowo | https://www.tabletowo.pl/feed/ | 18 dziennie | — | Telefony, tablety, operatorzy |
 |  | Telepolis | https://www.telepolis.pl/rss | 30 dziennie | `OgImage` | Operatorzy, telefony, telewizja i streaming |
-|  | CHIP | https://www.chip.pl/feed | 15 dziennie | — | Sprzęt, nauka, motoryzacja |
+|  | CHIP | https://www.chip.pl/feed | 15 dziennie | `FullText` | Sprzęt, nauka, motoryzacja |
 |  | Android.com.pl | https://android.com.pl/feed/ | 20 dziennie | — | Android, aplikacje, promocje |
-|  | GSMManiaK | https://www.gsmmaniak.pl/feed/ | 20 dziennie | `OgImage` | Telefony i ich ceny |
+|  | GSMManiaK | https://www.gsmmaniak.pl/feed/ | 20 dziennie | `FullText`, `OgImage` | Telefony i ich ceny |
 |  | Instalki.pl | https://www.instalki.pl/feed/ | 18 dziennie | — | Programy, Windows, AI |
 |  | Komputer Świat | https://www.komputerswiat.pl/.feed | 13 dziennie | — | Komputery, telefony, gadżety |
 |  | Bezprawnik | https://bezprawnik.pl/feed | 15 dziennie | `FullText` | Prawo dla zwykłych ludzi: zakupy, praca, mieszkania |
@@ -52,7 +52,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 69 feedów, po dwa wpisy z każd
 | | Źródło | Feed | Wpisy | Kanał | O czym |
 |---|---|---|---|---|---|
 | ⭐ | Linuxiarze.pl | https://linuxiarze.pl/feed/ | 3 dziennie | `FullText`, `OgImage` | Nowe wersje dystrybucji, wiadomości o Linuksie |
-| ⭐ | OSWorld.pl | https://osworld.pl/feed/ | 2 w miesiącu | `OgImage` | Jądro, open source, bezpieczeństwo |
+| ⭐ | OSWorld.pl | https://osworld.pl/feed/ | 2 w miesiącu | `FullText`, `OgImage` | Jądro, open source, bezpieczeństwo |
 | ⭐ | Forbot | https://forbot.pl/blog/kanal-rss | 2 w tygodniu | — | Elektronika, Arduino, Raspberry Pi, kursy |
 |  | Mikrokontroler.pl | https://mikrokontroler.pl/feed/ | 6 dziennie | — | Systemy wbudowane i branża elektroniczna |
 |  | Devstyle | https://devstyle.pl/feed | 3 w miesiącu | `FullText`, `OgImage` | Programowanie jako praca: rozmowy, podcast, kursy |
@@ -64,7 +64,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 69 feedów, po dwa wpisy z każd
 | | Źródło | Feed | Wpisy | Kanał | O czym |
 |---|---|---|---|---|---|
 | ⭐ | PurePC | https://www.purepc.pl/rss_all.xml | 12 dziennie | — | Testy i newsy o podzespołach PC |
-|  | ITHardware | https://ithardware.pl/feed | 30 dziennie | — | Karty graficzne, procesory, ceny |
+|  | ITHardware | https://ithardware.pl/feed | 30 dziennie | `FullText` | Karty graficzne, procesory, ceny |
 |  | benchmark.pl | https://www.benchmark.pl/rss/aktualnosci-pliki.xml | 6 dziennie | — | Sprzęt, telefony, gry |
 
 ## Gry
@@ -91,7 +91,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 69 feedów, po dwa wpisy z każd
 | ⭐ | Fly4free.pl | https://www.fly4free.pl/feed/ | 30 dziennie | `OgImage` | Tanie loty i wyjazdy z Polski |
 |  | Mleczne Podróże | https://feeds.feedburner.com/MlecznePodroze | 3 dziennie | `FullText` | Loty, hotele, programy lojalnościowe |
 |  | Wakacyjni Piraci | https://www.wakacyjnipiraci.pl/feed | 17 dziennie | — | Wakacje i weekendy w promocji |
-|  | Livesmarter | https://livesmarter.pl/feed/ | 3 w tygodniu | — | Promocje bankowe razem z warunkami |
+|  | Livesmarter | https://livesmarter.pl/feed/ | 3 w tygodniu | `FullText` | Promocje bankowe razem z warunkami |
 |  | Subiektywnie o Finansach | https://subiektywnieofinansach.pl/feed/ | 4 dziennie | `OgImage` | Banki, oszczędzanie, sprawy konsumentów |
 
 ## Nauka i kosmos
@@ -109,7 +109,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 69 feedów, po dwa wpisy z każd
 |  | Nauka o klimacie | https://naukaoklimacie.pl/feed | 1 w tygodniu | — | Badania klimatu wyjaśniane przez naukowców |
 |  | SmogLab | https://smoglab.pl/feed/ | 10 w tygodniu | — | Środowisko, powietrze, energia |
 |  | National Geographic Polska | https://www.national-geographic.pl/rss | 11 dziennie | — | Przyroda, podróże, historia |
-|  | Focus.pl | https://www.focus.pl/feed | 17 dziennie | — | Popularna nauka i technika, dużo |
+|  | Focus.pl | https://www.focus.pl/feed | 17 dziennie | `FullText` | Popularna nauka i technika, dużo |
 |  | Radio Naukowe | https://radionaukowe.pl/feed/ | 1 w miesiącu | `FullText`, `OgImage` | Wiadomości podcastu o nauce i jego książek |
 
 ## Ciekawostki

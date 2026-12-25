@@ -10,7 +10,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 69 feeds, two entries of each went all
 
 - ⭐: worth starting with.
 - **Posts**: how often the site wrote in the last four weeks (or in the time its feed covers).
-- **Channel**: channel settings that make the posts whole. `FullText` takes the text of the article's page where the feed has only a title or a sentence, `OgImage` its picture. Both leave entries alone that have their own, so they can be on for a whole channel.
+- **Channel**: channel settings that make the posts whole. `FullText` takes the text of the article's page where the feed has only a title, a sentence or the beginning of the article ("[…]"), `OgImage` its picture. Both leave entries alone that have their own, so they can be on for a whole channel.
 - A feed works in XFeeder with nothing else, unless a note under the tables says so.
 
 ## Security and privacy
@@ -40,9 +40,9 @@ Checked **2026-12-23** with Beta 9dd0a9d: 69 feeds, two entries of each went all
 |  | ThinkApple | https://thinkapple.pl/feed/ | 4 a day | — | Apple news and advice |
 |  | Tabletowo | https://www.tabletowo.pl/feed/ | 18 a day | — | Phones, tablets, operators |
 |  | Telepolis | https://www.telepolis.pl/rss | 30 a day | `OgImage` | Operators, phones, TV and streaming |
-|  | CHIP | https://www.chip.pl/feed | 15 a day | — | Hardware, science, cars |
+|  | CHIP | https://www.chip.pl/feed | 15 a day | `FullText` | Hardware, science, cars |
 |  | Android.com.pl | https://android.com.pl/feed/ | 20 a day | — | Android, apps, promotions |
-|  | GSMManiaK | https://www.gsmmaniak.pl/feed/ | 20 a day | `OgImage` | Phones and their prices |
+|  | GSMManiaK | https://www.gsmmaniak.pl/feed/ | 20 a day | `FullText`, `OgImage` | Phones and their prices |
 |  | Instalki.pl | https://www.instalki.pl/feed/ | 18 a day | — | Software, Windows, AI |
 |  | Komputer Świat | https://www.komputerswiat.pl/.feed | 13 a day | — | Computers, phones, gadgets |
 |  | Bezprawnik | https://bezprawnik.pl/feed | 15 a day | `FullText` | Law for ordinary people: shopping, work, flats |
@@ -52,7 +52,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 69 feeds, two entries of each went all
 | | Source | Feed | Posts | Channel | About |
 |---|---|---|---|---|---|
 | ⭐ | Linuxiarze.pl | https://linuxiarze.pl/feed/ | 3 a day | `FullText`, `OgImage` | New versions of distributions, Linux news |
-| ⭐ | OSWorld.pl | https://osworld.pl/feed/ | 2 a month | `OgImage` | Kernel, open source, security |
+| ⭐ | OSWorld.pl | https://osworld.pl/feed/ | 2 a month | `FullText`, `OgImage` | Kernel, open source, security |
 | ⭐ | Forbot | https://forbot.pl/blog/kanal-rss | 2 a week | — | Electronics, Arduino, Raspberry Pi, courses |
 |  | Mikrokontroler.pl | https://mikrokontroler.pl/feed/ | 6 a day | — | Embedded systems and the electronics industry |
 |  | Devstyle | https://devstyle.pl/feed | 3 a month | `FullText`, `OgImage` | Programming as work: talks, podcast, courses |
@@ -64,7 +64,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 69 feeds, two entries of each went all
 | | Source | Feed | Posts | Channel | About |
 |---|---|---|---|---|---|
 | ⭐ | PurePC | https://www.purepc.pl/rss_all.xml | 12 a day | — | Tests and news about PC hardware |
-|  | ITHardware | https://ithardware.pl/feed | 30 a day | — | Graphics cards, processors, prices |
+|  | ITHardware | https://ithardware.pl/feed | 30 a day | `FullText` | Graphics cards, processors, prices |
 |  | benchmark.pl | https://www.benchmark.pl/rss/aktualnosci-pliki.xml | 6 a day | — | Hardware, phones, games |
 
 ## Games
@@ -91,7 +91,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 69 feeds, two entries of each went all
 | ⭐ | Fly4free.pl | https://www.fly4free.pl/feed/ | 30 a day | `OgImage` | Cheap flights and trips from Poland |
 |  | Mleczne Podróże | https://feeds.feedburner.com/MlecznePodroze | 3 a day | `FullText` | Flights, hotels, loyalty programmes |
 |  | Wakacyjni Piraci | https://www.wakacyjnipiraci.pl/feed | 17 a day | — | Holidays and weekends at a discount |
-|  | Livesmarter | https://livesmarter.pl/feed/ | 3 a week | — | Bank promotions with their conditions |
+|  | Livesmarter | https://livesmarter.pl/feed/ | 3 a week | `FullText` | Bank promotions with their conditions |
 |  | Subiektywnie o Finansach | https://subiektywnieofinansach.pl/feed/ | 4 a day | `OgImage` | Banks, savings, consumer matters |
 
 ## Science and space
@@ -109,7 +109,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 69 feeds, two entries of each went all
 |  | Nauka o klimacie | https://naukaoklimacie.pl/feed | 1 a week | — | Climate research explained by scientists |
 |  | SmogLab | https://smoglab.pl/feed/ | 10 a week | — | Environment, air, energy |
 |  | National Geographic Polska | https://www.national-geographic.pl/rss | 11 a day | — | Nature, travel, history |
-|  | Focus.pl | https://www.focus.pl/feed | 17 a day | — | Popular science and technology, a lot of it |
+|  | Focus.pl | https://www.focus.pl/feed | 17 a day | `FullText` | Popular science and technology, a lot of it |
 |  | Radio Naukowe | https://radionaukowe.pl/feed/ | 1 a month | `FullText`, `OgImage` | News of the science podcast and its books |
 
 ## Curiosities

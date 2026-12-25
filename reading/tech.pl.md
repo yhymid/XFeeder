@@ -10,7 +10,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 73 feedy, po dwa wpisy z każdeg
 
 - ⭐: od tych warto zacząć.
 - **Wpisy**: jak często strona pisała przez ostatnie cztery tygodnie (albo przez czas, który obejmuje jej feed).
-- **Kanał**: ustawienia kanału, z którymi posty są całe. `FullText` bierze tekst ze strony artykułu, gdy feed ma sam tytuł albo jedno zdanie, a `OgImage` jej obrazek. Oba nie ruszają wpisów, które mają własne, więc można je włączyć dla całego kanału.
+- **Kanał**: ustawienia kanału, z którymi posty są całe. `FullText` bierze tekst ze strony artykułu, gdy feed ma sam tytuł, jedno zdanie albo początek artykułu („[…]”), a `OgImage` jej obrazek. Oba nie ruszają wpisów, które mają własne, więc można je włączyć dla całego kanału.
 - Feed działa w XFeederze bez niczego więcej, chyba że uwaga pod tabelami mówi inaczej.
 
 ## Wiadomości
@@ -53,7 +53,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 73 feedy, po dwa wpisy z każdeg
 |  | Supergoodcode (Zink) | https://www.supergoodcode.com/feed.xml | rzadko | `OgImage` | Mesa i Zink od środka, z żartami |
 |  | Asahi Linux | https://asahilinux.org/blog/index.xml | rzadko | `FullText`, `OgImage` | Linux na procesorach Apple |
 |  | Boiling Steam | https://boilingsteam.com/feed/ | 4 w tygodniu | `OgImage` | Granie na Linuksie: statystyki, wywiady |
-|  | OMG! Ubuntu | https://www.omgubuntu.co.uk/feed | 9 w tygodniu | — | Ubuntu i jego aplikacje |
+|  | OMG! Ubuntu | https://www.omgubuntu.co.uk/feed | 9 w tygodniu | `FullText` | Ubuntu i jego aplikacje |
 |  | It's FOSS | https://itsfoss.com/rss/ | 2 dziennie | — | Linux dla każdego: poradniki, newsy |
 |  | Fedora Magazine | https://fedoramagazine.org/feed/ | 2 w tygodniu | — | Poradniki i wiadomości Fedory |
 |  | openSUSE News | https://news.opensuse.org/feed.xml | 4 w tygodniu | — | Przeglądy Tumbleweed, wydania |
@@ -71,7 +71,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 73 feedy, po dwa wpisy z każdeg
 | ⭐ | Hackaday | https://hackaday.com/blog/feed/ | 11 dziennie | — | Projekty hakerów i majsterkowiczów co kilka godzin |
 | ⭐ | Jeff Geerling | https://www.jeffgeerling.com/blog.xml | 2 w tygodniu | — | Raspberry Pi, ARM, serwery domowe |
 |  | Raspberry Pi | https://www.raspberrypi.com/news/feed/ | 3 w tygodniu | — | Nowe płytki i projekty |
-|  | CNX Software | https://www.cnx-software.com/feed/ | 3 dziennie | — | Nowe płytki i układy ze specyfikacją |
+|  | CNX Software | https://www.cnx-software.com/feed/ | 3 dziennie | `FullText` | Nowe płytki i układy ze specyfikacją |
 |  | Igor's LAB | https://www.igorslab.de/en/feed/ | 6 w tygodniu | — | Materiały, pasty, karty graficzne w laboratorium |
 |  | ServeTheHome | https://www.servethehome.com/feed/ | 7 w tygodniu | `FullText`, `OgImage` | Serwery, karty sieciowe, małe komputery |
 |  | iFixit News | https://www.ifixit.com/News/rss | 2 w tygodniu | `FullText`, `OgImage` | Rozbiórki urządzeń i prawo do naprawy |
@@ -108,7 +108,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 73 feedy, po dwa wpisy z każdeg
 |---|---|---|---|---|---|
 | ⭐ | selfh.st | https://selfh.st/rss/ | 1 w tygodniu | `FullText` | Tydzień w oprogramowaniu do własnego hostowania |
 |  | Noted | https://fossfeed.com/noted/rss.xml | 6 w tygodniu | — | Nowe aplikacje do postawienia w domu |
-|  | Techno Tim | https://technotim.com/feed.xml | 2 w miesiącu | `OgImage` | Homelab: Kubernetes, Proxmox, lokalne AI |
+|  | Techno Tim | https://technotim.com/feed.xml | 2 w miesiącu | `FullText`, `OgImage` | Homelab: Kubernetes, Proxmox, lokalne AI |
 |  | LinuxServer.io | https://www.linuxserver.io/blog.rss | rzadko | — | Zmiany w ich obrazach kontenerów |
 
 ## Uwagi

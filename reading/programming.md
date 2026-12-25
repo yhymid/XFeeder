@@ -10,7 +10,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 70 feeds, two entries of each went all
 
 - ⭐: worth starting with.
 - **Posts**: how often the site wrote in the last four weeks (or in the time its feed covers).
-- **Channel**: channel settings that make the posts whole. `FullText` takes the text of the article's page where the feed has only a title or a sentence, `OgImage` its picture. Both leave entries alone that have their own, so they can be on for a whole channel.
+- **Channel**: channel settings that make the posts whole. `FullText` takes the text of the article's page where the feed has only a title, a sentence or the beginning of the article ("[…]"), `OgImage` its picture. Both leave entries alone that have their own, so they can be on for a whole channel.
 - A feed works in XFeeder with nothing else, unless a note under the tables says so.
 
 ## Rust

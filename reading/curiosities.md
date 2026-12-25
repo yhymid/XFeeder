@@ -10,7 +10,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 44 feeds, two entries of each went all
 
 - ⭐: worth starting with.
 - **Posts**: how often the site wrote in the last four weeks (or in the time its feed covers).
-- **Channel**: channel settings that make the posts whole. `FullText` takes the text of the article's page where the feed has only a title or a sentence, `OgImage` its picture. Both leave entries alone that have their own, so they can be on for a whole channel.
+- **Channel**: channel settings that make the posts whole. `FullText` takes the text of the article's page where the feed has only a title, a sentence or the beginning of the article ("[…]"), `OgImage` its picture. Both leave entries alone that have their own, so they can be on for a whole channel.
 - A feed works in XFeeder with nothing else, unless a note under the tables says so.
 
 ## Science
@@ -41,7 +41,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 44 feeds, two entries of each went all
 |  | ESO | https://www.eso.org/public/news/feed/ | 3 a month | — | The great telescopes in Chile |
 | ⭐ | Spaceflight Now | https://spaceflightnow.com/feed/ | 7 a week | — | Launches, hour by hour |
 |  | NASASpaceflight | https://www.nasaspaceflight.com/feed/ | 6 a week | — | Rockets in detail, Starbase |
-|  | SpaceNews | https://spacenews.com/feed/ | 6 a week | — | The space business |
+|  | SpaceNews | https://spacenews.com/feed/ | 6 a week | `FullText` | The space business |
 |  | NASA | https://www.nasa.gov/feed/ | 8 a day | — | Everything NASA publishes |
 |  | Universe Today | https://www.universetoday.com/rss.xml | 4 a day | `FullText` | Astronomy, a few posts a day |
 

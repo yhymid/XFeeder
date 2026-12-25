@@ -10,7 +10,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 73 feeds, two entries of each went all
 
 - ⭐: worth starting with.
 - **Posts**: how often the site wrote in the last four weeks (or in the time its feed covers).
-- **Channel**: channel settings that make the posts whole. `FullText` takes the text of the article's page where the feed has only a title or a sentence, `OgImage` its picture. Both leave entries alone that have their own, so they can be on for a whole channel.
+- **Channel**: channel settings that make the posts whole. `FullText` takes the text of the article's page where the feed has only a title, a sentence or the beginning of the article ("[…]"), `OgImage` its picture. Both leave entries alone that have their own, so they can be on for a whole channel.
 - A feed works in XFeeder with nothing else, unless a note under the tables says so.
 
 ## News
@@ -53,7 +53,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 73 feeds, two entries of each went all
 |  | Supergoodcode (Zink) | https://www.supergoodcode.com/feed.xml | rarely | `OgImage` | Mesa and Zink from the inside, with jokes |
 |  | Asahi Linux | https://asahilinux.org/blog/index.xml | rarely | `FullText`, `OgImage` | Linux on Apple's processors |
 |  | Boiling Steam | https://boilingsteam.com/feed/ | 4 a week | `OgImage` | Linux gaming: statistics, interviews |
-|  | OMG! Ubuntu | https://www.omgubuntu.co.uk/feed | 9 a week | — | Ubuntu and its apps |
+|  | OMG! Ubuntu | https://www.omgubuntu.co.uk/feed | 9 a week | `FullText` | Ubuntu and its apps |
 |  | It's FOSS | https://itsfoss.com/rss/ | 2 a day | — | Linux for everyone: guides, news |
 |  | Fedora Magazine | https://fedoramagazine.org/feed/ | 2 a week | — | Guides and news of Fedora |
 |  | openSUSE News | https://news.opensuse.org/feed.xml | 4 a week | — | Tumbleweed reviews, releases |
@@ -71,7 +71,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 73 feeds, two entries of each went all
 | ⭐ | Hackaday | https://hackaday.com/blog/feed/ | 11 a day | — | Projects of hackers and makers, every few hours |
 | ⭐ | Jeff Geerling | https://www.jeffgeerling.com/blog.xml | 2 a week | — | Raspberry Pi, ARM, home servers |
 |  | Raspberry Pi | https://www.raspberrypi.com/news/feed/ | 3 a week | — | New boards and projects |
-|  | CNX Software | https://www.cnx-software.com/feed/ | 3 a day | — | New boards and chips with specifications |
+|  | CNX Software | https://www.cnx-software.com/feed/ | 3 a day | `FullText` | New boards and chips with specifications |
 |  | Igor's LAB | https://www.igorslab.de/en/feed/ | 6 a week | — | Materials, thermal paste, graphics cards in the lab |
 |  | ServeTheHome | https://www.servethehome.com/feed/ | 7 a week | `FullText`, `OgImage` | Servers, network cards, small computers |
 |  | iFixit News | https://www.ifixit.com/News/rss | 2 a week | `FullText`, `OgImage` | Teardowns and the right to repair |
@@ -108,7 +108,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 73 feeds, two entries of each went all
 |---|---|---|---|---|---|
 | ⭐ | selfh.st | https://selfh.st/rss/ | 1 a week | `FullText` | The week in self-hosted software |
 |  | Noted | https://fossfeed.com/noted/rss.xml | 6 a week | — | New applications to host at home |
-|  | Techno Tim | https://technotim.com/feed.xml | 2 a month | `OgImage` | Homelab: Kubernetes, Proxmox, local AI |
+|  | Techno Tim | https://technotim.com/feed.xml | 2 a month | `FullText`, `OgImage` | Homelab: Kubernetes, Proxmox, local AI |
 |  | LinuxServer.io | https://www.linuxserver.io/blog.rss | rarely | — | Changes in their container images |
 
 ## Notes

@@ -10,7 +10,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 19 feedów, po dwa wpisy z każd
 
 - ⭐: od tych warto zacząć.
 - **Wpisy**: jak często strona pisała przez ostatnie cztery tygodnie (albo przez czas, który obejmuje jej feed).
-- **Kanał**: ustawienia kanału, z którymi posty są całe. `FullText` bierze tekst ze strony artykułu, gdy feed ma sam tytuł albo jedno zdanie, a `OgImage` jej obrazek. Oba nie ruszają wpisów, które mają własne, więc można je włączyć dla całego kanału.
+- **Kanał**: ustawienia kanału, z którymi posty są całe. `FullText` bierze tekst ze strony artykułu, gdy feed ma sam tytuł, jedno zdanie albo początek artykułu („[…]”), a `OgImage` jej obrazek. Oba nie ruszają wpisów, które mają własne, więc można je włączyć dla całego kanału.
 - Feed działa w XFeederze bez niczego więcej, chyba że uwaga pod tabelami mówi inaczej.
 
 ## Newsy o grach

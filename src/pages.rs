@@ -22,6 +22,14 @@ const PEPPER: [(&str, &str); 7] = [
     ("nl.pepper.com", "groep"),
 ];
 
+/// Whether an address is one of a Pepper site.
+pub fn is_pepper(url: &str) -> bool {
+    let site = Url::parse(url).ok();
+    let site = site.as_ref().and_then(Url::host_str).unwrap_or("");
+    let site = site.trim_start_matches("www.");
+    PEPPER.iter().any(|(known, _)| *known == site)
+}
+
 /// Sites of the Stack Exchange network with a name of their own.
 const STACKS: [&str; 6] = [
     "stackoverflow.com",

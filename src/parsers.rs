@@ -973,6 +973,7 @@ pub fn finish(url: &str, mut items: Vec<Value>) -> Vec<Value> {
         .ok()
         .and_then(|u| u.host_str().map(str::to_string))
         .is_some_and(|h| h == "github.com" || h == "api.github.com");
+    let pepper = crate::text::tidy() && crate::pages::is_pepper(url);
     for item in &mut items {
         let Some(map) = item.as_object_mut() else {
             continue;
@@ -998,6 +999,9 @@ pub fn finish(url: &str, mut items: Vec<Value>) -> Vec<Value> {
         // "The post … appeared first on …" tails are not post content.
         if let Some(Value::String(text)) = map.get_mut("contentText") {
             *text = without_read_more(&tidy_text(&without_trailers(text), &title, github));
+            if pepper && let Some(shown) = crate::typed::smileys(text) {
+                *text = shown;
+            }
         }
         if crate::text::tidy()
             && let Some(named) = version_title(map.get("link"), &title)

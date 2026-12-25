@@ -1288,6 +1288,9 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **Smileys of the Pepper sites are emoji** (pepper.pl, mydealz.de, hotukdeals.com and the others):
+  their feeds have "(y)", "(popcorn)" and "(party)" as they were typed, 24 in 1,517 posts. Codes
+  without an emoji stay ("(nutella)"). `TidyPosts: false` = as before.
 - **Lists typed with "- " look like all others** (`src/typed.rs`). Discord makes a list of its own of
   such lines, further to the right than the "• " of the same post, and also of what is no list: who
   signs a text ("– The Ghost Ship crew") and what somebody says ("– To ważne - dodał.") have a dash

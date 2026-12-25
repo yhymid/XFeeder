@@ -1,5 +1,6 @@
 //! What authors type where their editor has no button for it: lists with
-//! "- " and stars around bold words (`Settings.TidyPosts`).
+//! "- ", stars around bold words, the codes of a site's own smileys
+//! (`Settings.TidyPosts`).
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -92,6 +93,57 @@ pub fn stars(line: &str) -> Option<String> {
     }
     let even = UNEVEN.replace_all(line, "$1**$2**$3");
     (even != line).then(|| even.into_owned())
+}
+
+/// Smileys of the Pepper sites, which their feeds have as they are typed.
+/// Those that have no emoji ("(nutella)", "(cryflame)") stay.
+pub fn smileys(text: &str) -> Option<String> {
+    const KNOWN: [(&str, &str); 25] = [
+        ("angel", "😇"),
+        ("angry", "😠"),
+        ("birthday", "🎂"),
+        ("blush", "😊"),
+        ("confused", "😕"),
+        ("cool", "😎"),
+        ("cry", "😢"),
+        ("devil", "😈"),
+        ("embarrassed", "😳"),
+        ("excited", "🤩"),
+        ("fierce", "😤"),
+        ("heart", "❤️"),
+        ("highfive", "🙌"),
+        ("lol", "😂"),
+        ("love", "😍"),
+        ("n", "👎"),
+        ("nerd", "🤓"),
+        ("party", "🥳"),
+        ("poo", "💩"),
+        ("popcorn", "🍿"),
+        ("shock", "😱"),
+        ("skeptical", "🤨"),
+        ("sleeping", "😴"),
+        ("thinking", "🤔"),
+        ("y", "👍"),
+    ];
+    let mut out = String::new();
+    let mut last = 0;
+    for (at, _) in text.match_indices('(') {
+        // Not the address of a link, nor the plural of a word: "deal(y)".
+        let before = text[..at].chars().next_back();
+        if before.is_some_and(|c| c == ']' || c.is_alphanumeric()) {
+            continue;
+        }
+        let Some(end) = text[at..].find(')').filter(|end| *end <= 12) else {
+            continue;
+        };
+        let code = &text[at + 1..at + end];
+        if let Some((_, emoji)) = KNOWN.iter().find(|(known, _)| *known == code) {
+            out.push_str(&text[last..at]);
+            out.push_str(emoji);
+            last = at + end + 1;
+        }
+    }
+    (last > 0).then(|| out + &text[last..])
 }
 
 #[cfg(test)]
@@ -187,6 +239,24 @@ mod tests {
             ("*sigh*", None),
         ] {
             assert_eq!(stars(typed).as_deref(), shown, "{typed}");
+        }
+    }
+
+    #[test]
+    fn the_smileys_of_pepper() {
+        for (typed, shown) in [
+            (
+                "U mnie już się pobiera (y)",
+                Some("U mnie już się pobiera 👍"),
+            ),
+            (
+                "Hallo MyDealzer. (highfive)\n(party)",
+                Some("Hallo MyDealzer. 🙌\n🥳"),
+            ),
+            ("Den lap... (nutella) Fand ich", None),
+            ("deal(y) [a](y) (prime) (yes", None),
+        ] {
+            assert_eq!(smileys(typed).as_deref(), shown, "{typed}");
         }
     }
 }

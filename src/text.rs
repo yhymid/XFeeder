@@ -2129,7 +2129,8 @@ fn bold_lines(bold: &Regex, html: &str) -> Option<String> {
 
 /// Tables as lines Discord can show (it has no tables; every cell was its
 /// own line and bold cells became headings). Innermost tables first.
-/// - one cell: its text; one column: one line (a bullet each if several);
+/// - one cell: its text; one column: one line (a bullet each if several),
+///   under the name of the box when it has one;
 /// - two columns without a header row: `**key**: value`;
 /// - a header row over a header column (a matrix): `**row** — H1: v1 · H2: v2`;
 /// - up to eight short columns (four without `TidyPosts`): `**H1 · H2**` then
@@ -2375,12 +2376,19 @@ fn render_rows(
             .join(" · ")
     };
     if cols <= 1 {
-        let lines: Vec<String> = rows.iter().map(|r| esc(&r[0].0)).collect();
-        return if lines.len() > 1 {
-            list(lines)
-        } else {
-            para(lines)
+        // What the box is called stands above it.
+        let named = tidy && rows.len() > 1 && rows[0][0].1 && rows[1..].iter().all(|r| !r[0].1);
+        let name = match named {
+            true => format!("<p>{}</p>", b(&label(&rows[0][0].0))),
+            false => String::new(),
         };
+        let rows = &rows[usize::from(named)..];
+        let lines: Vec<String> = rows.iter().map(|r| esc(&r[0].0)).collect();
+        let lines = match lines.len() > 1 {
+            true => list(lines),
+            false => para(lines),
+        };
+        return name + &lines;
     }
     // One row: its cells on one line, or one line each when long
     // (language links, a row of buttons).
@@ -4552,6 +4560,20 @@ pub(crate) mod tests {
                 "<p>Before</p><table><tr><td><b>Update 02/10</b> is live</td></tr></table>"
             ),
             "Before\nUpdate 02/10 is live"
+        );
+        // A box with a name (Wikimedia Commons), and one without.
+        let boxed = |rows: &str| html_to_rich(&format!("<table>{rows}</table>"));
+        assert_eq!(
+            boxed("<tr><th>Picture of the day:</th></tr><tr><td>The Broderie Room.</td></tr>"),
+            "**Picture of the day**\nThe Broderie Room."
+        );
+        assert_eq!(
+            boxed("<tr><th>Names</th></tr><tr><td>One</td></tr><tr><td>Two</td></tr>"),
+            "**Names**\n• One\n• Two"
+        );
+        assert_eq!(
+            boxed("<tr><td>One</td></tr><tr><td>Two</td></tr>"),
+            "• One\n• Two"
         );
         // Key and value, with an empty spacer column dropped.
         assert_eq!(

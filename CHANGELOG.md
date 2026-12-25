@@ -1337,6 +1337,9 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- The name of a box (a table with one column) stands above its text and is no item of a list with it:
+  "• Picture of the day" in all entries of Wikimedia Commons. 13 entries of 4 of the 526 saved feeds.
+  `TidyPosts: false` = as before.
 - **A heading that only repeats a part of the title goes**: "**RUSTSEC-2026-0709**" under
   "RUSTSEC-2026-0709: Unsoundness in tao", "**Hotfix Deployment**" under "[Resolved] Hotfix
   Deployment". So do the three lines that NASA has above every Astronomy Picture of the Day. 46

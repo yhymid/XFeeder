@@ -783,6 +783,9 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   one New York hour in UTC), posts are sorted by date (a pinned post comes first) and identified
   by `rockstar:<id_hash>`. Checked live on 18.12.2026. GTA Online, GTA V and Red Dead
   Redemption 2 had no official source in the URL index before (Steam mirrors only).
+  With `locale:"pl_pl"` or another of its twelve languages the titles are in that language, the
+  links lead to the same part of the site, and the dates are read the way each language writes them
+  ("10.12.2026, 15:00", "26. 12. 10. 오후 3:00"); before, only English lists had dates.
 - Wuthering Waves news as a source (`src/kuro.rs`): Kuro's article list
   (`hw-media-cdn-mingchao.kurogame.com/…/json/G152/<lang>/ArticleMenu.json`), the whole archive
   in `sortingMark` order; the 30 newest articles by `startTime` (UTC+8) are read, as title and

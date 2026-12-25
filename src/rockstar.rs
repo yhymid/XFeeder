@@ -16,10 +16,12 @@
 //! ("12/10/26, 3:00 PM", with a narrow no-break space before PM) has no zone
 //! and is UTC: the posts read 2:00 PM until the US clocks went back on
 //! 1.11.2026 and 3:00 PM after it, one New York hour (10:00) written in UTC.
+//! `locale` gives the titles in twelve languages ("pl_pl", "de_de", …), and
+//! the date the way each of them writes it.
 //! The list starts with a pinned post, so the entries are sorted by date.
 //! The answer has no text and no image: a post is its title, link and tags.
 //! An unknown field makes the whole answer an error (`data: null`).
-use chrono::NaiveDateTime;
+use chrono::NaiveDate;
 use serde_json::{Value, json};
 
 use crate::js::{self, get, path};
@@ -42,15 +44,57 @@ pub fn answered(body: &Body) -> bool {
         .is_some_and(|json| path(json, &["data", "posts", "results"]).is_array())
 }
 
-/// "12/10/26, 3:00 PM" (UTC) → ISO.
+/// "12/10/26, 3:00 PM" (UTC) → ISO. Each language writes it in its own way:
+/// "10.12.2026, 15:00" in Polish, "10/12/26, 3:00 p.m." in Mexico, "26. 12.
+/// 10. 오후 3:00" in Korean. Only English has the month first.
 fn created(text: &str) -> Option<String> {
-    let text: String = text
-        .chars()
-        .map(|c| if c.is_whitespace() { ' ' } else { c })
+    let has = |marks: &[&str]| marks.iter().any(|mark| text.contains(mark));
+    let digits: Vec<&str> = text
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|part| !part.is_empty())
         .collect();
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let time = NaiveDateTime::parse_from_str(&text, "%m/%d/%y, %I:%M %p").ok()?;
+    let [first, second, third, hour, minute] = digits[..] else {
+        return None;
+    };
+    let (year, month, day) = if first.len() == 4 || has(&["오전", "오후"]) {
+        (first, second, third)
+    } else if has(&["AM", "PM"]) {
+        (third, first, second)
+    } else {
+        (third, second, first)
+    };
+    let number = |text: &str| text.parse::<u32>().ok();
+    let year = number(year).map(|year| if year < 100 { year + 2000 } else { year })?;
+    let hour = match number(hour)? {
+        12 if has(&["AM", "a.m.", "오전", "凌晨"]) => 0,
+        hour if hour < 12 && has(&["PM", "p.m.", "오후", "下午", "晚上"]) => hour + 12,
+        hour => hour,
+    };
+    let date = NaiveDate::from_ymd_opt(year.try_into().ok()?, number(month)?, number(day)?)?;
+    let time = date.and_hms_opt(hour, number(minute)?, 0)?;
     Some(crate::text::iso(time.and_utc()))
+}
+
+/// Where the site has its pages in the language of the list: "/pl" for
+/// `locale:"pl_pl"`, "/br" for "pt_br", nothing for English.
+fn language(url: &str) -> String {
+    const LOCALES: [&str; 11] = [
+        "de_de", "es_es", "es_mx", "fr_fr", "it_it", "ja_jp", "ko_kr", "pl_pl", "pt_br", "ru_ru",
+        "zh_tw",
+    ];
+    let url = url::Url::parse(url).ok();
+    let query = url.and_then(|url| {
+        let mut pairs = url.query_pairs();
+        pairs
+            .find(|(key, _)| key == "query")
+            .map(|(_, query)| query.into_owned())
+    });
+    let asked = |locale: &&&str| {
+        let wanted = format!("\"{locale}\"");
+        query.as_ref().is_some_and(|query| query.contains(&wanted))
+    };
+    let found = LOCALES.iter().find(asked);
+    found.map_or(String::new(), |locale| format!("/{}", &locale[3..]))
 }
 
 fn tag_names(post: &Value) -> Vec<String> {
@@ -73,6 +117,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
     let Some(json) = &body.json else {
         return Vec::new();
     };
+    let site = format!("{SITE}{}", language(url));
     let mut posts: Vec<(String, Value)> = path(json, &["data", "posts", "results"])
         .as_array()
         .into_iter()
@@ -82,8 +127,8 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
             let title = js::trimmed_str(get(post, "title"))?;
             let link = js::trimmed_str(get(post, "url"))
                 .filter(|p| p.starts_with("/newswire/"))
-                .map(|p| format!("{SITE}{p}"))
-                .unwrap_or_else(|| format!("{SITE}/newswire/article/{id}"));
+                .map(|p| format!("{site}{p}"))
+                .unwrap_or_else(|| format!("{site}/newswire/article/{id}"));
             let date = js::trimmed_str(get(post, "created")).and_then(created);
             let categories = tag_names(post);
             let entry = json!({
@@ -182,6 +227,95 @@ mod tests {
             Some("2023-12-05T13:00:00.000Z")
         );
         assert_eq!(created("yesterday"), None);
+        assert_eq!(created("31.2.2026, 15:00"), None);
+    }
+
+    /// The same four posts in each language, as they were on 25.12.2026.
+    #[test]
+    fn dates_of_each_language() {
+        let days = [
+            "2026-12-10T15:00:00.000Z",
+            "2026-12-03T15:00:00.000Z",
+            "2026-11-06T20:00:00.000Z",
+            "2026-11-05T10:00:00.000Z",
+        ];
+        for (locale, dates) in [
+            (
+                "en_us",
+                "12/10/26, 3:00\u{202f}PM|12/3/26, 3:00\u{202f}PM|11/6/26, 8:00\u{202f}PM|11/5/26, 10:00\u{202f}AM",
+            ),
+            (
+                "pl_pl",
+                "10.12.2026, 15:00|3.12.2026, 15:00|6.11.2026, 20:00|5.11.2026, 10:00",
+            ),
+            (
+                "de_de",
+                "10.12.26, 15:00|03.12.26, 15:00|06.11.26, 20:00|05.11.26, 10:00",
+            ),
+            (
+                "fr_fr",
+                "10/12/2026 15:00|03/12/2026 15:00|06/11/2026 20:00|05/11/2026 10:00",
+            ),
+            (
+                "es_mx",
+                "10/12/26, 3:00\u{202f}p.m.|03/12/26, 3:00\u{202f}p.m.|06/11/26, 8:00\u{202f}p.m.|05/11/26, 10:00\u{202f}a.m.",
+            ),
+            (
+                "pt_br",
+                "10/12/2026, 15:00|03/12/2026, 15:00|06/11/2026, 20:00|05/11/2026, 10:00",
+            ),
+            (
+                "ja_jp",
+                "2026/12/10 15:00|2026/12/03 15:00|2026/11/06 20:00|2026/11/05 10:00",
+            ),
+            (
+                "ko_kr",
+                "26. 12. 10. 오후 3:00|26. 12. 3. 오후 3:00|26. 11. 6. 오후 8:00|26. 11. 5. 오전 10:00",
+            ),
+            (
+                "zh_tw",
+                "2026/12/10 下午3:00|2026/12/3 下午3:00|2026/11/6 晚上8:00|2026/11/5 上午10:00",
+            ),
+        ] {
+            let read: Vec<String> = dates.split('|').filter_map(created).collect();
+            assert_eq!(read, days, "{locale}");
+        }
+        assert_eq!(
+            created("1/2/26, 12:05 AM").as_deref(),
+            Some("2026-01-02T00:05:00.000Z")
+        );
+        assert_eq!(
+            created("1/2/26, 12:05 PM").as_deref(),
+            Some("2026-01-02T12:05:00.000Z")
+        );
+    }
+
+    #[test]
+    fn a_list_in_polish_leads_to_the_polish_pages() {
+        let polish = GTA_ONLINE.replace("en_us", "pl_pl");
+        assert!(is_api(&polish));
+        let (english, items) = (
+            parse(GTA_ONLINE, &body(newswire())),
+            parse(&polish, &body(newswire())),
+        );
+        assert_eq!(
+            items[0]["link"],
+            "https://www.rockstargames.com/pl/newswire/article/517818k95a4k58/gta-members-can-claim-a-supercar-and-more-in-gta-online"
+        );
+        assert_eq!(
+            items[2]["link"],
+            "https://www.rockstargames.com/pl/newswire/article/178a115o743442"
+        );
+        // The same posts for the history.
+        assert!(
+            items
+                .iter()
+                .zip(&english)
+                .all(|(a, b)| a["identityKey"] == b["identityKey"])
+        );
+        assert_eq!(language(&GTA_ONLINE.replace("en_us", "pt_br")), "/br");
+        assert_eq!(language(&GTA_ONLINE.replace("en_us", "zh_cn")), "");
+        assert_eq!(language(GTA_ONLINE), "");
     }
 
     #[test]

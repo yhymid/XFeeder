@@ -549,29 +549,20 @@ pub fn has_way(list: &[Value]) -> bool {
 /// was added for it or changed, has other identities: all it has counts as
 /// seen, or it would go out again.
 pub fn since(before: &[Value], mut items: Vec<Value>, now: &str) -> Vec<Value> {
-    if !before.is_empty() && way(before) != way(&items) {
+    // (Nothing on the list for once is no other way.)
+    if !before.is_empty() && !items.is_empty() && way(before) != way(&items) {
         for item in &mut items {
             item["oldEntry"] = json!(true);
         }
         return items;
     }
-    // (Marked until it is gone: a channel may not have looked yet.)
-    let old = before.iter().filter(|last| crate::moved::is_old(last));
-    let old: HashSet<String> = old.map(|last| entry_identity(last, true)).collect();
-    for item in &mut items {
-        if old.contains(&entry_identity(item, true)) {
-            item["oldEntry"] = json!(true);
-        }
-    }
     // `watched`: the entry's own number and the value.
     let part = |entry: &Value, at: usize| js::to_string_or_empty(&entry["watched"][at]);
     let watched = || before.iter().filter(|last| last["watched"].is_array());
     let known: HashMap<String, &Value> = watched().map(|last| (part(last, 0), last)).collect();
-    for item in &mut items {
-        let Some(last) = known
-            .get(&part(item, 0))
-            .filter(|_| item["watched"].is_array())
-        else {
+    for item in items.iter_mut().filter(|item| item["watched"].is_array()) {
+        let Some(last) = known.get(&part(item, 0)) else {
+            crate::price::changed(&Value::Null, item, now);
             continue;
         };
         let (value, had) = (part(item, 1), part(last, 1));
@@ -587,13 +578,23 @@ pub fn since(before: &[Value], mut items: Vec<Value>, now: &str) -> Vec<Value> {
             item["identityKey"] = key;
             item["was"] = json!(had);
         }
-        if let Some(was) = js::trimmed_str(&item["was"]) {
+        if let Some(was) = crate::price::changed(last, item, now) {
+            item["contentText"] = json!(was);
+        } else if let Some(was) = js::trimmed_str(&item["was"]) {
             let was = format!("**{}:** {}", pick("Before", "Było"), readable(was));
             let text = js::to_string_or_empty(&item["contentText"]);
             item["contentText"] = json!(match text.is_empty() {
                 true => was,
                 false => format!("{text}\n{was}"),
             });
+        }
+    }
+    // (Marked until it is gone: a channel may not have looked yet.)
+    let old = before.iter().filter(|last| crate::moved::is_old(last));
+    let old: HashSet<String> = old.map(|last| entry_identity(last, true)).collect();
+    for item in &mut items {
+        if old.contains(&entry_identity(item, true)) {
+            item["oldEntry"] = json!(true);
         }
     }
     let listed: HashSet<String> = items.iter().map(|item| part(item, 0)).collect();

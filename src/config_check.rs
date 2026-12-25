@@ -228,6 +228,7 @@ const SETTINGS: &[&str] = &[
     "HtmlFallback",
     "HtmlLists",
     "JsonLists",
+    "PageLists",
     "DropBrokenImages",
     "PostVideos",
     "TidyPosts",

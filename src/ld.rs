@@ -4,6 +4,8 @@
 
 use serde_json::Value;
 
+use crate::js::{self, get};
+
 /// Where a script ends.
 fn end_of(script: &str) -> Option<usize> {
     let ends = script.match_indices("</").map(|(at, _)| at);
@@ -49,6 +51,88 @@ fn data(script: &str) -> Option<Value> {
 
 pub fn in_page(html: &str) -> impl Iterator<Item = Value> {
     scripts(html).filter_map(data)
+}
+
+/// A kind or a state without the address before it: "InStock" of
+/// "https://schema.org/InStock".
+pub fn word(value: &Value) -> &str {
+    let word = js::trimmed_str(value).unwrap_or("");
+    word.rsplit(['/', '#']).next().unwrap_or(word)
+}
+
+/// What a thing is ("Product"), often several at once.
+pub fn kinds(thing: &Value) -> Vec<&str> {
+    match get(thing, "@type") {
+        Value::Array(all) => all.iter().map(word).collect(),
+        Value::Null => Vec::new(),
+        one => vec![word(one)],
+    }
+}
+
+pub fn is(thing: &Value, kinds: &[&str]) -> bool {
+    self::kinds(thing).iter().any(|kind| kinds.contains(kind))
+}
+
+/// The first of several, or the only one.
+pub fn first(value: &Value) -> &Value {
+    match value {
+        Value::Array(list) => list.first().unwrap_or(&Value::Null),
+        one => one,
+    }
+}
+
+/// A text or a number on one line, without entities (many sites have
+/// "&amp;" where JSON needs none).
+pub fn text(value: &Value) -> String {
+    let text = match value {
+        Value::Number(number) => number.to_string(),
+        value => js::trimmed_str(value).unwrap_or("").to_string(),
+    };
+    let text = match text.contains('&') {
+        true => crate::text::decode_entities(&text),
+        false => text,
+    };
+    js::collapse_ws(&crate::text::clean_invisible(&text))
+        .trim()
+        .to_string()
+}
+
+pub fn name(thing: &Value) -> String {
+    let name = text(get(thing, "name"));
+    match name.is_empty() {
+        true => text(get(thing, "headline")),
+        false => name,
+    }
+}
+
+pub fn address(thing: &Value) -> Option<&str> {
+    let address = [get(thing, "url"), get(thing, "@id")]
+        .into_iter()
+        .find_map(js::trimmed_str)?;
+    (address.starts_with("http") || address.starts_with('/')).then_some(address)
+}
+
+pub fn picture(thing: &Value) -> Option<String> {
+    let image = first(get(thing, "image"));
+    let image = match image {
+        Value::Object(_) => js::or(&[get(image, "contentUrl"), get(image, "url")]),
+        image => image,
+    };
+    js::trimmed_str(image).map(str::to_string)
+}
+
+/// Who wrote, sells or holds it.
+pub fn who(thing: &Value, roles: &[&str]) -> Option<String> {
+    let names = roles.iter().map(|role| {
+        let who = first(get(thing, role));
+        text(if who.is_object() {
+            get(who, "name")
+        } else {
+            who
+        })
+    });
+    let mut names = names.filter(|who| !who.is_empty());
+    names.next()
 }
 
 /// The first object in `value` that `is` is true for, from the outside in.

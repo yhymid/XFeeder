@@ -134,6 +134,7 @@ najnowsze `FirstRunSend`. Przykłady i ograniczenia:
 |---|---|
 | [Konfiguracja](docs/configuration.pl.md) | Ustawienie łatwe → średnie → trudne (Cloudflare) i opis każdej opcji |
 | [Listy JSON](docs/json-lists.pl.md) | Dowolne API jako feed, z przykładami do skopiowania: starty rakiet, ceny na GOG, anti-cheaty na Linuksie, kursy walut, powietrze |
+| [Ceny, ogłoszenia, mieszkania, wydarzenia](docs/prices.pl.md) | Strony bez feedu: post, gdy produkt stanieje albo znów jest, i o każdym nowym ogłoszeniu, z adresami do skopiowania |
 | [Dashboard](docs/dashboard.pl.md) | Każda strona panelu WWW, dostęp przez SSH, bezpieczeństwo |
 | [Docker](docs/docker.pl.md) | Trzy obrazy, folder danych, panel i buildy Steama w Dockerze |
 | [Wdrożenie](docs/deployment.pl.md) | Budowanie na serwerze i uruchamianie przez systemd ([pliki unit](deploy/systemd)) |

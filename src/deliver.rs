@@ -352,13 +352,15 @@ fn linked_title(title: &Value, body: &str) -> Option<(String, String)> {
 /// The first line of a post, with one sign: some channels begin their own
 /// posts with 📰 (Linuxgram), and what works or does not has a light
 /// (`service_status.rs`).
-fn news(line: String) -> String {
+fn news(line: String, entry: &Value) -> String {
     const SIGNS: [char; 6] = ['📰', '🔴', '🟠', '🟡', '🟢', '🔧'];
     let own = line.trim_start_matches(['*', '[']).starts_with(SIGNS);
     if own && crate::text::tidy() {
         return line;
     }
-    format!("📰 {line}")
+    // An ad, an event, a price that fell (`page_list.rs`).
+    let sign = js::trimmed_str(get(entry, "sign")).unwrap_or("📰");
+    format!("{sign} {line}")
 }
 
 /// The title as Discord markdown that shows it literally.
@@ -934,7 +936,7 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
         c.button(open, link);
         label = format!("Discord message from {}", js::to_string(&username));
     } else {
-        let heading = news(format!("**{}**", post_title(title)));
+        let heading = news(format!("**{}**", post_title(title)), entry);
         // The body gets what the heading and the lines under it leave of the
         // 4000 a message may hold, cut at a line like PostText does.
         let linked = discord_url(link, MAX_BUTTON_URL)
@@ -1005,9 +1007,9 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
             .filter(|text| !text.is_empty());
         let texts = match &templated {
             Some(text) => vec![text.clone()],
-            None if says_title(title, &body) => vec![news(body)],
+            None if says_title(title, &body) => vec![news(body, entry)],
             None => match linked_title(title, &body) {
-                Some((line, rest)) => vec![news(format!("**{line}**")), rest],
+                Some((line, rest)) => vec![news(format!("**{line}**"), entry), rest],
                 None => vec![heading, body],
             },
         };
@@ -2316,11 +2318,20 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
     let offer = get(entry, "offer");
     let short = |key: &str| js::trimmed_str(get(offer, key)).map(|text| js::prefix16(text, 60));
     let status = short("status")?;
+    // (An event of which only the day is known.)
+    let day_only = get(offer, "day") == &json!(true);
     let time = |key: &str| {
         let raw = js::trimmed_str(get(offer, key))?;
         let at = crate::text::parse_date_str(raw)?.timestamp();
-        Some(if telegram {
+        Some(if telegram && day_only {
+            format!(
+                r#"<tg-time unix="{at}" format="D">{}</tg-time>"#,
+                raw.get(..10).unwrap_or(raw)
+            )
+        } else if telegram {
             telegram_time(get(offer, key))
+        } else if day_only {
+            format!("<t:{at}:D> (<t:{at}:R>)")
         } else {
             format!("<t:{at}:f> (<t:{at}:R>)")
         })
@@ -4345,7 +4356,7 @@ mod tests {
         });
         // Its light is its sign.
         assert_eq!(
-            news("**🟡 Gęsta mgła – 1. stopień**".into()),
+            news("**🟡 Gęsta mgła – 1. stopień**".into(), &Value::Null),
             "**🟡 Gęsta mgła – 1. stopień**"
         );
     }

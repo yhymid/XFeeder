@@ -28,7 +28,7 @@ CPU instead of 1.9, and 100 feeds write a fifth to the disk.
 **What changes without a setting.** Each of these is on, and `false` in `Settings` is as in 3.1:
 `TidyPosts`, `FindFeeds`, `OncePerChannel`, `MovedEntries`, `SkipOldEntries`, `SendJournal`,
 `SkipCrashingFeeds`, `QuickRecovery`, `HonestUserAgent`, `DropBrokenImages`, `PostVideos`,
-`PostSubject`, `ForumPosts`, `CompactFeeds`. Four feeds of a channel are read at once
+`PostSubject`, `ForumPosts`, `CompactFeeds`, `PageLists`. Four feeds of a channel are read at once
 (`MaxConcurrentFeeds: 1` as before), and a post that nobody confirmed counts as sent
 (`RetryUnconfirmed: true` as before).
 
@@ -39,6 +39,18 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **Prices, ads, flats and events of pages without a feed** (`Settings.PageLists`, on by default;
+  `src/page_list.rs`, `src/price.rs`, [docs/prices.md](docs/prices.md)). Many pages say what they
+  show a second time, for search engines (schema.org). The page of a product is a post when the
+  price changes, when it is sold out or there again: "📉 Lexar NM790 2TB: 1,599 zł", "Before: 1,743
+  zł (−8%)", "The lowest price since 3 November 2026". A page with a list gives a post for each new
+  thing, with the price, the place and the picture. After `#` in the address: `max=1500`, `min=200`,
+  `prices`, `list`. Tried on 25 December 2026: 14 of 20 shops have such data (Skąpiec, Morele, Xbox,
+  PlayStation Store, GOG, Nintendo, IKEA, allkeyshop and all of Shopify) and 11 of 33 lists (OLX,
+  Allegro Lokalnie, Gratka, Morizon, Domiporta, Eventbrite, Meetup). A page of 4 MB is read in 7 ms.
+  Ten visits to a page of a product and one of ads, each in several channels: every change was
+  posted once, an ad that moved up from the next page not at all, two ads of one title both. A page
+  that names a feed, or led to one before, is read as before. `false` = as before.
 - **New versions of apps from Google Play** (`src/registries.rs`): the address of the app's page is
   enough, `https://play.google.com/store/apps/details?id=com.discord`. A post has the version, what is
   new, the icon and the developer, in the language of the posts unless the address has `hl=`. The

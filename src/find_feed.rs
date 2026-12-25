@@ -324,6 +324,16 @@ fn folder(page: &Url) -> Url {
     folder
 }
 
+/// Whether a page names a feed for itself.
+pub fn names_one(page: &str, html: &str) -> bool {
+    let kinds = [
+        "application/rss+xml",
+        "application/atom+xml",
+        "application/feed+json",
+    ];
+    kinds.iter().any(|kind| html.contains(kind)) && !plan(page, html).named.is_empty()
+}
+
 /// Reads `html`, the page at `page`; empty when the site refused it.
 pub fn plan(page: &str, html: &str) -> Plan {
     let (Ok(own), Some(base)) = (Url::parse(page), base_of(page, html)) else {

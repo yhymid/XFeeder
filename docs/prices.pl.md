@@ -1,0 +1,90 @@
+# Ceny, ogłoszenia, mieszkania, wydarzenia: strony bez feedu
+
+*[English version](prices.md)*
+
+Wiele stron bez feedu mówi to, co pokazuje, drugi raz: jako dane dla wyszukiwarek
+([schema.org](https://schema.org/) w `<script type="application/ld+json">`). XFeeder czyta te dane
+(`src/page_list.rs`, `src/price.rs`), więc wystarczy adres strony. Adresy poniżej sprawdzono 2026-12-25.
+
+## Cena jednej rzeczy
+
+Wpisz stronę produktu w `RSS`. Pierwsze sprawdzenie tylko zapisuje cenę. Potem post wychodzi, gdy cena
+się zmieni, gdy rzecz się wyprzeda i gdy znów jest dostępna:
+
+> 📉 **Lexar NM790 2TB: 1 599 zł**
+> **Było:** 1 743 zł (−8%)
+> Najniższa cena od 3.11.2026
+
+| Sklep | Adres |
+|---|---|
+| Skąpiec: najniższa cena ze wszystkich sklepów, które zna | `https://www.skapiec.pl/site/cat/1/comp/932562482` |
+| allkeyshop: najniższa cena w sklepach z kluczami do gier | `https://www.allkeyshop.com/blog/buy-baldurs-gate-3-cd-key-compare-prices/` |
+| Morele | `https://www.morele.net/dysk-ssd-lexar-nm790-2tb-m-2-2280-pci-e-x4-gen4-nvme-lnm790x002t-rnnng-12848184/` |
+| Xbox | `https://www.xbox.com/pl-PL/games/store/elden-ring/9p3j32ctxlrz` |
+| PlayStation Store | strona gry pod `https://store.playstation.com/pl-pl/` |
+| GOG | `https://www.gog.com/en/game/cyberpunk_2077` |
+| Nintendo | produkt pod `https://www.nintendo.com/us/store/products/` |
+| IKEA | `https://www.ikea.com/pl/pl/p/billy-regal-bialy-00263850/` |
+| Sklepy na Shopify | `https://jsaux.com/products/steam-deck-docking-station`; `?variant=…` w adresie wybiera jeden wariant |
+
+Gry na Steamie mają [własne źródła](configuration.pl.md), z ceną w Twojej walucie.
+
+## Listy: ogłoszenia, mieszkania, półki sklepu, wydarzenia
+
+Wpisz stronę z listą w `RSS`, najlepiej posortowaną od najnowszych. Wychodzi to, co na niej nowe,
+z ceną, miejscem, stanem i zdjęciem:
+
+| Co | Adres |
+|---|---|
+| OLX | `https://www.olx.pl/elektronika/gry-konsole/q-steam-deck/?search%5Border%5D=created_at:desc` |
+| Allegro Lokalnie | `https://allegrolokalnie.pl/oferty/q/steam%20deck?sort=startingTime-desc` |
+| Sprzedajemy.pl | `https://sprzedajemy.pl/elektronika` |
+| Mieszkania: Gratka, Morizon, Domiporta | `https://gratka.pl/nieruchomosci/mieszkania/tczew`, `https://www.morizon.pl/mieszkania/tczewski/miasto-tczew/`, `https://www.domiporta.pl/mieszkanie/sprzedam/pomorskie/tczew` |
+| Półka sklepu | `https://www.morele.net/kategoria/dyski-ssd-518/` |
+| Wydarzenia, z dniem i miejscem | `https://www.eventbrite.com/d/poland--gda%C5%84sk/events/`, `https://www.meetup.com/find/pl--gda%C5%84sk/` |
+| Filmy w kinach | `https://www.rottentomatoes.com/browse/movies_in_theaters` |
+
+Ogłoszenie, które pojawia się na końcu długiej strony, nie wychodzi: inne się sprzedały, a to
+przesunęło się z następnej strony.
+
+## Słowa po `#`
+
+Stoją na końcu adresu, oddzielone przecinkami, i zostają w XFeederze: strona ich nie widzi.
+
+| Słowo | Co robi |
+|---|---|
+| `#max=1500` | Tylko to, co kosztuje najwyżej 1500. Przy stronie jednej rzeczy: post, gdy cena tam spadnie. |
+| `#min=200` | Tylko to, co kosztuje co najmniej 200. |
+| `#prices` | Rzecz z listy wychodzi jeszcze raz, gdy zmieni się jej cena. |
+| `#list` | Lista ze strony, która jest o jednej rzeczy. |
+
+`https://www.olx.pl/…/q-steam-deck/?search%5Border%5D=created_at:desc#max=1500,min=500`
+
+Z którymkolwiek z tych słów czytana jest sama strona, także wtedy, gdy podaje feed; bez nich
+pierwszeństwo ma jej feed, jak dotąd.
+
+## W kanale
+
+```json
+{
+  "Ceny": {
+    "Webhook": "${DISCORD_WEBHOOK_CENY}",
+    "TimeChecker": 60,
+    "RSS": [
+      "https://www.skapiec.pl/site/cat/1/comp/932562482",
+      "https://www.gog.com/en/game/cyberpunk_2077"
+    ],
+    "Filters": { "Include": ["Price drop", "Available again"], "Fields": ["categories"] }
+  }
+}
+```
+
+Kategorie takich postów to `Price drop` (taniej), `Price rise` (drożej), `Sold out` (wyprzedane)
+i `Available again` (znów jest); kategorie listy to słowa strony (`Offer`, `Product`, `Event`). Raz na
+godzinę wystarcza dla cen i nie męczy sklepu.
+
+## Które strony da się czytać
+
+Pokazuje to `xfeeder preview ADRES`. Nie wszystkie mają takie dane, a niektóre nie wpuszczają żadnych
+programów: z 33 list, które odpowiedziały, miało je 11, a ze sklepów 14 z 20. Dla pozostałych są
+[`HtmlLists`](configuration.pl.md) z selektorami strony. `Settings.PageLists: false` wyłącza to wszystko.

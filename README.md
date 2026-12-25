@@ -134,6 +134,7 @@ its old entries, or only the newest `FirstRunSend`. Examples and limits:
 |---|---|
 | [Configuration guide](docs/configuration.md) | Easy → medium → hard (Cloudflare) setup, and every setting explained |
 | [JSON lists](docs/json-lists.md) | Any API as a feed, with examples to copy: launches into space, prices on GOG, anti-cheats on Linux, exchange rates, the air |
+| [Prices, ads, flats, events](docs/prices.md) | Pages without a feed: a post when a product gets cheaper or is there again, and for each new ad, with addresses to copy |
 | [Dashboard](docs/dashboard.md) | Every page of the web dashboard, access over SSH, security |
 | [Docker](docs/docker.md) | The three images, data folder, dashboard and Steam builds in Docker |
 | [Deployment](docs/deployment.md) | Building on a server and running under systemd ([unit files](deploy/systemd)) |

@@ -1517,7 +1517,8 @@ impl Pipeline<'_> {
         // numbers. So have the entries of an API, when the config says so.
         let numbered = crate::alarms::is_warnings(url)
             || crate::service_status::is_status(url)
-            || crate::json_list::has_ids(&self.config.root, url);
+            || crate::json_list::has_ids(&self.config.root, url)
+            || crate::page_list::are_read(&items);
         let (moves, skips) = (
             !numbered && crate::moved::enabled(&self.config.root),
             !numbered && crate::moved::skips_old(&self.config.root, url),
@@ -1526,7 +1527,9 @@ impl Pipeline<'_> {
             Some(crate::achievements::since)
         } else if crate::service_status::is_status(url) {
             Some(crate::service_status::since)
-        } else if crate::json_list::options(&self.config.root, url).is_some() {
+        } else if crate::json_list::options(&self.config.root, url).is_some()
+            || crate::page_list::are_read(&items)
+        {
             Some(crate::json_list::since)
         } else {
             None
@@ -1535,6 +1538,7 @@ impl Pipeline<'_> {
             true => self.state.feed_items(url),
             false => Vec::new(),
         };
+        crate::page_list::slipped(&before, &mut items);
         // (Also when `JsonLists` no longer has it.)
         let left = crate::json_list::has_way(&before).then_some(crate::json_list::since as Since);
         if let Some(since) = compared.or(left) {
@@ -2403,8 +2407,32 @@ impl Pipeline<'_> {
                 sanitize_url(url)
             );
         } else {
+            // A page that says itself what it shows (`page_list.rs`): when that
+            // is asked for, or when neither it nor an earlier check names a
+            // feed. (That of a site has more to say than its front page.)
+            let ended = dl.address.as_deref().unwrap_or(&fetch_url);
+            let asked = crate::page_list::asked(url);
+            let itself = || {
+                (crate::page_list::enabled(&self.config.root)
+                    && via.is_none()
+                    && own.is_none()
+                    && !self.reads_page(url)
+                    && !looks_like_feed(&dl.data))
+                .then(|| {
+                    let before = self.state.feed_items(url);
+                    crate::page_list::parse(url, ended, &dl.data, &before)
+                })
+                .flatten()
+            };
+            let mut listed = match asked || !finds {
+                true => itself(),
+                false if earlier.is_some() || crate::find_feed::is_site(ended) => None,
+                false => itself().filter(|_| !crate::find_feed::names_one(ended, &dl.data)),
+            };
             // A page: the feed it led to before, or one it may have.
             if finds
+                && !asked
+                && listed.is_none()
                 && may_search
                 && via.is_none()
                 && own.is_none()
@@ -2437,6 +2465,31 @@ impl Pipeline<'_> {
                     .await;
                 }
             }
+            // (What it named was no feed.)
+            listed = listed.or_else(itself);
+            if let Some(items) = listed {
+                crate::info!(
+                    "Feed pipeline",
+                    "Read from the page itself: {} entries of {}",
+                    items.len(),
+                    sanitize_url(url)
+                );
+                expert(
+                    "feed.parsed",
+                    json!({ "url": url, "parser": "page-list", "itemCount": items.len(), "durationMs": started.elapsed().as_millis() as u64, "parseMs": parse_started.elapsed().as_millis() as u64 }),
+                );
+                let empty = items.is_empty();
+                let items = self.save(url, via.as_ref(), &dl, items).await?;
+                return Ok((
+                    Outcome {
+                        items,
+                        empty,
+                        body: dl.body_key,
+                        ..Default::default()
+                    },
+                    None,
+                ));
+            }
             if own == Some("parseTelegramChannel") {
                 crate::warn!(
                     "Feed pipeline",
@@ -2448,6 +2501,12 @@ impl Pipeline<'_> {
                 crate::warn!(
                     "Feed pipeline",
                     "Steam's store has no page at {}: open a game of the studio or the series there and take the address behind its name",
+                    sanitize_url(url)
+                );
+            } else if asked {
+                crate::warn!(
+                    "Feed pipeline",
+                    "{} says neither a list nor a price for search engines, so what stands after # finds nothing (Settings.HtmlLists reads a page by its layout)",
                     sanitize_url(url)
                 );
             } else {
@@ -2695,6 +2754,59 @@ mod tests {
                 (third.items.len(), third.settled),
                 (usize::from(!kept), kept)
             );
+            std::fs::remove_dir_all(&dir).ok();
+        }
+    }
+
+    /// A page without a feed that says what it sells, and one that names a
+    /// feed, with `#prices` behind its address.
+    #[tokio::test]
+    async fn a_page_of_a_shop_is_watched() {
+        const FEED: &str = r#"<link rel="alternate" type="application/rss+xml" href="/rss.xml">"#;
+        for (head, asked) in [("", ""), (FEED, "#prices")] {
+            let page = |price: u32| -> &'static str {
+                let data = json!({ "@type": "Product", "name": "Disk", "offers": { "price": price, "priceCurrency": "PLN" } });
+                let page = format!(
+                    "<!doctype html><html><head><title>Disk</title>{head}<script type=\"application/ld+json\">{data}</script></head><body></body></html>"
+                );
+                Box::leak(page.into_boxed_str())
+            };
+            let nothing = "<!doctype html><html><head><title>Closed</title><script type=\"application/ld+json\">{}</script></head><body></body></html>";
+            let pages = vec![page(100), page(100), page(90), nothing, page(90)];
+            let url = format!("{}{asked}", serve(pages).await);
+            let dir = std::env::temp_dir().join(format!(
+                "xfeeder-shop-{}-{}",
+                asked.len(),
+                std::process::id()
+            ));
+            std::fs::create_dir_all(&dir).unwrap();
+            let config = crate::config::from_value(&json!({}), &crate::config::Env::new()).unwrap();
+            let state = StateStore::open(&dir.join("cache.json"), true).unwrap();
+            let (circuit, cancel) = (Circuit::new(), CancellationToken::new());
+            let pipeline = Pipeline {
+                config: &config,
+                state: &state,
+                circuit: &circuit,
+                base: &dir,
+                cancel: &cancel,
+                browser: None,
+            };
+            let mut seen = Vec::new();
+            for _ in 0..5 {
+                let checked = pipeline.fetch(&url, None).await.unwrap();
+                assert!(checked.failure.is_none());
+                assert_eq!(checked.items.len(), 1);
+                let entry = &checked.items[0];
+                let text = |key: &str| crate::js::to_string_or_empty(&entry[key]);
+                seen.push((text("title"), text("contentText"), text("identityKey")));
+            }
+            let titles: Vec<&str> = seen.iter().map(|(title, ..)| title.as_str()).collect();
+            let (dear, cheap) = ("Disk: 100 zł", "Disk: 90 zł");
+            assert_eq!(titles, [dear, dear, cheap, cheap, cheap]);
+            assert_eq!(seen[2].1, "**Before:** 100 zł (−10%)");
+            assert_eq!(seen[0].2, seen[1].2);
+            assert_ne!(seen[1].2, seen[2].2);
+            assert_eq!((&seen[2].2, &seen[3].2), (&seen[3].2, &seen[4].2));
             std::fs::remove_dir_all(&dir).ok();
         }
     }

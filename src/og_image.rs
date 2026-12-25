@@ -89,6 +89,21 @@ pub fn metas(html: &str, keys: &[&str]) -> Vec<String> {
     found.into_iter().flatten().collect()
 }
 
+/// The address that a page gives for itself (`<link rel="canonical">`).
+pub fn canonical(html: &str) -> Option<String> {
+    static LINK: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?is)<link\b[^>]*\brel=["']?canonical\b[^>]*>"#).expect("static regex")
+    });
+    static HREF: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?is)\bhref=(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))"#).expect("static regex")
+    });
+    let end = find_ignore_case(html, "</head>").unwrap_or(html.len());
+    let link = LINK.find(&html[..end])?;
+    let href = HREF.captures(link.as_str())?;
+    let href = href.iter().skip(1).flatten().next()?.as_str().trim();
+    (!href.is_empty()).then(|| crate::text::decode_entities(href))
+}
+
 /// The preview image a page names in its `<meta>` tags, as an absolute
 /// http(s) URL.
 pub fn from_html(html: &str, page: &str) -> Option<String> {

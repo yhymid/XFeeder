@@ -70,6 +70,7 @@ mod once;
 mod opml;
 mod osu;
 mod overwatch;
+mod page_list;
 mod pages;
 mod parsers;
 mod pics_live;
@@ -77,6 +78,7 @@ mod ping;
 mod plaync;
 mod poe2;
 mod preview;
+mod price;
 #[cfg(test)]
 mod profile_tests;
 mod quiet;

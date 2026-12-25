@@ -68,6 +68,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `steam_changes.rs` | Co zmieniło się w grze na Steamie, słowami (`SteamPics.Details`). |
 | `steam_lists.rs` | Publiczne listy Steama: co klient pokazuje przy starcie, bestsellery i najczęściej grane gry tygodnia, wersje gier Valve. |
 | `steam_new.rs` | Co nowego w sklepie Steam: gry studia, to, co należy do gry, to, na co czekają gracze; zapowiedź, dzień premiery, premiera. |
+| `service_status.rs` | Czy usługa działa: strony statusu (Statuspage, Riot, PlayStation, Xbox, Nintendo) wymieniają to, co nie działa teraz; po porównaniu z ostatnią listą problem ma post, gdy się zaczyna, i drugi, gdy się kończy. |
 | `steam_tokens.rs` | `xfeeder steam-tokens`: tokeny dostępu ukrytych gier, z plików klienta Steam. |
 | `steam_free.rs` | `steampics://free`: rozdawnictwa i darmowe weekendy wszystkich gier, z pakietów Steama. |
 | `steam_net.rs` | Połączenie z samym Steamem (WebSocket, anonimowe): co się zmieniło od danego numeru zmiany, informacje o grach i pakietach. |

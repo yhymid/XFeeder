@@ -105,6 +105,7 @@ pub fn status(english: &str) -> Cow<'_, str> {
     match english {
         "Free now" => "Za darmo",
         "Free weekend" => "Darmowy weekend",
+        "Maintenance" => "Prace serwisowe",
         "Upcoming" => "Już niedługo",
         "Coming soon" => "Zapowiedź",
         "Release date" => "Data premiery",

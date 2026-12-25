@@ -349,10 +349,12 @@ fn linked_title(title: &Value, body: &str) -> Option<(String, String)> {
     })
 }
 
-/// The first line of a post, with one 📰: some channels begin their own posts
-/// with it (Linuxgram).
+/// The first line of a post, with one sign: some channels begin their own
+/// posts with 📰 (Linuxgram), and what works or does not has a light
+/// (`service_status.rs`).
 fn news(line: String) -> String {
-    let own = line.trim_start_matches(['*', '[']).starts_with('📰');
+    const SIGNS: [char; 5] = ['📰', '🔴', '🟠', '🟢', '🔧'];
+    let own = line.trim_start_matches(['*', '[']).starts_with(SIGNS);
     if own && crate::text::tidy() {
         return line;
     }
@@ -2325,6 +2327,17 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
         ),
         "Coming soon" | "Release date" | "New release date" => ("📅", words().or_else(day)),
         "Out now" | "Early Access" | "Out of Early Access" => ("🚀", None),
+        "Maintenance" => (
+            "🔧",
+            match (time("starts"), time("until")) {
+                (Some(starts), Some(until)) => Some(format!(
+                    "{} {starts} {} {until}",
+                    pick("from", "od"),
+                    pick("until", "do")
+                )),
+                (starts, _) => starts.map(|t| format!("{} {t}", pick("from", "od"))),
+            },
+        ),
         _ => {
             let icon = match status {
                 _ if on_sale(status) => "🏷️",

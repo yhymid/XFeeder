@@ -29,6 +29,10 @@ impl From<UnsafeState> for Stop {
     }
 }
 
+/// What is new in a list since the one of the last check (that list, what was
+/// read now, the time).
+type Since = fn(&[Value], Vec<Value>, &str) -> Vec<Value>;
+
 /// Items plus an optional failure that marks the channel run as failed
 /// (backoff) without stopping other feeds of the channel.
 #[derive(Default)]
@@ -746,8 +750,14 @@ impl Ctx<'_> {
             return Ok(result);
         }
         let mut headers = vec![("accept".to_string(), accept_auto())];
-        // Registries ask programs to say who they are.
-        if crate::registries::is_api(url) {
+        // Registries ask programs to say who they are, and so do we where a
+        // file is asked for every few minutes.
+        let status = crate::service_status::is_status(url);
+        if status {
+            // (Xbox has it as XML, too.)
+            headers[0].1 = "application/json".into();
+        }
+        if status || crate::registries::is_api(url) {
             headers.push(("user-agent".into(), http::OWN_UA.into()));
         }
         // `Settings.RequestHeaders`: this URL's User-Agent / Accept.
@@ -1506,14 +1516,20 @@ impl Pipeline<'_> {
             crate::moved::enabled(&self.config.root),
             crate::moved::skips_old(&self.config.root, url),
         );
-        let compared = crate::steam_lists::is_compared(url);
-        let before = match moves || skips || compared {
+        let compared: Option<Since> = if crate::steam_lists::is_compared(url) {
+            Some(crate::achievements::since)
+        } else if crate::service_status::is_status(url) {
+            Some(crate::service_status::since)
+        } else {
+            None
+        };
+        let before = match moves || skips || compared.is_some() {
             true => self.state.feed_items(url),
             false => Vec::new(),
         };
-        if compared {
+        if let Some(since) = compared {
             let now = crate::text::iso(chrono::Utc::now());
-            items = crate::achievements::since(&before, items, &now);
+            items = since(&before, items, &now);
         }
         if skips {
             let old = crate::moved::mark_old(&before, &mut items, chrono::Utc::now());
@@ -1689,6 +1705,7 @@ impl Pipeline<'_> {
             None => crate::free_games::sale_page(url)
                 .or_else(|| crate::steam_lists::chart_page(url))
                 .or_else(|| crate::steam_new::api_address(url))
+                .or_else(|| crate::service_status::api(url))
                 .or_else(|| crate::words::steam_news(url))
                 .or_else(|| crate::github_api::count_comments(url))
                 .unwrap_or_else(|| url.to_string()),
@@ -2131,6 +2148,8 @@ impl Pipeline<'_> {
             Some("parseSteamLists")
         } else if crate::steam_new::is_api(read.unwrap_or(url)) {
             Some("parseSteamNew")
+        } else if crate::service_status::is_status(url) {
+            Some("parseServiceStatus")
         } else if crate::riot::is_page(url) {
             Some("parseRiot")
         } else if crate::blizzard::is_api(url) {
@@ -2221,6 +2240,10 @@ impl Pipeline<'_> {
             Some("parseSteamNew") => Some((crate::steam_new::parse, |_, b| {
                 crate::steam_new::answered(b)
             })),
+            Some("parseServiceStatus") => Some((
+                crate::service_status::parse,
+                crate::service_status::answered,
+            )),
             Some("parseRegistry") => Some((crate::registries::parse, crate::registries::answered)),
             Some("parseWorkshop") => {
                 Some((crate::workshop::parse, |_, b| crate::workshop::answered(b)))

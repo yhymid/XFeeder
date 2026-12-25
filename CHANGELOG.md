@@ -44,6 +44,16 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   address and the picture: with fifty channels in one place nothing told them apart. Now "👤 arhn.eu
   • 🕒 25 December 2026 16:00" is under the picture as in all other posts, and the title is bold and
   as it is written ("*" and "_" formatted it). `TidyPosts: false` = as before.
+- **Outages and maintenance as a source** (`src/service_status.rs`): "are the servers down?" A post
+  when something breaks, when maintenance is planned (with its times) and when it is over, with how
+  long it took: "🔴 Discord: Message delays", "🟢 Discord: Message delays – fixed · It took 2 h
+  14 min." Every page made with Statuspage by its documented API (Epic Games, Discord, GitHub,
+  Cloudflare, OpenAI, Claude, Twitch, GeForce NOW, FACEIT, PlayFab, npm, Docker, … 34 of 74 services
+  tried have one), Riot by game and region, PlayStation by country, Xbox and Nintendo from the files
+  that their own pages load; Riot, PlayStation and Xbox also in Polish. No key, no login. The pages
+  list only what is wrong now, so XFeeder compares each list with its last one; what breaks at once
+  is one post. Checked on 25.12.2026 on the open incidents of Riot, Cloudflare and PlayStation, and
+  from quiet to broken and back on a server of its own: each change once, none twice.
 - **YouTube videos that play in their Discord post** (channel `YouTubePlayer: true`, off by default,
   also in `ChannelDefaults` and the dashboard's form). Discord makes a player only for a link in a
   classic message, and none in the newer kind all other posts are; so such a post is title, channel,

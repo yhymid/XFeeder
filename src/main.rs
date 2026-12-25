@@ -89,6 +89,7 @@ mod runeterra;
 mod scrapling;
 mod sender;
 mod sent;
+mod service_status;
 mod short_lines;
 mod solver;
 mod state;

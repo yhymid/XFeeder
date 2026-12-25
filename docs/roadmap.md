@@ -56,7 +56,7 @@ in `RSS`.
 
 | Area | What was added | Default |
 |---|---|---|
-| Games without a feed | Giveaways of Epic, Steam, GOG and GamerPower; Riot, Blizzard, HoYoverse, Wuthering Waves, AION 2, Path of Exile 2, osu!, Fortnite, Rocket League, Fall Guys, Rockstar, EA, Ubisoft; Xbox Game Pass | sources |
+| Games without a feed | Giveaways of Epic, Steam, GOG and GamerPower; Riot, Blizzard, HoYoverse, Wuthering Waves, AION 2, Path of Exile 2, osu!, Fortnite, Rocket League, Fall Guys, Rockstar, EA, Ubisoft; Xbox Game Pass; outages and maintenance of Epic, Discord, Riot, PlayStation, Xbox, Nintendo and every Statuspage | sources |
 | Programs without a feed | NVIDIA and AMD drivers, Unity, the changelogs of the OpenAI, Gemini and xAI APIs, ChatGPT's release notes; new versions from Flathub, the AUR, Arch, npm, the App Store, Modrinth and other registries; Steam Workshop | sources |
 | Any page | Lists of cards (`Settings.HtmlLists`), sitemaps; the page of a category, a tag, a forum, a package, a game or a GitLab project leads to its feed (`Settings.FindFeeds`) | `HtmlLists` off, `FindFeeds` on |
 | Steam | Builds without SteamCMD (`SteamPics.Direct`), within seconds (`Live`), of hidden games (`Tokens`), with their changes in words (`Details`) | off |

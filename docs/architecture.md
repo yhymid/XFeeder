@@ -68,6 +68,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `steam_changes.rs` | What changed in a Steam game, in words (`SteamPics.Details`). |
 | `steam_lists.rs` | Steam's public lists: what its client shows at the start, the week's best sellers and most played games, versions of Valve's games. |
 | `steam_new.rs` | What is new in Steam's store: games of a studio, what belongs to a game, what players look forward to; announced, dated, out. |
+| `service_status.rs` | Whether a service works: status pages (Statuspage, Riot, PlayStation, Xbox, Nintendo) list what is wrong now; compared with the last list, a problem has a post when it begins and one when it is over. |
 | `steam_tokens.rs` | `xfeeder steam-tokens`: access tokens of hidden games, from the files of the Steam client. |
 | `steam_free.rs` | `steampics://free`: giveaways and free weekends of all games, from Steam's packages. |
 | `steam_net.rs` | A connection to Steam itself (WebSocket, anonymous): what changed since a change number, the info of apps and packages. |

@@ -1352,10 +1352,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   `[url=https://discord.gg/riskofrain2 style=pill]`, and the store's feeds make all of it the address:
   `https://discord.gg/riskofrain2%20style=pill` is no invitation. 114 links in 55 entries of 20 of the
   526 saved feeds, "Vote Now!", "See all games" and "Known Issues" among them. What only tells a site
-  where its reader came from goes, too: `utm_source`, `fbclid`, `snr` of Steam, `si` of YouTube; `tag`
-  and `ref`, by which an author earns, stay. 238 entries of 88 feeds have shorter addresses, and 33 of
-  them more of their text for it. The address of the entry itself stays as it is. `TidyPosts: false` =
-  as before.
+  where its reader came from goes, too: `fbclid`, `snr` of Steam, `si` of YouTube, the `utm_source` of
+  a newsletter or of a chat (`chatgpt.com`, 19 times). The marks by which an author earns stay: `tag`,
+  `ref`, and every other `utm_source` (`swiatczytnikow.pl` in its links to bookshops, a sponsor's). The
+  address of the entry itself stays as it is. `TidyPosts: false` = as before.
 - **"23 posts - 16 participants" no longer ends a post.** Discourse writes it below every topic in the
   feeds of its forums; it is the state of the moment in which the topic was read, for a new one
   "1 post - 1 participant". 25 entries of Roblox's release notes among the 526 saved feeds. Only at the

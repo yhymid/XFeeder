@@ -5251,7 +5251,7 @@ pub(crate) mod tests {
             assert_eq!(short_addresses(&line), Some(expected));
         }
         assert_eq!(
-            short_addresses("At https://a.example/a?utm_source=x&id=3, today").as_deref(),
+            short_addresses("At https://a.example/a?utm_source=rss&id=3, today").as_deref(),
             Some("At https://a.example/a?id=3, today")
         );
         for line in [

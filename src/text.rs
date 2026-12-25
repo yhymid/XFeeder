@@ -3241,8 +3241,13 @@ pub(crate) fn named_url(line: &str) -> Option<String> {
         .trim_start_matches("www.")
         .to_ascii_lowercase();
     let segments: Vec<&str> = url.path_segments().map(|s| s.collect()).unwrap_or_default();
+    // (Of a name in Japanese the address has only "8_3".)
+    let is_name = |name: &str| {
+        let whole = |word: &str| word.len() >= 3 || word.chars().all(char::is_alphabetic);
+        name.split('_').any(|word| word.len() >= 2 && whole(word))
+    };
     let label = match (host.as_str(), segments.as_slice()) {
-        ("store.steampowered.com", ["app" | "bundle", _, name, ..]) if !name.is_empty() => {
+        ("store.steampowered.com", ["app" | "bundle", _, name, ..]) if is_name(name) => {
             // (`Company_of_Heroes__Definitive_Edition`: a dash was there.)
             let words: Vec<&str> = name.split('_').filter(|word| !word.is_empty()).collect();
             format!("{} {}", words.join(" "), pick("on Steam", "na Steamie"))
@@ -4935,6 +4940,23 @@ pub(crate) mod tests {
             rich_from(game, true),
             "[Half Life on Steam](https://store.steampowered.com/app/1/Half_Life/)\n[YouTube video](https://youtu.be/2UNC9EkMWHY)"
         );
+        for (address, name) in [
+            (
+                "https://store.steampowered.com/app/4129110/8_3/",
+                "Steam store page",
+            ),
+            (
+                "https://store.steampowered.com/app/242820/140/",
+                "140 on Steam",
+            ),
+            (
+                "https://store.steampowered.com/app/9/GO_2/",
+                "GO 2 on Steam",
+            ),
+        ] {
+            let named = named_url(address);
+            assert_eq!(named, Some(format!("[{name}]({address})")));
+        }
         // A channel is no video.
         assert_eq!(
             rich_from("<p>https://www.youtube.com/@someone/videos</p>", true),

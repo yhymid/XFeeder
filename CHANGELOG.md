@@ -1233,6 +1233,9 @@ section below as its description.
 - **A list of terms has a line for each** (`<dl>`): "**Reported:** December 21, 2026". RustSec's
   advisories were one line of names and values, longer than the post, so what the advisory says was cut
   off. 44 entries of 3 of the 526 saved feeds. `TidyPosts: false` = as before.
+- A list item that was typed with a bullet has one, not two ("• - 10.2 TFLOP/s", Chips and Cheese),
+  and a heading's link to itself goes when it is named "permalink", too (Pluralistic).
+  `TidyPosts: false` = as before.
 - **Mails of a mailing list's archive are text, not code** (`FullText`, seclists.org and other
   archives made by MHonArc, `src/mail.rs`). Each part of a mail between two quotes became a code
   block of its own, and the list of the other mails of the thread was in the text, too. Now quotes

@@ -1723,6 +1723,16 @@ fn is_page_mark(href: &str, text: &str) -> bool {
         return false;
     };
     let mark = text.trim().trim_matches(['[', ']', '(', ')']);
+    const NAMES: [&str; 5] = [
+        "permalink",
+        "permanent link",
+        "copy link",
+        "link to this heading",
+        "link to this section",
+    ];
+    if NAMES.iter().any(|name| mark.eq_ignore_ascii_case(name)) {
+        return true;
+    }
     // U+FE0E and U+FE0F only choose how the arrow before them looks.
     let shown = mark
         .chars()
@@ -2158,6 +2168,20 @@ fn rich_line(line: &str, tidy: bool) -> Option<String> {
     rich_line_body(line, tidy).map(|l| format!("{indent}{l}"))
 }
 
+/// Where the typed bullet of a list item is that has one already.
+fn second_bullet(line: &str) -> Option<std::ops::Range<usize>> {
+    let item = line.strip_prefix(['•', '◦', '▪'])?.strip_prefix(' ')?;
+    let rest = item
+        .strip_prefix(['•', '◦', '▪', '·', '-', '–', '—'])
+        .or_else(|| {
+            item.strip_prefix("\\*")
+                .or_else(|| item.strip_prefix("\\-"))
+        })?;
+    let start = line.len() - item.len();
+    let text = rest.strip_prefix(' ')?;
+    Some(start..line.len() - text.len())
+}
+
 /// Whether the text of a link looks like the address of another site.
 /// Versions and file names ("v1.2.3", "3.0-beta", "README.md") are not
 /// addresses (37 GitHub links showed the long URL).
@@ -2407,18 +2431,18 @@ fn rich_line_body(line: &str, tidy: bool) -> Option<String> {
         }
         _ => line,
     };
-    let line = line.trim().to_string();
+    let mut line = line.trim().to_string();
+    // "• - 10.2 TFLOP/s": a list whose items were typed with a bullet.
+    if tidy && let Some(at) = second_bullet(&line) {
+        line.replace_range(at, "");
+    }
     // A list item can be left with its bullet only, or with a button's "×".
     let item = line.trim_start_matches(['•', '◦', '▪', ' ']);
     // Nor is a picture with its caption that the feed escaped twice (Cursor).
     let figure = || line.starts_with("<figure") && line.ends_with("</figure>");
     if line.is_empty()
         || (tidy && figure())
-        || (tidy
-            && item.len() < line.len()
-            && item
-                .chars()
-                .all(|c| matches!(c, '×' | '✕' | '✖' | '✗' | '·' | '|' | '\\')))
+        || (tidy && item.len() < line.len() && item.chars().all(|c| "×✕✖✗·|\\-–—".contains(c)))
     {
         return None;
     }
@@ -3839,6 +3863,31 @@ pub(crate) mod tests {
         ] {
             assert_eq!(cut_text(&text, max), shown, "{text}");
             assert!(js::len16(shown) <= max, "{text}");
+        }
+    }
+
+    /// chipsandcheese.com, rascal.pl, pluralistic.net.
+    #[test]
+    fn a_second_bullet_and_a_link_named_permalink() {
+        for (html, text) in [
+            (
+                "<ul><li>- 10.2 TFLOP/s</li><li>• Fire TV</li></ul>",
+                "• 10.2 TFLOP/s\n• Fire TV",
+            ),
+            (
+                "<ul><li>–</li><li>-10 °C</li><li>* a</li></ul>",
+                "• -10 °C\n• a",
+            ),
+            (
+                "<h1>More of something worse (<a href=\"https://a.example/1/#pile\">permalink</a>)</h1><p>In the history</p>",
+                "**More of something worse**\nIn the history",
+            ),
+            (
+                "<p>The <a href=\"https://a.example/1\">permalink</a> stays.</p>",
+                "The [permalink](https://a.example/1) stays.",
+            ),
+        ] {
+            assert_eq!(rich_from(html, true), text, "{html}");
         }
     }
 

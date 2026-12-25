@@ -22,6 +22,7 @@ The code of the bot is on the [`main`](https://github.com/yhymid/XFeeder/tree/ma
 | [game-dev.md](game-dev.md) | Unreal Engine, Unity, Roblox, Blender, OBS Studio, Godot (4.x / 3.x, stable / pre-release), s&box | 7 tools |
 | [software.md](software.md) | New versions of programs, packages, AI models and mods: Arch Linux, AUR, Flathub, npm, crates.io, PyPI, endoflife.date, Hugging Face, Firefox add-ons, Modrinth, Open VSX, App Store, Steam Workshop | 101 addresses |
 | [android.md](android.md) | Android apps: where a new version, a beta and an alpha come first. Google Play, Discord's and Chrome's own lists, Uptodown, APKMirror and others compared, with the hours | 80 addresses |
+| [prices.md](prices.md) | Prices, ads, flats, jobs, events: pages without a feed that XFeeder reads by what they tell search engines. Skąpiec, Morele, PlayStation Store, Xbox, GOG, OLX, Allegro Lokalnie, Gratka, eBilet and others | 30 addresses |
 | [tracked.md](tracked.md) | What XFeeder tracks in production: Polish news, free games, repos, YouTube, Steam (with SteamDB) | 49 feeds |
 | [reading/polish.md](reading/polish.md) | Sites in Polish: security, technology, games, deals, science, curiosities | 69 feeds |
 | [reading/tech.md](reading/tech.md) | Technology news, Linux and the Steam Deck, hardware, security, self-hosting | 73 feeds |

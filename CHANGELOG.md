@@ -1,9 +1,40 @@
 # Changelog
 
 Releases are cut by hand when enough has changed. Each release on GitHub uses the matching
-section below as its description.
+section below as its description; of a section that is too long for GitHub it takes what stands
+above the first `###` heading.
 
 ## Unreleased
+
+This release follows far more places, makes more of what a feed gives, and posts nothing twice when
+a site, `config.json` or the machine misbehaves.
+
+**More to follow.** Free games (Epic, Steam, GOG, GamerPower), news and patch notes of games without
+a feed (Riot, Blizzard, HoYoverse, Rockstar, EA, Ubisoft, Fortnite and others), NVIDIA and AMD
+drivers, the changelogs of AI services, public Telegram channels, Bluesky, new versions from npm,
+Flathub, the AUR and other registries, Steam Workshop. From Steam also giveaways and free weekends,
+discounts, wishlists, new games of a studio, achievements, and builds without SteamCMD. For most
+sites the address of a page is enough: XFeeder finds the feed.
+
+**Better posts.** Videos that play, larger pictures, texts without menus, buttons and repeated
+titles, whole articles for feeds that give an excerpt (`FullText`), posts in forum channels, in
+Polish (`Settings.Language`), under a name and a picture for each channel (`Username`, `AvatarUrl`),
+quiet hours, digests, templates. Slack, Mattermost and any JSON webhook as destinations.
+
+**Lighter.** 524 feeds take 34 MB of memory instead of 57, a check of 293 feeds without news 0.4 s of
+CPU instead of 1.9, and 100 feeds write a fifth to the disk.
+
+**What changes without a setting.** Each of these is on, and `false` in `Settings` is as in 3.1:
+`TidyPosts`, `FindFeeds`, `OncePerChannel`, `MovedEntries`, `SkipOldEntries`, `SendJournal`,
+`SkipCrashingFeeds`, `QuickRecovery`, `HonestUserAgent`, `DropBrokenImages`, `PostVideos`,
+`PostSubject`, `ForumPosts`, `CompactFeeds`. Four feeds of a channel are read at once
+(`MaxConcurrentFeeds: 1` as before), and a post that nobody confirmed counts as sent
+(`RetryUnconfirmed: true` as before).
+
+**Updating from 3.1.** Replace the binary and restart; `config.json`, `.env`, `cache.json` and the
+feed state are read as they are. Tried with 445 RSS and Atom feeds on the same files: nothing was
+posted again after the update, nor after going back to 3.1, and every new entry was posted once. For
+the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 

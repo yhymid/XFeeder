@@ -39,6 +39,11 @@ jobs:
           ./target/release/xfeeder --check-config --config tests/fixtures/config/channel-groups.json
           ./target/release/xfeeder --check-config --config tests/fixtures/config/migration-legacy.json
           ./target/release/xfeeder --version
+      - name: The next release's notes fit on GitHub
+        run: |
+          if grep -q '^## Unreleased' CHANGELOG.md; then
+            scripts/release-notes.sh Unreleased | wc -m
+          fi
 
   msrv:
     name: MSRV (rust-version from Cargo.toml)

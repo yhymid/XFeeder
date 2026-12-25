@@ -164,6 +164,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   those of the pages)". `--pages` shows the entries as a channel with both posts them: the picture
   and the text of their pages, with its length. "Test now" on a feed's page of the dashboard lists the
   same hints.
+  Its `text` line is now the text of the post; it was the feed's bare one, with names and values of a
+  list glued together ("Time2026-12-19 21:36:22 UTC2026-…") that the post has in lines.
 - **Podcasts can be listened to from the post**: an entry with a sound file has a button next to
   "Open", "Listen (52 min)", on Telegram a link. The file was nowhere in the post before. The length
   is the feed's (`itunes:duration`). Also for articles read aloud (Substack). 116 entries of 6 of

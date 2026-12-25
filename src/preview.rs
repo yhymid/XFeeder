@@ -429,14 +429,11 @@ fn print_text(url: &str, runs: &[Run], items_shown: usize, hints: &[String]) {
         crate::out!("{}", line("image", &image));
         crate::out!("{}", line("link", get(item, "link")));
         let page = get(item, "fromPage") == &json!(true);
-        let text = js::to_string(get(
-            item,
-            if page {
-                "contentText"
-            } else {
-                "contentSnippet"
-            },
-        ));
+        // As the post has it.
+        let text = js::to_string(js::or(&[
+            get(item, "contentText"),
+            get(item, "contentSnippet"),
+        ]));
         let shown: String = text.replace('\n', " ⏎ ").chars().take(240).collect();
         crate::out!("{}", line("text", &json!(shown)));
         if page {

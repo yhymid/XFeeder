@@ -171,6 +171,9 @@ pub fn feed_url(page: &str) -> Option<String> {
             "https://itunes.apple.com/lookup?id={}&country={country}",
             id.strip_prefix("id").filter(|id| number(id))?
         ),
+        ("galaxystore.samsung.com", ["detail", id]) => {
+            format!("https://galaxystore.samsung.com/api/detail/{id}")
+        }
         ("chromiumdash.appspot.com", ["releases"]) => {
             let asked = ["platform", "channel"]
                 .map(|name| query(name).map_or(String::new(), |value| format!("{name}={value}&")));
@@ -338,6 +341,10 @@ mod tests {
                 "https://pypi.org/rss/project/ruff/releases.xml",
             ),
             ("https://pypi.org/project/ruff/0.14.9/#history", ""),
+            (
+                "https://galaxystore.samsung.com/detail/com.samsung.android.goodlock?langCd=pl",
+                "https://galaxystore.samsung.com/api/detail/com.samsung.android.goodlock",
+            ),
             (
                 "https://chromiumdash.appspot.com/releases?platform=Android",
                 "https://chromiumdash.appspot.com/fetch_releases?platform=Android&num=3",

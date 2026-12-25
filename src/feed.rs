@@ -753,7 +753,7 @@ impl Ctx<'_> {
         // Registries ask programs to say who they are, and so do we where a
         // file is asked for every few minutes.
         let status = crate::service_status::is_status(url) || crate::alarms::is_warnings(url);
-        if status {
+        if status || crate::registries::only_json(url) {
             // (Xbox has it as XML, too.)
             headers[0].1 = "application/json".into();
         }

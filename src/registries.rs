@@ -14,6 +14,7 @@
 //! endoflife.date/NAME                      endoflife.date/api/v1/products/NAME/
 //! huggingface.co/NAME                      huggingface.co/api/models?author=NAME&…
 //! play.google.com/store/apps/details?id=…  the page itself
+//! galaxystore.samsung.com/detail/ID        galaxystore.samsung.com/api/detail/ID
 //! NAME.en.uptodown.com/android             the page itself
 //! www.apkmirror.com/feed/                  the feed itself
 //! chromiumdash.appspot.com/releases        …/fetch_releases?platform=…&num=3
@@ -50,6 +51,7 @@ enum Registry {
     EndOfLife,
     HuggingFace,
     GooglePlay,
+    GalaxyStore,
     Uptodown,
     ApkMirror,
     ChromiumDash,
@@ -99,6 +101,9 @@ fn registry(url: &str) -> Option<(Registry, String)> {
                 Some(id).filter(|id| id.contains('.'))?.into_owned(),
             )
         }
+        ("galaxystore.samsung.com", ["api", "detail", id]) => {
+            (Registry::GalaxyStore, id.to_string())
+        }
         // (Of all apps. Those of single apps are behind a check for browsers.)
         ("www.apkmirror.com", ["feed"]) => (Registry::ApkMirror, String::new()),
         ("chromiumdash.appspot.com", ["fetch_releases"]) => (Registry::ChromiumDash, String::new()),
@@ -142,6 +147,11 @@ pub fn is_api(url: &str) -> bool {
     registry(url).is_some()
 }
 
+/// Samsung's store answers whoever also reads XML with XML.
+pub fn only_json(url: &str) -> bool {
+    matches!(registry(url), Some((Registry::GalaxyStore, _)))
+}
+
 /// The registry knows the name (an answer without a version is no failure).
 pub fn answered(url: &str, body: &Body) -> bool {
     match registry(url) {
@@ -159,6 +169,8 @@ pub fn answered(url: &str, body: &Body) -> bool {
             .is_some_and(|found| !found.is_empty()),
         Registry::Modrinth | Registry::HuggingFace | Registry::ChromiumDash => json.is_array(),
         Registry::EndOfLife => get(json, "result").is_object(),
+        // (An app that is not there is an answer without a name.)
+        Registry::GalaxyStore => some(path(json, &["DetailMain", "contentName"])).is_some(),
         _ => json.is_object() && get(json, "error").is_null(),
     }
 }
@@ -243,6 +255,34 @@ fn lines(text: &str) -> String {
     escape(text).replace("\r\n", "\n").replace('\n', "<br>")
 }
 
+/// What is new, as a developer typed it into a store: a line with "* " or "- "
+/// is an item, even the only one; the title has the version already, and the
+/// notes of older ones below are left out.
+fn store_notes(html: &str, version: &str) -> String {
+    static NUMBER: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)^(?:v|ver\.?|version)?\s*:?\s*(\d+(?:\.\d+)+)$").expect("static regex")
+    });
+    let mut kept: Vec<String> = Vec::new();
+    for line in html.split("<br>") {
+        let start = line.trim();
+        // "Version 31.0:", "<31.0.1.8>", "■ v31.0"
+        let bare = ["&lt;", "&gt;", "<b>", "</b>"].iter();
+        let bare = bare.fold(start.to_string(), |line, mark| line.replace(mark, ""));
+        let bare = bare.trim_matches(|c: char| !c.is_alphanumeric());
+        if let Some(number) = NUMBER.captures(bare) {
+            if kept.iter().any(|line| !line.is_empty()) {
+                break;
+            }
+            if version.starts_with(&number[1]) {
+                continue;
+            }
+        }
+        let item = ["* ", "- "].iter().find_map(|m| start.strip_prefix(m));
+        kept.push(item.map_or_else(|| start.to_string(), |item| format!("• {item}")));
+    }
+    kept.join("<br>")
+}
+
 fn day(seconds: Option<i64>) -> Value {
     let date = seconds.and_then(|s| chrono::DateTime::from_timestamp(s, 0));
     date.map_or(Value::Null, |date| json!(crate::text::iso(date)))
@@ -279,6 +319,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
         Registry::HuggingFace => list(json).iter().map(|m| model(&name, m)).collect(),
         Registry::ChromiumDash => chrome(&list(json), !url.contains("platform=")),
         Registry::DiscordTracker => discord(get(json, "latest")),
+        Registry::GalaxyStore => vec![galaxy_store(&name, get(json, "DetailMain"))],
         Registry::GooglePlay | Registry::Uptodown | Registry::ApkMirror => Vec::new(),
     };
     let entries = versions.into_iter().filter_map(Version::entry);
@@ -441,7 +482,7 @@ fn app(app: &Value) -> Version {
         title: format!("{name} {version}"),
         link: link.split('?').next().unwrap_or("").to_string(),
         date: get(app, "currentVersionReleaseDate").clone(),
-        html: lines(&text(get(app, "releaseNotes"))),
+        html: store_notes(&lines(&text(get(app, "releaseNotes"))), &version),
         image: some(get(app, "artworkUrl512")).or_else(|| some(get(app, "artworkUrl100"))),
         author: some(get(app, "artistName")),
         place: Some("App Store"),
@@ -511,11 +552,38 @@ fn google_play(id: &str, app: &Value) -> Version {
         title: shown,
         link: format!("https://play.google.com/store/apps/details?id={id}"),
         date,
-        html: text(&field(app, 145)[1][1]),
+        html: store_notes(&text(&field(app, 145)[1][1]), &version),
         image: some(&field(app, 96)[0][3][2]),
         author: some(&field(app, 69)[0]),
         place: Some("Google Play"),
         categories: vec!["Google Play".into()],
+        ..Default::default()
+    }
+}
+
+/// Samsung's store: its own apps, many of them nowhere else (Good Lock, One UI
+/// Home), and betas with a page of their own. It says the day of a version.
+fn galaxy_store(id: &str, app: &Value) -> Version {
+    let (name, version) = (
+        text(get(app, "contentName")),
+        text(get(app, "contentBinaryVersion")),
+    );
+    if name.is_empty() || version.is_empty() {
+        return Version::default();
+    }
+    let day = text(get(app, "modifyDate"));
+    let day = chrono::NaiveDate::parse_from_str(day.trim_end_matches('.'), "%Y.%m.%d").ok();
+    let title = format!("{name} {version}");
+    Version {
+        key: format!("galaxy:{id}:{version}"),
+        categories: categories(&["Galaxy Store"], &title),
+        title,
+        link: format!("https://galaxystore.samsung.com/detail/{id}"),
+        date: day.map_or(Value::Null, |day| json!(format!("{day}T00:00:00.000Z"))),
+        html: store_notes(&lines(&text(get(app, "contentNewDescription"))), &version),
+        image: some(get(app, "iconURL")),
+        author: some(get(app, "sellerName")),
+        place: Some("Galaxy Store"),
         ..Default::default()
     }
 }
@@ -1011,7 +1079,7 @@ mod tests {
                     "title": "Discord – rozmawiaj i graj 359.24 - Stable",
                     "link": "https://play.google.com/store/apps/details?id=com.discord",
                     "whole": true,
-                    "contentSnippet": "- Better & faster\n- Fixes",
+                    "contentSnippet": "• Better & faster\n• Fixes",
                     "contentText": "• Better & faster\n• Fixes",
                     "isoDate": "2026-12-19T19:45:48.000Z",
                     "enclosure": "https://play-lh.googleusercontent.com/w2Dd",
@@ -1135,6 +1203,67 @@ mod tests {
             all[1]["title"],
             "Android System WebView 160.0.8195.60 Stable"
         );
+    }
+
+    #[test]
+    fn notes_typed_into_a_store() {
+        for (notes, shown) in [
+            ("* One", "• One"),
+            ("v31.0.1.8<br>* One", "• One"),
+            ("Version: 31.0.1<br>One", "One"),
+            // Good Lock keeps the notes of all versions.
+            (
+                "&lt;31.0.1.8&gt;<br>- One<br><br>&lt;Version: 31.0.0.2&gt;<br>- Two",
+                "• One<br>",
+            ),
+            // The last notes that somebody wrote.
+            ("Version 30.0:<br>- Old", "Version 30.0:<br>• Old"),
+            (
+                "In 31.0:<br>One<br>2.5 times faster",
+                "In 31.0:<br>One<br>2.5 times faster",
+            ),
+            ("", ""),
+        ] {
+            assert_eq!(store_notes(notes, "31.0.1.8"), shown);
+        }
+    }
+
+    #[test]
+    fn apps_of_the_galaxy_store() {
+        let url = "https://galaxystore.samsung.com/api/detail/com.sec.android.app.sbrowser.beta";
+        let body = |json: Value| Body::new(json.to_string());
+        let app = body(
+            json!({ "commentList": [{ "commentText": "x" }], "DetailMain": {
+            "appId": "com.sec.android.app.sbrowser.beta", "contentName": "Samsung Browser Beta",
+            "contentBinaryVersion": "31.0.1.8", "modifyDate": "2026.12.22.",
+            "contentNewDescription": "v31.0.1.8\n* Fixed bugs and improved stability",
+            "contentDescription": "Samsung Browser provides the best web browsing experience",
+            "iconURL": "https://img.samsungapps.com/productNew/000009265049/ENG/IconImage_20261222070108781_NEW_WAP_ICON_512_512.png",
+            "sellerName": "Samsung Electronics Co.,Ltd." } }),
+        );
+        assert!(answered(url, &app));
+        let read = parse(url, &app);
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0]["title"], "Samsung Browser Beta 31.0.1.8");
+        assert_eq!(read[0]["isoDate"], "2026-12-22T00:00:00.000Z");
+        assert_eq!(
+            read[0]["contentText"],
+            "• Fixed bugs and improved stability"
+        );
+        assert_eq!(
+            read[0]["link"],
+            "https://galaxystore.samsung.com/detail/com.sec.android.app.sbrowser.beta"
+        );
+        assert_eq!(
+            read[0]["categories"],
+            json!(["Galaxy Store", "Pre-release", "Beta"])
+        );
+        assert!(crate::text::is_avatar(&read[0]["enclosure"]));
+        // Not in the store.
+        let nothing = body(
+            json!({ "commentList": null, "DetailMain": { "appId": null, "contentName": null } }),
+        );
+        assert!(!answered(url, &nothing) && parse(url, &nothing).is_empty());
     }
 
     #[test]

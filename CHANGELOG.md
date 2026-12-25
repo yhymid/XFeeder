@@ -56,8 +56,15 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   and `Beta`, for `Filters`. Measured on 25 December 2026 with 61 apps that had the same version in
   both places: APKMirror had it 48 hours after Google Play (median; a quarter within 3 hours, a
   quarter after 129 or more). Chrome's own list was 7 and 15 minutes before Google Play. Discord,
-  WhatsApp and Instagram were not among 240 entries of APKMirror's feed. What a page says for search
-  engines is read by `src/ld.rs`.
+  WhatsApp and Instagram were not among 240 entries of APKMirror's feed. Discord's tracker had seven
+  versions 5 to 63 hours before APKMirror (by the history of a program that asks it all the time).
+  What a page says for search engines is read by `src/ld.rs`.
+- **Apps of Samsung's Galaxy Store**, many of them nowhere else:
+  `https://galaxystore.samsung.com/detail/com.samsung.android.goodlock`. Its API answers XFeeder's usual
+  `Accept` with XML, so it is asked for JSON alone. It tells the day of a version, not the hour.
+- What is new in an app, from the App Store, Google Play and the Galaxy Store: a line typed with "* "
+  or "- " is an item even when it is the only one, the version is not said again under the title, and
+  the notes of older versions below are left out (Good Lock's store page keeps those of a year).
 - An address on store.steampowered.com that gets `l=polish` or loses it keeps its history: the entries
   are the same ones. Tried with four feeds: nothing was posted again.
 - **A post about a YouTube video says whose it is and when it came out.** It had the title, the
@@ -2077,8 +2084,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 - **A day is shown as a day.** A feed that knows only the day of an entry says midnight, UTC: posts
   had "19 December 2026 01:00" in Poland and "18 December 2026 19:00" in New York. Now "19 December
   2026", the same day from Hawaii to New Zealand, on Telegram too. 3,134 of the 13,277 dates of the
-  saved feeds, in 50 of 526 (OpenAI, Claude, GNOME, Mesa, Bevy, Minecraft). The end of an offer keeps its hour.
-  `TidyPosts: false` = as before.
+  saved feeds, in 50 of 526 (OpenAI, Claude, GNOME, Mesa, Bevy, Minecraft). The end of an offer keeps
+  its hour. `TidyPosts: false` = as before.
 
 ## 3.1 - Tracker Update (2026-11-28)
 

@@ -228,13 +228,15 @@ pub fn answered(body: &Body) -> bool {
     news_data(body).is_some() || fall_guys_list(body).is_some()
 }
 
-/// "Dec 17, 2026" (Fortnite) or "2026-12-14" (Rocket League) → midnight UTC.
+/// "Dec 17, 2026" (Fortnite; "17 gru 2026" with `?lang=pl`) or "2026-12-14"
+/// (Rocket League) → midnight UTC.
 fn day(text: &str) -> Option<String> {
     let text = text.trim();
     let date = NaiveDate::parse_from_str(text, "%b %d, %Y")
         .or_else(|_| NaiveDate::parse_from_str(text, "%Y-%m-%d"))
-        .ok()?;
-    Some(crate::text::iso(date.and_hms_opt(0, 0, 0)?.and_utc()))
+        .ok()
+        .or_else(|| crate::text::parse_date_str(text).map(|at| at.date_naive()));
+    Some(crate::text::iso(date?.and_hms_opt(0, 0, 0)?.and_utc()))
 }
 
 fn query(url: &str, name: &str) -> Option<String> {
@@ -522,6 +524,27 @@ mod tests {
             decode(&values, 0, 0),
             json!({"a": [1, true], "b": null, "c": null})
         );
+    }
+
+    /// The day as the site wrote it in each language on 25.12.2026.
+    #[test]
+    fn days_in_the_language_of_the_list() {
+        for text in [
+            "Dec 02, 2026",
+            "02 gru 2026",
+            "02. Dez. 2026",
+            "02 déc. 2026",
+            "02 dic 2026",
+            "02 de dez. de 2026",
+            "2026-12-02",
+        ] {
+            assert_eq!(
+                day(text).as_deref(),
+                Some("2026-12-02T00:00:00.000Z"),
+                "{text}"
+            );
+        }
+        assert_eq!(day("soon"), None);
     }
 
     #[test]

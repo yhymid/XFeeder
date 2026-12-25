@@ -773,7 +773,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   answer is 80-200 KB, most of it translations and redirects). A post is the title, the article
   link, the day and the card image, with Fortnite's tags as categories; identified by the CMS id
   (`fortnite:<originId>`) or the slug (`rocketleague:<slug>`); sorted by date. Checked live on
-  18.12.2026 (Fall Guys' site answers 404 for `.data`).
+  18.12.2026 (Fall Guys' site answers 404 for `.data`). In Polish with `?lang=pl`: the day is read
+  in seven languages ("17 gru 2026", "17. Dez. 2026").
 - Rockstar Newswire as a source (`src/rockstar.rs`): the GraphQL API behind
   `www.rockstargames.com/newswire` answers a GET with the query in the URL
   (`graph.rockstargames.com/?query={posts(…tagId:702){results{…}}}`), so one feed URL per game
@@ -1365,6 +1366,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **Publishers' lists in other languages have all that the English ones have**: 38 lists compared field
+  by field in English and Polish on 25.12.2026 (Riot, Blizzard, EA, Ubisoft, Epic, Rockstar, Bungie,
+  Wargaming and others). Fortnite's had no dates, Rockstar's neither and links to English pages,
+  Overwatch's the category "Patch notes" twice, Blizzard's an invisible mark after "Zapowiedź".
 - "Index:" above links to the parts of a page is a table of contents, too: up to 1,000 characters at
   the beginning of six posts of RuneScape. `TidyPosts: false` = as before.
 - An emoji that a page has next to a note or a heading stands before it, not alone above it

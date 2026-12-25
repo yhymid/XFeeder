@@ -90,7 +90,9 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                 get(props, "category"),
             ]
             .into_iter()
-            .filter_map(|v| js::trimmed_str(v).map(str::to_string))
+            .filter_map(js::trimmed_str)
+            // (The Polish "Zapowiedź" ends with an invisible mark.)
+            .map(|name| name.trim_matches(['\u{200e}', '\u{200f}', ' ']).to_string())
             .collect();
             Some(json!({
                 "title": title,
@@ -169,6 +171,10 @@ mod tests {
         );
         assert_eq!(entry["isoDate"], json!("2026-12-17T18:00:00Z"));
         assert_eq!(entry["categories"], json!(["Diablo III", "Patch Notes"]));
+        let mut polish = item(1, "Sezon 41", "blt2031aef34200656d", "Diablo III");
+        polish["properties"]["category"] = json!("Zapowiedź\u{200e}");
+        let polish = &parse(D3, &body(json!([polish])))[0];
+        assert_eq!(polish["categories"], json!(["Diablo III", "Zapowiedź"]));
         assert_eq!(entry["contentSnippet"], json!("Season events & fixes."));
     }
 

@@ -47,16 +47,17 @@ fn slug(text: &str) -> String {
 static ANCHOR_DAY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^#patch-(\d{4}-\d{2}-\d{2})").unwrap());
 
-fn kind(title: &str) -> &'static str {
+/// What kind of notes, when the title says it (in English).
+fn kind(title: &str) -> Option<&'static str> {
     let lower = title.to_lowercase();
     if lower.contains("experimental") {
-        "Experimental"
+        Some("Experimental")
     } else if lower.contains("technical test") {
-        "Technical test"
+        Some("Technical test")
     } else if lower.contains("retail") {
-        "Retail"
+        Some("Retail")
     } else {
-        "Patch notes"
+        None
     }
 }
 
@@ -116,6 +117,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
         if day.is_none() && anchor.is_none() {
             continue;
         }
+        let categories: Vec<&str> = ["Patch notes"].into_iter().chain(kind(&title)).collect();
         let iso = day.map(crate::text::iso);
         let day_key = iso
             .as_deref()
@@ -133,7 +135,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
             "isoDate": iso,
             "author": "Overwatch",
             "guid": link,
-            "categories": ["Patch notes", kind(&title)],
+            "categories": categories,
         }));
     }
     out
@@ -229,6 +231,17 @@ mod tests {
             items[0]["identityKey"],
             "overwatch:2026-12-23:overwatch-retail-patch-notes-december-8-2026-addendum"
         );
+    }
+
+    // The Polish page of 25.12.2026.
+    #[test]
+    fn the_kind_is_said_once() {
+        let html = "<div class=\"PatchNotes-patch\"><div class=\"anchor\" id=\"patch-2026-12-18\"></div><h3 class=\"PatchNotes-patchTitle\">Aktualizacja Overwatch – 18.12.2026</h3><p>Zmiany bohaterów.</p><a href=\"#patch-2026-12-18\">Na górę</a></div>";
+        let page = PAGE.replace("en-us", "pl-pl");
+        let items = parse(&page, &body(html));
+        assert_eq!(items[0]["title"], "Aktualizacja Overwatch – 18.12.2026");
+        assert_eq!(items[0]["isoDate"], "2026-12-18T00:00:00.000Z");
+        assert_eq!(items[0]["categories"], json!(["Patch notes"]));
     }
 
     #[test]

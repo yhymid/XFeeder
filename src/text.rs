@@ -11,6 +11,7 @@ use sha1::{Digest, Sha1};
 use url::Url;
 
 use crate::js;
+use crate::words::pick;
 
 fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
     cell.get_or_init(|| Regex::new(pattern).expect("static regex"))
@@ -1772,8 +1773,8 @@ fn players(html: &str) -> std::borrow::Cow<'_, str> {
             return None;
         }
         let label = match name.as_str() {
-            "video" => "Video",
-            "audio" => "Audio",
+            "video" => pick("Video", "Film"),
+            "audio" => pick("Audio", "Dźwięk"),
             _ => return Some(" ".to_string()),
         };
         let file = media_file(whole, None).filter(|file| files.insert(file.clone()));
@@ -3040,15 +3041,23 @@ fn named_url(line: &str) -> Option<String> {
     let segments: Vec<&str> = url.path_segments().map(|s| s.collect()).unwrap_or_default();
     let label = match (host.as_str(), segments.as_slice()) {
         ("store.steampowered.com", ["app" | "bundle", _, name, ..]) if !name.is_empty() => {
-            format!("{} on Steam", name.replace('_', " "))
+            format!(
+                "{} {}",
+                name.replace('_', " "),
+                pick("on Steam", "na Steamie")
+            )
         }
-        ("store.steampowered.com", ["app", ..]) => "Steam store page".to_string(),
+        ("store.steampowered.com", ["app", ..]) => {
+            pick("Steam store page", "Strona w sklepie Steam").to_string()
+        }
         ("youtu.be", _) | ("youtube.com", ["watch" | "shorts" | "live" | "embed" | "v", ..]) => {
-            "YouTube video".to_string()
+            pick("YouTube video", "Film na YouTube").to_string()
         }
-        ("youtube.com", ["playlist", ..]) => "YouTube playlist".to_string(),
+        ("youtube.com", ["playlist", ..]) => {
+            pick("YouTube playlist", "Playlista na YouTube").to_string()
+        }
         ("vimeo.com", [id, ..]) if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) => {
-            "Vimeo video".to_string()
+            pick("Vimeo video", "Film na Vimeo").to_string()
         }
         _ => return None,
     };
@@ -4684,6 +4693,18 @@ pub(crate) mod tests {
         ] {
             assert_eq!(rich_from(html, true), rich_from(html, false), "{html}");
         }
+    }
+
+    #[test]
+    fn links_that_xfeeder_names_are_in_the_language_of_the_posts() {
+        let html = r#"<p>https://youtu.be/f_gvLhn_CQ4</p><iframe src="https://player.vimeo.com/video/123456789"></iframe><video src="https://a.example/1.mp4"></video><p>https://store.steampowered.com/app/1/Half_Life/</p>"#;
+        assert_eq!(
+            crate::words::in_polish(|| rich_from(html, true)),
+            "[Film na YouTube](https://youtu.be/f_gvLhn_CQ4)\n\
+             [Film na Vimeo](https://vimeo.com/123456789)\n\
+             [Film](https://a.example/1.mp4)\n\
+             [Half Life na Steamie](https://store.steampowered.com/app/1/Half_Life/)"
+        );
     }
 
     #[test]

@@ -26,6 +26,7 @@ use url::Url;
 
 use crate::js;
 use crate::parsers::Body;
+use crate::words::pick;
 
 /// First parts of a `t.me` address that are no channels.
 const NOT_NAMES: [&str; 22] = [
@@ -264,19 +265,23 @@ fn entry(message: ElementRef) -> Option<Value> {
         && has(".message_media_not_supported");
     if elsewhere {
         categories.push("Telegram only");
-        html.push_str("<p>Only Telegram itself shows this post.</p>");
+        let says = pick(
+            "Only Telegram itself shows this post.",
+            "Ten post pokazuje tylko sam Telegram.",
+        );
+        html.push_str(&format!("<p>{says}</p>"));
     }
     let title = title.unwrap_or_else(|| {
         let what = if video {
-            "video"
+            pick("video", "film")
         } else if voice {
-            "voice message"
+            pick("voice message", "wiadomość głosowa")
         } else if sticker {
-            "sticker"
+            pick("sticker", "naklejka")
         } else if images.len() > 1 {
-            "photos"
+            pick("photos", "zdjęcia")
         } else if !images.is_empty() {
-            "photo"
+            pick("photo", "zdjęcie")
         } else {
             "post"
         };
@@ -462,6 +467,13 @@ mod tests {
             items[1]["contentText"],
             "Only Telegram itself shows this post."
         );
+        let polish = crate::words::in_polish(|| parse(PAGE, &page(&[message(1, nothing)])));
+        assert_eq!(
+            polish[0]["contentText"],
+            "Ten post pokazuje tylko sam Telegram."
+        );
+        // (`Filters` go by the categories.)
+        assert_eq!(polish[0]["categories"], json!(["Telegram only"]));
         assert_eq!(items[0]["title"], "A text");
         assert_eq!(items[0]["categories"], json!([]));
         assert!(!items[0]["contentText"].as_str().unwrap().contains("Only"));

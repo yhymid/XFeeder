@@ -1144,8 +1144,8 @@ fn name_untitled(item: &mut Value) {
     let said = js::to_string_or_empty(get(item, "contentSnippet"));
     let title = crate::text::headline(&said, 120).unwrap_or_else(|| {
         let what = match (item.get("video"), truthy(get(item, "enclosure"))) {
-            (Some(_), _) => "video",
-            (None, true) => "picture",
+            (Some(_), _) => crate::words::pick("video", "film"),
+            (None, true) => crate::words::pick("picture", "zdjęcie"),
             (None, false) => "post",
         };
         let site = js::trimmed_str(get(item, "link"))

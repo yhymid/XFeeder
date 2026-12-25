@@ -776,7 +776,8 @@ fn video_file(html: &str, base: &url::Url) -> Option<String> {
     let (tag, _) = html.split_once('>')?;
     let file = crate::text::media_file(html, Some(base)).filter(|_| tag.contains("controls"))?;
     let file = file.replace('&', "&amp;").replace('"', "%22");
-    Some(format!("<a href=\"{file}\">Video</a>"))
+    let video = crate::words::pick("Video", "Film");
+    Some(format!("<a href=\"{file}\">{video}</a>"))
 }
 
 /// The inner HTML of a kept part without the page chrome inside it (a lazy

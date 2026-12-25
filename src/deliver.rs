@@ -269,7 +269,6 @@ fn one_line_title(title: &Value) -> String {
     js::collapse_ws(&text).trim().replace('\n', " ")
 }
 
-/// The title as Discord markdown that shows it literally.
 /// Whether the body of a post starts with all of its title, which is cut off
 /// (`text::is_cut_start`), and in words: the heading says nothing then.
 fn says_title(title: &Value, body: &str) -> bool {
@@ -312,6 +311,17 @@ fn linked_title(title: &Value, body: &str) -> Option<(String, String)> {
     })
 }
 
+/// The first line of a post, with one 📰: some channels begin their own posts
+/// with it (Linuxgram).
+fn news(line: String) -> String {
+    let own = line.trim_start_matches(['*', '[']).starts_with('📰');
+    if own && crate::text::tidy() {
+        return line;
+    }
+    format!("📰 {line}")
+}
+
+/// The title as Discord markdown that shows it literally.
 fn post_title(title: &Value) -> String {
     let title = js::or(&[title, &json!("New entry")]).clone();
     crate::text::escape_markdown(&one_line_title(&title))
@@ -803,7 +813,7 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
         c.button("Open", link);
         label = format!("Discord message from {}", js::to_string(&username));
     } else {
-        let heading = format!("📰 **{}**", post_title(title));
+        let heading = news(format!("**{}**", post_title(title)));
         // The body gets what the heading and the lines under it leave of the
         // 4000 a message may hold, cut at a line like PostText does.
         let linked = discord_url(link, MAX_BUTTON_URL)
@@ -880,9 +890,9 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
             .filter(|text| !text.is_empty());
         let texts = match &templated {
             Some(text) => vec![text.clone()],
-            None if says_title(title, &body) => vec![format!("📰 {body}")],
+            None if says_title(title, &body) => vec![news(body)],
             None => match linked_title(title, &body) {
-                Some((line, rest)) => vec![format!("📰 **{line}**"), rest],
+                Some((line, rest)) => vec![news(format!("**{line}**")), rest],
                 None => vec![heading, body],
             },
         };
@@ -3360,6 +3370,9 @@ mod tests {
         assert_eq!(discord, [format!("📰 {whole}")]);
         assert!(telegram.contains("As an em-dash (and parenthetical and ellipsis)"));
         assert!(!telegram.contains("<b>"), "{telegram}");
+        // One mark is enough.
+        let (discord, _) = texts("📰 Lossless Scaling 4.0", "The popular app.");
+        assert_eq!(discord, ["**📰 Lossless Scaling 4.0**", "The popular app."]);
         // Hashtags of a Mastodon post.
         let (discord, _) = texts(
             "We finally released #Mastodon 5.0!",

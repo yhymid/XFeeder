@@ -1246,6 +1246,7 @@ section below as its description.
 - **A list of terms has a line for each** (`<dl>`): "**Reported:** December 21, 2026". RustSec's
   advisories were one line of names and values, longer than the post, so what the advisory says was cut
   off. 44 entries of 3 of the 526 saved feeds. `TidyPosts: false` = as before.
+- A title that begins with 📰 (Linuxgram on Telegram) has it once, not twice.
 - A list item that was typed with a bullet has one, not two ("• - 10.2 TFLOP/s", Chips and Cheese),
   and a heading's link to itself goes when it is named "permalink", too (Pluralistic).
   `TidyPosts: false` = as before.

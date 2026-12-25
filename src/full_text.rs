@@ -48,6 +48,9 @@ const CONTAINERS: [&str; 8] = [
 /// The kept parts of an article. Lists are kept whole: the post text reads
 /// their numbers and nesting (`text::html_to_rich`).
 const PARTS: &str = "h1, h2, h3, h4, h5, h6, p, ul, ol, blockquote, pre";
+/// The videos among them, and as many as an article has at most.
+const PLAYERS: &str = "iframe, lite-youtube, video";
+const VIDEOS: usize = 20;
 
 /// Elements inside a paragraph.
 pub const INLINE: [&str; 17] = [
@@ -738,22 +741,61 @@ fn named_chrome<'a>(root: ElementRef<'a>) -> Vec<ElementRef<'a>> {
     }
 }
 
+/// A video of the article as a link: a player of YouTube or Vimeo, a file
+/// with controls (those without are moving pictures of the page).
+fn player(part: ElementRef, base: &url::Url) -> Option<String> {
+    let html = part.html();
+    if part.value().name() == "video" {
+        return video_file(&html, base).map(|link| format!("<p>{link}</p>"));
+    }
+    // A list of its own: the last videos of the site (9to5Toys).
+    let list = html.split_once("playlist=").map_or("", |(_, list)| {
+        list.split(['&', '"', '\'']).next().unwrap_or_default()
+    });
+    let video = crate::text::embedded_video(&html).filter(|_| !list.contains(','))?;
+    Some(format!("<p>{video}</p>"))
+}
+
+/// "Polecane wideo" over a player (instalki.pl): one of the site's.
+fn is_recommended(player: ElementRef) -> bool {
+    let around = player.ancestors().skip(1).take(4);
+    let said = around
+        .filter_map(ElementRef::wrap)
+        .map(|block| crate::once::words(&block.text().collect::<String>()))
+        .find(|said| !said.is_empty());
+    said.is_some_and(|said| {
+        let (label, last) = said.rsplit_once(' ').unwrap_or_default();
+        OTHERS.contains(&said.as_str())
+            || OTHERS.contains(&label) && matches!(last, "video" | "videos" | "wideo" | "film")
+    })
+}
+
+fn video_file(html: &str, base: &url::Url) -> Option<String> {
+    let (tag, _) = html.split_once('>')?;
+    let file = crate::text::media_file(html, Some(base)).filter(|_| tag.contains("controls"))?;
+    let file = file.replace('&', "&amp;").replace('"', "%22");
+    Some(format!("<a href=\"{file}\">Video</a>"))
+}
+
 /// The inner HTML of a kept part without the page chrome inside it (a lazy
 /// picture's `<noscript>`, a "Copy" button).
-fn inner_html(part: ElementRef) -> String {
-    static INNER: LazyLock<Vec<Regex>> = LazyLock::new(|| {
-        CHROME
-            .split(',')
-            .map(str::trim)
-            .filter(|tag| !matches!(*tag, "header" | "footer"))
+fn inner_html(part: ElementRef, base: &url::Url) -> String {
+    static INNER: LazyLock<Vec<(&str, Regex)>> = LazyLock::new(|| {
+        let tags = CHROME.split(',').map(str::trim);
+        tags.filter(|tag| !matches!(*tag, "header" | "footer"))
             .map(|tag| {
-                Regex::new(&format!(r"(?is)<{tag}(?-u:\b)[^>]*>.*?</{tag}\s*>")).expect("static")
+                let whole = format!(r"(?is)<{tag}(?-u:\b)[^>]*>.*?</{tag}\s*>");
+                (tag, Regex::new(&whole).expect("static"))
             })
             .collect()
     });
     let mut html = part.inner_html();
-    for tag in INNER.iter() {
-        if let std::borrow::Cow::Owned(without) = tag.replace_all(&html, "") {
+    for (tag, whole) in INNER.iter() {
+        let without = crate::text::replace_matches(whole, &html, |found| {
+            let link = (*tag == "video" && crate::text::tidy()).then(|| video_file(found, base));
+            Some(link.flatten().unwrap_or_default())
+        });
+        if let std::borrow::Cow::Owned(without) = without {
             html = without;
         }
     }
@@ -846,13 +888,16 @@ pub fn article(
     let page = Html::parse_document(html);
     let root = container(&page, &place);
     if tidy && let Some(block) = lines_in_a_block(&page, root.is_some()) {
-        let html = format!("<p>{}</p>", inner_html(block));
+        let html = format!("<p>{}</p>", inner_html(block, &place.base));
         return Some(crate::text::absolute_hrefs(&html, &place.base).into_owned());
     }
     let Some(root) = root else {
         return article_body(&page);
     };
-    let parts = selector(PARTS);
+    let parts = match tidy {
+        true => selector(&format!("{PARTS}, {PLAYERS}")),
+        false => selector(PARTS),
+    };
     let mut skipped: HashSet<_> = root.select(&selector(CHROME)).map(|e| e.id()).collect();
     let title = page_title(&page);
     // How many pieces stand above the title, and the part that came last.
@@ -865,12 +910,40 @@ pub fn article(
     // Whether what stood under the last headings was left out.
     let mut left_out = false;
     let mut looked_at = 0;
+    let mut videos = 0;
     for part in root.select(&parts) {
         // Inside a part already looked at (a <p> in an <li>).
-        if part.ancestors().any(|a| kept.contains(&a.id())) || chars(&part) == 0 {
+        if part.ancestors().any(|a| kept.contains(&a.id())) {
             continue;
         }
         let tag = part.value().name();
+        if matches!(tag, "iframe" | "lite-youtube" | "video") {
+            let around = part.ancestors().any(|a| {
+                let tag = a.value().as_element();
+                let figure = tag.is_some_and(|tag| tag.name() == "figure");
+                skipped.contains(&a.id()) && !figure
+            });
+            if videos < VIDEOS
+                && !around
+                && let Some(html) = player(part, &place.base)
+                && pieces.iter().all(|before| before.html != html)
+                && {
+                    videos += 1;
+                    !is_recommended(part)
+                }
+            {
+                left_out = false;
+                last = Some(part.id());
+                pieces.push(Piece {
+                    kind: Kind::Video,
+                    html,
+                });
+            }
+            continue;
+        }
+        if chars(&part) == 0 {
+            continue;
+        }
         let heading = tag.starts_with('h');
         if !tidy && matches!(tag, "h5" | "h6") {
             continue;
@@ -936,7 +1009,7 @@ pub fn article(
             .map(|s| format!(" start=\"{}\"", s.trim()))
             .unwrap_or_default();
         let tag = if tag == "h1" { "h2" } else { tag };
-        let html = format!("<{tag}{start}>{}</{tag}>", inner_html(part));
+        let html = format!("<{tag}{start}>{}</{tag}>", inner_html(part, &place.base));
         // A list of buttons (the contents of Electronic Arts' news).
         let list = matches!(tag, "ul" | "ol");
         if look && list && crate::text::strip_html(&html).trim().is_empty() {
@@ -1026,6 +1099,7 @@ enum Kind {
     Title,
     /// Text; `true`: one short paragraph.
     Text(bool),
+    Video,
 }
 
 struct Piece {
@@ -1074,8 +1148,10 @@ fn without_head(pieces: &mut Vec<Piece>) {
     let one_date = || pieces.iter().take(60).filter(|p| is_date(p)).count() <= 1;
     let mut gone = Vec::with_capacity(texts.len());
     for (at, text) in texts.iter().enumerate() {
-        let first = gone.iter().all(|gone| *gone);
+        let mut above = gone.iter().zip(pieces.iter());
+        let first = above.all(|(gone, piece)| *gone || piece.kind == Kind::Video);
         gone.push(match pieces[at].kind {
+            Kind::Video => false,
             // The date may stand under a first sentence.
             Kind::Text(short) => {
                 byline(at) && (first || one_date()) || first && short && label(text.trim())
@@ -1114,10 +1190,10 @@ fn without_the_sites(pieces: &mut Vec<Piece>, page: &str, others: &mut Others) {
         let links = piece.html.split("href=\"").skip(1);
         let links = links.filter_map(|rest| rest.split('"').next());
         let parts: Vec<&str> = std::iter::once(text.as_str()).chain(links).collect();
-        (piece.html.starts_with("<p")
+        let sentence = piece.html.starts_with("<p")
             && text.chars().count() >= SENTENCE
-            && !crate::refrain::on_advertising(&text))
-        .then(|| hash(&parts))
+            && !crate::refrain::on_advertising(&text);
+        (sentence || piece.kind == Kind::Video).then(|| hash(&parts))
     };
     let said: Vec<u64> = pieces.iter().filter_map(paragraph).collect();
     let page = hash(&[page]);
@@ -1243,7 +1319,7 @@ fn without_tail(pieces: &mut Vec<Piece>) {
     }
     let headings = |pieces: &mut Vec<Piece>| {
         while pieces
-            .pop_if(|last| !matches!(last.kind, Kind::Text(_)))
+            .pop_if(|last| matches!(last.kind, Kind::Heading | Kind::Title))
             .is_some()
         {}
     };
@@ -1673,6 +1749,80 @@ mod tests {
             assert!(again.contains("two two") && again.contains("/v2"), "{url}");
         }
         assert_eq!(others.len(), LAST_PAGES);
+    }
+
+    #[test]
+    fn the_videos_of_an_article_are_links_in_its_text() {
+        let youtube = |id: &str, src: &str| {
+            format!(
+                "<iframe title=\"V\" {src}=\"https://www.youtube.com/embed/{id}?feature=oembed\" allowfullscreen></iframe>"
+            )
+        };
+        let page = |body: &str| {
+            format!(
+                "<html><head><title>T</title></head><body><article><h1>T</h1>{body}</article></body></html>"
+            )
+        };
+        // WordPress, a lazy one, a light one; a file, one in a paragraph.
+        let body = format!(
+            "<p>{}</p><p><strong>Watch the trailer:</strong></p>\
+             <figure class=\"wp-block-embed\"><div>{}</div></figure><h2>How to get it</h2><p>{}</p>\
+             {}<p><lite-youtube videoid=\"i9mnL6QGebs\"></lite-youtube></p>\
+             <figure><video controls><source src=\"/a.webm\"><source src=\"/a.mp4?b=1&amp;c=2\"></video><figcaption>C</figcaption></figure>\
+             <p><video src=\"b.mp4\" controls>Your browser does not support it.</video></p>",
+            long("first"),
+            youtube("8jkeh6O1Rz-", "src"),
+            long("second"),
+            youtube("BpLc4s3tt0Y", "data-src"),
+        );
+        let links = |html: &str| -> Vec<String> {
+            let text = crate::parsers::rich(&extract(html, "https://a.example/x/1").unwrap());
+            let links = text.lines().filter(|line| line.contains("]("));
+            links.map(str::to_string).collect()
+        };
+        assert_eq!(
+            links(&page(&body)),
+            [
+                "[YouTube video](https://youtu.be/8jkeh6O1Rz-)",
+                "[YouTube video](https://youtu.be/BpLc4s3tt0Y)",
+                "[YouTube video](https://youtu.be/i9mnL6QGebs)",
+                "[Video](https://a.example/a.mp4?b=1&c=2)",
+                "[Video](https://a.example/x/b.mp4)",
+            ]
+        );
+        let text = crate::parsers::rich(&extract(&page(&body), "https://a.example/x/1").unwrap());
+        assert!(
+            text.contains(
+                "**Watch the trailer:**\n[YouTube video](https://youtu.be/8jkeh6O1Rz-)\n"
+            ),
+            "{text}"
+        );
+        // Not: beside the article, moving pictures, the site's last videos,
+        // other frames, the same once more.
+        let video = youtube("8jkeh6O1Rzs", "src");
+        let body = format!(
+            "<p>{}</p>{video}<aside>{}</aside><div class=\"related-posts\">{}</div>{video}\
+             <video autoplay loop muted src=\"/a.mp4\"></video>\
+             <iframe data-src=\"https://www.youtube.com/embed/O1ZOpV-dE9Y?playlist=fUxMCVat8-U,Cs37FY0X60M\"></iframe>\
+             <iframe src=\"https://www.facebook.com/plugins/like.php\"></iframe>\
+             <div><center><span>polecane wideo<br>{}<br></span></center></div>",
+            long("first"),
+            youtube("8jkeh6O1Rzt", "src"),
+            youtube("8jkeh6O1Rzu", "src"),
+            youtube("8jkeh6O1Rzv", "src"),
+        );
+        assert_eq!(
+            links(&page(&body)),
+            ["[YouTube video](https://youtu.be/8jkeh6O1Rzs)"]
+        );
+        // One that every article of the site has.
+        let mut others = Vec::new();
+        for (at, words, shown) in [(1, "first", 1), (2, "second", 0), (3, "third", 0)] {
+            let html = page(&format!("<p>{}</p>{video}", long(words)));
+            let url = format!("https://a.example/{at}");
+            let article = article(&html, &url, &mut others, None).unwrap();
+            assert_eq!(article.matches("youtu.be").count(), shown, "{at}");
+        }
     }
 
     #[test]

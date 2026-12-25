@@ -71,7 +71,7 @@ pub fn of_html(html: &str) -> Option<(String, Option<String>)> {
     open.find_iter(html).find_map(|tag| {
         let rest = &html[tag.start()..];
         let end = rest.to_ascii_lowercase().find("</video").unwrap_or(0);
-        let file = crate::text::media_file(&rest[..end.max(tag.len())])?;
+        let file = crate::text::media_file(&rest[..end.max(tag.len())], None)?;
         let picture = still.captures_iter(tag.as_str()).find_map(|found| {
             let address = found.iter().skip(1).flatten().next()?.as_str();
             crate::text::first_image_in_html(&format!("<img src=\"{address}\">"))

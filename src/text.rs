@@ -925,6 +925,7 @@ impl Tags {
                 [b'c', b'o', b'd'] | [b'k', b'b', b'd'] | [b's', b'a', b'm'] => tags.code = true,
                 [b't', b't', next] if !next.is_ascii_alphanumeric() => tags.code = true,
                 [b'i', b'f', b'r']
+                | [b'l', b'i', b't']
                 | [b'v', b'i', b'd']
                 | [b'c', b'a', b'n']
                 | [b'a', b'u', b'd'] => {
@@ -1493,7 +1494,7 @@ fn players(html: &str) -> std::borrow::Cow<'_, str> {
     static PLAYER: OnceLock<Regex> = OnceLock::new();
     let player = re(
         &PLAYER,
-        r"(?is)<iframe\s[^>]*>|<(?:video|audio)\s[^>]*/>|<video(?-u:\b)[^>]*>.*?</video\s*>|<audio(?-u:\b)[^>]*>.*?</audio\s*>|<canvas(?-u:\b)[^>]*>.*?</canvas\s*>|<svg(?-u:\b)[^>]*>.*?</svg\s*>",
+        r"(?is)<(?:iframe|lite-youtube)\s[^>]*>|<(?:video|audio)\s[^>]*/>|<video(?-u:\b)[^>]*>.*?</video\s*>|<audio(?-u:\b)[^>]*>.*?</audio\s*>|<canvas(?-u:\b)[^>]*>.*?</canvas\s*>|<svg(?-u:\b)[^>]*>.*?</svg\s*>",
     );
     // The clock of Ghost's own player: "0:00 / 1:08", under each video.
     static CLOCK: OnceLock<Regex> = OnceLock::new();
@@ -1506,14 +1507,14 @@ fn players(html: &str) -> std::borrow::Cow<'_, str> {
     let mut files = std::collections::HashSet::new();
     let shown = replace_matches(player, &html, |whole| {
         let (open, inner) = tag_parts(whole);
-        if open[1..].to_ascii_lowercase().starts_with("iframe") {
-            return embedded_video(open).map(|url| format!("<p>{url}</p>"));
-        }
-        // One that is not closed before the next: what follows is the text.
         let name = &open[1..open[1..]
             .find(|c: char| !c.is_ascii_alphabetic())
             .map_or(open.len(), |i| i + 1)];
         let name = name.to_ascii_lowercase();
+        if matches!(name.as_str(), "iframe" | "lite") {
+            return embedded_video(open).map(|url| format!("<p>{url}</p>"));
+        }
+        // One that is not closed before the next: what follows is the text.
         if inner.to_ascii_lowercase().contains(&format!("<{name}")) {
             return None;
         }
@@ -1522,7 +1523,7 @@ fn players(html: &str) -> std::borrow::Cow<'_, str> {
             "audio" => "Audio",
             _ => return Some(" ".to_string()),
         };
-        let file = media_file(whole).filter(|file| files.insert(file.clone()));
+        let file = media_file(whole, None).filter(|file| files.insert(file.clone()));
         Some(file.map_or(" ".to_string(), |file| {
             let href = file.replace('&', "&amp;").replace(['"', '\''], "%22");
             format!("<p><a href=\"{href}\">{label}</a></p>")
@@ -1534,9 +1535,10 @@ fn players(html: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
-/// The file a `<video>` or `<audio>` plays, when it is a web address: its
-/// own, else that of a `<source>`, an MP4 before the others.
-pub(crate) fn media_file(element: &str) -> Option<String> {
+/// The file a `<video>` or `<audio>` plays, when it is a web address (on the
+/// page at `base`, if that is known): its own, else that of a `<source>`, an
+/// MP4 before the others.
+pub(crate) fn media_file(element: &str, base: Option<&Url>) -> Option<String> {
     static SRC: OnceLock<Regex> = OnceLock::new();
     let src = re(
         &SRC,
@@ -1544,7 +1546,8 @@ pub(crate) fn media_file(element: &str) -> Option<String> {
     );
     let mut files = src.captures_iter(element).filter_map(|found| {
         let value = found.iter().skip(1).flatten().next()?;
-        let url = Url::parse(decode_entities(value.as_str()).trim()).ok()?;
+        let url = decode_entities(value.as_str());
+        let url = Url::options().base_url(base).parse(url.trim()).ok()?;
         let own = !found[0][..2].eq_ignore_ascii_case("<s");
         matches!(url.scheme(), "http" | "https").then_some((own, url))
     });
@@ -1665,23 +1668,26 @@ pub(crate) fn picture_title(html: &str) -> Option<String> {
 }
 
 /// The page of the video an `<iframe>` plays: YouTube (also without
-/// cookies) and Vimeo.
-fn embedded_video(iframe: &str) -> Option<String> {
-    static SRC: OnceLock<Regex> = OnceLock::new();
-    let src = re(
-        &SRC,
-        r#"(?i)\ssrc\s*=\s*["']?(?:https?:)?//(?:(?:www\.)?youtube(?:-nocookie)?\.com/embed/([A-Za-z0-9_-]{11})(?-u:\b)|player\.vimeo\.com/video/([0-9]{5,12})(?-u:\b))"#,
-    );
-    let found = src.captures(iframe)?;
-    Some(match (found.get(1), found.get(2)) {
-        // A list or a channel's live player has no video of its own.
-        (Some(id), _) if id.as_str() == "videoseries" || id.as_str() == "live_stream" => {
-            return None;
-        }
-        (Some(id), _) => format!("https://youtu.be/{}", id.as_str()),
-        (_, Some(id)) => format!("https://vimeo.com/{}", id.as_str()),
-        _ => return None,
-    })
+/// cookies) and Vimeo. Some sites load it when the reader gets there
+/// (`data-src`, `<lite-youtube videoid="…">`).
+pub(crate) fn embedded_video(player: &str) -> Option<String> {
+    static VIDEO: OnceLock<Regex> = OnceLock::new();
+    let video = VIDEO.get_or_init(|| {
+        let src = r#"(?:data-(?:[a-z]+-)?)?src\s*=\s*["']?(?:https?:)?//"#;
+        let id = "([A-Za-z0-9_-]{11})(?:[^A-Za-z0-9_-]|$)";
+        Regex::new(&format!(
+            r#"(?i)\s(?:{src}(?:www\.)?youtube(?:-nocookie)?\.com/embed/{id}|videoid\s*=\s*["']?{id}|{src}player\.vimeo\.com/video/([0-9]{{5,12}})(?-u:\b))"#
+        ))
+        .expect("static regex")
+    });
+    let found = video.captures(player)?;
+    if let Some(id) = found.get(3) {
+        return Some(format!("https://vimeo.com/{}", id.as_str()));
+    }
+    let id = found.get(1).or(found.get(2))?.as_str();
+    // A list or a channel's live player has no video of its own.
+    let is_video = id != "videoseries" && id != "live_stream";
+    is_video.then(|| format!("https://youtu.be/{id}"))
 }
 
 /// Where a link through a "you are leaving" page leads: Steam wraps every
@@ -3296,7 +3302,7 @@ pub fn first_video_still(html: &str) -> Option<String> {
     if !html.contains("youtube") {
         return None;
     }
-    re(&IFRAME, r"(?i)<iframe\s[^>]*>")
+    re(&IFRAME, r"(?i)<(?:iframe|lite-youtube)\s[^>]*>")
         .find_iter(html)
         .find_map(|tag| {
             let video = embedded_video(tag.as_str())?;
@@ -4367,6 +4373,21 @@ pub(crate) mod tests {
             rich_from(html, false),
             "Watch:\nYour browser does not support the video tag.\nEnd."
         );
+        // One that a script loads later, a light one, a number with a dash
+        // at its end (konsolowe.info, simonwillison.net; 25.12.2026).
+        for player in [
+            r#"<iframe title="Zwiastun" data-src="https://www.youtube.com/embed/Tif7gh7lTq-?feature=oembed"></iframe>"#,
+            r#"<iframe data-lazy-priority="high" data-lazy-src="https://www.youtube-nocookie.com/embed/Tif7gh7lTq-"></iframe>"#,
+            "<p><lite-youtube videoid=\"Tif7gh7lTq-\" js-api=\"js-api\"\n title=\"A\"\n> </lite-youtube></p>",
+        ] {
+            let html = format!("<p>Watch:</p>{player}");
+            let link = "[YouTube video](https://youtu.be/Tif7gh7lTq-)";
+            assert_eq!(rich_from(&html, true), format!("Watch:\n{link}"));
+            assert_eq!(
+                first_video_still(&html).unwrap(),
+                "https://i.ytimg.com/vi/Tif7gh7lTq-/hqdefault.jpg"
+            );
+        }
         // What follows a player that is not closed is the post.
         for open in ["<video src=\"a.mp4\"/>", "<video src=\"a.mp4\">"] {
             let html = format!("{open}<p>Text.</p><video>No video.</video><p>End.</p>");

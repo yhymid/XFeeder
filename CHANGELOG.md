@@ -7,6 +7,13 @@ section below as its description.
 
 ### Added
 
+- **The videos of an article are in its text** (`FullText`): "Watch the trailer:" had nothing under
+  it, and a post about a video did not lead to it. Players of YouTube and Vimeo and files with
+  controls are links where they stand; 27 of 388 saved articles have one. Not those beside the
+  article, moving pictures, the video that every article of a site has, "polecane wideo". Players
+  that a script loads (`data-src`, `<lite-youtube>`) count in feeds, too: Simon Willison's videos,
+  konsolowe.info and Tom's Hardware have the link and the still, which 11 of their entries lacked.
+  Also the numbers that end with a dash, 1 in 64. `TidyPosts: false` = no links, as before.
 - **`xfeeder preview` says which switches help a feed**: "only the beginning of the text: 48/50
   entries (FullText takes the articles)", "little text: 29/30 entries", "few images (OgImage takes
   those of the pages)". `--pages` shows the entries as a channel with both posts them: the picture

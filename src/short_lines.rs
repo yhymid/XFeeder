@@ -57,8 +57,9 @@ fn target(address: &str) -> &str {
     id.unwrap_or(page.trim_end_matches('/'))
 }
 
-/// Whether a line is only the card of a link in the line before it: "Watch
-/// the [trailer](a).⏎[YouTube video](a)".
+/// Whether a line is only the card or the button of a link in the line before
+/// it: "Watch the [trailer](a).⏎[YouTube video](a)", "[Apply here.](a)⏎[Apply
+/// here](a)".
 fn repeats(line: &str, before: &[String]) -> bool {
     let Some((label, address)) = link(line) else {
         return false;
@@ -71,8 +72,14 @@ fn repeats(line: &str, before: &[String]) -> bool {
         let known = rest.split(')').next().unwrap_or(rest);
         target(known) == target(address)
     };
+    let said = || {
+        let label = label.trim_matches(|c: char| !c.is_alphanumeric());
+        !label.is_empty() && before.to_lowercase().contains(&label.to_lowercase())
+    };
     links.any(same)
-        && (says_little(label) || crate::text::named_url(address).as_deref() == Some(line))
+        && (says_little(label)
+            || crate::text::named_url(address).as_deref() == Some(line)
+            || said())
 }
 
 /// Whether a line is only the site of the page below it: a forum shows a
@@ -263,6 +270,12 @@ mod tests {
         assert_eq!(joined(two), "[YouTube video](https://youtu.be/abc?si=1)");
         let other = "[One](https://a.example/1)\n[Two](https://a.example/2)";
         assert_eq!(joined(other), other);
+        // Pragmatic Engineer.
+        let button = "Most are sold. [Apply to attend.](https://a.example/)";
+        let twice = format!("{button}\n[Apply to attend](https://a.example/)\nMore.");
+        assert_eq!(joined(&twice), format!("{button}\nMore."));
+        let names = "[Bundle](https://a.example/shop)\n[Skins](https://a.example/shop)";
+        assert_eq!(joined(names), names);
     }
 
     #[test]

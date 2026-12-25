@@ -9,6 +9,7 @@ use scraper::{Html, Selector};
 use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
 
+use crate::beginning;
 use crate::js::{self, get, or, path, prefix16, truthy};
 use crate::text::{
     first_image_in_html, first_video_still, html_to_text, node_text, now_iso, parse_date,
@@ -117,7 +118,7 @@ fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
 }
 
 pub(crate) fn snippet(raw: &str, max: usize) -> String {
-    let text = html_to_text(raw);
+    let text = beginning::text_of(raw, max, beginning::For::Summary, html_to_text);
     let cut = prefix16(&text, max);
     if cut.len() == text.len() {
         return js::trim(cut).to_string();
@@ -134,11 +135,20 @@ pub(crate) fn snippet(raw: &str, max: usize) -> String {
 /// [`crate::text::html_to_rich`]); `contentSnippet` stays as it was, because
 /// entries without a link or guid are identified by it.
 pub(crate) fn rich(raw: &str) -> String {
+    rich_by(raw, crate::text::html_to_rich)
+}
+
+/// [`rich`] with a step before it: `make` gets as much of the HTML as the
+/// text needs.
+fn rich_by(raw: &str, make: impl Fn(&str) -> String) -> String {
+    const MOST: usize = 4000;
     // Long @mention lists are shortened before the cut, or the cut keeps
     // a page of links and the shortening never applies (OpenClaw).
-    let text = crate::text::html_to_rich(raw);
-    let text: Vec<String> = text.lines().map(short_mentions).collect();
-    crate::text::cut_text(&text.join("\n"), 4000)
+    let text = beginning::text_of(raw, MOST, beginning::For::Post, |html| {
+        let text: Vec<String> = make(html).lines().map(short_mentions).collect();
+        text.join("\n")
+    });
+    crate::text::cut_text(&text, MOST)
 }
 
 pub(crate) fn with_text(mut entry: Value, raw: &str, feed_url: &str) -> Value {
@@ -165,16 +175,14 @@ pub(crate) fn with_text(mut entry: Value, raw: &str, feed_url: &str) -> Value {
         None => std::borrow::Cow::Borrowed(raw),
     };
     crate::video::attach(&mut entry, &media);
-    let raw = match &base {
-        Some(base) => crate::text::absolute_hrefs(&media, base),
-        None => std::borrow::Cow::Borrowed(raw),
+    let raw = match crate::text::tidy() {
+        true => crate::steam_events::bracket_lists(&media),
+        false => std::borrow::Cow::Borrowed(media.as_ref()),
     };
-    let raw = if crate::text::tidy() {
-        crate::steam_events::bracket_lists(&raw)
-    } else {
-        std::borrow::Cow::Borrowed(raw.as_ref())
-    };
-    let mut text = rich(&raw);
+    let mut text = rich_by(&raw, |html| match &base {
+        Some(base) => crate::text::html_to_rich(&crate::text::absolute_hrefs(html, base)),
+        None => crate::text::html_to_rich(html),
+    });
     if text.is_empty() && crate::text::tidy() {
         text = crate::text::picture_title(&raw).unwrap_or_default();
     }

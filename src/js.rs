@@ -178,17 +178,25 @@ pub fn fits16(text: &str, max: usize) -> bool {
 /// `string.slice(0, max)` measured in UTF-16 code units. A surrogate pair is
 /// never split, so the result is always valid UTF-8.
 pub fn prefix16(text: &str, max: usize) -> &str {
-    // No text has more units than bytes.
-    if text.len() <= max {
-        return text;
-    }
-    let mut units = 0;
-    for (index, ch) in text.char_indices() {
-        let width = ch.len_utf16();
-        if units + width > max {
-            return &text[..index];
+    // No text has more units than bytes: as many bytes as there is room for
+    // are in, and then the same for the room that is left.
+    let (mut end, mut units) = (0, 0);
+    while max - units >= 16 {
+        if text.len() - end <= max - units {
+            return text;
         }
-        units += width;
+        let mut next = end + max - units;
+        while !text.is_char_boundary(next) {
+            next -= 1;
+        }
+        units += len16(&text[end..next]);
+        end = next;
+    }
+    for (index, ch) in text[end..].char_indices() {
+        units += ch.len_utf16();
+        if units > max {
+            return &text[..end + index];
+        }
     }
     text
 }
@@ -315,11 +323,13 @@ mod tests {
             ] {
                 assert_eq!(fits16(&long, max), 200 * length <= max, "{text} {max}");
             }
-            for max in 0..=text.len() + 1 {
-                let prefix = prefix16(text, max);
-                let units: Vec<u16> = text.encode_utf16().take(max).collect();
-                let whole = String::from_utf16_lossy(&units);
-                assert_eq!(prefix, whole.trim_end_matches('\u{fffd}'), "{text} {max}");
+            for (text, step) in [(text, 1), (&long, 7)] {
+                for max in (0..=text.len() + 1).step_by(step) {
+                    let prefix = prefix16(text, max);
+                    let units: Vec<u16> = text.encode_utf16().take(max).collect();
+                    let whole = String::from_utf16_lossy(&units);
+                    assert_eq!(prefix, whole.trim_end_matches('\u{fffd}'), "{text} {max}");
+                }
             }
         }
     }

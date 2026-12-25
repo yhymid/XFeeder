@@ -759,15 +759,27 @@ section below as its description.
 
 ### Changed
 
-- **Less work for the texts of feeds, same output.** Reading all 526 saved feeds and making the posts
-  of their 13,322 entries, instructions counted by callgrind; every text is the same byte for byte:
+- **Half the work for the texts of feeds, same output.** Reading all 526 saved feeds and making the
+  posts of their 13,322 entries, instructions counted by callgrind; every text is the same byte for
+  byte:
 
   ```text
-  before                                                        43.31 G
+  before                                                        43.31 G   4.67 s
   a wrapped text and a table of contents are given up at the
     first line that shows there is none; spaces, line breaks
-    and lengths are looked for many bytes at a time             40.88 G   (-5.6 %)
+    and lengths are looked for many bytes at a time             40.88 G
+  only the beginning of a long text is read                     27.11 G
+  links, elements, lists and the lines of a post by hand        22.08 G   2.39 s
   ```
+
+  A summary shows 500 characters and a post 4,000, but feeds with whole articles have many times
+  that, and all entries of a feed are read again when one of them is new. Now the HTML is read up to
+  a place where the text before it is the same with or without the rest (`src/beginning.rs`): 10 of
+  68 MB for the summaries, 32 of 71 MB for the posts. Where an element is not closed or closed out of
+  order, all of it is read as before. Compared with reading everything on 5.5 million random texts
+  and on 97,000 saved feeds broken at random; the only difference is by design: whether captions are
+  a small part of a text is judged by what is read. The code by hand was compared with the patterns
+  it replaces in 59 million calls on random texts, without a difference.
 
 - **`FullText: true` also reads the articles of feeds that give excerpts** (`src/excerpt.rs`). Until
   now only entries with under 200 characters got the text of their page. The usual excerpt of

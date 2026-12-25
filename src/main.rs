@@ -11,6 +11,7 @@ mod ahead;
 mod alive;
 mod amd;
 mod app;
+mod beginning;
 mod blizzard;
 mod bluesky;
 #[cfg(test)]

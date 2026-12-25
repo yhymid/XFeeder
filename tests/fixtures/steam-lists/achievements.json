@@ -1,0 +1,84 @@
+{
+ "response": {
+  "achievements": [
+   {
+    "internal_name": "ACH00",
+    "localized_name": "Eldeński Krąg",
+    "localized_desc": "Zdobyto wszystkie osiągnięcia",
+    "icon": "1cb1fe89084e822bd7d9ad4df66bc7f917995b38.jpg",
+    "icon_gray": "172885dcb6a82300de9f34e8833afdf7d7cd24e1.jpg",
+    "hidden": false,
+    "player_percent_unlocked": "10.4",
+    "internal_key": 256,
+    "groupid": 0,
+    "archived": false,
+    "progress_type": 0
+   },
+   {
+    "internal_name": "ACH01",
+    "localized_name": "Eldeński Władca",
+    "localized_desc": "Osiągnięto zakończenie „Eldeński Władca”",
+    "icon": "e50726be4aca4d2b1f5f14d36859fc8e6f710097.jpg",
+    "icon_gray": "172885dcb6a82300de9f34e8833afdf7d7cd24e1.jpg",
+    "hidden": true,
+    "player_percent_unlocked": "23.8",
+    "internal_key": 257,
+    "groupid": 0,
+    "archived": false,
+    "progress_type": 0
+   },
+   {
+    "internal_name": "ACH02",
+    "localized_name": "Gwiezdne stulecie",
+    "localized_desc": "Osiągnięto zakończenie „Gwiezdne stulecie”",
+    "icon": "7e7369bceba13739025766a72560fe9ce7ac56c9.jpg",
+    "icon_gray": "172885dcb6a82300de9f34e8833afdf7d7cd24e1.jpg",
+    "hidden": true,
+    "player_percent_unlocked": "28.1",
+    "internal_key": 258,
+    "groupid": 0,
+    "archived": false,
+    "progress_type": 0
+   },
+   {
+    "internal_name": "ACH03",
+    "localized_name": "Władca Oszalałego Płomienia",
+    "localized_desc": "Osiągnięto zakończenie „Władca Oszalałego Płomienia”",
+    "icon": "230fc53f4bc2d9bf39be031cc198be81508a9c47.jpg",
+    "icon_gray": "172885dcb6a82300de9f34e8833afdf7d7cd24e1.jpg",
+    "hidden": true,
+    "player_percent_unlocked": "16.4",
+    "internal_key": 259,
+    "groupid": 0,
+    "archived": false,
+    "progress_type": 0
+   },
+   {
+    "internal_name": "ACH04",
+    "localized_name": "Posiadacz odłamka – Godrick",
+    "localized_desc": "Pokonano posiadacza odłamka – Godricka",
+    "icon": "1e230f1a87d7139e854c47e52337f9d50856ac64.jpg",
+    "icon_gray": "172885dcb6a82300de9f34e8833afdf7d7cd24e1.jpg",
+    "hidden": true,
+    "player_percent_unlocked": "64.7",
+    "internal_key": 260,
+    "groupid": 0,
+    "archived": false,
+    "progress_type": 0
+   },
+   {
+    "internal_name": "ACH05",
+    "localized_name": "Posiadacz odłamka – Radahn",
+    "localized_desc": "Pokonano posiadacza odłamka – Radahna",
+    "icon": "f5f1f41ef749459d9ac45750cd1f069d05fe1dd8.jpg",
+    "icon_gray": "172885dcb6a82300de9f34e8833afdf7d7cd24e1.jpg",
+    "hidden": true,
+    "player_percent_unlocked": "52.9",
+    "internal_key": 261,
+    "groupid": 0,
+    "archived": false,
+    "progress_type": 0
+   }
+  ]
+ }
+}

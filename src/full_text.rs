@@ -1805,11 +1805,10 @@ mod tests {
         );
         let article = extract(&long_page, "https://example.com/").unwrap();
         assert!(!article.contains("tail"));
-        assert!(
-            started.elapsed() < Duration::from_secs(20),
-            "{:?}",
-            started.elapsed()
-        );
+        // (1 s in a release build, 8 s here, 20 s beside other work.)
+        let limit = if cfg!(debug_assertions) { 60 } else { 10 };
+        let took = started.elapsed();
+        assert!(took < Duration::from_secs(limit), "{took:?}");
     }
 
     #[test]

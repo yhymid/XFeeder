@@ -279,6 +279,42 @@ fn samples(root: &Path) -> Vec<(String, String)> {
             all.push((field("url"), read(root.join(field("sample")))));
         }
     }
+    // Answers of Steam and Mojang, which have their own readers.
+    for (file, url) in [
+        (
+            "steam-lists/messages.json",
+            "https://api.steampowered.com/IMarketingMessagesService/GetActiveMarketingMessages/v1/?country=PL&anonymous_user=true&l=polish",
+        ),
+        (
+            "steam-lists/most-played.json",
+            "https://store.steampowered.com/charts/mostplayed?l=polish",
+        ),
+        (
+            "steam-lists/top-sellers.json",
+            "https://store.steampowered.com/charts/topselling/PL?l=polish",
+        ),
+        (
+            "steam-lists/achievements.json",
+            "https://api.steampowered.com/IPlayerService/GetGameAchievements/v1/?appid=1245620&language=polish",
+        ),
+        (
+            "steam-new/games.json",
+            "https://store.steampowered.com/search/?filter=popularwishlist&l=polish#new",
+        ),
+        (
+            "mojang/javaPatchNotes.json",
+            "https://launchercontent.mojang.com/v2/javaPatchNotes.json",
+        ),
+    ] {
+        let text = read(root.join("tests/fixtures").join(file));
+        // (Whole, each has entries.)
+        let body = Body::new(text.clone());
+        let mut found = parsers::PARSERS
+            .iter()
+            .map(|(_, parser)| parser(url, &body));
+        assert!(found.any(|items| !items.is_empty()), "{file}");
+        all.push((url.to_string(), text));
+    }
     for entry in std::fs::read_dir(root.join("tests/fixtures/render")).expect("samples") {
         let path = entry.expect("a sample").path();
         if path.extension().is_none_or(|end| end != "json") {

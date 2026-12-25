@@ -222,7 +222,8 @@ fn entry(
         categories.push(json!("Add-on"));
     }
     let text = if add_on {
-        format!("Game Pass: {shown} (an add-on: needs the game)")
+        let note = crate::words::pick("an add-on: needs the game", "dodatek: wymaga gry");
+        format!("Game Pass: {shown} ({note})")
     } else {
         format!("Game Pass: {shown}")
     };

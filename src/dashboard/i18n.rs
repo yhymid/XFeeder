@@ -203,6 +203,17 @@ const EXACT: &[(&str, &str)] = &[
         "Tylko dla wpisów z małą ilością tekstu",
     ),
     ("One message from", "Jedna wiadomość od"),
+    ("Language of the posts", "Język postów"),
+    ("English", "angielski"),
+    ("Polish", "polski"),
+    (
+        "XFeeder's own words in posts: “Open”, “until”, “Free now”.",
+        "Słowa samego XFeedera w postach: „Otwórz”, „do”, „Za darmo”.",
+    ),
+    (
+        "Settings.Language: posts are in \"en\" (English) or \"pl\" (Polish).",
+        "Settings.Language: posty są w \"en\" (po angielsku) albo \"pl\" (po polsku).",
+    ),
     ("Name of the sender", "Nazwa nadawcy"),
     (
         "Over the posts instead of the webhook's name (optional). {site}, {author} and {subject} are those of the entry.",

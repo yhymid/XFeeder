@@ -168,8 +168,12 @@ pub fn since(before: &[Value], items: Vec<Value>, now: &str) -> Vec<Value> {
     let mut list: Vec<Value> = before.to_vec();
     if !new.is_empty() {
         let title = match new.as_slice() {
-            [one] => format!("New achievement: {}", text(&all[*one][0])),
-            many => format!("{} new achievements ({} in all)", many.len(), all.len()),
+            [one] => format!(
+                "{}: {}",
+                crate::words::pick("New achievement", "Nowe osiągnięcie"),
+                text(&all[*one][0])
+            ),
+            many => crate::words::new_achievements(many.len(), all.len()),
         };
         let app = get(&items[0], "guid").as_str().unwrap_or("");
         let app = app.split(':').nth(2).and_then(|app| app.parse().ok());

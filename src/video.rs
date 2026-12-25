@@ -151,11 +151,12 @@ pub fn listen(entry: &Value) -> Option<(String, &Value)> {
         return None;
     }
     let minutes = get(audio, "seconds").as_u64().map(|s| (s + 30) / 60);
+    let listen = crate::words::pick("Listen", "Posłuchaj");
     let label = match minutes.map(|minutes| (minutes / 60, minutes % 60)) {
-        None => "Listen".to_string(),
-        Some((0, minutes)) => format!("Listen ({} min)", minutes.max(1)),
-        Some((hours, 0)) => format!("Listen ({hours} h)"),
-        Some((hours, minutes)) => format!("Listen ({hours} h {minutes} min)"),
+        None => listen.to_string(),
+        Some((0, minutes)) => format!("{listen} ({} min)", minutes.max(1)),
+        Some((hours, 0)) => format!("{listen} ({hours} h)"),
+        Some((hours, minutes)) => format!("{listen} ({hours} h {minutes} min)"),
     };
     Some((label, url))
 }

@@ -7,6 +7,10 @@ section below as its description.
 
 ### Added
 
+- **Posts in Polish** (`Settings.Language`: `"pl"`, `"en"` = as before): "Otwórz", "Odbierz",
+  "Posłuchaj (52 min)", "Promocja −90% · do …", "Za darmo", "Data premiery", "12 nowych postów",
+  "Bestsellery Steama, 15–21 grudnia 2026". XFeeder's own words only: texts of feeds, categories and
+  the posts on builds stay as they are. On Discord, Telegram and in the dashboard's settings.
 - **A name and a picture of its own for a channel's posts on Discord** (channel `Username`,
   `AvatarUrl`): channels that write through one webhook can be told apart, and with `{site}` each
   post comes from its site, with the site's icon. Tried on a real webhook: Discord refuses the whole

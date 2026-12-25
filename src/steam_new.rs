@@ -307,7 +307,11 @@ fn day(release: &Value) -> (Option<i64>, Option<String>) {
     // The last day of a year or a quarter stands for all of it: midnight in
     // Seattle, seven or eight hours behind.
     let there = chrono::DateTime::from_timestamp(date - 7 * 3_600, 0);
-    let written = |format: &str| there.map(|day| day.format(format).to_string());
+    let written = |pattern: &str| {
+        let day = there?;
+        let format = |pattern: &str| day.format(pattern).to_string();
+        Some(crate::words::date(&day, format, pattern))
+    };
     match shown {
         "date_year" => (None, written("%Y")),
         "date_quarter" => {
@@ -316,7 +320,7 @@ fn day(release: &Value) -> (Option<i64>, Option<String>) {
             let shown = quarter.zip(written("%Y"));
             (
                 None,
-                shown.map(|(quarter, year)| format!("Q{quarter} {year}")),
+                shown.map(|(quarter, year)| crate::words::quarter(quarter, &year)),
             )
         }
         "date_month" => (None, written("%B %Y")),

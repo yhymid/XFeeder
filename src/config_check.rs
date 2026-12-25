@@ -214,6 +214,7 @@ const SETTINGS: &[&str] = &[
     "MaxConcurrentChannels",
     "MaxConcurrentFeeds",
     "FirstRunSend",
+    "Language",
     "AdaptivePolling",
     "PostText",
     "ImageProxy",
@@ -532,6 +533,10 @@ pub fn problems(shape: &Value, channels: &[Channel], env: &Env) -> Vec<String> {
         out.push(format!("{name} is read nowhere: it belongs in {place}."));
     }
     names(js::get(shape, "Settings"), "Settings", SETTINGS, &mut out);
+    let language = js::get(js::get(shape, "Settings"), "Language");
+    if !language.is_null() && !["en", "pl"].map(Value::from).contains(language) {
+        out.push("Settings.Language: posts are in \"en\" (English) or \"pl\" (Polish).".into());
+    }
     names(js::get(shape, "Telegram"), "Telegram", TELEGRAM, &mut out);
     api_url(js::get(shape, "Telegram"), "Telegram", &mut out);
     names(js::get(shape, "Proxy"), "Proxy", PROXY, &mut out);

@@ -35,6 +35,7 @@ use serde_json::{Value, json};
 
 use crate::js::{self, get, path};
 use crate::parsers::Body;
+use crate::words::pick;
 
 /// How many of the best sellers are listed.
 const BEST: usize = 10;
@@ -384,17 +385,18 @@ fn week(start: i64) -> Option<String> {
     let first = chrono::DateTime::from_timestamp(start, 0)?;
     let last = first + chrono::Duration::days(6);
     let both = |format: &str| first.format(format).to_string() == last.format(format).to_string();
-    let first = first.format(match () {
+    let written = |day: chrono::DateTime<chrono::Utc>, pattern: &str| {
+        let format = |pattern: &str| day.format(pattern).to_string();
+        crate::words::date(&day, format, pattern)
+    };
+    let pattern = match () {
         () if both("%Y-%m") => "%-d",
         () if both("%Y") => "%-d %B ",
         () => "%-d %B %Y ",
-    });
-    let space = if first.to_string().ends_with(' ') {
-        " "
-    } else {
-        ""
     };
-    Some(format!("{first}–{space}{}", last.format("%-d %B %Y")))
+    let first = written(first, pattern);
+    let space = if first.ends_with(' ') { " " } else { "" };
+    Some(format!("{first}–{space}{}", written(last, "%-d %B %Y")))
 }
 
 fn top_sellers(url: &str, json: &Value) -> Option<Value> {
@@ -431,7 +433,7 @@ fn top_sellers(url: &str, json: &Value) -> Option<Value> {
         );
         let price = text(get(option, "formatted_final_price"));
         if get(item, "is_free").as_bool() == Some(true) {
-            line.push_str(" · free to play");
+            line.push_str(pick(" · free to play", " · darmowa"));
         } else if !price.is_empty() {
             let _ = write!(line, " · {}", html(&price));
             if let Some(off) = get(option, "discount_pct").as_i64().filter(|&off| off > 0) {
@@ -446,16 +448,16 @@ fn top_sellers(url: &str, json: &Value) -> Option<Value> {
                 1000
             }
             Some(before) if before > place => {
-                let _ = write!(line, " · ▲ from {before}");
+                let _ = write!(line, " · ▲ {} {before}", pick("from", "z"));
                 before - place
             }
             Some(before) if before < place => {
-                let _ = write!(line, " · ▼ from {before}");
+                let _ = write!(line, " · ▼ {} {before}", pick("from", "z"));
                 0
             }
             Some(_) => 0,
             None => {
-                line.push_str(" · back");
+                line.push_str(pick(" · back", " · znowu"));
                 1
             }
         };
@@ -471,12 +473,12 @@ fn top_sellers(url: &str, json: &Value) -> Option<Value> {
     }
     let day = chrono::DateTime::from_timestamp(start, 0)?.format("%Y-%m-%d");
     let place = match country.as_str() {
-        "global" => "worldwide".to_string(),
+        "global" => pick("worldwide", "cały świat").to_string(),
         country => country.to_string(),
     };
     let id = format!("steam:top-sellers:{country}:{start}");
     Some(json!({
-        "title": format!("Steam's best sellers, {} ({place})", week(start)?),
+        "title": format!("{}, {} ({place})", pick("Steam's best sellers", "Bestsellery Steama"), week(start)?),
         "link": format!("https://store.steampowered.com/charts/topsellers/{country}/{day}"),
         "contentSnippet": crate::parsers::snippet(&lines, 500),
         "contentText": crate::parsers::rich(&lines),
@@ -524,16 +526,16 @@ fn most_played(json: &Value) -> Option<Value> {
             html(&name)
         );
         if let Some(most) = get(rank, "peak_in_game").as_i64().filter(|&most| most > 0) {
-            let _ = write!(line, " · {} at once", thousands(most));
+            let _ = write!(line, " · {} {}", thousands(most), pick("at once", "naraz"));
         }
         let before = get(rank, "last_week_rank").as_i64().unwrap_or(0);
         let climbed = match before {
             1.. if before > place => {
-                let _ = write!(line, " · ▲ from {before}");
+                let _ = write!(line, " · ▲ {} {before}", pick("from", "z"));
                 before - place
             }
             1.. if before < place => {
-                let _ = write!(line, " · ▼ from {before}");
+                let _ = write!(line, " · ▼ {} {before}", pick("from", "z"));
                 0
             }
             1.. => 0,
@@ -551,7 +553,7 @@ fn most_played(json: &Value) -> Option<Value> {
     let pictures = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps";
     let id = format!("steam:most-played:{end}");
     Some(json!({
-        "title": format!("Steam's most played games, {}", week(end - 7 * 86_400)?),
+        "title": format!("{}, {}", pick("Steam's most played games", "Najczęściej grane na Steamie"), week(end - 7 * 86_400)?),
         "link": "https://store.steampowered.com/charts/mostplayed",
         "contentSnippet": crate::parsers::snippet(&lines, 500),
         "contentText": crate::parsers::rich(&lines),
@@ -605,13 +607,22 @@ fn version(json: &Value, app: u32, side: Side) -> Option<Value> {
     let (who, says) = match side {
         Side::Player => (
             "players",
-            "The game's servers now let in this version: the update is out.",
+            pick(
+                "The game's servers now let in this version: the update is out.",
+                "Serwery gry wpuszczają już tę wersję: aktualizacja wyszła.",
+            ),
         ),
-        Side::Server => ("servers", "Game servers now need this version."),
+        Side::Server => (
+            "servers",
+            pick(
+                "Game servers now need this version.",
+                "Serwery gry potrzebują teraz tej wersji.",
+            ),
+        ),
     };
     let id = format!("steam:version:{who}:{app}:{number}");
     Some(json!({
-        "title": format!("{}: version {shown}", game(app)),
+        "title": format!("{}: {} {shown}", game(app), pick("version", "wersja")),
         // (The game's news say what is new, often some minutes later.)
         "link": format!("https://store.steampowered.com/news/app/{app}"),
         "contentSnippet": says,

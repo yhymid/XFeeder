@@ -48,7 +48,7 @@ pub fn tags(channel: &Value) -> Vec<String> {
 pub fn named(mut payload: Value, name: &str, tags: &[String]) -> Value {
     let name = js::collapse_ws(&crate::text::clean_invisible(name));
     let name = match name.trim() {
-        "" => "New entry",
+        "" => crate::words::pick("New entry", "Nowy wpis"),
         name => name,
     };
     let mut short: String = name.chars().take(NAME).collect();

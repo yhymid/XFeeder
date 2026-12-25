@@ -44,6 +44,7 @@ use serde_json::{Value, json};
 
 use crate::js::{self, get, path};
 use crate::parsers::Body;
+use crate::words::pick;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Store {
@@ -584,9 +585,14 @@ fn steam_sale(item: &Value, now: i64, least: i64) -> Option<Value> {
     let lowest = cents(get(option, "lowest_recent_price_in_cents")).unwrap_or(price);
     let note = if lowest < price {
         let lowest = text(get(option, "formatted_lowest_recent_price"));
-        format!("Lowest price of the last 30 days: {lowest}")
+        let what = pick(
+            "Lowest price of the last 30 days",
+            "Najniższa cena z ostatnich 30 dni",
+        );
+        format!("{what}: {lowest}")
     } else if recent {
-        "As cheap within the last 30 days.".to_string()
+        let what = "Tak samo tanio w ciągu ostatnich 30 dni.";
+        pick("As cheap within the last 30 days.", what).to_string()
     } else {
         String::new()
     };

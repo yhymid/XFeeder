@@ -10,6 +10,7 @@ use crate::config::Telegram;
 use crate::http::{self, HttpError};
 use crate::js::{self, get, len16, prefix16, truthy};
 use crate::text::discord_time;
+use crate::words::pick;
 
 const COMPONENTS_V2: u64 = 1 << 15;
 /// The post arrives without a push or desktop notification.
@@ -323,7 +324,7 @@ fn news(line: String) -> String {
 
 /// The title as Discord markdown that shows it literally.
 fn post_title(title: &Value) -> String {
-    let title = js::or(&[title, &json!("New entry")]).clone();
+    let title = js::or(&[title, &json!(pick("New entry", "Nowy wpis"))]).clone();
     crate::text::escape_markdown(&one_line_title(&title))
 }
 
@@ -729,6 +730,7 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
         return steam_pics_embed(entry, get(entry, "steamPics"));
     }
     let mut c = Container(Vec::new(), 0);
+    let open = pick("Open", "Otwórz");
     let link = get(entry, "link");
     let title = get(entry, "title");
     let link_text = link.as_str().unwrap_or("");
@@ -737,7 +739,7 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
     if link_text.contains("youtu") && crate::parsers::on_youtube(link_text) {
         c.text(format!(
             "📺 {}",
-            js::to_string(js::or(&[title, &json!("New video")]))
+            js::to_string(js::or(&[title, &json!(pick("New video", "Nowy film"))]))
         ));
         c.text(link.clone());
         let thumb = if truthy(get(entry, "enclosure")) {
@@ -746,7 +748,7 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
             youtube_thumbnail(link_text).map_or(Value::Null, Value::String)
         };
         c.media(vec![(thumb, js::or(&[title, &json!("Thumbnail")]).clone())]);
-        c.button("Open on YouTube", link);
+        c.button(pick("Open on YouTube", "Otwórz na YouTube"), link);
         label = format!("YouTube: {}", js::to_string(title));
     } else if truthy(get(entry, "discordData")) {
         let username = js::or(&[get(entry, "author"), &json!("User")]).clone();
@@ -756,7 +758,8 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
             String::new()
         };
         c.text(format!(
-            "💬 New message from **{}**",
+            "💬 {} **{}**",
+            pick("New message from", "Nowa wiadomość od"),
             js::to_string(&username)
         ));
         c.text(get(entry, "contentSnippet").clone());
@@ -772,13 +775,14 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
         let referenced = get(entry, "referenced");
         if truthy(referenced) {
             c.text(format!(
-                "↪️ *Reply to: {} — \"{}\"*",
+                "↪️ *{}: {} — \"{}\"*",
+                pick("Reply to", "W odpowiedzi na"),
                 js::to_string(js::or(&[get(referenced, "author"), &json!("Anonymous")])),
                 truncate(get(referenced, "content"), 100)
             ));
         }
         c.text(format!("👤 {} • 🕒 {timestamp}", js::to_string(&username)));
-        c.button("Open", link);
+        c.button(open, link);
         label = format!("Discord message from {}", js::to_string(&username));
     } else if truthy(get(entry, "attachments"))
         || truthy(get(entry, "content"))
@@ -796,7 +800,8 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
             String::new()
         };
         c.text(format!(
-            "💬 New message from **{}**",
+            "💬 {} **{}**",
+            pick("New message from", "Nowa wiadomość od"),
             js::to_string(&username)
         ));
         c.text(get(entry, "content").clone());
@@ -804,13 +809,14 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
         let referenced = get(entry, "referenced");
         if truthy(referenced) {
             c.text(format!(
-                "↪️ *Reply to: {} — \"{}\"*",
+                "↪️ *{}: {} — \"{}\"*",
+                pick("Reply to", "W odpowiedzi na"),
                 js::to_string(js::or(&[get(referenced, "author"), &json!("Anonymous")])),
                 truncate(get(referenced, "content"), 100)
             ));
         }
         c.text(format!("👤 {} • 🕒 {timestamp}", js::to_string(&username)));
-        c.button("Open", link);
+        c.button(open, link);
         label = format!("Discord message from {}", js::to_string(&username));
     } else {
         let heading = news(format!("**{}**", post_title(title)));
@@ -818,7 +824,7 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
         // 4000 a message may hold, cut at a line like PostText does.
         let linked = discord_url(link, MAX_BUTTON_URL)
             .is_none()
-            .then(|| text_link("Open", link))
+            .then(|| text_link(open, link))
             .flatten()
             .map_or(0, |l| len16(&l));
         let budget = TOTAL_TEXT.saturating_sub(len16(&heading) + 400 + linked);
@@ -936,15 +942,15 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
                 "🛠️ {}",
                 js::to_string(js::or(&[get(merged, "title"), &json!("SteamDB build")]))
             ));
-            c.buttons(&[("Open", link), ("SteamDB", get(merged, "link"))]);
+            c.buttons(&[(open, link), ("SteamDB", get(merged, "link"))]);
         } else if truthy(get(get(entry, "offer"), "status"))
             // An upcoming offer cannot be claimed yet, a free weekend, a
             // discounted game and Steam's news (`steam_lists`) at all.
             && get(get(entry, "offer"), "status").as_str().is_none_or(|status| status == "Free now")
         {
-            c.button("Claim", link);
+            c.button(pick("Claim", "Odbierz"), link);
         } else {
-            c.button("Open", link);
+            c.button(open, link);
         }
         if let Some((label, file)) = crate::video::listen(entry) {
             c.next_button(&label, file);
@@ -2124,7 +2130,10 @@ fn telegram_long(entry: &Value) -> Option<Vec<String>> {
     if len16(&plain) <= shown + SLACK {
         return None;
     }
-    let title = escape_limited(js::or(&[get(entry, "title"), &json!("New entry")]), 480);
+    let title = escape_limited(
+        js::or(&[get(entry, "title"), &json!(pick("New entry", "Nowy wpis"))]),
+        480,
+    );
     let author = escape_limited(&json!(author_name(get(entry, "author"))), 300);
     let meta = telegram_meta(author, entry);
     let offer = offer_line(entry, true).unwrap_or_default();
@@ -2140,7 +2149,8 @@ fn telegram_long(entry: &Value) -> Option<Vec<String>> {
 /// The line of links at the end of a Telegram message.
 fn telegram_links(entry: &Value) -> Option<String> {
     let link = |url: &str, label: &str| format!("<a href=\"{}\">{label}</a>", escape_html(url));
-    let article = http_url(get(entry, "link")).map(|url| link(&url, "Open article"));
+    let article =
+        http_url(get(entry, "link")).map(|url| link(&url, pick("Open article", "Otwórz artykuł")));
     let sound = crate::video::listen(entry);
     let sound = sound.and_then(|(label, file)| Some(link(&http_url(file)?, &label)));
     let links: Vec<String> = [article, sound].into_iter().flatten().collect();
@@ -2216,7 +2226,10 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
     };
     let words = || short("when").map(|words| plain(words, telegram));
     let (icon, when) = match status {
-        "Upcoming" => ("⏳", time("starts").map(|t| format!("from {t}"))),
+        "Upcoming" => (
+            "⏳",
+            time("starts").map(|t| format!("{} {t}", pick("from", "od"))),
+        ),
         "Coming soon" | "Release date" | "New release date" => ("📅", words().or_else(day)),
         "Out now" | "Early Access" | "Out of Early Access" => ("🚀", None),
         _ => {
@@ -2225,10 +2238,13 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
                 "Free now" | "Free weekend" => "🎁",
                 _ => "📣",
             };
-            (icon, time("until").map(|t| format!("until {t}")))
+            (
+                icon,
+                time("until").map(|t| format!("{} {t}", pick("until", "do"))),
+            )
         }
     };
-    let costs = short("now").map(|costs| plain(costs, telegram));
+    let costs = short("now").map(|costs| plain(&crate::words::status(costs), telegram));
     let price = short("price").map(|p| {
         if telegram {
             format!("<s>{}</s>", escape_html(p))
@@ -2236,6 +2252,7 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
             format!("~~{}~~", crate::text::escape_markdown(p))
         }
     });
+    let status = &crate::words::status(status);
     let status = if telegram {
         format!("<b>{}</b>", escape_html(status))
     } else {
@@ -2245,7 +2262,8 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
         (Some(costs), Some(price)) => Some(format!("{costs} {price}")),
         (costs, price) => costs.or(price),
     };
-    let deck = short("deck").map(|deck| plain(&format!("Steam Deck: {deck}"), telegram));
+    let deck = short("deck").map(crate::words::status);
+    let deck = deck.map(|deck| plain(&format!("Steam Deck: {deck}"), telegram));
     let parts: Vec<String> = [Some(format!("{icon} {status}")), when, price, deck]
         .into_iter()
         .flatten()
@@ -2278,7 +2296,10 @@ fn telegram_template(entry: &Value) -> Option<String> {
         &[
             (
                 "title",
-                escape_limited(js::or(&[get(entry, "title"), &json!("New entry")]), 480),
+                escape_limited(
+                    js::or(&[get(entry, "title"), &json!(pick("New entry", "Nowy wpis"))]),
+                    480,
+                ),
             ),
             (
                 "text",
@@ -2321,7 +2342,10 @@ pub fn telegram_text(entry: &Value) -> Result<String, String> {
     if let Some(text) = telegram_template(entry) {
         return Ok(text);
     }
-    let title = escape_limited(js::or(&[get(entry, "title"), &json!("New entry")]), 480);
+    let title = escape_limited(
+        js::or(&[get(entry, "title"), &json!(pick("New entry", "Nowy wpis"))]),
+        480,
+    );
     let snippet = escape_limited_lines(&json!(with_summary(entry)), TELEGRAM_SNIPPET_MAX);
     let author = escape_limited(&json!(author_name(get(entry, "author"))), 300);
     let meta = telegram_meta(author, entry);
@@ -2809,7 +2833,10 @@ fn digest_who(entry: &Value) -> String {
 
 /// The plain one-line title of a digest line, at most 150 characters.
 fn digest_title(entry: &Value) -> String {
-    let title = js::to_string(js::or(&[get(entry, "title"), &json!("New entry")]));
+    let title = js::to_string(js::or(&[
+        get(entry, "title"),
+        &json!(pick("New entry", "Nowy wpis")),
+    ]));
     let title = crate::text::clean_invisible(&crate::text::strip_html(&title));
     let title = js::collapse_ws(&title).trim().replace('\n', " ");
     if len16(&title) > 150 {
@@ -2839,18 +2866,16 @@ impl Heading {
     /// The words of the first line, and who all entries are from when the
     /// lines need not say it: a feed's are mostly of one site or game.
     fn words(self, entries: &[&Value]) -> (String, Option<String>) {
-        let count = entries.len();
+        let posts = crate::words::new_posts(entries.len());
         if self == Heading::Quiet {
-            return (format!("Quiet hours: {count} new posts"), None);
+            let quiet = pick("Quiet hours", "Godziny ciszy");
+            return (format!("{quiet}: {posts}"), None);
         }
         let who = entries.first().map(|entry| digest_who(entry));
         let who = who
             .filter(|who| !who.is_empty() && entries.iter().all(|entry| digest_who(entry) == *who));
         let about = who.as_ref().map(|who| format!(" · {who}"));
-        (
-            format!("{count} new posts{}", about.unwrap_or_default()),
-            who,
-        )
+        (format!("{posts}{}", about.unwrap_or_default()), who)
     }
 
     fn sign(self) -> &'static str {
@@ -3429,6 +3454,55 @@ mod tests {
                 "{telegram}"
             );
         }
+    }
+
+    /// `Settings.Language`: "pl".
+    #[test]
+    fn posts_in_polish() {
+        let entry = |status: &str, more: Value| {
+            let mut offer = json!({ "status": status, "until": "2027-01-04T18:00:00.000Z", "price": "249,00 zł" });
+            let more = more.as_object().unwrap().clone();
+            offer.as_object_mut().unwrap().extend(more);
+            json!({ "title": "ELDEN RING", "link": "https://a.example/1", "contentText": "Rise.",
+                    "audio": { "url": "https://a.example/1.mp3", "seconds": 632 }, "offer": offer })
+        };
+        let line = |entry: &Value| {
+            let line = offer_line(entry, false).unwrap();
+            line.replace("<t:1799085600:f> (<t:1799085600:R>)", "T")
+        };
+        let sale = entry("Sale −35%", json!({}));
+        let soon =
+            json!({ "until": null, "when": "marzec 2027", "now": "Free", "deck": "Verified" });
+        let soon = entry("Coming soon", soon);
+        let (english, polish) = (line(&sale), crate::words::in_polish(|| line(&sale)));
+        assert_eq!(english, "🏷️ **Sale −35%** · until T · ~~249,00 zł~~");
+        assert_eq!(polish, "🏷️ **Promocja −35%** · do T · ~~249,00 zł~~");
+        crate::words::in_polish(|| {
+            assert_eq!(
+                line(&soon),
+                "📅 **Zapowiedź** · marzec 2027 · Za darmo ~~249,00 zł~~ · Steam Deck: zweryfikowana"
+            );
+            let free = entry("Free now", json!({}));
+            let post = webhook_payload(&free).0.to_string();
+            assert!(post.contains(r#""label":"Odbierz""#), "{post}");
+            let post = webhook_payload(&sale).0.to_string();
+            assert!(post.contains(r#""label":"Otwórz""#), "{post}");
+            assert!(post.contains(r#""label":"Posłuchaj (11 min)""#), "{post}");
+            let telegram = telegram_text(&sale).unwrap();
+            assert!(telegram.contains(">Otwórz artykuł</a>"), "{telegram}");
+            assert!(
+                telegram.contains("<b>Promocja −35%</b> · do "),
+                "{telegram}"
+            );
+            let many = [&sale, &soon, &free, &sale, &sale];
+            let digest = &digest_discord(&many, Heading::Many)[0].0;
+            assert!(digest.starts_with("🗂️ **5 nowych postów"), "{digest}");
+            let quiet = &digest_discord(&many[..2], Heading::Quiet)[0].0;
+            assert!(
+                quiet.starts_with("🌙 **Godziny ciszy: 2 nowe posty"),
+                "{quiet}"
+            );
+        });
     }
 
     /// The episode of a podcast has its sound file next to its page.

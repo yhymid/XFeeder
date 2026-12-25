@@ -10,7 +10,9 @@
 //! ever sent. Here each entry keeps its own `id` (`identityKey`
 //! `mojang:java:<id>` or `mojang:bedrock:<id>`), its date, the launcher's
 //! short text and picture, and a category: `snapshot` or `release` for Java,
-//! `retail` or `beta` for Bedrock.
+//! `retail` or `beta` for Bedrock. The list cuts the short text after 255
+//! characters; each version has a file with its whole change list
+//! (`javaPatchNotes/26-4-1.json`, `body`), which `FullText` takes (`whole`).
 //!
 //! The launcher has no public page per entry and minecraft.net article
 //! addresses cannot be derived from the title (checked 2026-11-26: 6 of 9
@@ -49,6 +51,9 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
     let Some(Value::Array(entries)) = body.json.as_ref().map(|j| get(j, "entries")) else {
         return Vec::new();
     };
+    let Ok(files) = url::Url::parse(url) else {
+        return Vec::new();
+    };
     let items: Vec<Value> = entries
         .iter()
         .filter_map(|e| {
@@ -75,9 +80,15 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                 .filter(|c| !c.is_empty())
                 .map(Value::String)
                 .collect();
+            // The change list, as HTML.
+            let whole = js::trimmed_str(get(e, "contentPath"))
+                .and_then(|path| files.join(path).ok())
+                .filter(|file| file.host_str() == Some(HOST))
+                .map(|file| format!("{file}#body"));
             Some(json!({
                 "title": title,
                 "link": Value::Null,
+                "whole": whole,
                 "contentSnippet": crate::parsers::snippet(short, 500),
                 "isoDate": iso,
                 "enclosure": if image.is_empty() { Value::Null } else { json!(image) },
@@ -144,6 +155,10 @@ mod tests {
             "https://launchercontent.mojang.com/v2/images/26.4pre1540x540.jpg"
         );
         assert_eq!(first["categories"], json!(["snapshot", "26.4-pre-1"]));
+        assert_eq!(
+            first["whole"],
+            "https://launchercontent.mojang.com/v2/javaPatchNotes/26-4-pre-release-1.json#body"
+        );
         assert!(
             first["contentSnippet"]
                 .as_str()

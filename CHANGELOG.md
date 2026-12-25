@@ -38,6 +38,13 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **Whole patch notes for more games** (`FullText`, `src/whole.rs`). The lists of news of game
+  publishers have a title and a sentence. For Minecraft (Java and Bedrock), AION 2 and Wuthering
+  Waves the text now comes from the file that the game's page or launcher reads: 26.70 of Minecraft
+  Bedrock has 84 KB of changes, its post had 255 characters that ended within a word. Threads of
+  Path of Exile's forum give their first post. An entry of Blizzard, Riot, EA, Ubisoft, Epic or AMD
+  gets the text of its page also when its summary is long (the hotfixes of World of Warcraft, the
+  fixed and known issues of AMD's drivers).
 - **Deals with all that their page says** (`FullText`, `src/deal.rs`): the feeds of pepper.pl,
   mydealz.de, hotukdeals.com, dealabs.com, chollometro.com, preisjaeger.at and nl.pepper.com stop
   after 130 characters. Now a post has the whole text and what a reader looks for: the code, the

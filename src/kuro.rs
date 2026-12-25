@@ -11,8 +11,9 @@
 //! has `articleId`, `articleTitle`, `startTime` ("2026-12-18 11:05:00",
 //! without a zone: the publisher's UTC+8, like every time Kuro writes),
 //! `suggestCover` (mostly empty) and only the first 20 characters of its
-//! text (`articleContent`), so a post is the title and the link. The newest
-//! articles by date are kept. The page of an article is
+//! text (`articleContent`), so a post is the title and the link. The whole
+//! text is in `…/G152/en/article/<articleId>.json`, which `FullText` takes.
+//! The newest articles by date are kept. The page of an article is
 //! `wutheringwaves.kurogames.com/<lang>/main/news/detail/<articleId>`.
 use chrono::{Duration, NaiveDateTime};
 use serde_json::{Value, json};
@@ -70,6 +71,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
         return Vec::new();
     };
     let lang = language(url);
+    let folder = url.split_once("ArticleMenu.json").map_or(url, |(f, _)| f);
     let mut articles: Vec<(String, Value)> = list
         .iter()
         .filter_map(|article| {
@@ -90,6 +92,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                     "title": title,
                     "link": link,
                     "identityKey": format!("kuro:G152:{id}"),
+                    "whole": format!("{folder}article/{id}.json#articleContent"),
                     "contentSnippet": crate::parsers::snippet(about, 500),
                     "contentText": crate::parsers::rich(about),
                     "isoDate": date,
@@ -196,6 +199,10 @@ mod tests {
         assert_eq!(items[1]["categories"], json!(["Maintenance"]));
         assert_eq!(items[2]["categories"], json!(["Patch notes"]));
         assert_eq!(first["enclosure"], Value::Null);
+        assert_eq!(
+            first["whole"],
+            "https://hw-media-cdn-mingchao.kurogame.com/akiwebsite/website2.0/json/G152/en/article/5964.json#articleContent"
+        );
     }
 
     #[test]

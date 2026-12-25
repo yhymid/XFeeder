@@ -13,7 +13,9 @@
 //! write `{lang}-{country}` there, filled in as the announcement boards of
 //! the same language write it (`en-us`, `de-de`, `fr-fr`, `es-es`, `pt-br`).
 //! The tag at the start of a title (`[Notice]`, `[Event]`) and the board's
-//! name are the categories.
+//! name are the categories. The list has the first 200 characters of a text;
+//! all of it is at `/aion2_global/board/update_en/article/<id>`, which
+//! `FullText` takes.
 use serde_json::{Value, json};
 
 use crate::js::{self, get, path};
@@ -155,6 +157,9 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                 "title": title,
                 "link": link,
                 "identityKey": format!("plaync:{service}:{id}"),
+                "whole": format!(
+                    "https://{HOST}/{service}/board/{board_name}/article/{id}#article/content/content"
+                ),
                 "contentSnippet": summary(get(article, "summary")),
                 "isoDate": date,
                 "enclosure": http_url(get(article, "thumbnailUrl")),
@@ -225,6 +230,10 @@ mod tests {
         );
         assert_eq!(first["isoDate"], "2026-12-18T20:00:00.001Z");
         assert_eq!(first["categories"], json!(["Notice", "Announcements"]));
+        assert_eq!(
+            first["whole"],
+            "https://api-global-community.plaync.com/aion2_global/board/notice_en/article/6b25135b67990ceee566b990#article/content/content"
+        );
         assert_eq!(
             first["enclosure"],
             "https://fizz-download.playnccdn.com/lg/file/AION/download_thumbnail/1a"

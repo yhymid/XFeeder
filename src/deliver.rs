@@ -653,12 +653,21 @@ fn text_link(label: &str, url: &Value) -> Option<String> {
     Some(format!("[{label}]({})", crate::text::markdown_url(&url)))
 }
 
-fn youtube_thumbnail(link: &str) -> Option<String> {
+/// The video a link to YouTube leads to: none for a post of the channel, a
+/// playlist or a channel (`/post/UgkxI__lEBF…`).
+fn youtube_video(link: &str) -> Option<&str> {
     static ID: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"(?:v=|/)([A-Za-z0-9_-]{11})").expect("static regex")
+        regex::Regex::new(
+            r"(?:[?&]v=|youtu\.be/|/(?:shorts|live|embed|v)/)([A-Za-z0-9_-]{11})(?:[^A-Za-z0-9_-]|$)",
+        )
+        .expect("static regex")
     });
     ID.captures(link)
-        .map(|c| format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", &c[1]))
+        .map(|found| found.get(1).expect("group 1").as_str())
+}
+
+fn youtube_thumbnail(link: &str) -> Option<String> {
+    youtube_video(link).map(|id| format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"))
 }
 
 fn attachments(entry: &Value, username: &Value) -> Vec<(Value, Value)> {
@@ -830,7 +839,7 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
     if link_text.contains("youtu") && crate::parsers::on_youtube(link_text) {
         let name = js::or(&[title, &json!(pick("New video", "Nowy film"))]).clone();
         label = format!("YouTube: {}", js::to_string(title));
-        if truthy(get(entry, crate::template::PLAYER)) {
+        if truthy(get(entry, crate::template::PLAYER)) && youtube_video(link_text).is_some() {
             return (with_player(entry, &name, link_text), label);
         }
         // Literally, and whose video it is: a channel may follow fifty.
@@ -3747,6 +3756,26 @@ mod tests {
             sent["allowed_mentions"]["roles"],
             json!(["123456789012345678"])
         );
+        // The other ways to write a video, and what is none.
+        for (link, id) in [
+            ("https://youtu.be/Z7BLIwA17jM?t=5", "Z7BLIwA17jM"),
+            ("https://www.youtube.com/shorts/9h1xWURR090", "9h1xWURR090"),
+            (
+                "https://www.youtube.com/live/9h1xWURR090?a=b",
+                "9h1xWURR090",
+            ),
+            (
+                "https://m.youtube.com/watch?app=desktop&v=9h1xWURR090",
+                "9h1xWURR090",
+            ),
+            ("https://www.youtube.com/post/UgkxI__lEBFbxkKwMO0s5z9G", ""),
+            ("https://www.youtube.com/@channel-name12", ""),
+            ("https://www.youtube.com/playlist?list=PLabcdefghijk", ""),
+        ] {
+            assert_eq!(youtube_video(link).unwrap_or(""), id, "{link}");
+            let player = webhook_payload(&attached(&video(link))).0["content"].is_string();
+            assert_eq!(player, !id.is_empty(), "{link}");
+        }
         // Only videos, and only where the channel wants it.
         let (article, _) = webhook_payload(&attached(&video("https://a.example/1")));
         assert_eq!(article["flags"], COMPONENTS_V2);

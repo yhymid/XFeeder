@@ -1390,6 +1390,9 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **A post of a YouTube channel that is no video** (`/post/…`, a playlist) asked for the still of a
+  video that does not exist: eleven letters of any address were taken for a video's number. Runeterra
+  links to such posts.
 - **Publishers' lists in other languages have all that the English ones have**: 38 lists compared field
   by field in English and Polish on 25.12.2026 (Riot, Blizzard, EA, Ubisoft, Epic, Rockstar, Bungie,
   Wargaming and others). Fortnite's had no dates, Rockstar's neither and links to English pages,

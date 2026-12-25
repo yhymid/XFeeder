@@ -1718,6 +1718,7 @@ impl Pipeline<'_> {
                 .or_else(|| crate::service_status::api(url))
                 .or_else(|| crate::alarms::api(url))
                 .or_else(|| crate::json_list::api(url))
+                .or_else(|| crate::registries::in_language(url))
                 .or_else(|| crate::words::steam_news(url))
                 .or_else(|| crate::github_api::count_comments(url))
                 .unwrap_or_else(|| url.to_string()),

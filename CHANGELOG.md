@@ -39,6 +39,15 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **New versions of apps from Google Play** (`src/registries.rs`): the address of the app's page is
+  enough, `https://play.google.com/store/apps/details?id=com.discord`. A post has the version, what is
+  new, the icon and the developer, in the language of the posts unless the address has `hl=`. The
+  store has no API, so the data that its page is drawn with are read, in both forms it writes them
+  in. Apps with another version for every device (Chrome, Telegram, Google Maps) come with the day
+  of the update. Tried with 17 apps: 14 with a version, 3 with the day. What testers get the store
+  shows to an account in the test and to nobody else; a beta with a page of its own works (Chrome
+  Beta, Firefox Beta, Edge Canary, Brave Nightly). 200 KB for a check, 4 to 6 ms to read (debug
+  build).
 - An address on store.steampowered.com that gets `l=polish` or loses it keeps its history: the entries
   are the same ones. Tried with four feeds: nothing was posted again.
 - **A post about a YouTube video says whose it is and when it came out.** It had the title, the

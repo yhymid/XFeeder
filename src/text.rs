@@ -3654,6 +3654,7 @@ pub fn is_avatar(value: &Value) -> bool {
         || (host == "dl.flathub.org" && path.contains("/icons/"))
         || (host == "addons.mozilla.org" && path.contains("/addon_icons/"))
         || (host.ends_with(".mzstatic.com") && path.contains("AppIcon"))
+        || host == "play-lh.googleusercontent.com"
         // An achievement's (`achievements.rs`), 64 pixels wide.
         || (host == "shared.fastly.steamstatic.com"
             && path.starts_with("/community_assets/images/apps/"))

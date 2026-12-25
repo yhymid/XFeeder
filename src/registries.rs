@@ -13,6 +13,7 @@
 //! modrinth.com/mod/NAME                    api.modrinth.com/v2/project/NAME/version?limit=20
 //! endoflife.date/NAME                      endoflife.date/api/v1/products/NAME/
 //! huggingface.co/NAME                      huggingface.co/api/models?author=NAME&…
+//! play.google.com/store/apps/details?id=…  the page itself
 //! ```
 //!
 //! Most know only the current version: the next one is a new entry. Several
@@ -27,6 +28,7 @@ use url::Url;
 
 use crate::js::{self, get, path};
 use crate::parsers::Body;
+use crate::words::pick;
 
 /// Entries of one answer.
 const MOST: usize = 30;
@@ -43,6 +45,7 @@ enum Registry {
     Modrinth,
     EndOfLife,
     HuggingFace,
+    GooglePlay,
 }
 
 /// The registry behind an address, and the name in it.
@@ -81,9 +84,38 @@ fn registry(url: &str) -> Option<(Registry, String)> {
         ("huggingface.co", ["api", kind @ ("models" | "datasets" | "spaces")]) => {
             (Registry::HuggingFace, kind.to_string())
         }
+        ("play.google.com", ["store", "apps", "details", ..]) => {
+            let id = url.query_pairs().find(|(key, _)| key == "id")?.1;
+            (
+                Registry::GooglePlay,
+                Some(id).filter(|id| id.contains('.'))?.into_owned(),
+            )
+        }
         _ => return None,
     };
     Some((registry, name))
+}
+
+/// A page of Google Play in the language of the posts, unless the address
+/// names one: else Google takes the one of the country the server is in.
+pub fn in_language(url: &str) -> Option<String> {
+    let (Registry::GooglePlay, id) = registry(url)? else {
+        return None;
+    };
+    let given = Url::parse(url).ok()?;
+    let given = |name: &str| {
+        let mut pairs = given.query_pairs();
+        pairs
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.into_owned())
+    };
+    let mut page = Url::parse("https://play.google.com/store/apps/details").ok()?;
+    let language = given("hl").unwrap_or_else(|| pick("en", "pl").to_string());
+    page.query_pairs_mut()
+        .append_pair("id", &id)
+        .append_pair("hl", &language)
+        .extend_pairs(given("gl").map(|country| ("gl", country)));
+    Some(page.to_string())
 }
 
 pub fn is_api(url: &str) -> bool {
@@ -92,6 +124,9 @@ pub fn is_api(url: &str) -> bool {
 
 /// The registry knows the name (an answer without a version is no failure).
 pub fn answered(url: &str, body: &Body) -> bool {
+    if let Some((Registry::GooglePlay, id)) = registry(url) {
+        return play_app(&id, &body.text).is_some();
+    }
     let (Some((registry, _)), Some(json)) = (registry(url), &body.json) else {
         return false;
     };
@@ -191,6 +226,11 @@ fn day(seconds: Option<i64>) -> Value {
 }
 
 pub fn parse(url: &str, body: &Body) -> Vec<Value> {
+    if let Some((Registry::GooglePlay, id)) = registry(url) {
+        let app = play_app(&id, &body.text);
+        let version = app.and_then(|app| google_play(&id, &app).entry());
+        return version.into_iter().collect();
+    }
     let (Some((registry, name)), Some(json)) = (registry(url), &body.json) else {
         return Vec::new();
     };
@@ -206,6 +246,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
         Registry::Modrinth => list(json).iter().map(|v| modrinth(&name, v)).collect(),
         Registry::EndOfLife => end_of_life(&name, get(json, "result")),
         Registry::HuggingFace => list(json).iter().map(|m| model(&name, m)).collect(),
+        Registry::GooglePlay => Vec::new(),
     };
     let entries = versions.into_iter().filter_map(Version::entry);
     entries.take(MOST).collect()
@@ -372,6 +413,76 @@ fn app(app: &Value) -> Version {
         author: some(get(app, "artistName")),
         place: Some("App Store"),
         categories: vec!["App Store".into()],
+        ..Default::default()
+    }
+}
+
+/// A numbered field of the data in Google's pages: in a list by its place,
+/// or, where most fields are empty, in an object at the list's end.
+fn field(list: &Value, number: usize) -> &Value {
+    match list.as_array().and_then(|list| list.last()) {
+        Some(Value::Object(rest)) if number >= list.as_array().map_or(0, Vec::len) => {
+            rest.get(&number.to_string()).unwrap_or(&Value::Null)
+        }
+        _ => list.get(number - 1).unwrap_or(&Value::Null),
+    }
+}
+
+/// What a page of Google Play knows about its app, from the data that the
+/// page is drawn with.
+fn play_app(id: &str, page: &str) -> Option<Value> {
+    const START: &str = "AF_initDataCallback({key: 'ds:";
+    let name = format!("[\"{id}\"]");
+    let blocks = page.split(START).skip(1);
+    blocks
+        .filter_map(|block| {
+            let (_, data) = block.split_once("data:")?;
+            Some(data.split_once(", sideChannel:")?.0)
+        })
+        .filter(|data| data.contains(&name))
+        .filter_map(|data| serde_json::from_str::<Value>(data).ok())
+        .map(|mut data| data[1][2].take())
+        .find(|app| field(app, 78)[0] == id)
+}
+
+/// The version that everybody gets. What testers get is shown to an account
+/// that joined the test, and to nobody else.
+fn google_play(id: &str, app: &Value) -> Version {
+    let name = text(&field(app, 1)[0]);
+    let version = text(&field(app, 141)[0][0][0]);
+    let date = day(field(app, 146)[0][1][0].as_i64());
+    // Chrome and Telegram have another version for every device: the day of
+    // the last one has to do.
+    let named = match (version.is_empty(), date.as_str()) {
+        (false, _) => version.clone(),
+        (true, Some(date)) => date[..10].to_string(),
+        // Not out yet.
+        (true, None) => return Version::default(),
+    };
+    // "7.3.0_49735282_49816948", the number and two builds.
+    let parts = named.split('_');
+    let build = |part: &&str| part.len() > 5 && part.bytes().all(|b| b.is_ascii_digit());
+    let shown: Vec<&str> = parts.filter(|part| !build(part)).collect();
+    let shown = match (version.is_empty(), shown.is_empty()) {
+        (true, _) => {
+            let day = chrono::NaiveDate::parse_from_str(&named, "%Y-%m-%d").ok();
+            let day = day.map(|day| day.format(pick("%-d %B %Y", "%d.%m.%Y")).to_string());
+            let day = day.unwrap_or_else(|| named.clone());
+            format!("{name}: {} {day}", pick("update of", "aktualizacja z"))
+        }
+        (_, true) => format!("{name} {named}"),
+        _ => format!("{name} {}", shown.join("_")),
+    };
+    Version {
+        key: format!("play:{id}:{named}"),
+        title: shown,
+        link: format!("https://play.google.com/store/apps/details?id={id}"),
+        date,
+        html: text(&field(app, 145)[1][1]),
+        image: some(&field(app, 96)[0][3][2]),
+        author: some(&field(app, 69)[0]),
+        place: Some("Google Play"),
+        categories: vec!["Google Play".into()],
         ..Default::default()
     }
 }
@@ -634,6 +745,148 @@ mod tests {
         );
         assert_eq!(entries[0]["title"], "X 2");
         assert_eq!(entries[0]["contentText"], Value::Null);
+    }
+
+    /// A page of Google Play, with `fields` by their numbers: in a list, or,
+    /// `sparse`, those after the hundredth in an object at its end.
+    fn store_page(id: &str, fields: &[(usize, Value)], sparse: bool) -> Body {
+        let mut app = vec![Value::Null; if sparse { 103 } else { 150 }];
+        let mut rest = serde_json::Map::new();
+        for (number, value) in fields {
+            match app.get_mut(number - 1) {
+                Some(place) => *place = value.clone(),
+                None => {
+                    rest.insert(number.to_string(), value.clone());
+                }
+            }
+        }
+        app[77] = json!([id]);
+        if sparse {
+            app.push(Value::Object(rest));
+        }
+        let block = |key: &str, data: Value| {
+            format!(
+                "<script nonce=\"x\">AF_initDataCallback({{key: '{key}', hash: '8', data:{data}, sideChannel: {{}}}});</script>"
+            )
+        };
+        let other = json!([null, [null, [["Another app"], ["com.another"]], [id]]]);
+        Body::new(format!(
+            "<!doctype html><html><body><h1>App</h1>{}{}</body></html>",
+            block("ds:3", other),
+            block("ds:5", json!([null, [null, null, app]]))
+        ))
+    }
+
+    #[test]
+    fn apps_of_google_play() {
+        let url = "https://play.google.com/store/apps/details?id=com.discord&pcampaignid=web_share";
+        let icon = json!([[
+            null,
+            2,
+            [512, 512],
+            [null, null, "https://play-lh.googleusercontent.com/w2Dd"]
+        ]]);
+        let fields = |version: Value| {
+            vec![
+                (1, json!(["Discord – rozmawiaj i graj"])),
+                (69, json!(["Discord Inc.", null])),
+                (96, icon.clone()),
+                (141, json!([[[version]], [[[36]], [[[24, "7.0"]]]]])),
+                (
+                    145,
+                    json!([null, [null, "- Better &amp; faster<br>- Fixes"]]),
+                ),
+                (146, json!([["19 gru 2026", [1797709548, 886000000]]])),
+            ]
+        };
+        let read = |body: &Body| {
+            assert!(is_api(url) && answered(url, body));
+            parse(url, body)
+        };
+        for sparse in [false, true] {
+            let discord = read(&store_page(
+                "com.discord",
+                &fields(json!("359.24 - Stable")),
+                sparse,
+            ));
+            assert_eq!(
+                discord,
+                [json!({
+                    "title": "Discord – rozmawiaj i graj 359.24 - Stable",
+                    "link": "https://play.google.com/store/apps/details?id=com.discord",
+                    "whole": true,
+                    "contentSnippet": "- Better & faster\n- Fixes",
+                    "contentText": "• Better & faster\n• Fixes",
+                    "isoDate": "2026-12-19T19:45:48.000Z",
+                    "enclosure": "https://play-lh.googleusercontent.com/w2Dd",
+                    "author": "Discord Inc.",
+                    "guid": "https://play.google.com/store/apps/details?id=com.discord",
+                    "identityKey": "play:com.discord:359.24 - Stable",
+                    "categories": ["Google Play"],
+                    "subject": "Google Play",
+                })]
+            );
+        }
+        // The builds behind a version are not for reading.
+        let build = store_page(
+            "com.discord",
+            &fields(json!("7.3.0_49735282_49816948")),
+            true,
+        );
+        let build = &read(&build)[0];
+        assert_eq!(build["title"], "Discord – rozmawiaj i graj 7.3.0");
+        assert_eq!(
+            build["identityKey"],
+            "play:com.discord:7.3.0_49735282_49816948"
+        );
+        // "Varies with device": the day of the update has to do.
+        let varies = &read(&store_page("com.discord", &fields(Value::Null), false))[0];
+        assert_eq!(
+            varies["title"],
+            "Discord – rozmawiaj i graj: update of 19 December 2026"
+        );
+        assert_eq!(varies["identityKey"], "play:com.discord:2026-12-19");
+        // Not out yet: known, and nothing to say.
+        let soon = store_page("com.discord", &fields(Value::Null)[..2], false);
+        assert!(read(&soon).is_empty());
+        // Another page, and one of another app.
+        let other = store_page("com.other", &fields(json!("1")), false);
+        assert!(!answered(url, &other) && parse(url, &other).is_empty());
+        assert!(!answered(url, &Body::new("<html>Sign in</html>".into())));
+    }
+
+    #[test]
+    fn google_play_is_asked_in_the_language_of_the_posts() {
+        let page = "https://play.google.com/store/apps/details";
+        for (address, asked) in [
+            ("?id=com.discord", "?id=com.discord&hl=en"),
+            (
+                "?pcampaignid=web_share&id=com.discord&gl=PL",
+                "?id=com.discord&hl=en&gl=PL",
+            ),
+            (
+                "/Discord_Talk?id=com.discord&hl=de",
+                "?id=com.discord&hl=de",
+            ),
+        ] {
+            assert_eq!(
+                in_language(&format!("{page}{address}")),
+                Some(format!("{page}{asked}"))
+            );
+        }
+        crate::words::in_polish(|| {
+            assert_eq!(
+                in_language(&format!("{page}?id=com.discord")),
+                Some(format!("{page}?id=com.discord&hl=pl"))
+            );
+        });
+        for other in [
+            "https://play.google.com/store/apps/dev?id=5700313618786177705",
+            "https://play.google.com/store/apps/details",
+            "https://aur.archlinux.org/rpc/v5/info/yay",
+        ] {
+            assert_eq!(in_language(other), None, "{other}");
+        }
     }
 
     #[test]

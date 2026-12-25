@@ -130,6 +130,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
     }
     notes.truncate(KEEP);
     let page = url.split(['?', '#']).next().unwrap_or(url);
+    let base = url::Url::parse(page).ok();
     notes
         .into_iter()
         .filter_map(|note| {
@@ -138,6 +139,10 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                 let first = plain.split(". ").next().unwrap_or(&plain).trim();
                 (!first.is_empty()).then(|| first.trim_end_matches('…').to_string())
             })?;
+            let html = match &base {
+                Some(base) => crate::text::absolute_hrefs(&note.html, base),
+                None => note.html.as_str().into(),
+            };
             let day = crate::text::iso(note.day);
             let link = match &note.anchor {
                 Some(anchor) => format!("{page}#{anchor}"),
@@ -148,7 +153,7 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
                 "link": link,
                 "identityKey": format!("help.openai.com:{id}:{}:{}", &day[..10], slug(&title, 10)),
                 "contentSnippet": crate::parsers::snippet(&note.html, 500),
-                "contentText": crate::parsers::rich(&note.html),
+                "contentText": crate::parsers::rich(&html),
                 "isoDate": day,
                 "author": "OpenAI",
                 "guid": link,
@@ -186,7 +191,7 @@ mod tests {
             &block("<p>Switch between Chat and Work from the sidebar.</p>"),
             "<div class=\"intercom-interblocks-unordered-nested-list\"><ul><li><p>Available on web</p></li><li><p>Coming to mobile</p></li></ul></div>",
             "<div class=\"intercom-interblocks-heading\"><h2 id=\"h_b2\">Skydive in ChatGPT for Mac</h2></div>",
-            &block("<p>A new <a href=\"https://help.openai.com/x\">shortcut</a> for Mac.</p>"),
+            &block("<p>A new <a href=\"/x\">shortcut</a> for Mac.</p>"),
             "<div class=\"intercom-interblocks-heading\"><h1 id=\"h_a2\"><b>November 4, 2026</b></h1></div>",
             &block("<p>We improved memory for everyone. More details soon.</p>"),
             "<div class=\"intercom-interblocks-heading\"><h1>Earlier updates</h1></div>",

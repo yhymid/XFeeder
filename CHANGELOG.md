@@ -1320,6 +1320,9 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **Links in OpenAI's release notes** that its help center writes without the site
+  (`/en/articles/20001274`) were only their words: "Learn more about ChatGPT Voice." 14 in the last 60
+  notes. The other adapters lose none (counted over the 526 saved feeds).
 - **A post does not end with the name of its author**, which it shows below: "IgnisRBX" under Roblox's
   release notes. And a link that a forum shows as a card is there once: "[create.roblox.com](a)" above
   "[Introduced in version 751](a)". 14 entries of 2 of the 526 saved feeds. `TidyPosts: false` = as

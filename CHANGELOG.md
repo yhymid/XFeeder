@@ -1464,6 +1464,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- What the author of a deal wrote in the place of a code ("30% coupon", "€12.25 less at the till") is
+  shown as it is, not as "Code: `…`": 8 of the 38 codes of Pepper and mydealz of one day.
 - One `<p>` between two sentences makes a text of an API HTML ("new day, new movie<p>Have fun!" on
   Hacker News showed the tag), and half a letter at the end of a text that the feed cut goes
   ("dost�..." on ppe.pl).

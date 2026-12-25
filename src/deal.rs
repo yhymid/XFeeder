@@ -90,7 +90,10 @@ pub fn of(html: &str, address: &str) -> Option<Deal> {
     let first = (!first.is_empty()).then(|| escape(&first.join(" - ").replace('*', "")));
     let hidden = get(&deal, "isVoucherCodeHidden").as_bool() == Some(true);
     let code = js::trimmed_str(get(&deal, "voucherCode")).filter(|_| !hidden);
-    let code = code.map(|code| format!("{} <code>{}</code>", pick("Code:", "Kod:"), escape(code)));
+    let code = code.map(|code| match is_code(code) {
+        true => format!("{} <code>{}</code>", pick("Code:", "Kod:"), escape(code)),
+        false => escape(code),
+    });
     let delivery = get(get(&deal, "shipping"), "price").as_f64();
     let delivery = delivery.filter(|sum| *sum > 0.0).map(money);
     let delivery = delivery.map(|sum| format!("{} {sum}", pick("delivery", "dostawa")));
@@ -106,6 +109,18 @@ pub fn of(html: &str, address: &str) -> Option<Deal> {
     };
     let html = format!("<p>{line}</p>{text}");
     Some(Deal { html, offer })
+}
+
+/// In the place of the code some authors write what to do ("30% coupon", "€12 off
+/// in the basket"): several words, one of them of small letters.
+fn is_code(said: &str) -> bool {
+    let word = |part: &str| {
+        part.chars().count() > 2
+            && part.chars().all(|c| c.is_alphabetic() || c == '-')
+            && part.chars().skip(1).any(char::is_lowercase)
+    };
+    let mut parts = said.split_whitespace();
+    parts.clone().count() < 2 || !parts.any(word)
 }
 
 fn escape(text: &str) -> String {
@@ -251,6 +266,28 @@ mod tests {
             json!({ "status": "Sale −90%", "until": "2026-12-27T22:59:00.000Z",
                     "now": "106,91€", "price": "1.124,90€" })
         );
+    }
+
+    /// Seen on 25 December 2026.
+    #[test]
+    fn what_stands_in_the_place_of_a_code() {
+        for code in [
+            "XMAS26",
+            "Neujahr15",
+            "nowyrok",
+            "XMASS30 + GSG27HP",
+            "GSG27HP / XMASS30",
+        ] {
+            assert!(is_code(code), "{code}");
+        }
+        for note in [
+            "rabat 50zl po dodaniu do koszyka",
+            "CB-Code verwenden",
+            "30% Coupon",
+            "12 € Sovendus-Gutscheincode erstellen",
+        ] {
+            assert!(!is_code(note), "{note}");
+        }
     }
 
     #[test]

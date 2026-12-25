@@ -135,7 +135,7 @@ fn money(sum: f64, site: &(&str, &str, &str, char, char)) -> String {
 /// What the author wrote, without what only the site's scripts understand:
 /// links are buttons there, smileys and videos empty elements.
 fn shown(html: &str, page: &Url) -> String {
-    use crate::text::{decode_entities, replace_elements};
+    use crate::text::{decode_entities, names_another_site, replace_elements};
     let any = |_: &str| true;
     let attribute = |tag: &str, name: &str, quote: char| {
         let value = tag.split_once(&format!("{name}={quote}"))?.1;
@@ -156,12 +156,20 @@ fn shown(html: &str, page: &Url) -> String {
             let Some(address) = address.filter(|address| address.scheme() == "https") else {
                 return Some(button.inner.to_string());
             };
-            // "brickmerge.de/422…9-1": an address that the site has cut, and
-            // counts who goes there.
+            // "brickmerge.de/422…9-1", "wizzair.com": where the button leads,
+            // by an address of this site, which counts who goes there. The
+            // first is cut.
             let text = crate::text::strip_html(button.inner);
-            let cut = text.contains('…') && !text.contains(char::is_whitespace);
-            Some(match text.split_once('/').filter(|_| cut) {
-                Some((site, _)) => format!("<a href=\"{address}\">→ {}</a>", escape(site)),
+            let text = text.trim();
+            let cut = text.contains('…') && text.contains('/');
+            let counted = address.host_str() == page.host_str();
+            let is_site = !text.contains(char::is_whitespace)
+                && (cut || counted && names_another_site(text, address.as_str()));
+            let site = text
+                .trim_start_matches("https://")
+                .trim_start_matches("http://");
+            Some(match site.split('/').next().filter(|_| is_site) {
+                Some(site) => format!("<a href=\"{address}\">→ {}</a>", escape(site)),
                 None => format!("<a href=\"{address}\">{}</a>", button.inner),
             })
         },
@@ -224,7 +232,8 @@ mod tests {
                      <i class=\"emoji emoji--type-thumb\" title=\"(y)\"></i></p><p>\
                      <button class=\"link\" data-handler=\"c-link\" data-c-link=\"{&quot;path&quot;:&quot; visit threaddesc 1 2&quot;}\">\
                      brickmerge.de/422&hellip;9-1</button><br />Siehe \
-                     <button class=\"link\" data-c-link=\"{&quot;path&quot;:&quot;https:  shop.example a?b=1&quot;}\">den Shop</button></p>\
+                     <button class=\"link\" data-c-link=\"{&quot;path&quot;:&quot;https:  shop.example a?b=1&quot;}\">den Shop</button> auf \
+                     <button class=\"link\" data-c-link=\"{&quot;path&quot;:&quot; visit threaddesc 1 3&quot;}\">shop.example</button></p>\
                      <div class=\"userHtml-videoDummy\" data-handler=\"video\" data-video='{\"src\":\"//www.youtube-nocookie.com/embed/ez9gA9rWqL9\"}'></div>" },
             }),
         );
@@ -233,7 +242,8 @@ mod tests {
             "**Alternate** · Code: `Neujahr15` · delivery 5,99€\n\
              Ihr bekommt das Set für 107€. (y)\n\
              [→ brickmerge.de](https://www.mydealz.de/visit/threaddesc/1/2)\n\
-             Siehe [den Shop](https://shop.example/a?b=1)\n\
+             Siehe [den Shop](https://shop.example/a?b=1) auf \
+             [→ shop.example](https://www.mydealz.de/visit/threaddesc/1/3)\n\
              [YouTube video](https://youtu.be/ez9gA9rWqL9)"
         );
         assert_eq!(

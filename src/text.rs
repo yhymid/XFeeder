@@ -2611,7 +2611,7 @@ fn second_bullet(line: &str) -> Option<std::ops::Range<usize>> {
 /// Whether the text of a link looks like the address of another site.
 /// Versions and file names ("v1.2.3", "3.0-beta", "README.md") are not
 /// addresses (37 GitHub links showed the long URL).
-fn names_another_site(text: &str, url: &str) -> bool {
+pub(crate) fn names_another_site(text: &str, url: &str) -> bool {
     static ADDRESS: OnceLock<Regex> = OnceLock::new();
     const NO_SITE: [&str; 31] = [
         "md", "js", "ts", "json", "rs", "toml", "txt", "exe", "zip", "yml", "yaml", "lock", "sh",

@@ -127,4 +127,5 @@ Adres: `https://api.gios.gov.pl/pjp-api/v1/rest/aqindex/getIndex/729`
 - API jest dla programów, ale nie zawsze dla twojego: sprawdź jego zasady i to, jak często wolno
   pytać, i daj kanałowi `TimeChecker`, który się w tym mieści.
 - XFeeder nie wysyła kluczy: API, które chce klucza w nagłówku, jest poza zasięgiem.
-- `id` i `watch` odróżniają wpisy. Zmienione później, robią z wpisów nowe: zostaną wysłane jeszcze raz.
+- `id` i `watch` odróżniają wpisy. Gdy zmienisz je później albo dodasz ustawienie do źródła, które już
+  śledzisz, to, co jest wtedy na liście, liczy się jako widziane.

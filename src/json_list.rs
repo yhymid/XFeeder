@@ -32,6 +32,7 @@ use serde_json::{Map, Value, json};
 
 use crate::diag::{sanitize_text, sanitize_url};
 use crate::js;
+use crate::text::entry_identity;
 use crate::words::pick;
 
 /// At most this many entries from one answer.
@@ -271,6 +272,13 @@ pub fn parse(url: &str, data: &Value, options: &Map<String, Value>) -> Option<Ve
             .collect(),
         _ => return None,
     };
+    // What tells its entries apart, for `since`.
+    let way = ["items", "id", "link", "title", "watch"].map(|key| match key {
+        // (Another title is another entry only where nothing else is known.)
+        "title" if options.contains_key("id") || options.contains_key("link") => Value::Null,
+        key => options.get(key).cloned().unwrap_or(Value::Null),
+    });
+    let way = crate::parsers::fnv(&json!(way).to_string());
     let max = options.get("maxItems").and_then(Value::as_u64);
     let max = max.map_or(MAX_ITEMS, |n| (n as usize).clamp(1, MAX_ITEMS));
     let now = std::cell::OnceCell::new();
@@ -318,6 +326,7 @@ pub fn parse(url: &str, data: &Value, options: &Map<String, Value>) -> Option<Ve
             "author": some(filled("author", For::Line)),
             "guid": guid,
             "categories": categories.collect::<Vec<_>>(),
+            "way": way,
         });
         let own = guid.map_or("", String::as_str).to_string();
         if options.contains_key("watch") {
@@ -344,11 +353,6 @@ pub fn parse(url: &str, data: &Value, options: &Map<String, Value>) -> Option<Ve
     Some(entries.take(max).collect())
 }
 
-/// Whether something in the entries of `url` is watched.
-pub fn watches(root: &Value, url: &str) -> bool {
-    options(root, url).is_some_and(|options| options.contains_key("watch"))
-}
-
 /// Whether the entries of `url` have numbers of their own.
 pub fn has_ids(root: &Value, url: &str) -> bool {
     let own =
@@ -356,12 +360,39 @@ pub fn has_ids(root: &Value, url: &str) -> bool {
     options(root, url).is_some_and(own)
 }
 
+/// How a list was read, when it was by `JsonLists`.
+fn way(list: &[Value]) -> Option<&str> {
+    list.iter().find_map(|entry| js::trimmed_str(&entry["way"]))
+}
+
+pub fn has_way(list: &[Value]) -> bool {
+    way(list).is_some()
+}
+
 /// `items`, read now, compared with `before`, the list of the last check: an
 /// entry whose watched value changed is a new one, also when it goes back to
 /// a value that it had (a price goes up again, and down again). One whose
 /// value is gone for once has not changed, and one that is gone from the list
 /// stays at its end, or it would be new when it is back.
+///
+/// A list that is read in another way than the last one, since `JsonLists`
+/// was added for it or changed, has other identities: all it has counts as
+/// seen, or it would go out again.
 pub fn since(before: &[Value], mut items: Vec<Value>, now: &str) -> Vec<Value> {
+    if !before.is_empty() && way(before) != way(&items) {
+        for item in &mut items {
+            item["oldEntry"] = json!(true);
+        }
+        return items;
+    }
+    // (Marked until it is gone: a channel may not have looked yet.)
+    let old = before.iter().filter(|last| crate::moved::is_old(last));
+    let old: Vec<String> = old.map(|last| entry_identity(last, true)).collect();
+    for item in &mut items {
+        if old.contains(&entry_identity(item, true)) {
+            item["oldEntry"] = json!(true);
+        }
+    }
     // `watched`: the entry's own number and the value.
     let part = |entry: &Value, at: usize| js::to_string_or_empty(&entry["watched"][at]);
     let known = |entry: &Value| {
@@ -464,6 +495,7 @@ mod tests {
                 "guid": "a1:2026-12-27T10:00:00Z",
                 "identityKey": "https://api.example/v1/list#a1:2026-12-27T10:00:00Z",
                 "categories": ["SpaceX", "NASA"],
+                "way": items[0]["way"],
                 "offer": { "status": "When", "starts": "2026-12-27T10:00:00.000Z", "until": null },
             })
         );
@@ -610,6 +642,39 @@ mod tests {
         let back = since(&short, both, "t9");
         assert_eq!(back.len(), 2);
         assert_eq!(back[0]["identityKey"], short[1]["identityKey"]);
+    }
+
+    /// The setting is added to a source that was followed, or changed.
+    #[test]
+    fn a_list_read_in_another_way() {
+        let data = json!([{ "id": 1, "name": "A" }, { "id": 2, "name": "B" }]);
+        let old = |items: &[Value]| items.iter().filter(|i| crate::moved::is_old(i)).count();
+        let by = |how: Value| read(&data, how).unwrap();
+        let (by_id, by_name) = (
+            json!({ "title": "name", "id": "id" }),
+            json!({ "title": "name", "id": "name" }),
+        );
+        // As the general parser had it.
+        let before = vec![json!({ "title": "A", "link": "https://api.example/v1/list#1" })];
+        let first = since(&before, by(by_id.clone()), "t1");
+        assert_eq!(old(&first), 2);
+        // Still so at the next check; a new one is new.
+        let mut more = by(by_id.clone());
+        let mut third = more[0].clone();
+        third["guid"] = json!("3");
+        third["identityKey"] = json!("https://api.example/v1/list#3");
+        more.push(third);
+        let second = since(&first, more, "t2");
+        assert_eq!((second.len(), old(&second)), (3, 2));
+        assert_eq!(old(&since(&second, by(by_name), "t3")), 2);
+        // Without the setting: read by the general parser again.
+        let without = vec![json!({ "title": "A", "link": "https://api.example/v1/list#1" })];
+        assert!(has_way(&second) && !has_way(&without));
+        assert_eq!(old(&since(&second, without, "t3")), 1);
+        // Another title is the same way, and so is the first list of all.
+        let titled = json!({ "title": "{name}!", "id": "id" });
+        assert_eq!(old(&since(&by(by_id), by(titled.clone()), "t4")), 0);
+        assert_eq!(old(&since(&[], by(titled), "t5")), 0);
     }
 
     #[test]

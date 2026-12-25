@@ -54,6 +54,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   25.12.2026: launches into space, prices on GOG, words on Hacker News, the euro and gold of the
   Polish central bank, the air of a station. Thirteen steps on a server of its own (new, cheaper,
   dearer, cheaper again, a price gone for once, a game gone and back): each change once, none twice.
+  When the setting is added for a source that was followed before, changed or taken away, what the
+  list has then counts as seen.
 - **Warnings of weather, rivers and other dangers as a source** (`src/alarms.rs`): for Poland the
   lists of IMGW by county or voivodeship (`…/api/data/warningsmeteo#tczewski`, `…/warningshydro`) and
   the regional warning system (RSO: also roads, drinking water, air, attacks from the air), for the

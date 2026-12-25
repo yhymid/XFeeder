@@ -1526,7 +1526,7 @@ impl Pipeline<'_> {
             Some(crate::achievements::since)
         } else if crate::service_status::is_status(url) {
             Some(crate::service_status::since)
-        } else if crate::json_list::watches(&self.config.root, url) {
+        } else if crate::json_list::options(&self.config.root, url).is_some() {
             Some(crate::json_list::since)
         } else {
             None
@@ -1535,7 +1535,9 @@ impl Pipeline<'_> {
             true => self.state.feed_items(url),
             false => Vec::new(),
         };
-        if let Some(since) = compared {
+        // (Also when `JsonLists` no longer has it.)
+        let left = crate::json_list::has_way(&before).then_some(crate::json_list::since as Since);
+        if let Some(since) = compared.or(left) {
             let now = crate::text::iso(chrono::Utc::now());
             items = since(&before, items, &now);
         }

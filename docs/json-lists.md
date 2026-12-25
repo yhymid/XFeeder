@@ -127,5 +127,5 @@ Address: `https://api.gios.gov.pl/pjp-api/v1/rest/aqindex/getIndex/729`
 - An API is made for programs, but not always for yours: look at its terms and how often it may be
   asked, and give the channel a `TimeChecker` that keeps to it.
 - XFeeder sends no keys: an API that wants one in a header is out of reach.
-- `id` and `watch` tell entries apart. Change them later and the entries are new ones: they are
-  posted again.
+- `id` and `watch` tell entries apart. When you change them later, or add the setting for a source
+  that you follow already, what its list has then counts as seen.

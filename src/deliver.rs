@@ -762,6 +762,36 @@ pub fn preview_payload(entry: &Value) -> Value {
     with_mention(webhook_payload(entry).0, None, true)
 }
 
+/// Who wrote it and what it is about, or else which site it is from (feeds
+/// like Steam, SteamDB and onet name no author), and when.
+fn who_and_when(entry: &Value) -> Option<String> {
+    let link = get(entry, "link");
+    let author = author_name(get(entry, "author"));
+    let about = crate::subject::about(entry).map(|subject| {
+        let sign = crate::subject::sign(link);
+        format!("{sign} {}", crate::text::escape_markdown(&subject))
+    });
+    let who = if !author.is_empty() {
+        Some(format!("👤 {}", crate::text::escape_markdown(&author)))
+    } else if about.is_some() {
+        None
+    } else {
+        link.as_str()
+            .and_then(|l| url::Url::parse(l).ok())
+            .and_then(|u| {
+                u.host_str()
+                    .map(|h| h.trim_start_matches("www.").to_string())
+            })
+            .map(|host| format!("🌐 {host}"))
+    };
+    let when = truthy(get(entry, "isoDate"))
+        .then(|| discord_time(&js::to_string(get(entry, "isoDate"))))
+        .filter(|t| !t.is_empty())
+        .map(|t| format!("🕒 {t}"));
+    let parts: Vec<String> = [who, about, when].into_iter().flatten().collect();
+    (!parts.is_empty()).then(|| parts.join(" • "))
+}
+
 fn webhook_payload(entry: &Value) -> (Value, String) {
     if get(entry, "steamPics").is_object() && !truthy(get(entry, "merged")) {
         return steam_pics_embed(entry, get(entry, "steamPics"));
@@ -774,10 +804,13 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
     #[allow(clippy::needless_late_init)]
     let label;
     if link_text.contains("youtu") && crate::parsers::on_youtube(link_text) {
-        c.text(format!(
-            "📺 {}",
-            js::to_string(js::or(&[title, &json!(pick("New video", "Nowy film"))]))
-        ));
+        let name = js::or(&[title, &json!(pick("New video", "Nowy film"))]).clone();
+        // Literally, and whose video it is: a channel may follow fifty.
+        let tidy = crate::text::tidy();
+        c.text(match tidy {
+            true => format!("📺 **{}**", post_title(&name)),
+            false => format!("📺 {}", js::to_string(&name)),
+        });
         c.text(link.clone());
         let thumb = if truthy(get(entry, "enclosure")) {
             get(entry, "enclosure").clone()
@@ -785,6 +818,15 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
             youtube_thumbnail(link_text).map_or(Value::Null, Value::String)
         };
         c.media(vec![(thumb, js::or(&[title, &json!("Thumbnail")]).clone())]);
+        let known = ["author", "isoDate"]
+            .iter()
+            .any(|key| truthy(get(entry, key)));
+        if tidy
+            && known
+            && let Some(line) = who_and_when(entry)
+        {
+            c.text(line);
+        }
         c.button(pick("Open on YouTube", "Otwórz na YouTube"), link);
         label = format!("YouTube: {}", js::to_string(title));
     } else if truthy(get(entry, "discordData")) {
@@ -944,33 +986,10 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
         {
             c.text(line);
         }
-        // Who wrote it and what it is about, or else which site it is from
-        // (feeds like Steam, SteamDB and onet name no author), and when.
-        let author = author_name(get(entry, "author"));
-        let about = crate::subject::about(entry).map(|subject| {
-            let sign = crate::subject::sign(link);
-            format!("{sign} {}", crate::text::escape_markdown(&subject))
-        });
-        let who = if !author.is_empty() {
-            Some(format!("👤 {}", crate::text::escape_markdown(&author)))
-        } else if about.is_some() {
-            None
-        } else {
-            link.as_str()
-                .and_then(|l| url::Url::parse(l).ok())
-                .and_then(|u| {
-                    u.host_str()
-                        .map(|h| h.trim_start_matches("www.").to_string())
-                })
-                .map(|host| format!("🌐 {host}"))
-        };
-        let when = truthy(get(entry, "isoDate"))
-            .then(|| discord_time(&js::to_string(get(entry, "isoDate"))))
-            .filter(|t| !t.is_empty())
-            .map(|t| format!("🕒 {t}"));
-        let meta: Vec<String> = [who, about, when].into_iter().flatten().collect();
-        if templated.is_none() && !meta.is_empty() {
-            c.text(meta.join(" • "));
+        if templated.is_none()
+            && let Some(line) = who_and_when(entry)
+        {
+            c.text(line);
         }
         // Steam announcement merged with its SteamDB build (`SteamMerge`).
         let merged = get(entry, "merged");
@@ -3611,7 +3630,7 @@ mod tests {
             let shown = webhook_payload(&json!({ "title": "V", "link": link }))
                 .0
                 .to_string();
-            assert!(shown.contains("📺 V"), "{shown}");
+            assert!(shown.contains("📺 **V**"), "{shown}");
         }
     }
 
@@ -3624,6 +3643,24 @@ mod tests {
         assert_eq!(
             media["items"][0]["media"]["url"],
             json!("https://i.ytimg.com/vi/Z7BLIwA17jM/hqdefault.jpg")
+        );
+        // Whose video it is, when, and its title as it is written.
+        let video = json!({ "title": "I *tried* DLSS\non a __Radeon__", "author": "Digital *Foundry*",
+            "link": "https://www.youtube.com/watch?v=Z7BLIwA17jM", "isoDate": "2026-12-25T16:00:00.000Z" });
+        let (payload, _) = webhook_payload(&video);
+        let texts: Vec<&str> = payload["components"][0]["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|part| part["content"].as_str())
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                r"📺 **I \*tried\* DLSS on a \_\_Radeon\_\_**",
+                "https://www.youtube.com/watch?v=Z7BLIwA17jM",
+                r"👤 Digital \*Foundry\* • 🕒 <t:1798214400:f>",
+            ]
         );
     }
 

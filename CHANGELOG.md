@@ -40,6 +40,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 - An address on store.steampowered.com that gets `l=polish` or loses it keeps its history: the entries
   are the same ones. Tried with four feeds: nothing was posted again.
+- **A post about a YouTube video says whose it is and when it came out.** It had the title, the
+  address and the picture: with fifty channels in one place nothing told them apart. Now "👤 arhn.eu
+  • 🕒 25 December 2026 16:00" is under the picture as in all other posts, and the title is bold and
+  as it is written ("*" and "_" formatted it). `TidyPosts: false` = as before.
 - **All of Steam in one language** (`Settings.SteamLanguage`: `"polish"`, `"german"`, …; off by
   default). Studios translate their news on Steam, and the feed of a game gives them when it is asked
   for: of 203 games 49 had some of their ten newest in Polish, 25 at least half, among them all of

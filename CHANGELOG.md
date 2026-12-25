@@ -1337,6 +1337,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- An emoji that a page has next to a note or a heading stands before it, not alone above it
+  (404media.co, itsfoss.com, theembeddedrustacean.com). `TidyPosts: false` = as before.
 - The name of a box (a table with one column) stands above its text and is no item of a list with it:
   "• Picture of the day" in all entries of Wikimedia Commons. 13 entries of 4 of the 526 saved feeds.
   `TidyPosts: false` = as before.

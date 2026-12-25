@@ -1,7 +1,9 @@
 //! Runs of very short lines take most of a post and say little: 91 names of
 //! banned players, fifteen times "Steam store page", a site's credits with
 //! three lines for each person. They share lines here (`Settings.TidyPosts`);
-//! lists with bullets do so when a post is made (`text::compact_lists`).
+//! lists with bullets do so when a post is made (`text::compact_lists`). An
+//! emoji that a page has next to a text (the notes in posts of Ghost blogs)
+//! goes back there.
 
 /// Lines in a row that are only names, at least.
 const NAMES: usize = 8;
@@ -22,7 +24,8 @@ pub fn join(lines: &mut Vec<String>) {
             at += 1;
             continue;
         }
-        let (joined, taken) = same_label(rest)
+        let (joined, taken) = sign_of_next(rest)
+            .or_else(|| same_label(rest))
             .or_else(|| names(rest))
             .or_else(|| pairs(rest))
             .unwrap_or_else(|| (vec![std::mem::take(&mut lines[at])], 1));
@@ -83,6 +86,25 @@ fn is_site_of_next(lines: &[String]) -> bool {
     let next = lines[1..].iter().find(|line| !line.is_empty());
     host.is_some_and(|host| site(host) == site(label))
         && next.is_some_and(|next| next.contains(&format!("]({address})")))
+}
+
+/// "💡⏎Do you work there? Write to me.": the sign is the text's.
+fn sign_of_next(lines: &[String]) -> Option<(Vec<String>, usize)> {
+    // The longest are flags and people: "🏴󠁧󠁢󠁥󠁮󠁧󠁿", "👩‍💻".
+    const LONGEST: usize = 30;
+    let emoji = |c: char| {
+        matches!(c as u32, 0x1F000..=0x1FAFF | 0x2300..=0x23FF | 0x2600..=0x27BF
+            | 0x2B00..=0x2BFF | 0xFE0F | 0x200D | 0xE0020..=0xE007F)
+    };
+    let sign = lines[0].trim();
+    // (Asked for every line: most begin with a letter.)
+    if !sign.starts_with(emoji) || sign.len() > LONGEST || !sign.chars().all(emoji) {
+        return None;
+    }
+    let next = lines.get(1).filter(|next| !next.is_empty())?;
+    let marks = ['•', '◦', '▪', '>', '`', '\u{2003}'];
+    (!next.starts_with(marks) && !next.starts_with(emoji))
+        .then(|| (vec![format!("{sign} {next}")], 2))
 }
 
 /// Links that say the same, one under the other: `[Steam store page](a) ·
@@ -241,6 +263,29 @@ mod tests {
         assert_eq!(joined(two), "[YouTube video](https://youtu.be/abc?si=1)");
         let other = "[One](https://a.example/1)\n[Two](https://a.example/2)";
         assert_eq!(joined(other), other);
+    }
+
+    #[test]
+    fn a_sign_stands_before_its_text() {
+        for (text, one) in [
+            // 404media.co and theembeddedrustacean.com.
+            (
+                "Text.\n💡\nDo you work there?\nMore.",
+                "Text.\n💡 Do you work there?\nMore.",
+            ),
+            (
+                "🚨\nIssue Highlights\n🎨 Slint 1.19 lands",
+                "🚨 Issue Highlights\n🎨 Slint 1.19 lands",
+            ),
+            ("⚠️\n**Not for work**", "⚠️ **Not for work**"),
+            ("🇺🇦\n\nNext.", "🇺🇦\n\nNext."),
+            ("🎉\n🎉\nIt is out.", "🎉\n🎉 It is out."),
+            ("⭐\n• One", "⭐\n• One"),
+            ("—\nJane", "—\nJane"),
+            ("Bye\n👋", "Bye\n👋"),
+        ] {
+            assert_eq!(joined(text), one);
+        }
     }
 
     #[test]

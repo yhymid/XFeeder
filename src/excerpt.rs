@@ -11,6 +11,8 @@ use crate::js;
 const LONGEST: usize = 1_000;
 /// As many letters in a row are the same place in both texts.
 const RUN: usize = 40;
+/// Letters of a heading over a whole article.
+const LABEL: usize = 20;
 /// More than this above the beginning is not a label, a notice or a summary.
 const ABOVE: usize = 600;
 
@@ -43,6 +45,33 @@ pub fn continued(excerpt: &str, article: &str) -> Option<String> {
     let mut runs = given.windows(RUN).step_by(RUN / 8);
     let same = runs.any(|run| place(run, &found).is_some());
     same.then(|| article.to_string())
+}
+
+/// The article under the summary that its site wrote for lists, unless it says
+/// that itself: at its beginning, further down (The Record), or in other words
+/// of the same sentences.
+pub fn under(summary: &str, article: String) -> String {
+    let (given, found) = (letters(summary), letters(&article));
+    if given.len() >= RUN && found.len() >= RUN {
+        if let Some(at) = place(&given[..RUN], &found) {
+            // "Introduction" above it says nothing.
+            let line = article[..found[at].1].rfind('\n').map_or(0, |end| end + 1);
+            let label = (1..=LABEL).contains(&at) && found[at - 1].1 < line;
+            return match label {
+                true => article[line..].to_string(),
+                false => article,
+            };
+        }
+        // The page has its first paragraph elsewhere.
+        if let Some(at) = place(&found[..RUN], &given) {
+            return format!("{}\n{article}", lead(&summary[..given[at].1]));
+        }
+        let mut runs = given.windows(RUN).step_by(RUN / 8);
+        if runs.any(|run| place(run, &found).is_some()) {
+            return article;
+        }
+    }
+    format!("{summary}\n{article}")
 }
 
 /// The paragraph of the page with which the excerpt begins, when the text that
@@ -162,6 +191,31 @@ fn place(run: &[(char, usize)], letters: &[(char, usize)]) -> Option<usize> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn an_article_goes_under_its_summary() {
+        let first = "Wcześniej mogliśmy to tylko podejrzewać, twardych dowodów na to nie było.";
+        let second = "Odkrył je Polak, Aleksander Wolszczan, przy pracy z radioteleskopem.";
+        let article = format!("{first}\n{second}");
+        // Words of its own.
+        let summary = "To, że istnieją planety poza Układem Słonecznym, jest dziś oczywiste.";
+        assert_eq!(
+            under(summary, article.clone()),
+            format!("{summary}\n{article}")
+        );
+        // The article has them: at its beginning, further down, a part of them.
+        for summary in [first, second, &format!("Nowe: {second}")] {
+            assert_eq!(under(summary, article.clone()), article);
+        }
+        let labelled = format!("**Introduction**\n{article}");
+        assert_eq!(under(first, labelled), article);
+        // Its first sentence is in the header of the page.
+        let summary = format!("Dziś to wiemy. {first} Odkrył");
+        assert_eq!(
+            under(&summary, article.clone()),
+            format!("Dziś to wiemy.\n{article}")
+        );
+    }
 
     #[test]
     fn what_the_feed_cut_off() {

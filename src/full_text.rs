@@ -155,7 +155,7 @@ pub fn could_have_more<'l>(
 ) -> bool {
     match whole::of(source, entry, entries) {
         whole::Text::Whole => false,
-        whole::Text::Summary | whole::Text::At(_) => true,
+        whole::Text::Summary | whole::Text::Lead | whole::Text::At(_) => true,
         whole::Text::AsLong => has_little_text(entry),
     }
 }
@@ -628,8 +628,19 @@ fn is_chrome(part: ElementRef, page: &Place) -> bool {
             rest == 0 && !targets.is_empty() && targets.iter().all(|t| *t == Leads::Here)
         }
         "ul" | "ol" => {
+            // "Zobacz też" and an article of the publisher's other site.
+            let li = selector("li");
+            let mut others = part.select(&li).take(300).peekable();
+            if others.peek().is_some()
+                && others.all(|item| {
+                    let (rest, targets) = links(item, page);
+                    rest <= LABEL && !targets.is_empty() && names_others(item)
+                })
+            {
+                return true;
+            }
             let items: Vec<_> = part
-                .select(&selector("li"))
+                .select(&li)
                 .take(300)
                 .map(|item| links(item, page))
                 .collect();
@@ -688,6 +699,13 @@ fn is_chrome(part: ElementRef, page: &Place) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether a part begins with "Zobacz też", "Read more" and the like.
+fn names_others(part: ElementRef) -> bool {
+    let text = part.text().map(str::trim).find(|text| !text.is_empty());
+    let text = text.unwrap_or("").to_lowercase();
+    OTHERS.contains(&text.trim_end_matches([':', ' ']))
 }
 
 /// Whether a heading only links to a page of the site: the title of another
@@ -1670,7 +1688,7 @@ pub async fn with_text(
     };
     let more = match own {
         whole::Text::Whole => false,
-        whole::Text::Summary | whole::Text::At(_) => all || little,
+        whole::Text::Summary | whole::Text::Lead | whole::Text::At(_) => all || little,
         whole::Text::AsLong => excerpt.is_some() || little,
     };
     if !more {
@@ -1725,6 +1743,10 @@ pub async fn with_text(
         return Some(entry);
     }
     let Some(excerpt) = excerpt else {
+        if own == whole::Text::Lead && !little {
+            let more = longer(&text) && goes_on(&text, entry);
+            return more.then(|| under_lead(entry, text));
+        }
         let more = !crate::text::tidy() || longer(&text) && tells(&text, entry);
         return more.then(|| filled(entry, text, snippet));
     };
@@ -1738,15 +1760,45 @@ pub async fn with_text(
 /// summary says, or much more. A page made of many small blocks (World of
 /// Tanks) gives one of them.
 fn tells(text: &str, entry: &Value) -> bool {
-    let words = |text: &str| -> HashSet<String> {
-        let words = text.split(|c: char| !c.is_alphanumeric());
-        let long = words.filter(|word| word.chars().count() >= 4);
-        long.map(str::to_lowercase).collect()
-    };
     let said = js::get(entry, "contentSnippet").as_str().unwrap_or("");
-    let said = words(said);
-    let same = said.intersection(&words(text)).count();
+    let said = long_words(said, usize::MAX);
+    let same = said.intersection(&long_words(text, usize::MAX)).count();
     same * 3 >= said.len() || text.chars().count() > text_len(entry) * 4
+}
+
+/// The words of a text with four letters and more, up to `letters` of each.
+fn long_words(text: &str, letters: usize) -> HashSet<String> {
+    let words = text.split(|c: char| !c.is_alphanumeric());
+    let long = words.filter(|word| word.chars().count() >= 4);
+    long.map(|word| {
+        word.chars()
+            .take(letters)
+            .flat_map(char::to_lowercase)
+            .collect()
+    })
+    .collect()
+}
+
+/// Whether the text of a page goes on with the few sentences that the feed
+/// has on it. Many sites write those for their lists and do not say them again
+/// in the article, so they share only the words of their subject, in Polish
+/// with other endings ("Astronauci", "astronautów"): a sixth of them. Two
+/// articles on different things share a tenth.
+fn goes_on(text: &str, entry: &Value) -> bool {
+    const LETTERS: usize = 5;
+    let field = |key: &str| js::get(entry, key).as_str().unwrap_or("");
+    let mut said = long_words(field("contentText"), LETTERS);
+    said.extend(long_words(field("title"), LETTERS));
+    let same = said.intersection(&long_words(text, LETTERS)).count();
+    same * 6 >= said.len()
+}
+
+/// An entry with the article of its page under the few sentences that the feed
+/// has on it, unless the article begins with them or has them, too.
+fn under_lead(entry: &Value, text: String) -> Value {
+    let field = |key: &str| js::get(entry, key).as_str().unwrap_or("").trim();
+    let text = crate::excerpt::under(field("contentText"), text);
+    filled(entry, text, field("contentSnippet").to_string())
 }
 
 fn filled(entry: &Value, text: String, snippet: String) -> Value {
@@ -1777,6 +1829,47 @@ mod tests {
 
     fn long(word: &str) -> String {
         format!("{word} ").repeat(60)
+    }
+
+    #[test]
+    fn what_goes_on_with_a_summary() {
+        let entry = serde_json::json!({
+            "title": "Awaria na ISS. Astronauci musieli dokonać naprawy",
+            "contentText": "Kanadyjski astronauta Joshua Kutryk i amerykański astronauta z NASA Anil Menon prowadzili w czwartek naprawę klimatyzacji na Międzynarodowej Stacji Kosmicznej.",
+        });
+        let article = "NASA precyzowała, że w naprawie chodziło o obwód chłodzący. Kontrolerzy w Houston musieli wyłączyć niektóre systemy stacji, a trzej Amerykanie i Kanadyjczyk są bezpieczni.";
+        assert!(goes_on(article, &entry));
+        let other = "Używamy plików cookies, aby zapamiętać ustawienia i mierzyć ruch w serwisie. Zgodę można wycofać w każdej chwili w ustawieniach przeglądarki.";
+        assert!(!goes_on(other, &entry));
+    }
+
+    #[test]
+    fn a_list_that_begins_with_read_also_is_not_the_article() {
+        // cyberdefence24.pl and its publisher's other site.
+        let block = |label: &str| {
+            format!(
+                r#"<section><ul><li><header><span>{label}</span></header><a href="https://other.example/a">Another article of the same publisher</a></li></ul></section>"#
+            )
+        };
+        let text = |label: &str| {
+            let words = "The strategy names three aims and tells how the army reaches them. ";
+            let page = format!(
+                "<article><p>{}</p>{}<p>{}</p></article>",
+                words.repeat(9),
+                block(label),
+                words.repeat(9)
+            );
+            article(
+                &page,
+                "https://news.example/strategy",
+                &mut Vec::new(),
+                None,
+            )
+            .unwrap()
+        };
+        assert!(!text("Zobacz też").contains("Another article"));
+        assert!(!text("Read more:").contains("Another article"));
+        assert!(text("Sources").contains("Another article"));
     }
 
     #[test]

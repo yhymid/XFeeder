@@ -38,6 +38,16 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **`FullText: true` reads the articles of feeds that only have summaries**: antyweb.pl,
+  dobreprogramy.pl, komputerswiat.pl, benchmark.pl, ithardware.pl, cyberdefence24.pl, space24.pl,
+  fly4free.pl, thehackernews.com, therecord.media, asahilinux.org and others give two or three
+  sentences on each article, 77 of the 526 saved feeds. Texts under 200 characters were read before;
+  a summary of 300 looked like all there is. It is known by the feed: at least five texts, none of
+  1,000 characters, none with a link, a heading or a list. Many sites write their summary for lists
+  only and do not repeat it, so it stays above the article then. Of the 108 newest articles of 37 such
+  sites 101 are whole now, before only the 51 whose text was that short or cut off by the feed. (The
+  pages of purepc.pl and kopalniawiedzy.pl need a browser.) One request for each new entry, as for
+  others. `"short"` or `TidyPosts: false` = as before.
 - **Path of Exile 2: patch notes and news from its own forum** (`src/poe2.rs`). With the full release
   in December 2026 they moved from www.pathofexile.com to a site that is a program without a feed:
   the old address has had none since, while the new one had five hotfixes from 23 to 25 December.

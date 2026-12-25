@@ -23,6 +23,7 @@ mod config_check;
 mod contents;
 mod dashboard;
 mod dates;
+mod deal;
 mod deliver;
 mod diag;
 mod diagnostics;

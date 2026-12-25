@@ -171,7 +171,7 @@ impl<'h> TagFinder<'h> {
 
 pub(crate) struct Element<'h> {
     pub(crate) whole: std::ops::Range<usize>,
-    tag: &'h str,
+    pub(crate) tag: &'h str,
     pub(crate) inner: &'h str,
 }
 

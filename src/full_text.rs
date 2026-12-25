@@ -65,6 +65,8 @@ struct Found {
     text: String,
     snippet: String,
     article: bool,
+    /// The page of a deal: it is the entry's own, and its `offer`.
+    deal: Option<Value>,
 }
 
 type Remembered = (Option<Found>, Instant);
@@ -1368,13 +1370,19 @@ async fn lookup(link: &str, excerpt: Option<&str>, cancel: &CancellationToken) -
             });
             let address = page.address(link);
             let text = ((200..300).contains(&page.status) && html).then(|| {
-                let article = read(&page.body, address, excerpt);
+                let tidy = crate::text::tidy();
+                let deal = tidy.then(|| crate::deal::of(&page.body, address));
+                let (article, deal) = match deal.flatten() {
+                    Some(deal) => (Some(deal.html), Some(deal.offer.unwrap_or(Value::Null))),
+                    None => (read(&page.body, address, excerpt), None),
+                };
                 let is_article = article.is_some();
                 let text = article.or_else(|| crate::about::page(&page.body, address))?;
                 Some(Found {
                     snippet: crate::parsers::snippet(&text, 500),
                     text: crate::parsers::rich(&text),
                     article: is_article,
+                    deal,
                 })
             });
             (text.flatten(), true)
@@ -1427,6 +1435,14 @@ pub async fn with_text(
         if !bare || !crate::about::fits(title, &text, link) {
             return None;
         }
+    }
+    if let Some(offer) = found.deal {
+        let text = crate::typed::smileys(&text).unwrap_or(text);
+        let mut entry = filled(entry, text, snippet);
+        if offer.is_object() && js::get(&entry, "offer").is_null() {
+            entry["offer"] = offer;
+        }
+        return Some(entry);
     }
     let Some(excerpt) = excerpt else {
         return Some(filled(entry, text, snippet));

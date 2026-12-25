@@ -1,0 +1,318 @@
+//! The page of a deal on the Pepper sites (`FullText`): pepper.pl, mydealz.de,
+//! hotukdeals.com, dealabs.com and the others. Their feeds give 130 characters
+//! of what a deal says. The page has all of it in the data for its own
+//! scripts, and with it what a reader looks for: the code, the next best
+//! price, the end. A page that asks first for a check of the browser gives
+//! nothing, and the text of the feed stays.
+use serde::Deserialize;
+use serde_json::{Value, json};
+use url::Url;
+
+use crate::js::{self, get};
+use crate::words::pick;
+
+/// What a page says about its deal.
+pub struct Deal {
+    pub html: String,
+    /// For the line above the text (`offer_line`): the discount and the end.
+    pub offer: Option<Value>,
+}
+
+/// The first address with a page, and how its site writes prices: what
+/// stands before and after, the sign between thousands and before cents.
+const SITES: [(&str, &str, &str, char, char); 7] = [
+    ("mydealz.de", "", "€", '.', ','),
+    ("preisjaeger.at", "", "€", '.', ','),
+    ("chollometro.com", "", "€", '.', ','),
+    ("dealabs.com", "", "€", ' ', ','),
+    ("hotukdeals.com", "£", "", ',', '.'),
+    ("pepper.pl", "", "zł", ' ', ','),
+    ("nl.pepper.com", "€", "", '.', ','),
+];
+
+/// The data of a page. (All else in it is passed over, not kept.)
+#[derive(Deserialize)]
+struct State {
+    #[serde(rename = "threadDetail")]
+    deal: Value,
+}
+
+/// The deal of a page, `None` when it is none of these sites'.
+pub fn of(html: &str, address: &str) -> Option<Deal> {
+    const DATA: &str = "window.__INITIAL_STATE__ = ";
+    let page = Url::parse(address).ok()?;
+    let host = page.host_str()?.trim_start_matches("www.");
+    let site = SITES.iter().find(|(site, ..)| *site == host)?;
+    let data = &html[html.find(DATA)? + DATA.len()..];
+    let mut data = serde_json::Deserializer::from_str(data);
+    let State { deal } = State::deserialize(&mut data).ok()?;
+    let text = get(get(&deal, "threadDetails"), "preparedHtmlDescription");
+    let text = shown(js::trimmed_str(text)?, &page);
+    let amount = |key: &str| get(&deal, key).as_f64().filter(|sum| *sum > 0.0);
+    let money = |sum: f64| money(sum, site);
+    let price = amount("price");
+    let next = amount("nextBestPrice").filter(|next| price.is_some_and(|price| price < *next));
+    let end = get(get(&deal, "endDate"), "timestamp").as_i64();
+    let end = end.filter(|end| *end > 0);
+    let until = end.and_then(|end| chrono::DateTime::from_timestamp(end, 0));
+    let less = price
+        .zip(next)
+        .map(|(price, next)| (1.0 - price / next) * 100.0);
+    let offer = (less.is_some() || until.is_some()).then(|| {
+        let status = match less.map(f64::round) {
+            Some(percent) if percent >= 1.0 => format!("Sale −{percent}%"),
+            _ => "On sale now".to_string(),
+        };
+        json!({
+            "status": status,
+            "until": until.map(crate::text::iso),
+            "now": price.map(money),
+            "price": next.map(money),
+        })
+    });
+    // Its first line: the price and the shop as in the feed, the code, what
+    // the delivery costs.
+    let shop = js::trimmed_str(get(get(&deal, "merchant"), "merchantName"));
+    let free = get(&deal, "price").as_f64() == Some(0.0);
+    let price = match price.map(money) {
+        Some(_) if offer.is_some() => None,
+        None if free => Some(pick("Free", "Za darmo").to_string()),
+        price => price,
+    };
+    let less = match amount("percentage") {
+        Some(percent) => Some(format!("−{percent}%")),
+        None => amount("priceDiscount").map(|sum| format!("−{}", money(sum))),
+    };
+    let first: Vec<String> = [price, less, shop.map(str::to_string)]
+        .into_iter()
+        .flatten()
+        .collect();
+    let first = (!first.is_empty()).then(|| escape(&first.join(" - ").replace('*', "")));
+    let hidden = get(&deal, "isVoucherCodeHidden").as_bool() == Some(true);
+    let code = js::trimmed_str(get(&deal, "voucherCode")).filter(|_| !hidden);
+    let code = code.map(|code| format!("{} <code>{}</code>", pick("Code:", "Kod:"), escape(code)));
+    let delivery = get(get(&deal, "shipping"), "price").as_f64();
+    let delivery = delivery.filter(|sum| *sum > 0.0).map(money);
+    let delivery = delivery.map(|sum| format!("{} {sum}", pick("delivery", "dostawa")));
+    let over = get(&deal, "isExpired").as_bool() == Some(true);
+    let over = over.then(|| pick("expired", "nieaktualne").to_string());
+    let more: Vec<String> = [code, delivery, over].into_iter().flatten().collect();
+    let line = match (first, more.is_empty()) {
+        (None, true) => return Some(Deal { html: text, offer }),
+        (None, false) => more.join(" · "),
+        // (A heading, as in the feed.)
+        (Some(first), true) => format!("<b>{first}</b>"),
+        (Some(first), false) => format!("**{first}** · {}", more.join(" · ")),
+    };
+    let html = format!("<p>{line}</p>{text}");
+    Some(Deal { html, offer })
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// 1277.05 as 1.277,05€ or £1,277.05.
+fn money(sum: f64, site: &(&str, &str, &str, char, char)) -> String {
+    let (_, before, after, thousands, cents) = site;
+    let all = (sum * 100.0).round() as u64;
+    let whole = (all / 100).to_string();
+    let mut out = before.to_string();
+    for (at, digit) in whole.chars().enumerate() {
+        if at > 0 && (whole.len() - at).is_multiple_of(3) {
+            out.push(*thousands);
+        }
+        out.push(digit);
+    }
+    if !all.is_multiple_of(100) {
+        out += &format!("{cents}{:02}", all % 100);
+    }
+    out + after
+}
+
+/// What the author wrote, without what only the site's scripts understand:
+/// links are buttons there, smileys and videos empty elements.
+fn shown(html: &str, page: &Url) -> String {
+    use crate::text::{decode_entities, replace_elements};
+    let any = |_: &str| true;
+    let attribute = |tag: &str, name: &str, quote: char| {
+        let value = tag.split_once(&format!("{name}={quote}"))?.1;
+        Some(decode_entities(value.split_once(quote)?.0))
+    };
+    let html = replace_elements(
+        html,
+        |name| name == b"button",
+        any,
+        |button| {
+            let data = attribute(button.tag, "data-c-link", '"')
+                .or_else(|| attribute(button.tag, "data-cloak-link", '"'))
+                .and_then(|data| serde_json::from_str::<Value>(&data).ok());
+            let path = data.as_ref().and_then(|data| get(data, "path").as_str());
+            // " visit threaddesc 2901466 12426144", "https:  shop.example a"
+            let address = path.map(|path| path.replace(' ', "/"));
+            let address = address.and_then(|address| page.join(&address).ok());
+            let Some(address) = address.filter(|address| address.scheme() == "https") else {
+                return Some(button.inner.to_string());
+            };
+            // "brickmerge.de/422…9-1": an address that the site has cut, and
+            // counts who goes there.
+            let text = crate::text::strip_html(button.inner);
+            let cut = text.contains('…') && !text.contains(char::is_whitespace);
+            Some(match text.split_once('/').filter(|_| cut) {
+                Some((site, _)) => format!("<a href=\"{address}\">→ {}</a>", escape(site)),
+                None => format!("<a href=\"{address}\">{}</a>", button.inner),
+            })
+        },
+    );
+    let html = replace_elements(
+        &html,
+        |name| name == b"i",
+        |rest| rest.contains("emoji"),
+        |smiley| Some(attribute(smiley.tag, "title", '"').unwrap_or_default()),
+    );
+    let video = |tag: &str| {
+        let data = attribute(tag, "data-video", '\'').or_else(|| attribute(tag, "data-video", '"'));
+        let data: Value = serde_json::from_str(&data?).ok()?;
+        let player = get(&data, "src").as_str()?;
+        Some(format!("<iframe src=\"{player}\"></iframe>"))
+    };
+    let html = replace_elements(
+        &html,
+        |name| name == b"div",
+        |rest| rest.contains("data-video="),
+        |player| video(player.tag),
+    );
+    html.into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A page as on 2026-12-25, shortened.
+    fn page(deal: Value) -> String {
+        let state = json!({ "widgets": { "threads": [] }, "threadDetail": deal, "comments": {} });
+        let state = state.to_string().replace('<', "\\u003C");
+        format!(
+            "<html><head><title>x</title></head><body><script>var a = 1;\n\
+             window.__INITIAL_STATE__ = {state};\n window.b = {{}};</script></body></html>"
+        )
+    }
+
+    fn text(address: &str, deal: Value) -> (String, Value) {
+        let deal = of(&page(deal), address).unwrap();
+        (
+            crate::parsers::rich(&deal.html),
+            deal.offer.unwrap_or(Value::Null),
+        )
+    }
+
+    #[test]
+    fn a_deal_with_all_it_can_have() {
+        let (said, offer) = text(
+            "https://www.mydealz.de/deals/lego-2901466",
+            json!({
+                "type": "Deal", "price": 106.91, "nextBestPrice": 1124.9, "percentage": 0,
+                "voucherCode": "Neujahr15", "isVoucherCodeHidden": false,
+                "merchant": { "merchantName": "Alternate" }, "isExpired": false,
+                "shipping": { "price": 5.99, "isFree": false },
+                "endDate": { "timestamp": 1798412340 },
+                "threadDetails": { "preparedHtmlDescription":
+                    "<p>Ihr bekommt das Set f\u{fc}r <strong>107€</strong>. \
+                     <i class=\"emoji emoji--type-thumb\" title=\"(y)\"></i></p><p>\
+                     <button class=\"link\" data-handler=\"c-link\" data-c-link=\"{&quot;path&quot;:&quot; visit threaddesc 1 2&quot;}\">\
+                     brickmerge.de/422&hellip;9-1</button><br />Siehe \
+                     <button class=\"link\" data-c-link=\"{&quot;path&quot;:&quot;https:  shop.example a?b=1&quot;}\">den Shop</button></p>\
+                     <div class=\"userHtml-videoDummy\" data-handler=\"video\" data-video='{\"src\":\"//www.youtube-nocookie.com/embed/ez9gA9rWqL9\"}'></div>" },
+            }),
+        );
+        assert_eq!(
+            said,
+            "**Alternate** · Code: `Neujahr15` · delivery 5,99€\n\
+             Ihr bekommt das Set für 107€. (y)\n\
+             [→ brickmerge.de](https://www.mydealz.de/visit/threaddesc/1/2)\n\
+             Siehe [den Shop](https://shop.example/a?b=1)\n\
+             [YouTube video](https://youtu.be/ez9gA9rWqL9)"
+        );
+        assert_eq!(
+            offer,
+            json!({ "status": "Sale −90%", "until": "2026-12-27T22:59:00.000Z",
+                    "now": "106,91€", "price": "1.124,90€" })
+        );
+    }
+
+    #[test]
+    fn a_deal_with_less() {
+        let uk = "https://www.hotukdeals.com/deals/watch-1";
+        let about = json!({ "preparedHtmlDescription": "A watch." });
+        let shop = json!({ "merchantName": "Goldsmiths" });
+        for (deal, shown, offer) in [
+            (
+                json!({ "price": 1499.99, "merchant": shop, "threadDetails": about }),
+                "**£1,499.99 - Goldsmiths**\nA watch.",
+                Value::Null,
+            ),
+            (
+                json!({ "price": 0, "merchant": shop, "threadDetails": about, "isExpired": true,
+                        "endDate": { "timestamp": 0 }, "nextBestPrice": 0.01 }),
+                "**Free - Goldsmiths** · expired\nA watch.",
+                Value::Null,
+            ),
+            // A voucher: no price, its code is behind a button.
+            (
+                json!({ "price": null, "percentage": 20, "voucherCode": "X", "merchant": null,
+                        "isVoucherCodeHidden": true, "threadDetails": about }),
+                "**−20%**\nA watch.",
+                Value::Null,
+            ),
+            (
+                json!({ "price": 9, "endDate": { "timestamp": 1798412340 }, "threadDetails": about }),
+                "A watch.",
+                json!({ "status": "On sale now", "until": "2026-12-27T22:59:00.000Z", "now": "£9",
+                        "price": null }),
+            ),
+        ] {
+            assert_eq!(text(uk, deal), (shown.to_string(), offer));
+        }
+    }
+
+    #[test]
+    fn other_pages_are_none() {
+        let deal = || json!({ "threadDetails": { "preparedHtmlDescription": "A." } });
+        assert!(of(&page(deal()), "https://www.dealabs.com/bons-plans/a-1").is_some());
+        assert!(of(&page(deal()), "https://dealabs.example/a-1").is_none());
+        let at = "https://www.dealabs.com/bons-plans/a-1";
+        for page in [
+            String::new(),
+            "window.__INITIAL_STATE__ = {\"threadDetail\":".to_string(),
+            "window.__INITIAL_STATE__ = null;".to_string(),
+            page(json!({ "threadDetails": { "preparedHtmlDescription": " " } })),
+            page(Value::Null),
+        ] {
+            assert!(of(&page, at).is_none(), "{page}");
+        }
+    }
+
+    #[test]
+    fn prices_as_each_site_writes_them() {
+        for (host, shown) in [
+            ("mydealz.de", "22.749,99€"),
+            ("dealabs.com", "22 749,99€"),
+            ("hotukdeals.com", "£22,749.99"),
+            ("pepper.pl", "22 749,99zł"),
+            ("nl.pepper.com", "€22.749,99"),
+        ] {
+            let site = SITES.iter().find(|(site, ..)| *site == host).unwrap();
+            assert_eq!(money(22749.99, site), shown);
+            assert_eq!(
+                money(5.0, site)
+                    .chars()
+                    .filter(char::is_ascii_digit)
+                    .count(),
+                1
+            );
+        }
+    }
+}

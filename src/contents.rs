@@ -30,7 +30,7 @@ const LABELS: [&str; 20] = [
 ];
 
 /// These may also be a heading of the text ("Contents" of a bundle).
-const PERHAPS: [&str; 5] = ["contents", "toc", "jump to", "inhalt", "spis"];
+const PERHAPS: [&str; 6] = ["contents", "toc", "jump to", "index", "inhalt", "spis"];
 
 /// Takes them out of the lines of a post's text.
 pub fn leave_out(lines: &mut Vec<String>) {
@@ -52,7 +52,7 @@ pub fn leave_out(lines: &mut Vec<String>) {
 }
 
 /// The last words of [`LABELS`] and [`PERHAPS`].
-const LAST: [&str; 24] = [
+const LAST: [&str; 25] = [
     "contents",
     "table",
     "article",
@@ -75,6 +75,7 @@ const LAST: [&str; 24] = [
     "inhoudsopgave",
     "toc",
     "to",
+    "index",
     "inhalt",
     "spis",
 ];
@@ -105,12 +106,13 @@ fn end(lines: &[String], at: usize) -> Option<usize> {
     }
     let after = |at: usize| (at..lines.len()).find(|at| !lines[*at].is_empty());
     let first = after(at + 1)?;
-    // "Click here to expand the table of contents.", "Jump to..."
+    // "Click here to expand the table of contents.", "• Jump to..."
+    let short = !is_heading(&lines[first]) && lines[first].chars().count() <= 60;
+    let next = || after(first + 1).filter(|next| is_entry(&lines[*next]));
     let list = match is_entry(&lines[first]) || is_item(&lines[first]) {
+        true if short && !is_entry(&lines[first]) => next().unwrap_or(first),
         true => first,
-        false if !is_heading(&lines[first]) && lines[first].chars().count() <= 60 => {
-            after(first + 1).filter(|next| is_entry(&lines[*next]))?
-        }
+        false if short => next()?,
         // The list itself was left out.
         false => return (sure && is_heading(&lines[first])).then_some(first),
     };
@@ -191,6 +193,15 @@ mod tests {
                 "Hi.\n\n**Echo**\nText.",
             ),
             (
+                "**Table of Contents**\n• Jump to...\n• **[Echo](https://palia.com/a#echo)**\n\n**Echo**\nText.",
+                "**Echo**\nText.",
+            ),
+            // RuneScape.
+            (
+                "**Index:**\n• [2026 in Review](https://rs.runescape.com/news/1#review)\n ◦ [A Look Back](https://rs.runescape.com/news/1#back)\n\n**2026 in Review**\nText.",
+                "**2026 in Review**\nText.",
+            ),
+            (
                 "**Contents**\n1\\. [One](https://a.example/#one)\n1.1 [Two](https://a.example/#two)\nText.",
                 "Text.",
             ),
@@ -222,6 +233,7 @@ mod tests {
             // The Division 2, the wiki of Guild Wars 2: what is new at a glance.
             "**CONTENTS**\n• Polar Light Event\n• Season Pass\n\n**Polar Light Event**\nText.\n\n**Season Pass**",
             "Contents\n• [The pass](https://store.example/pass)\nText.",
+            "Price index\n• [The pass](https://store.example/#pass)\nText.",
             // Links to parts of pages without such a heading.
             "See also\n• [One](https://a.example/#one)\n• [Two](https://a.example/#two)",
             "We redesigned the table of contents.\n**Next**\nText.",

@@ -1337,6 +1337,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- "Index:" above links to the parts of a page is a table of contents, too: up to 1,000 characters at
+  the beginning of six posts of RuneScape. `TidyPosts: false` = as before.
 - An emoji that a page has next to a note or a heading stands before it, not alone above it
   (404media.co, itsfoss.com, theembeddedrustacean.com). `TidyPosts: false` = as before.
 - The name of a box (a table with one column) stands above its text and is no item of a list with it:

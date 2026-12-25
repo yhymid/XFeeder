@@ -95,7 +95,7 @@ pub(crate) fn replace_matches<'h>(
 /// Finds tags by their names, one after the other. By hand: patterns like
 /// `(?is)<h[1-6]\b[^>]*>(.*?)</h[1-6]\s*>` go over what they find twice, and
 /// most of them were a third of the work on a post's text.
-struct TagFinder<'h> {
+pub(crate) struct TagFinder<'h> {
     html: &'h str,
     from: usize,
     /// The next `>`: one far away is looked for once, not for every `<`.
@@ -103,7 +103,7 @@ struct TagFinder<'h> {
 }
 
 impl<'h> TagFinder<'h> {
-    fn new(html: &'h str) -> Self {
+    pub(crate) fn new(html: &'h str) -> Self {
         Self {
             html,
             from: 0,
@@ -113,7 +113,7 @@ impl<'h> TagFinder<'h> {
 
     /// The next tag (an end, `</name>`, or not; `None`: either) whose name in
     /// small letters is `named` and that has `fitting` text after it.
-    fn next(
+    pub(crate) fn next(
         &mut self,
         ends: Option<bool>,
         named: impl Fn(&[u8]) -> bool,
@@ -1209,6 +1209,13 @@ fn rich_from(input: &str, tidy: bool) -> String {
     let input = match tidy {
         true => without_cut_tag(cleaned.as_ref()),
         false => cleaned.as_ref().into(),
+    };
+    let input = match tidy
+        .then(|| crate::steam_tables::as_tables(&input))
+        .flatten()
+    {
+        Some(tables) => tables.into(),
+        None => input,
     };
     let tags = Tags::of(&input);
     let input = match (tidy && tags.control)

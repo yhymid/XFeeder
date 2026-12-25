@@ -96,6 +96,7 @@ mod steam_merge;
 mod steam_net;
 mod steam_new;
 mod steam_pics;
+mod steam_tables;
 mod steam_tokens;
 mod steam_wishlist;
 mod stopper;

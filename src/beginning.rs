@@ -102,6 +102,8 @@ fn of(html: &str, wanted: usize, what: For) -> Option<&str> {
     if post && html.contains("katex-html") {
         return None;
     }
+    // Steam's tables, blocks in each other, are none of the kinds.
+    let table = html.find("bb_table").filter(|_| post).unwrap_or(html.len());
     let mut open: Vec<Kind> = Vec::new();
     // And how many elements were open around it.
     let mut class: Option<(Class, usize)> = None;
@@ -183,7 +185,8 @@ fn of(html: &str, wanted: usize, what: For) -> Option<&str> {
         }
         if units >= wanted && open.is_empty() && class.is_none() && ends_a_line(name, closes) {
             // (Bold text is read in another way when there is a spoiler.)
-            let same = !post || (term || !list) && !html[tag..].contains("bb_spoiler");
+            let same =
+                !post || (term || !list) && tag <= table && !html[tag..].contains("bb_spoiler");
             return same.then(|| &html[..tag]);
         }
     }
@@ -337,6 +340,7 @@ mod tests {
             ("<span class=\"bb_spoiler\">{}</span>", For::Post),
             ("<div class=\"bb_h1\">{}</div>", For::Post),
             ("<div class=\"kg-video-time\">{}</div>", For::Post),
+            ("<div class=\"bb_table\">{}</div>", For::Post),
             ("<p title=\"<b>\">{}</b>", For::Post),
         ] {
             let (before, after) = html.split_once("{}").unwrap();
@@ -357,7 +361,7 @@ mod tests {
 
     #[test]
     fn a_part_reads_like_the_whole() {
-        const PIECES: [&str; 70] = [
+        const PIECES: [&str; 72] = [
             "<p>{} One two three four five.</p>",
             "<p>Six <b>seven</b> <a href=\"https://a.example/x\">eight</a> nine.</p>",
             "<p><strong>A title</strong></p>",
@@ -413,6 +417,8 @@ mod tests {
             "<dt>",
             "<span class=\"bb_spoiler\">{}</span>",
             "<div class=\"bb_h2\">{}</div>",
+            "<div class=\"bb_table\"><div class=\"bb_table_tr\"><div class=\"bb_table_td\"><p>{}</p></div><div class=\"bb_table_td\">2</div></div></div>",
+            "<div class=\"bb_table_tr\">",
             "<button>Copy</button>",
             "<nav><ul><li>{}</li></ul></nav>",
             "<video src=\"https://a.example/1.mp4\">{}</video>",

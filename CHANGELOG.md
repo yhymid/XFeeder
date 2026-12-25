@@ -1297,6 +1297,12 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **Tables in the posts of games on Steam are tables again** (`src/steam_tables.rs`). Steam's RSS has
+  them as blocks in each other, so every cell was a line of its own: the schedule of a PUBG tournament
+  took 174 lines, its rewards one line for each word. Now a row is a line, or a list where the cells
+  are long: 70 entries of 21 games among the 526 saved feeds, 5,547 lines before and 3,479 now. Cards
+  (a title and a text in each cell) and a frame around a text stay as they were. `TidyPosts: false` =
+  as before.
 - **Tables of a page name a column only where it fits, and take fewer lines.** Cells that span columns
   or rows (`colspan`, `rowspan`) moved all after them under the wrong name: "2017" for results of 2005
   in an article on file systems. A row with more or fewer cells than the first one gets no names. When

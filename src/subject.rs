@@ -135,12 +135,13 @@ fn says(title: &str, name: &str) -> bool {
 
 /// The sign in front of it.
 pub fn sign(link: &Value) -> &'static str {
-    let steam = [
+    let games = [
         "https://store.steampowered.com/",
         "https://steamcommunity.com/",
+        "https://www.protondb.com/app/",
     ];
     let link = link.as_str().unwrap_or("");
-    match steam.iter().any(|site| link.starts_with(site)) {
+    match games.iter().any(|site| link.starts_with(site)) {
         true => "🎮",
         false => "📦",
     }
@@ -316,6 +317,11 @@ mod tests {
             assert_eq!(branch(source).unwrap_or_default(), name, "{source}");
         }
         assert_eq!(sign(&json!(steam)), "🎮");
+        let rating = "https://www.protondb.com/app/1245620";
+        assert_eq!(
+            (sign(&json!(rating)), steam_app(rating)),
+            ("🎮", Some(1245620))
+        );
         assert_eq!(sign(&json!("https://pypi.org/project/ruff/1/")), "📦");
     }
 

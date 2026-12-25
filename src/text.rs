@@ -909,6 +909,7 @@ struct Tags {
     strike: bool,
     link: bool,
     table: bool,
+    terms: bool,
 }
 
 impl Tags {
@@ -936,6 +937,7 @@ impl Tags {
                 [b's', b'>', _] | [b'd', b'e', b'l'] => tags.strike = true,
                 [b'a', next, _] if !next.is_ascii_alphanumeric() => tags.link = true,
                 [b't', b'a', b'b'] => tags.table = true,
+                [b'd', b't', next] if !next.is_ascii_alphanumeric() => tags.terms = true,
                 _ => {}
             }
         }
@@ -974,6 +976,15 @@ fn rich_from(input: &str, tidy: bool) -> String {
     let input = match tidy {
         true => without_shortcodes(&input),
         false => input.as_ref().into(),
+    };
+    // React's marks between two texts: “<!-- -->the<!-- -->”.
+    let input = match tidy && input.contains("<!-- -->") {
+        true => input.replace("<!-- -->", "").into(),
+        false => input,
+    };
+    let input = match tidy && tags.terms {
+        true => terms(&input).into(),
+        false => input,
     };
     let input = input.as_ref();
     // Code keeps its lines and indent and is not escaped: each `<pre>` is
@@ -1203,6 +1214,51 @@ fn rich_from(input: &str, tidy: bool) -> String {
         crate::contents::leave_out(&mut out);
     }
     out.join("\n")
+}
+
+/// A list of terms: "**Reported:** December 21, 2026" in a line each
+/// (RustSec's advisories were one line of names and values).
+fn terms(html: &str) -> String {
+    static TAG: OnceLock<Regex> = OnceLock::new();
+    let tag = re(&TAG, r"(?i)<(/?)(dl|dt|dd)(?:\s[^>]*)?>");
+    let mut out = String::with_capacity(html.len() + 200);
+    let mut last = 0;
+    // Where the open term begins, and whether a value came last.
+    let (mut term, mut value) = (None, false);
+    for found in tag.captures_iter(html) {
+        let whole = found.get(0).expect("the whole match");
+        out.push_str(&html[last..whole.start()]);
+        last = whole.end();
+        let name = found[2].to_ascii_lowercase();
+        match (name.as_str(), found[1].is_empty()) {
+            ("dt", true) => {
+                out.push_str("<p>");
+                term = Some(out.len());
+                value = false;
+            }
+            ("dt", false) => {
+                let Some(start) = term.take() else {
+                    continue;
+                };
+                let text = out[start..].trim().to_string();
+                out.truncate(start);
+                let colon = match text.ends_with([':', '?', '!', '.']) {
+                    true => "",
+                    false => ":",
+                };
+                out.push_str(&match text.is_empty() || text.contains(['<', '*']) {
+                    true => format!("{text}{colon} "),
+                    false => format!("**{text}{colon}** "),
+                });
+            }
+            // A second value of the same term.
+            ("dd", true) if value => out.push_str("<br>"),
+            ("dd", false) => value = true,
+            ("dl", open) => out.push_str(if open { "<div>" } else { "</div>" }),
+            _ => {}
+        }
+    }
+    out + &html[last..]
 }
 
 /// `<code>` in a sentence between backticks, which Discord and Telegram show
@@ -3784,6 +3840,18 @@ pub(crate) mod tests {
             assert_eq!(cut_text(&text, max), shown, "{text}");
             assert!(js::len16(shown) <= max, "{text}");
         }
+    }
+
+    /// rustsec.org, 24.12.2026, shortened.
+    #[test]
+    fn a_list_of_terms() {
+        let html = "<h3>RUSTSEC-1</h3><dl>\n<dt id=\"reported\">Reported</dt>\n<dd>\n<time>\nDecember 21, 2026\n</time></dd>\n<dt>Package</dt><dd><a href=\"https://a.example/p\">p</a></dd><dt>Aliases</dt>\n<dd><ul><li>CVE-1</li></ul></dd><dt>What?</dt><dd>One</dd><dd>Two</dd></dl><p>Text.</p>";
+        let lines = "**RUSTSEC-1**\n**Reported:** December 21, 2026\n**Package:** [p](https://a.example/p)\n\n**Aliases:**\n• CVE-1\n**What?** One\nTwo\nText.";
+        assert_eq!(rich_from(html, true), lines);
+        assert!(rich_from(html, false).contains("Reported December 21, 2026 Package"));
+        // oxide.computer.
+        let html = "any single layer is <!-- -->“<!-- --><em>the</em><!-- -->”<!-- --> story";
+        assert_eq!(rich_from(html, true), "any single layer is “the” story");
     }
 
     #[test]

@@ -1220,9 +1220,12 @@ section below as its description.
   with nothing under it, Gamers Nexus' says "AutoTOC". 33 entries of 8 of the 526 saved feeds. Lists
   without links under "Contents" stay: they tell what is in an update (The Division 2).
   `TidyPosts: false` = as before.
-- **The end of an article is its text's** (`FullText`): "Read more about:" above tags that were left
-  out went only with a colonless heading, and the lines "About the Author" stayed (Game Developer,
-  Spider's Web). `TidyPosts: false` = as before.
+- **Articles end with their text** (`FullText`). A label whose list was left out stayed ("Read more
+  about:" above the tags, "Więcej na Spider's Web:" above other articles), and so did the few lines
+  "About the Author" at the very end (Game Developer). `TidyPosts: false` = as before.
+- **A list of terms has a line for each** (`<dl>`): "**Reported:** December 21, 2026". RustSec's
+  advisories were one line of names and values, longer than the post, so what the advisory says was cut
+  off. 44 entries of 3 of the 526 saved feeds. `TidyPosts: false` = as before.
 - **Mails of a mailing list's archive are text, not code** (`FullText`, seclists.org and other
   archives made by MHonArc, `src/mail.rs`). Each part of a mail between two quotes became a code
   block of its own, and the list of the other mails of the thread was in the text, too. Now quotes

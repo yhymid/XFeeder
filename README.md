@@ -15,6 +15,8 @@ The code of the bot is on the [`main`](https://github.com/yhymid/XFeeder/tree/ma
 | [games/polish.md](games/polish.md) | Which games have their news in Polish: on Steam and in the publishers' own lists, with the addresses | 49 games on Steam, 28 lists |
 | [free-stuff.md](free-stuff.md) | Free games: Epic, Steam (free to keep and free weekends), GOG, Xbox PC Game Pass (added / coming / leaving / EA Play), GamerPower for other stores | 4 stores + GamerPower |
 | [status.md](status.md) | Is it down? Outages and maintenance: Riot, PlayStation, Xbox, Nintendo, and 34 services with a Statuspage (Epic, Discord, Twitch, GitHub, OpenAI, …) | 38 services |
+| [warnings.md](warnings.md) | Warnings of weather, rivers and other dangers: Poland by county (IMGW, RSO), 39 countries by region (MeteoAlarm), earthquakes | 45 lists |
+| [json-apis.md](json-apis.md) | APIs without a feed, with the settings to read them: launches into space, prices on GOG, Hacker News by word, NBP, the air | 6 APIs |
 | [drivers.md](drivers.md) | NVIDIA Game Ready / Studio / Linux, AMD Radeon and chipset, Intel Arc and Arc Pro, Mesa | 9 sources |
 | [ai.md](ai.md) | Claude, ChatGPT / OpenAI, Gemini, GitHub Copilot, Cursor, Ollama, OpenClaw, Grok, Artificial Analysis | 17 sources |
 | [game-dev.md](game-dev.md) | Unreal Engine, Unity, Roblox, Blender, OBS Studio, Godot (4.x / 3.x, stable / pre-release), s&box | 7 tools |
@@ -23,7 +25,7 @@ The code of the bot is on the [`main`](https://github.com/yhymid/XFeeder/tree/ma
 | [reading/polish.md](reading/polish.md) | Sites in Polish: security, technology, games, deals, science, curiosities | 69 feeds |
 | [reading/tech.md](reading/tech.md) | Technology news, Linux and the Steam Deck, hardware, security, self-hosting | 73 feeds |
 | [reading/programming.md](reading/programming.md) | Rust, software engineering, AI, making games, the web | 70 feeds |
-| [reading/games-deals.md](reading/games-deals.md) | Game news, bundles, price drops, and how to get only the really hot deals | 19 feeds |
+| [reading/games-deals.md](reading/games-deals.md) | Game news, bundles, price drops, and how to get only the really hot deals | 20 feeds |
 | [reading/curiosities.md](reading/curiosities.md) | Science, space, history, art and oddities | 44 feeds |
 | [reading/youtube.md](reading/youtube.md) | YouTube channels, in Polish and English | 46 channels |
 | [index.md](index.md) | All games, tools, drivers and stores, A–Z, with whether XFeeder can read them today (tested 2026-11-23) | 298 rows |

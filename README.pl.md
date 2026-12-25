@@ -16,7 +16,9 @@ Każdy plik ma wersję polską i angielską.
 | [games/publishers.pl.md](games/publishers.pl.md) | Gry spoza Steama albo z lepszym źródłem niż Steam: Riot, Blizzard, Mojang, HoYoverse, EA, Ubisoft, Activision, Epic, Bungie, Jagex, GGG, Wargaming, Square Enix i inni | 49 gier |
 | [games/polish.pl.md](games/polish.pl.md) | Które gry mają newsy po polsku: na Steamie i we własnych listach wydawców, z adresami | 49 gier na Steamie, 28 list |
 | [free-stuff.pl.md](free-stuff.pl.md) | Darmowe gry: Epic, Steam (do zatrzymania i darmowe weekendy), GOG, Xbox PC Game Pass (nowe / wkrótce / znikające / EA Play), GamerPower dla innych sklepów | 4 sklepy + GamerPower |
-| [status.pl.md](status.pl.md) | Czy działa? Awarie i prace serwisowe: Riot, PlayStation, Xbox, Nintendo i 34 usług ze Statuspage (Epic, Discord, Twitch, GitHub, OpenAI, …) | 38 usług |
+| [status.pl.md](status.pl.md) | Czy działa? Awarie i prace serwisowe: Riot, PlayStation, Xbox, Nintendo i 34 usługi ze Statuspage (Epic, Discord, Twitch, GitHub, OpenAI, …) | 38 usług |
+| [warnings.pl.md](warnings.pl.md) | Ostrzeżenia przed pogodą, stanem rzek i innymi zagrożeniami: Polska według powiatów (IMGW, RSO), 39 krajów według regionów (MeteoAlarm), trzęsienia ziemi | 45 list |
+| [json-apis.pl.md](json-apis.pl.md) | API bez feedu, z ustawieniami do ich czytania: starty rakiet, ceny na GOG, Hacker News według słowa, NBP, powietrze | 6 API |
 | [drivers.pl.md](drivers.pl.md) | NVIDIA Game Ready / Studio / Linux, AMD Radeon i chipset, Intel Arc i Arc Pro, Mesa | 9 źródeł |
 | [ai.pl.md](ai.pl.md) | Claude, ChatGPT / OpenAI, Gemini, GitHub Copilot, Cursor, Ollama, OpenClaw, Grok, Artificial Analysis | 17 źródeł |
 | [game-dev.pl.md](game-dev.pl.md) | Unreal Engine, Unity, Roblox, Blender, OBS Studio, Godot (4.x / 3.x, stabilne / testowe), s&box | 7 narzędzi |
@@ -25,7 +27,7 @@ Każdy plik ma wersję polską i angielską.
 | [reading/polish.pl.md](reading/polish.pl.md) | Strony po polsku: bezpieczeństwo, technologia, gry, przeceny, nauka, ciekawostki | 69 feedów |
 | [reading/tech.pl.md](reading/tech.pl.md) | Wiadomości o technologii, Linux i Steam Deck, sprzęt, bezpieczeństwo, własny serwer | 73 feedy |
 | [reading/programming.pl.md](reading/programming.pl.md) | Rust, inżynieria oprogramowania, AI, tworzenie gier, sieć WWW | 70 feedów |
-| [reading/games-deals.pl.md](reading/games-deals.pl.md) | Newsy o grach, pakiety, przeceny i jak dostawać tylko naprawdę gorące okazje | 19 feedów |
+| [reading/games-deals.pl.md](reading/games-deals.pl.md) | Newsy o grach, pakiety, przeceny i jak dostawać tylko naprawdę gorące okazje | 20 feedów |
 | [reading/curiosities.pl.md](reading/curiosities.pl.md) | Nauka, kosmos, historia, sztuka i osobliwości | 44 feedy |
 | [reading/youtube.pl.md](reading/youtube.pl.md) | Kanały YouTube, po polsku i po angielsku | 46 kanałów |
 | [index.pl.md](index.pl.md) | Wszystkie gry, narzędzia, sterowniki i sklepy od A do Z, z informacją, czy XFeeder czyta to już dziś (test z 2026-11-23) | 298 wierszy |

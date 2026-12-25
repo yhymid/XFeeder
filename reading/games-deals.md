@@ -32,9 +32,26 @@ Checked **2026-12-23** with Beta 9dd0a9d: 19 feeds, two entries of each went all
 |---|---|---|---|---|---|
 | ⭐ | Indie Game Bundles | https://www.indiegamebundles.com/feed/ | 2 a day | `FullText`, `OgImage` | Every new bundle and most giveaways |
 | ⭐ | GG.deals: news | https://gg.deals/news/feed/ | 19 a day | — | Free games, bundles, sales, with the price history on the site |
+| ⭐ | Humble Bundle: all bundles | https://www.humblebundle.com/bundles | 1 a day | — | Games, books and software (57 on 2026-12-25), straight from the shop; a page, see below |
 |  | HotUKDeals: gaming | https://www.hotukdeals.com/rss/tag/gaming | 250 a day | `FullText` | Games and hardware in British shops |
 |  | Pepper: games | https://www.pepper.pl/rss/grupa/gry | 70 a day | `FullText` | The same community in Poland |
 |  | Pepper: Steam | https://www.pepper.pl/rss/grupa/steam | 18 a day | `FullText` | Only what is for Steam (in Polish) |
+
+**Humble Bundle** has no feed, but its page of bundles is a list of cards, which `Settings.HtmlLists` reads (looked at on 2026-12-25, 918 KB; its robots.txt allows the page):
+
+```json
+{ "Settings": { "HtmlLists": {
+    "https://www.humblebundle.com/bundles": {
+      "itemSelector": "[data-testid='product-card']",
+      "titleSelector": "[data-testid='product-card-footer'] a[data-testid='product-link']",
+      "linkSelector": "a[data-testid='product-link']",
+      "imageSelector": "[data-testid='product-thumbnail'] img",
+      "contentSelector": "[data-testid='bundle-hover']"
+    }
+} } }
+```
+
+A post has the name, what is in the bundle, how many things and what they are worth. The cards have no date, so the date of a post is that of the check.
 
 ## Deals on everything
 
@@ -119,6 +136,6 @@ How many posts that is: Game news: about 17 a day, Bundles and discounts on game
 | Site | Why (2026-12-23) |
 |---|---|
 | itch.io (sales, featured) | challenge (403) from a cloud machine |
-| Humble Bundle blog | no new posts since August; bundles are in Indie Game Bundles and GG.deals |
-| Fanatical, camelcamelcamel | no feed, 403 |
+| Humble Bundle blog | no new posts since August; the bundles are on the shop's own page (above) |
+| Fanatical, camelcamelcamel | no feed, 403; Fanatical's API blocks programs (2026-12-25) |
 | r/GameDeals | Reddit has no feeds without signing in |

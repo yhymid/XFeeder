@@ -32,9 +32,26 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 19 feedów, po dwa wpisy z każd
 |---|---|---|---|---|---|
 | ⭐ | Indie Game Bundles | https://www.indiegamebundles.com/feed/ | 2 dziennie | `FullText`, `OgImage` | Każdy nowy pakiet i większość rozdawnictw |
 | ⭐ | GG.deals: newsy | https://gg.deals/news/feed/ | 19 dziennie | — | Darmowe gry, pakiety, promocje; historia cen na stronie |
+| ⭐ | Humble Bundle: wszystkie pakiety | https://www.humblebundle.com/bundles | 1 dziennie | — | Gry, książki i programy (57 dnia 2026-12-25), prosto ze sklepu; to strona, patrz niżej |
 |  | HotUKDeals: gry | https://www.hotukdeals.com/rss/tag/gaming | 250 dziennie | `FullText` | Gry i sprzęt w brytyjskich sklepach |
 |  | Pepper: gry | https://www.pepper.pl/rss/grupa/gry | 70 dziennie | `FullText` | Ta sama społeczność w Polsce |
 |  | Pepper: Steam | https://www.pepper.pl/rss/grupa/steam | 18 dziennie | `FullText` | Tylko to, co na Steam |
+
+**Humble Bundle** nie ma feedu, ale jego strona z pakietami to lista kart, którą czyta `Settings.HtmlLists` (oglądana 2026-12-25, 918 KB; jej robots.txt na to pozwala):
+
+```json
+{ "Settings": { "HtmlLists": {
+    "https://www.humblebundle.com/bundles": {
+      "itemSelector": "[data-testid='product-card']",
+      "titleSelector": "[data-testid='product-card-footer'] a[data-testid='product-link']",
+      "linkSelector": "a[data-testid='product-link']",
+      "imageSelector": "[data-testid='product-thumbnail'] img",
+      "contentSelector": "[data-testid='bundle-hover']"
+    }
+} } }
+```
+
+Post ma nazwę, zawartość pakietu, liczbę rzeczy i ich wartość. Karty nie mają daty, więc datą posta jest czas sprawdzenia.
 
 ## Okazje na wszystko
 
@@ -119,6 +136,6 @@ Ile to wpisów: Newsy o grach: około 17 dziennie, Pakiety i przeceny gier: oko�
 | Strona | Powód (23.12.2026) |
 |---|---|
 | itch.io (sales, featured) | wyzwanie (403) z maszyny w chmurze |
-| Humble Bundle blog | bez nowych wpisów od sierpnia; pakiety są w Indie Game Bundles i GG.deals |
-| Fanatical, camelcamelcamel | brak feedu, 403 |
+| Humble Bundle blog | bez nowych wpisów od sierpnia; pakiety są na stronie sklepu (wyżej) |
+| Fanatical, camelcamelcamel | brak feedu, 403; API Fanatical blokuje programy (2026-12-25) |
 | r/GameDeals | Reddit bez logowania nie daje feedów |

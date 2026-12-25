@@ -1320,6 +1320,9 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **An author called "Unknown" or "admin" is nobody** and is no longer shown: bevy.org has it on all
+  of its 11 posts, WordPress as it was installed on some of others (naukawpolsce.pl,
+  ciekawostkihistoryczne.pl). Filters still read what the feed says. `TidyPosts: false` = as before.
 - **Lines in brackets above a text are headings** (`src/typed.rs`): "[ MAPS ]" in the notes of
   Counter-Strike 2, "[New Resonators]" (Wuthering Waves), "〓Update Schedule〓" (Genshin Impact),
   "▌Version Update Details" (Honkai: Star Rail) were a line like any other. Now they are bold with an

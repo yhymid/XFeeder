@@ -163,8 +163,31 @@ pub(crate) fn with_summary(entry: &Value) -> String {
 /// first part, and one of a whole office nothing. Only for showing: filters
 /// read what the feed says.
 pub(crate) fn author_name(value: &Value) -> String {
+    /// What a program writes where it knows nobody (Zola, WordPress, the
+    /// parser of YouTube's feeds).
+    const NOBODY: [&str; 10] = [
+        "unknown",
+        "unknown author",
+        "admin",
+        "administrator",
+        "administrator administrator",
+        "webmaster",
+        "author",
+        "undefined",
+        "null",
+        "n/a",
+    ];
     let name = one_author(value);
-    match crate::text::tidy() && name.contains(',') {
+    if !crate::text::tidy() {
+        return name;
+    }
+    if NOBODY
+        .iter()
+        .any(|nobody| name.eq_ignore_ascii_case(nobody))
+    {
+        return String::new();
+    }
+    match name.contains(',') {
         true => several_authors(&name),
         false => name,
     }
@@ -4749,6 +4772,10 @@ mod pacing_tests {
             ),
             ("jane.doe@site.example", "jane.doe"),
             ("redakcja@site.example", ""),
+            // Bevy's site, WordPress as it was installed.
+            ("Unknown", ""),
+            ("administrator administrator", ""),
+            ("Admiral Unknown", "Admiral Unknown"),
             ("@user@mastodon.example", "@user@mastodon.example"),
             // Several `<dc:creator>`, and those of a paper in Nature.
             ("Patrick Day,Allie Funk", "Patrick Day, Allie Funk"),

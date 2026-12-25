@@ -701,6 +701,19 @@ fn is_chrome(part: ElementRef, page: &Place) -> bool {
     }
 }
 
+/// Whether a part stands in a link to another page of the site: a card with
+/// its picture, its title and a sentence (the films below one of aeon.co).
+fn is_in_a_card(part: ElementRef, page: &Place) -> bool {
+    const CARD: usize = 600;
+    let mut around = part.ancestors().filter_map(ElementRef::wrap);
+    around
+        .find(|element| element.value().name() == "a")
+        .is_some_and(|link| {
+            let to = link.value().attr("href").unwrap_or("");
+            leads(to, page) == Leads::Home && chars(&link) <= CARD
+        })
+}
+
 /// Whether a part begins with "Zobacz też", "Read more" and the like.
 fn names_others(part: ElementRef) -> bool {
     let text = part.text().map(str::trim).find(|text| !text.is_empty());
@@ -1144,7 +1157,7 @@ pub fn article(
         let look = tidy && looked_at <= 2_000;
         if skipped.contains(&part.id())
             || part.ancestors().any(|a| skipped.contains(&a.id()))
-            || (look && is_chrome(part, &place))
+            || (look && (is_chrome(part, &place) || is_in_a_card(part, &place)))
         {
             left_out |= tidy && !heading;
             // "In this article:" above the contents, "Read more about:" above
@@ -2089,6 +2102,27 @@ mod tests {
             "x".repeat(MAX_PAGE - one.len() - 134)
         );
         assert_eq!(text_of("T", &body).replace(" ONE", ""), "ONE");
+    }
+
+    #[test]
+    fn a_card_in_a_link_is_another_article() {
+        // aeon.co, below a film.
+        let one = long("one").repeat(3);
+        let card = |to: &str, text: &str| {
+            format!(
+                "<a href=\"{to}\"><div><img src=\"a.jpg\"><p><span>video</span><span>Ageing</span></p><p>{text}</p><p>10 minutes</p></div></a>"
+            )
+        };
+        let text = |to: &str, text: &str| {
+            let body = format!("<main><p>{one}</p>{}</main>", card(to, text));
+            text_of("T", &body).replace(" ONE", "")
+        };
+        assert_eq!(text("/videos/2", "Sage advice from Leisure World"), "ONE");
+        // A link around a long part of the text, and one to a source.
+        let around = text("/videos/2", &one);
+        assert!(around.contains("Ageing"), "{around}");
+        let source = text("https://other.example/2", "What the study says");
+        assert!(source.contains("What the study says"), "{source}");
     }
 
     #[test]

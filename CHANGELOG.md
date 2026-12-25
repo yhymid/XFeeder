@@ -1337,6 +1337,9 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- `FullText`: cards that lead to other articles of the site, a link around a picture, a title and a
+  sentence, are left out: half of a post on a film of aeon.co, the author's name above the articles of
+  therecord.media. 5 of 499 saved articles. `TidyPosts: false` = as before.
 - **A post does not say its beginning twice.** NVIDIA's blog for developers has the excerpt of each
   article, cut off with "...", above its first paragraph in all 100 entries. `TidyPosts: false` = as
   before.

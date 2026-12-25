@@ -1,9 +1,139 @@
-//! What authors type where their editor has no button for it: lists with
-//! "- ", stars around bold words, the codes of a site's own smileys
-//! (`Settings.TidyPosts`).
+//! What authors type where their editor has no button for it: headings in
+//! brackets, lists with "- ", stars around bold words, the codes of a site's
+//! own smileys (`Settings.TidyPosts`).
 use std::sync::LazyLock;
 
 use regex::Regex;
+
+/// Lines that are headings by what stands around them: "[ MAPS ]" in the
+/// notes of Counter-Strike 2, "[New Resonators]", "〓Update Schedule〓",
+/// "▌Version Update Details". Bold and apart, as all other headings. What a
+/// site's program should have replaced ("[contact-form-7]") goes.
+pub fn headings(lines: &mut Vec<String>) {
+    // (Nearly all texts have none.)
+    if !lines.iter().any(|line| line.starts_with(MARKS)) {
+        return;
+    }
+    let mut code = false;
+    let mut found = Vec::with_capacity(lines.len());
+    lines.retain(|line| {
+        code ^= line.starts_with("```");
+        let keep = code || !is_code(line);
+        if keep {
+            let heading = heading(line).filter(|_| !code);
+            found.push(heading.map(|words| format!("**{words}**")));
+        }
+        keep
+    });
+    // "[Image of a trade company]", "[Final version of the loading screen]"
+    if lines.iter().any(|line| is_caption(line)) {
+        return;
+    }
+    let mut out: Vec<String> = Vec::with_capacity(lines.len() + 8);
+    let mut at = 0;
+    while at < found.len() {
+        let run = found[at..].iter().take_while(|found| found.is_some());
+        let run = run.count().max(1);
+        // Three in a row are a list ("[PC]", "[PS5]", "[Xbox]"), and the last
+        // lines have nothing under them.
+        let heads = run < 3 && at + run < found.len();
+        for at in at..at + run {
+            match found[at].take().filter(|_| heads) {
+                Some(heading) => {
+                    if out.last().is_some_and(|before| !before.is_empty()) {
+                        out.push(String::new());
+                    }
+                    out.push(heading);
+                }
+                None => out.push(std::mem::take(&mut lines[at])),
+            }
+        }
+        at += run;
+    }
+    *lines = out;
+}
+
+const MARKS: [char; 7] = ['[', '【', '〓', '▌', '▍', '▎', '┃'];
+
+/// What is in brackets, when a line is nothing else.
+fn in_brackets(line: &str) -> Option<&str> {
+    let line = line.trim();
+    let words = match line.strip_prefix('[') {
+        Some(rest) => rest.strip_suffix(']')?,
+        None => line.strip_prefix('【')?.strip_suffix('】')?,
+    };
+    (!words.contains(['[', ']', '【', '】'])).then_some(words.trim())
+}
+
+/// The words of such a heading. Brackets stay, as authors use them; bars are
+/// only drawn there.
+fn heading(line: &str) -> Option<&str> {
+    const LONGEST: usize = 60;
+    let line = line.trim();
+    let (shown, words) = match in_brackets(line) {
+        Some(words) => (line, words),
+        None if line.starts_with(&MARKS[2..]) => {
+            let words = line.trim_matches(&MARKS[2..]).trim();
+            (words, words)
+        }
+        None => return None,
+    };
+    let mut letters = words.chars().filter(|c| c.is_alphabetic());
+    let fits = letters.next().is_some_and(|first| !first.is_lowercase())
+        && letters.next().is_some()
+        && words.chars().count() <= LONGEST
+        && !words.contains(['*', '`'])
+        && !words.ends_with(['.', '!', '?', '…', ',']);
+    fits.then_some(shown)
+}
+
+/// Words in brackets that tell what the text cannot show: "[Image of a trade
+/// company]", "[Early Medieval republic characters]" under a picture,
+/// "[Laughter]". (A heading has its words large.)
+fn is_caption(line: &str) -> bool {
+    const SHOWN: [&str; 13] = [
+        "image",
+        "images",
+        "picture",
+        "pictures",
+        "photo",
+        "screenshot",
+        "video",
+        "gif",
+        "music",
+        "laughter",
+        "applause",
+        "crosstalk",
+        "inaudible",
+    ];
+    in_brackets(line).is_some_and(|words| {
+        let words = words.split(|c: char| !c.is_alphanumeric());
+        let small = |word: &str| word.starts_with(char::is_lowercase) && word.chars().count() >= 6;
+        let named = |word: &str| SHOWN.iter().any(|shown| word.eq_ignore_ascii_case(shown));
+        words.clone().take(3).any(named) || words.clone().any(small)
+    })
+}
+
+/// "[contact-form-7]", "[SALE-7777]", "[REKLAMA]": a code of the site's
+/// program, or the place of an advertisement.
+fn is_code(line: &str) -> bool {
+    const PLACES: [&str; 5] = [
+        "reklama",
+        "advertisement",
+        "anzeige",
+        "werbung",
+        "publicité",
+    ];
+    in_brackets(line).is_some_and(|words| {
+        let mut parts = words.rsplit(['-', '_']);
+        let number = parts.next().unwrap_or("");
+        let named = parts.next().is_some_and(|name| !name.is_empty());
+        let digits = !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit());
+        let mut name = words[..words.len() - number.len()].bytes();
+        digits && named && name.all(|b| b.is_ascii_alphabetic() || b == b'-' || b == b'_')
+            || PLACES.contains(&words.to_lowercase().as_str())
+    })
+}
 
 /// Lines of a post that begin with "- ". Discord makes a list of its own of
 /// them, which looks unlike all others ("• ") in the same text, and also of
@@ -169,6 +299,50 @@ mod tests {
         let mut lines: Vec<String> = text.split('\n').map(String::from).collect();
         lists(&mut lines);
         lines.join("\n")
+    }
+
+    #[test]
+    fn typed_headings_look_like_all_others() {
+        let made = |text: &str| {
+            let mut lines: Vec<String> = text.split('\n').map(String::from).collect();
+            headings(&mut lines);
+            let once = lines.join("\n");
+            headings(&mut lines);
+            assert_eq!(lines.join("\n"), once);
+            once
+        };
+        // Counter-Strike 2, Wuthering Waves, Genshin Impact, Honkai: Star Rail.
+        assert_eq!(
+            made("[ MAPS ]\nInferno\n• Fixed a gap.\n[ MISC ]\n• Fixed a crash."),
+            "**[ MAPS ]**\nInferno\n• Fixed a gap.\n\n**[ MISC ]**\n• Fixed a crash."
+        );
+        assert_eq!(
+            made("Dear Traveler,\n〓Update Schedule〓\nAt six.\n▌Version Details\n【NEW】\nMore."),
+            "Dear Traveler,\n\n**Update Schedule**\nAt six.\n\n**Version Details**\n\n**【NEW】**\nMore."
+        );
+        // What a program left: gry-wideo.pl, telepolis.pl, totylkoteoria.pl.
+        assert_eq!(
+            made("One.\n[REKLAMA]\nTwo.\n[SALE-7777]\n[contact-form-7]\nThree."),
+            "One.\nTwo.\nThree."
+        );
+        let named = made("[CVE-2026-1234]\nA flaw.");
+        assert_eq!(named, "**[CVE-2026-1234]**\nA flaw.");
+        for text in [
+            "[PC]\n[PS5]\n[Xbox]\nOut now.",
+            "Text.\n[The End]",
+            "[a link](https://a.example)\nText.",
+            "[24]\nText.",
+            "[…]\nText.",
+            "[2026-12-25]\nText.",
+            "[deleted]\nText.",
+            "```\n[Section]\nkey=1\n[tab-1]\n```",
+            "[Image of a trade company]\nText.\n[Early Era Hats]\nMore.",
+            "[Early Medieval republic characters]\nText.\n[Early Era Hats]\nMore.",
+            "He said so. \n[Laughter]\nAnd more.",
+            "[This is a whole sentence in brackets.]\nText.",
+        ] {
+            assert_eq!(made(text), text);
+        }
     }
 
     #[test]

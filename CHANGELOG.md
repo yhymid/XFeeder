@@ -1320,6 +1320,13 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **Lines in brackets above a text are headings** (`src/typed.rs`): "[ MAPS ]" in the notes of
+  Counter-Strike 2, "[New Resonators]" (Wuthering Waves), "〓Update Schedule〓" (Genshin Impact),
+  "▌Version Update Details" (Honkai: Star Rail) were a line like any other. Now they are bold with an
+  empty line above, as the headings of all other posts; bars that only draw go. Three in a row are a
+  list, and words that tell what a picture shows ("[Image of a trade company]") stay as they are. What
+  a site's program should have replaced goes: "[contact-form-7]", "[SALE-7777]", "[REKLAMA]". 81
+  entries of 15 of the 526 saved feeds. `TidyPosts: false` = as before.
 - **`FullText` took the wrong text where many entries share a page.** Of the 69 newest entries in the
   live run's lists of game publishers, drivers and AI services, five got a text that was not theirs:
   a short note in the changelog of the Grok API became the whole page from its newest note on, the

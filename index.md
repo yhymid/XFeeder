@@ -12,7 +12,7 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 - ❌: no usable official source; see the row in the linked file for the fallback.
 - ❓: not researched yet.
 
-298 rows. The sites to read are sorted by topic in [reading/](reading/polish.md) and not repeated here.
+298 rows. The sites to read are sorted by topic in [reading/](reading/polish.md) and not repeated here. Which games have their news in Polish: [games/polish.md](games/polish.md).
 
 | Name | File | Source | XFeeder today |
 |---|---|---|---|
@@ -124,7 +124,7 @@ Every game, tool, driver and store in this database, A–Z. A game can appear tw
 | Grand Theft Auto V | [games/steam.md](games/steam.md) | Steam 271590 | ✅ events JSON / RSS |
 | Gray Zone Warfare | [games/steam.md](games/steam.md) | Steam 2479810 | ✅ events JSON / RSS |
 | Grok / xAI (API) | [ai.md](ai.md) | AI tool | ✅ adapter `md_changelog.rs` (Beta 541bb2c) |
-| Grok / xAI (news) | [ai.md](ai.md) | AI tool | ✅ sitemap `parseSitemap` (Beta 57e4396): `https://x.ai/sitemap.xml` + filter on `link` `/\/news\/./`; titles from the address |
+| Grok / xAI (news) | [ai.md](ai.md) | AI tool | ✅ sitemap `parseSitemap` (Beta 57e4396): `https://x.ai/sitemap.xml` + filter on `link` `/\/news\/./`; the pages' own titles since Beta 78b07c1 |
 | Grounded 2 | [games/steam.md](games/steam.md) | Steam 2661300 | ✅ events JSON / RSS |
 | gry-wideo.pl | [tracked.md](tracked.md) | news / video | ✅ RSS |
 | GTA V / GTA Online | [games/publishers.md](games/publishers.md) | publisher | ✅ adapter `rockstar.rs` (Beta f22fde4) |

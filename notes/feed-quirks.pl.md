@@ -60,6 +60,15 @@ To dziwne rzeczy znalezione przy sprawdzaniu prawdziwych feedów, najpierw 2026-
 | Changelog w Markdownie, który bez słowa zmienia kształt: nagłówki poziom niżej, przed nim karty z tymi samymi nowościami, id jako `{#…}` zamiast `{% id="…" %}` | dokumentacja API OpenAI i Gemini, obie między 2026-12-18 a 22 | czytać nagłówki po treści, a nie po poziomie; XFeeder od Bety ca16c3d, a od 1c509fd jego log mówi, gdy wszystkie wpisy feedu straciły daty, linki albo teksty |
 | Tekst powtarza tytuł jako pierwsze zdanie („Mesa 26.3.3 is released. This is a bug fix release.”) | Mesa, aktualności OpenAI, pojedyncze wpisy gdzie indziej (535 z 13 307, 2026-12-24) | pominąć to zdanie; XFeeder od Bety 59060a0 |
 | Znaczniki silnika forum w tekście (`[shortcode id="5877328"/]`) | Pepper, hotukdeals, dealabs, mydealz (10 z 1050 okazji z jednego dnia) | pominąć je; XFeeder od Bety 6d78625 |
+| `ETag` jednego języka daje `304 Not Modified` w innym | RSS i wydarzenia sklepu Steam po zmianie `l=` albo `lang_list=` | raz zapytać bez niego; XFeeder od Bety ae478a5 |
+| Dzień wpisu zapisany w języku listy | Fortnite (`17 gru 2026`, `17. Dez. 2026`), Rockstar (`10.12.2026, 15:00`, `26. 12. 10. 오후 3:00`; miesiąc na początku ma tylko angielski) | czytać według języka; XFeeder od Bety 80f50a3 i f9f8d4a |
+| Listy pisane znakami, jako zwykłe linijki | `·`, `・`, `●`, `‣`, `*`, `+`, `–`: 58 wpisów z 26 feedów (Hades II, Palworld, Hunt: Showdown, Valheim, Stardew Valley, notatki Valve po polsku) | dwie linijki z tym samym znakiem to lista, z kreską trzy; XFeeder od Bety 276a99b |
+| Nazwy plików, z których czaty robią linki (`README.md`, `install.sh`, `lsposed.zip`) | opisy wydań wszędzie: `.md`, `.sh` i `.zip` to końcówki adresów, a taką stronę może mieć każdy | zapisać je tak, żeby link nie powstał; XFeeder od Bety 7855999 |
+| Zajawka ucięta przez `…` nad akapitem, z którego powstała | blog NVIDII dla programistów, wszystkie 100 wpisów | pominąć ją; XFeeder od Bety de6f3d5 |
+| Tytuły zakodowane dwa razy (`&lt;progress>`) | blog Servo | rozkodować jeszcze raz, tylko do pokazania; XFeeder od Bety d682b2d |
+| Skrzynka biura jako autor (`hey`, `packages`, `support`) | paczki w PyPI: nazwa z adresu e-mail | bez autora; XFeeder od Bety bb3ebf6 |
+| Mapa strony ma adresy, a nie ma tytułów | `x.ai/sitemap.xml` (`/news/grok-4-7`) | `og:title` strony; XFeeder od Bety 78b07c1 |
+| Tytuł wpisu w ostatnim zdaniu („The article … appeared first on …”) za innymi słowami akapitu | thisiscolossal.com, 9 z 10 wpisów | pominąć to zdanie; XFeeder od Bety b7cf2b3 |
 
 ## Blokady i błędy
 

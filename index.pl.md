@@ -12,7 +12,7 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 - ❌: brak użytecznego oficjalnego źródła; zapasowe jest w wierszu w podlinkowanym pliku.
 - ❓: jeszcze niezbadane.
 
-298 wierszy. Strony do czytania są ułożone tematami w [reading/](reading/polish.pl.md) i tu się nie powtarzają.
+298 wierszy. Strony do czytania są ułożone tematami w [reading/](reading/polish.pl.md) i tu się nie powtarzają. Które gry mają newsy po polsku: [games/polish.pl.md](games/polish.pl.md).
 
 | Nazwa | Plik | Źródło | XFeeder dziś |
 |---|---|---|---|
@@ -124,7 +124,7 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | Grand Theft Auto V | [games/steam.pl.md](games/steam.pl.md) | Steam 271590 | ✅ JSON wydarzeń / RSS |
 | Gray Zone Warfare | [games/steam.pl.md](games/steam.pl.md) | Steam 2479810 | ✅ JSON wydarzeń / RSS |
 | Grok / xAI (API) | [ai.pl.md](ai.pl.md) | AI tool | ✅ adapter `md_changelog.rs` (Beta 541bb2c) |
-| Grok / xAI (news) | [ai.pl.md](ai.pl.md) | AI tool | ✅ mapa strony `parseSitemap` (Beta 57e4396): `https://x.ai/sitemap.xml` + filtr na `link` `/\/news\/./`; tytuły z adresu |
+| Grok / xAI (news) | [ai.pl.md](ai.pl.md) | AI tool | ✅ mapa strony `parseSitemap` (Beta 57e4396): `https://x.ai/sitemap.xml` + filtr na `link` `/\/news\/./`; własne tytuły stron od Bety 78b07c1 |
 | Grounded 2 | [games/steam.pl.md](games/steam.pl.md) | Steam 2661300 | ✅ JSON wydarzeń / RSS |
 | gry-wideo.pl | [tracked.pl.md](tracked.pl.md) | news / video | ✅ RSS |
 | GTA V / GTA Online | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ adapter `rockstar.rs` (Beta f22fde4) |

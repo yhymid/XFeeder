@@ -60,6 +60,15 @@ These are odd things found while checking real feeds, first on 2026-11-23 and ag
 | A changelog in Markdown that changes its shape without a word: headings one level deeper, cards with the same news before it, ids as `{#…}` instead of `{% id="…" %}` | OpenAI's and Gemini's API docs, both between 2026-12-18 and 22 | read headings by what they say, not by their level; XFeeder since Beta ca16c3d, and since 1c509fd its log says when all entries of a feed lost their dates, links or texts |
 | Text that repeats the title as its first sentence ("Mesa 26.3.3 is released. This is a bug fix release.") | Mesa, OpenAI's news, single posts elsewhere (535 of 13,307 on 2026-12-24) | leave the sentence out; XFeeder since Beta 59060a0 |
 | Shortcodes of the forum software in the text (`[shortcode id="5877328"/]`) | Pepper, hotukdeals, dealabs, mydealz (10 of 1,050 deals of a day) | leave them out; XFeeder since Beta 6d78625 |
+| The `ETag` of one language gives `304 Not Modified` for another | Steam's store RSS and events when `l=` or `lang_list=` changes | ask without it once; XFeeder since Beta ae478a5 |
+| The day of a post written in the language of the list | Fortnite (`17 gru 2026`, `17. Dez. 2026`), Rockstar (`10.12.2026, 15:00`, `26. 12. 10. 오후 3:00`; only English has the month first) | read it by language; XFeeder since Beta 80f50a3 and f9f8d4a |
+| Lists typed with signs, as plain lines | `·`, `・`, `●`, `‣`, `*`, `+`, `–`: 58 entries of 26 feeds (Hades II, Palworld, Hunt: Showdown, Valheim, Stardew Valley, Valve's notes in Polish) | two lines with the same sign are a list, three with a dash; XFeeder since Beta 276a99b |
+| Names of files that chats turn into links (`README.md`, `install.sh`, `lsposed.zip`) | release notes everywhere: `.md`, `.sh` and `.zip` are ends of addresses, and anybody can own the site | write them so that no link comes of it; XFeeder since Beta 7855999 |
+| The excerpt, cut off with `…`, above the paragraph it was made from | NVIDIA's blog for developers, all 100 entries | leave it out; XFeeder since Beta de6f3d5 |
+| Titles escaped twice (`&lt;progress>`) | Servo's blog | decode once more for showing only; XFeeder since Beta d682b2d |
+| An office as the author (`hey`, `packages`, `support`) | packages at PyPI: the name of a mail address | no author; XFeeder since Beta bb3ebf6 |
+| A sitemap has addresses and no titles | `x.ai/sitemap.xml` (`/news/grok-4-7`) | the page's `og:title`; XFeeder since Beta 78b07c1 |
+| The post's own title in the last sentence ("The article … appeared first on …") behind other words of its paragraph | thisiscolossal.com, 9 of 10 entries | leave the sentence out; XFeeder since Beta b7cf2b3 |
 
 ## Blocking and errors
 

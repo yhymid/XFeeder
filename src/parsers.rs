@@ -695,6 +695,31 @@ fn without_page_end(text: &str) -> &str {
     }
 }
 
+/// A text without a first line that is only the beginning of the next one, cut
+/// off: NVIDIA's blog for developers has its excerpt above the first paragraph
+/// in all posts.
+fn without_cut_copy(text: &str) -> &str {
+    const SAME: usize = 40;
+    let Some((line, rest)) = text.split_once('\n') else {
+        return text;
+    };
+    let line = line.trim_end();
+    if !line.ends_with('…') && !line.ends_with("...") {
+        return text;
+    }
+    let rest = rest.trim_start();
+    let begins = |line: &str| -> String {
+        let shown = crate::text::without_addresses(line);
+        let small = shown.chars().filter(|c| c.is_alphanumeric());
+        small.flat_map(char::to_lowercase).take(SAME).collect()
+    };
+    let same = begins(line);
+    match same.chars().count() == SAME && begins(rest.lines().next().unwrap_or("")) == same {
+        true => rest,
+        false => text,
+    }
+}
+
 /// A text without a first line that only says whose the picture above it is:
 /// "Obrazek wyróżniający: [ESA](…)" in all posts of AstroNET. (Captions go as
 /// well.)
@@ -749,7 +774,7 @@ fn without_attendance(text: &str) -> Option<usize> {
 fn without_own_edges(text: &str, entry: &serde_json::Map<String, Value>) -> String {
     let field = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or("").trim();
     let link = field("link");
-    let text = without_picture_credit(without_page_end(text));
+    let text = without_cut_copy(without_picture_credit(without_page_end(text)));
     let mut text = without_home_lines(text, link, field("guid"), field("title"));
     while let Some((before, last)) = text.trim_end().rsplit_once('\n')
         && is_tag_line(last, link)
@@ -3985,6 +4010,24 @@ mod tests {
         // A few, or mixed with other text: unchanged.
         let few = "[@a](https://github.com/a) and [@b](https://github.com/b) fixed it";
         assert_eq!(tidy_text(few, "x", false), few);
+    }
+
+    #[test]
+    fn an_excerpt_above_its_text_goes() {
+        let whole = "Choosing floating-point precision means balancing accuracy and performance. But what if it isn’t enough?";
+        let cut =
+            "Choosing floating-point precision means balancing accuracy and performance. But...";
+        assert_eq!(without_cut_copy(&format!("{cut}\n{whole}")), whole);
+        let linked = whole.replace("precision", "[precision](https://a.example/p)");
+        assert_eq!(without_cut_copy(&format!("{cut}\n{linked}")), linked);
+        for text in [
+            format!("{whole}\n{whole}"),
+            format!("{cut}\nAnother paragraph that begins in its own way and goes on."),
+            format!("{cut}\n"),
+            "Well…\nWell, no.".to_string(),
+        ] {
+            assert_eq!(without_cut_copy(&text), text);
+        }
     }
 
     #[test]

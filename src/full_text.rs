@@ -433,6 +433,28 @@ fn links(element: ElementRef, page: &Place) -> (usize, Vec<Leads>) {
         linked += chars(&anchor);
         targets.push(leads(anchor.value().attr("href").unwrap_or(""), page));
     }
+    // A heading in a link: a card of another article, a line of the contents.
+    if targets.is_empty()
+        && element.value().name().starts_with('h')
+        && let Some((link, address)) = element
+            .ancestors()
+            .filter_map(ElementRef::wrap)
+            .take(6)
+            .find_map(|e| Some((e, e.value().attr("href")?)))
+    {
+        // (A heading may link to itself.)
+        let own = |id: &str| {
+            let mut parts = link.descendants().filter_map(ElementRef::wrap);
+            parts.any(|e| e.value().id() == Some(id))
+        };
+        return match address.split_once('#') {
+            Some((_, id)) if own(id) => (chars(&element), Vec::new()),
+            _ => match leads(address, page) {
+                Leads::Section => (0, vec![Leads::Here]),
+                leads => (0, vec![leads]),
+            },
+        };
+    }
     (chars(&element).saturating_sub(linked), targets)
 }
 
@@ -572,7 +594,12 @@ fn is_chrome(part: ElementRef, page: &Place) -> bool {
             }
             if targets.is_empty() {
                 let label = text.trim_matches([':', '.', '-', '–', '—', '!', ' ']);
-                return LABELS.contains(&label);
+                // "[SALE-7785]": where the page of telepolis.pl puts an offer.
+                let number = text
+                    .strip_prefix("[sale-")
+                    .and_then(|rest| rest.strip_suffix(']'));
+                return LABELS.contains(&label)
+                    || number.is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()));
             }
             const FOLLOW: [&str; 7] = [
                 "follow",
@@ -849,6 +876,17 @@ pub fn article(
             || (look && is_chrome(part, &place))
         {
             left_out |= tidy && !heading;
+            // "In this article:" above the contents made of headings.
+            let above = |last: &mut Piece| {
+                let text = last.text();
+                heading
+                    && last.kind == Kind::Text(true)
+                    && text.trim_end().ends_with(':')
+                    && text.chars().count() <= 40
+            };
+            if look {
+                pieces.pop_if(above);
+            }
             continue;
         }
         let kind = if !heading {
@@ -879,6 +917,12 @@ pub fn article(
             .unwrap_or_default();
         let tag = if tag == "h1" { "h2" } else { tag };
         let html = format!("<{tag}{start}>{}</{tag}>", inner_html(part));
+        // A list of buttons (the contents of Electronic Arts' news).
+        let list = matches!(tag, "ul" | "ol");
+        if look && list && crate::text::strip_html(&html).trim().is_empty() {
+            left_out = true;
+            continue;
+        }
         // The same once more, for another width of the screen.
         if tidy && pieces.last().is_some_and(|before| before.html == html) {
             continue;
@@ -1448,6 +1492,23 @@ mod tests {
                 "<h5>Cheap keys here</h5><h3>About</h3><p>It sails.</p>",
                 "**About**\nIt sails.\nONE",
             ),
+            // The contents as headings in links (Semafor) or as buttons
+            // (Electronic Arts); a heading that links to itself.
+            (
+                "<p>In this article:</p><a href='#scoop'><div><h3>The Scoop</h3></div></a>\
+                 <a href='#view'><h3>The View</h3></a><h3 id='scoop'>The Scoop</h3><p>It sails.</p>",
+                "**The Scoop**\nIt sails.\nONE",
+            ),
+            (
+                "<h4>Contents</h4><ul><li><button>Event</button></li></ul><h3>Event</h3><p>Now.</p>",
+                "**Event**\nNow.\nONE",
+            ),
+            (
+                "<p>It sails.</p><a href='#speed'><h3 id='speed'>Speed</h3></a>",
+                "It sails.\n\n**Speed**\nONE",
+            ),
+            // Where telepolis.pl shows an offer.
+            ("<p>It sails.</p><p>[SALE-7785]</p>", "It sails.\nONE"),
             // Another h1 is a heading of the text.
             (
                 "<h1>A new sail</h1><p>It sails.</p><h1>Speed</h1>",

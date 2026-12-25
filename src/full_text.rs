@@ -534,7 +534,7 @@ const CREDITS: [&str; 13] = [
 ];
 
 /// A paragraph that is only this: a label of an advertisement or a button.
-const LABELS: [&str; 14] = [
+const LABELS: [&str; 18] = [
     "reklama",
     "advertisement",
     "anzeige",
@@ -549,6 +549,10 @@ const LABELS: [&str; 14] = [
     "obserwuj nas",
     "stay up to date",
     "bądź na bieżąco",
+    "listen to this essay",
+    "listen to this article",
+    "listen to this story",
+    "posłuchaj artykułu",
 ];
 
 /// What a page says instead of an article that it does not show.

@@ -25,14 +25,14 @@ pub fn is_byline(line: &str) -> bool {
 pub fn read(line: &str) -> Option<Byline> {
     static LENGTH: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r"(?i)[,·•|]?\s*\b\d{1,3}(?:[., ]?\d{3})*\s?(?:words|słów|min(?:utes?|\.)?(?:\s(?:to\s)?read)?|min(?:ut[ay]?|\.)?(?:\sczytania)?)\b\.?",
+            r"(?i)[,·•|]?\s*\b\d{1,3}(?:[., ]?\d{3})*\s?(?:words|słów|min(?:utes?|\.)?(?:\s(?:to\s)?(?:read|listen))?|min(?:ut[ay]?|\.)?(?:\sczytania)?)\b\.?",
         )
         .expect("static")
     });
     static LABEL: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
             r"(?ix)^(?:
-                (?P<who> (?:(?:published|posted|updated|written|edited|words|text|graphics|photos?|illustrations?)\s)?by
+                (?P<who> (?:(?:published|posted|updated|written|edited|words|text|graphics|photos?|photography|pictures?|images?|illustrations?|art(?:work)?|animation|videos?)\s)?by
                     | authors? | przez | autor(?:ka|zy)? )
                 | (?:last\s)?(?:published|posted|updated|modified|written|edited|added)(?:\s(?:on|at))?
                 | release\sdate | date | opublikowan[oey] | dodan[oey] | zaktualizowan[oey]
@@ -124,6 +124,8 @@ mod tests {
         };
         for (line, days, names) in [
             ("3 min read", "", ""),
+            ("18 minute listen", "", ""),
+            ("Animation by CJ/Aeon", "", "CJ/Aeon"),
             ("3 minuty", "", ""),
             ("Czas czytania: 5 minut", "", ""),
             ("Jane Doe · 5 min read", "", "Jane Doe"),

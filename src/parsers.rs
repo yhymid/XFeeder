@@ -695,6 +695,18 @@ fn without_page_end(text: &str) -> &str {
     }
 }
 
+/// What NASA has above every Astronomy Picture of the Day, in its feeds, too:
+/// the name of the page twice, and what it is.
+fn without_page_head(text: &str) -> &str {
+    let Some(rest) = text.strip_prefix("APOD\nAstronomy Picture of the Day\n") else {
+        return text;
+    };
+    match rest.split_once('\n') {
+        Some((line, rest)) if line.contains("Discover the cosmos!") => rest.trim_start(),
+        _ => rest,
+    }
+}
+
 /// A text without a first line that is only the beginning of the next one, cut
 /// off: NVIDIA's blog for developers has its excerpt above the first paragraph
 /// in all posts.
@@ -774,7 +786,8 @@ fn without_attendance(text: &str) -> Option<usize> {
 fn without_own_edges(text: &str, entry: &serde_json::Map<String, Value>) -> String {
     let field = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or("").trim();
     let link = field("link");
-    let text = without_cut_copy(without_picture_credit(without_page_end(text)));
+    let text = without_page_head(without_page_end(text));
+    let text = without_cut_copy(without_picture_credit(text));
     let mut text = without_home_lines(text, link, field("guid"), field("title"));
     while let Some((before, last)) = text.trim_end().rsplit_once('\n')
         && is_tag_line(last, link)
@@ -790,7 +803,10 @@ fn without_own_edges(text: &str, entry: &serde_json::Map<String, Value>) -> Stri
     let untitled = |text: String| match own_title(&text, field("title")) {
         // (A link in it leads somewhere: the heading takes it over.)
         Some((head, rest)) if !head.contains("](") => rest.to_string(),
-        _ => text,
+        _ => match without_title_part(&text, field("title")) {
+            Some(rest) => rest.to_string(),
+            None => text,
+        },
     };
     let text = untitled(text);
     let text = without_dateline(&without_cut_mark(&text, link), field("isoDate"));
@@ -870,6 +886,46 @@ pub(crate) fn own_title<'t>(text: &'t str, title: &str) -> Option<(&'t str, &'t 
         || closing.contains(':') && !goes_on;
     let whole = |mark: &str| head.matches(mark).count() % 2 == 0;
     (ends && whole("**") && whole("`") && whole("~~") && whole("||")).then_some((head, rest))
+}
+
+/// A text without a heading that only says a part of the title again: all up
+/// to one of its marks or after it ("**RUSTSEC-2026-0709**" under
+/// "RUSTSEC-2026-0709: Unsoundness in tao"), or three words of it and more.
+/// Not the first of the two hotfixes in "Hotfix S6.01 & S6.02".
+fn without_title_part<'t>(text: &'t str, title: &str) -> Option<&'t str> {
+    const SHORTEST: usize = 8;
+    let (line, rest) = text.split_once('\n')?;
+    let heading = line.trim().strip_prefix("**")?.strip_suffix("**")?;
+    if heading.contains("**") || heading.contains("](") || heading.len() > title.len() + 8 {
+        return None;
+    }
+    let (said, whole) = (letters(heading), letters(title));
+    let rest = rest.trim_start();
+    if said.chars().count() < SHORTEST || rest.is_empty() {
+        return None;
+    }
+    let words = heading.split_whitespace().filter(|word| {
+        let mut letters = word.chars();
+        letters.any(char::is_alphanumeric)
+    });
+    let in_title = words.count() >= 3
+        && whole.match_indices(said.as_str()).any(|(at, _)| {
+            (at == 0 || whole.as_bytes()[at - 1] == b' ')
+                && matches!(whole.as_bytes().get(at + said.len()), None | Some(b' '))
+        });
+    let part = || {
+        title.char_indices().any(|(at, c)| {
+            let mark = match c {
+                ':' | '–' | '—' | '|' | '·' | '•' | ']' | '!' => true,
+                '-' => title[..at].ends_with(' '),
+                _ => false,
+            };
+            mark && [&title[..at], &title[at..]]
+                .into_iter()
+                .any(|part| letters(part) == said)
+        })
+    };
+    (in_title || part()).then_some(rest)
 }
 
 /// Whether the last line of a plain text only names the post again, as
@@ -4059,6 +4115,59 @@ mod tests {
         ] {
             assert_eq!(without_cut_copy(&text), text);
         }
+    }
+
+    #[test]
+    fn a_heading_that_is_a_part_of_the_title() {
+        let rest = |title: &str, heading: &str| {
+            let text = format!("**{heading}**\n\nWhat is new.");
+            without_title_part(&text, title).map(str::to_string)
+        };
+        for (title, heading, goes) in [
+            (
+                "RUSTSEC-2026-0709: Unsoundness in tao",
+                "RUSTSEC-2026-0709",
+                true,
+            ),
+            ("[Resolved] Hotfix Deployment", "Hotfix Deployment", true),
+            (
+                "Risk of Rain: Hallowed Concepts is Available Now!",
+                "Hallowed Concepts is Available Now!",
+                true,
+            ),
+            ("Bodycam PATCH NOTES · V0.9.3", "PATCH NOTES V0.9.3", true),
+            (
+                "Wikimedia Commons picture of the day for December 23",
+                "Picture of the day",
+                true,
+            ),
+            // The first of several parts.
+            ("Hotfix S6.01 & S6.02", "Hotfix S6.01", false),
+            ("Shared Canvases and /loop Skill", "Shared canvases", false),
+            ("Patch 1.2: what is new", "What changed", false),
+            ("Rust 1.100", "Rust", false),
+        ] {
+            assert_eq!(rest(title, heading).is_some(), goes, "{title}");
+        }
+        let entry = |title: &str, link: &str| {
+            json!({ "title": title, "link": link })
+                .as_object()
+                .unwrap()
+                .clone()
+        };
+        // The Astronomy Picture of the Day in NASA's feed, 25.12.2026.
+        let apod = "APOD\nAstronomy Picture of the Day\n[Discover the cosmos!](https://science.nasa.gov/apod/archive/) Each day a different image or photograph of our fascinating universe is featured, along with a brief explanation written by a professional astronomer.\n\n**Star Forming Region S106: The Celestial Snow Angel**\nExplanation: How does an angel get its wings?";
+        let title = "APOD: 2026 December 25 – Star Forming Region S106: The Celestial Snow Angel";
+        assert_eq!(
+            without_edges(
+                apod,
+                &entry(
+                    title,
+                    "https://science.nasa.gov/image-article/apod-2026-december-25/"
+                )
+            ),
+            "Explanation: How does an angel get its wings?"
+        );
     }
 
     #[test]

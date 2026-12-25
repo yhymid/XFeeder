@@ -1337,6 +1337,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **A heading that only repeats a part of the title goes**: "**RUSTSEC-2026-0709**" under
+  "RUSTSEC-2026-0709: Unsoundness in tao", "**Hotfix Deployment**" under "[Resolved] Hotfix
+  Deployment". So do the three lines that NASA has above every Astronomy Picture of the Day. 46
+  entries of 10 of the 526 saved feeds. `TidyPosts: false` = as before.
 - `FullText`: cards that lead to other articles of the site, a link around a picture, a title and a
   sentence, are left out: half of a post on a film of aeon.co, the author's name above the articles of
   therecord.media. 5 of 499 saved articles. `TidyPosts: false` = as before.

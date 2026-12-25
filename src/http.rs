@@ -1357,7 +1357,19 @@ async fn get_named(mut get: Get<'_>, own_name: bool) -> Result<Response, HttpErr
                 "http.request.begin",
                 serde_json::json!({ "method": "GET", "url": get.url, "attempt": attempt + 1, "maxAttempts": max_attempts }),
             );
-            match once(&get, &url).await {
+            let answer = match once(&get, &url).await {
+                // An answer that comes as an error (`alarms.rs`).
+                Err(HttpError::Status(said))
+                    if crate::alarms::none_now(address, said.status, &said.body) =>
+                {
+                    Ok(Response {
+                        status: 200,
+                        ..said
+                    })
+                }
+                other => other,
+            };
+            match answer {
                 Ok(response) => {
                     expert(
                         "http.request.complete",

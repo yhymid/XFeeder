@@ -9,6 +9,7 @@ mod achievements;
 mod adaptive;
 mod addresses;
 mod ahead;
+mod alarms;
 mod alive;
 mod amd;
 mod app;

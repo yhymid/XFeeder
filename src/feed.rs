@@ -752,7 +752,7 @@ impl Ctx<'_> {
         let mut headers = vec![("accept".to_string(), accept_auto())];
         // Registries ask programs to say who they are, and so do we where a
         // file is asked for every few minutes.
-        let status = crate::service_status::is_status(url);
+        let status = crate::service_status::is_status(url) || crate::alarms::is_warnings(url);
         if status {
             // (Xbox has it as XML, too.)
             headers[0].1 = "application/json".into();
@@ -1512,9 +1512,12 @@ impl Pipeline<'_> {
         if self.cancel.is_cancelled() {
             return Err(Stop::Cancelled);
         }
+        // A warning that is like the one before it is another one: they have
+        // numbers.
+        let numbered = crate::alarms::is_warnings(url) || crate::service_status::is_status(url);
         let (moves, skips) = (
-            crate::moved::enabled(&self.config.root),
-            crate::moved::skips_old(&self.config.root, url),
+            !numbered && crate::moved::enabled(&self.config.root),
+            !numbered && crate::moved::skips_old(&self.config.root, url),
         );
         let compared: Option<Since> = if crate::steam_lists::is_compared(url) {
             Some(crate::achievements::since)
@@ -1706,6 +1709,7 @@ impl Pipeline<'_> {
                 .or_else(|| crate::steam_lists::chart_page(url))
                 .or_else(|| crate::steam_new::api_address(url))
                 .or_else(|| crate::service_status::api(url))
+                .or_else(|| crate::alarms::api(url))
                 .or_else(|| crate::words::steam_news(url))
                 .or_else(|| crate::github_api::count_comments(url))
                 .unwrap_or_else(|| url.to_string()),
@@ -2150,6 +2154,8 @@ impl Pipeline<'_> {
             Some("parseSteamNew")
         } else if crate::service_status::is_status(url) {
             Some("parseServiceStatus")
+        } else if crate::alarms::is_warnings(url) {
+            Some("parseWarnings")
         } else if crate::riot::is_page(url) {
             Some("parseRiot")
         } else if crate::blizzard::is_api(url) {
@@ -2244,6 +2250,7 @@ impl Pipeline<'_> {
                 crate::service_status::parse,
                 crate::service_status::answered,
             )),
+            Some("parseWarnings") => Some((crate::alarms::parse, crate::alarms::answered)),
             Some("parseRegistry") => Some((crate::registries::parse, crate::registries::answered)),
             Some("parseWorkshop") => {
                 Some((crate::workshop::parse, |_, b| crate::workshop::answered(b)))

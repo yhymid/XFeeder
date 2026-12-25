@@ -353,7 +353,7 @@ fn linked_title(title: &Value, body: &str) -> Option<(String, String)> {
 /// posts with 📰 (Linuxgram), and what works or does not has a light
 /// (`service_status.rs`).
 fn news(line: String) -> String {
-    const SIGNS: [char; 5] = ['📰', '🔴', '🟠', '🟢', '🔧'];
+    const SIGNS: [char; 6] = ['📰', '🔴', '🟠', '🟡', '🟢', '🔧'];
     let own = line.trim_start_matches(['*', '[']).starts_with(SIGNS);
     if own && crate::text::tidy() {
         return line;
@@ -2336,8 +2336,12 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
         ),
         "Coming soon" | "Release date" | "New release date" => ("📅", words().or_else(day)),
         "Out now" | "Early Access" | "Out of Early Access" => ("🚀", None),
-        "Maintenance" => (
-            "🔧",
+        "Maintenance" | "In force" => (
+            if status == "Maintenance" {
+                "🔧"
+            } else {
+                "⚠️"
+            },
             match (time("starts"), time("until")) {
                 (Some(starts), Some(until)) => Some(format!(
                     "{} {starts} {} {until}",
@@ -4257,6 +4261,45 @@ mod tests {
         assert!(
             list.starts_with("🗂️ **2 new commits · yhymid/XFeeder · Beta**\n\n• [Update 2.11.0]"),
             "{list}"
+        );
+    }
+
+    /// Maintenance (`service_status.rs`) and warnings (`alarms.rs`).
+    #[test]
+    fn from_when_until_when() {
+        let entry = |status: &str, until: Value| {
+            json!({ "title": "🟡 Gęsta mgła – 1. stopień", "link": "https://a.example/1",
+                    "offer": { "status": status, "starts": "2026-12-25T21:00:00.000Z", "until": until } })
+        };
+        let (starts, until) = (
+            "<t:1798232400:f> (<t:1798232400:R>)",
+            "<t:1798272000:f> (<t:1798272000:R>)",
+        );
+        let end = json!("2026-12-26T08:00:00.000Z");
+        let warning = entry("In force", end.clone());
+        assert_eq!(
+            offer_line(&warning, false).unwrap(),
+            format!("⚠️ **In force** · from {starts} until {until}")
+        );
+        crate::words::in_polish(|| {
+            assert_eq!(
+                offer_line(&warning, false).unwrap(),
+                format!("⚠️ **Obowiązuje** · od {starts} do {until}")
+            );
+            assert_eq!(
+                offer_line(&entry("Maintenance", end), false).unwrap(),
+                format!("🔧 **Prace serwisowe** · od {starts} do {until}")
+            );
+            // Until further notice.
+            assert_eq!(
+                offer_line(&entry("In force", Value::Null), false).unwrap(),
+                format!("⚠️ **Obowiązuje** · od {starts}")
+            );
+        });
+        // Its light is its sign.
+        assert_eq!(
+            news("**🟡 Gęsta mgła – 1. stopień**".into()),
+            "**🟡 Gęsta mgła – 1. stopień**"
         );
     }
 

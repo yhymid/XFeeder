@@ -18,6 +18,7 @@ enum Things {
     Games,
     FreeGames,
     Deals,
+    Warnings,
 }
 
 /// The parts of an address that say what it is.
@@ -36,6 +37,9 @@ fn thing(entry: &Value) -> Things {
     let offer = path(entry, &["offer", "status"]).as_str();
     if offer.is_some_and(crate::deliver::on_sale) {
         return Things::Deals;
+    }
+    if offer == Some("In force") {
+        return Things::Warnings;
     }
     let link = get(entry, "link").as_str().unwrap_or("");
     let Some((host, parts)) = parts(link) else {
@@ -100,6 +104,12 @@ fn name(what: Things, count: usize) -> String {
             "nowe promocje",
             "nowych promocji",
         ),
+        Things::Warnings => (
+            "new warnings",
+            "nowe ostrzeżenie",
+            "nowe ostrzeżenia",
+            "nowych ostrzeżeń",
+        ),
     };
     format!("{count} {}", pick(english, form(count, one, few, many)))
 }
@@ -117,6 +127,8 @@ pub fn site(entries: &[&Value]) -> Option<String> {
         "store.epicgames.com" => "Epic Games".into(),
         "gog.com" => "GOG".into(),
         "xbox.com" => "Xbox".into(),
+        "meteo.imgw.pl" | "hydro.imgw.pl" => "IMGW".into(),
+        "komunikaty.tvp.pl" => "RSO".into(),
         _ => first,
     })
 }
@@ -181,6 +193,11 @@ mod tests {
                 game,
                 json!({ "offer": { "status": "Out now" } }),
                 "5 new games | 2 nowe gry | Steam",
+            ),
+            (
+                "https://meteo.imgw.pl/dyn/?osmet=true#Sk2026",
+                json!({ "offer": { "status": "In force" } }),
+                "5 new warnings | 2 nowe ostrzeżenia | IMGW",
             ),
             (
                 "https://store.steampowered.com/news/app/730/view/1",

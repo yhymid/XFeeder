@@ -59,7 +59,7 @@ albo tag, kanał YouTube lub Telegrama, gra na Steamie. Czyta RSS, Atom, JSON Fe
 (commity, issue, pull requesty, wydania, gałęzie), Steam (newsy, buildy, przeceny, przedmioty
 z Warsztatu), newsy i patch notes około pięćdziesięciu gier, sterowniki, darmowe gry (Epic, Steam,
 GOG, Game Pass), nowe wersje z Arch Linuksa, AUR, Flathuba, npm, PyPI, crates.io i innych, nowe
-modele na Hugging Face i kanały Discorda. Pełna lista jest w
+modele na Hugging Face, awarie gier i usług, ostrzeżenia pogodowe i kanały Discorda. Pełna lista jest w
 [docs/configuration.pl.md](docs/configuration.pl.md#jakie-adresy-działają-jako-feed).
 **Cele:** webhooki Discorda (kanały, wątki i fora), Telegram (czaty, kanały, tematy), Slack,
 Mattermost i każdy adres, który przyjmuje JSON.

@@ -490,6 +490,9 @@ fn addresses(root: &Value, channel: &Channel, out: &mut Vec<String>) {
             {
                 out.push(format!("{label}: {said}."));
             }
+            if let Some(said) = crate::alarms::problem(feed) {
+                out.push(format!("{label}: {said}."));
+            }
             continue;
         }
         let with_scheme = format!("https://{feed}");
@@ -791,6 +794,22 @@ mod tests {
                 "channels2[1].ping is read nowhere: did you mean Ping?",
             ],
             "{list:#?}"
+        );
+    }
+
+    #[test]
+    fn a_county_that_does_not_exist() {
+        let feeds = json!([
+            "https://danepubliczne.imgw.pl/api/data/warningsmeteo#tczewski",
+            "https://danepubliczne.imgw.pl/api/data/warningsmeteo#tczew,gdynia"
+        ]);
+        let hook = "https://discord.com/api/webhooks/1/x";
+        let config = json!({ "channels": { "a": { "RSS": feeds, "Webhook": hook } } });
+        assert_eq!(
+            found(&config, &[]),
+            [
+                "a: \"tczew\" is no county or voivodeship of Poland, so https://danepubliczne.imgw.pl/api/data/warningsmeteo#tczew,gdynia is read as without it."
+            ]
         );
     }
 

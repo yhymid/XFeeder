@@ -59,7 +59,7 @@ category or tag, a YouTube or Telegram channel, a game on Steam. Read are RSS, A
 YouTube, GitHub (commits, issues, pull requests, releases, branches), Steam (news, builds, sales,
 Workshop items), the news and patch notes of some fifty games, drivers, free games (Epic, Steam,
 GOG, Game Pass), new versions from Arch Linux, the AUR, Flathub, npm, PyPI, crates.io and others,
-new models on Hugging Face, and Discord channels. The whole list is in
+new models on Hugging Face, outages of games and services, weather warnings, and Discord channels. The whole list is in
 [docs/configuration.md](docs/configuration.md#which-addresses-work-as-a-feed).
 **Destinations:** Discord webhooks (channels, threads and forums), Telegram (chats, channels,
 topics), Slack, Mattermost, and any address that takes JSON.

@@ -13,8 +13,9 @@ a site, `config.json` or the machine misbehaves.
 a feed (Riot, Blizzard, HoYoverse, Rockstar, EA, Ubisoft, Fortnite and others), NVIDIA and AMD
 drivers, the changelogs of AI services, public Telegram channels, Bluesky, new versions from npm,
 Flathub, the AUR and other registries, Steam Workshop. From Steam also giveaways and free weekends,
-discounts, wishlists, new games of a studio, achievements, and builds without SteamCMD. For most
-sites the address of a page is enough: XFeeder finds the feed.
+discounts, wishlists, new games of a studio, achievements, and builds without SteamCMD. Outages of
+games and services, and warnings of weather. For most sites the address of a page is enough: XFeeder
+finds the feed.
 
 **Better posts.** Videos that play, larger pictures, texts without menus, buttons and repeated
 titles, whole articles for feeds that give an excerpt (`FullText`), posts in forum channels, in
@@ -44,6 +45,18 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   address and the picture: with fifty channels in one place nothing told them apart. Now "👤 arhn.eu
   • 🕒 25 December 2026 16:00" is under the picture as in all other posts, and the title is bold and
   as it is written ("*" and "_" formatted it). `TidyPosts: false` = as before.
+- **Warnings of weather, rivers and other dangers as a source** (`src/alarms.rs`): for Poland the
+  lists of IMGW by county or voivodeship (`…/api/data/warningsmeteo#tczewski`, `…/warningshydro`) and
+  the regional warning system (RSO: also roads, drinking water, air, attacks from the air), for the
+  rest of Europe MeteoAlarm by country and region. "🟡 Gęsta mgła – 1. stopień", with what is to
+  come, how likely, where, and from when until when in the reader's own time. Until now these lists
+  gave nothing to read: IMGW's has names of its own for title and text and numbers for the counties
+  (now by name, from the list of the statistical office, all 380), MeteoAlarm's has an entry for each
+  of 208 counties with the same fog. `#…,level=2` = only from the second level on; a slip in the name
+  of a region is told by `--check-config`. When nothing is in force IMGW answers 404, which counts as
+  an empty list, or the first warning after it would have been taken for the first check and not
+  posted. Checked on 25.12.2026 on the warnings of the day (IMGW 2, RSO 86, Germany 5) and in 13
+  steps with a proxy that played the institute: each warning once, also one that looked like the last.
 - **Outages and maintenance as a source** (`src/service_status.rs`): "are the servers down?" A post
   when something breaks, when maintenance is planned (with its times) and when it is over, with how
   long it took: "🔴 Discord: Message delays", "🟢 Discord: Message delays – fixed · It took 2 h

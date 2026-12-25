@@ -76,7 +76,7 @@ pub const OWN_ONLY: [&str; 27] = [
     "parseServiceStatus",
 ];
 
-pub const PARSERS: [(&str, Parser); 38] = [
+pub const PARSERS: [(&str, Parser); 39] = [
     ("parseYouTube", parse_youtube),
     ("parseGitHubAPI", crate::github_api::parse),
     ("parseSteamEvents", crate::steam_events::parse),
@@ -108,6 +108,7 @@ pub const PARSERS: [(&str, Parser); 38] = [
     ("parseSteamLists", crate::steam_lists::parse),
     ("parseSteamNew", crate::steam_new::parse),
     ("parseServiceStatus", crate::service_status::parse),
+    ("parseWarnings", crate::alarms::parse),
     ("parseAtom", parse_atom),
     ("parseXML", parse_xml),
     ("parseJSON", parse_json),

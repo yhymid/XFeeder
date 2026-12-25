@@ -70,6 +70,7 @@ mod once;
 mod opml;
 mod osu;
 mod overwatch;
+mod page_links;
 mod page_list;
 mod pages;
 mod parsers;

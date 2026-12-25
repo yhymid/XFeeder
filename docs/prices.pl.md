@@ -62,6 +62,7 @@ Stoją na końcu adresu, oddzielone przecinkami, i zostają w XFeederze: strona 
 | `#min=200` | Tylko to, co kosztuje co najmniej 200. |
 | `#prices` | Rzecz z listy wychodzi jeszcze raz, gdy zmieni się jej cena. |
 | `#list` | Lista ze strony, która jest o jednej rzeczy. |
+| `#links` | Linki strony z aktualnościami, a nie jej dane ([pages.pl.md](pages.pl.md)). |
 
 `https://www.olx.pl/…/q-steam-deck/?search%5Border%5D=created_at:desc#max=1500,min=500`
 

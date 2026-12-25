@@ -249,8 +249,17 @@ fn looks_like_feed(address: &Url, label: &str) -> Option<u8> {
     Some(rank + if part { 3 } else { 0 })
 }
 
+/// Whether an address says that a feed is meant, so that a page there is a
+/// feed that is gone.
+pub fn is_feed_address(address: &str) -> bool {
+    Url::parse(address).is_ok_and(|url| {
+        let path = url.path().to_ascii_lowercase();
+        looks_like_feed(&url, "").is_some() || path.ends_with(".xml") || path.ends_with(".json")
+    })
+}
+
 /// A site's front page, also one per language (`/pl/`, `/en-us/`).
-fn is_front(page: &Url) -> bool {
+pub fn is_front(page: &Url) -> bool {
     let segments = segments(page);
     match segments.as_slice() {
         [] => true,

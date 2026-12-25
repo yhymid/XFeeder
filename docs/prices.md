@@ -64,6 +64,7 @@ them.
 | `#min=200` | Only what costs 200 or more. |
 | `#prices` | A thing on a list comes again when its price changes. |
 | `#list` | The list of a page that is about one thing. |
+| `#links` | The links of a page of news, not its data ([pages.md](pages.md)). |
 
 `https://www.olx.pl/…/q-steam-deck/?search%5Border%5D=created_at:desc#max=1500,min=500`
 

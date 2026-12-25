@@ -16,8 +16,10 @@
 //!
 //! After `#`, separated by commas: `max=1500` and `min=200` leave out what
 //! costs more or less, `prices` posts a thing again when its price changes,
-//! `list` takes the list of a page that is about one thing. Any of them reads
-//! the page also where it names a feed.
+//! `list` takes the list of a page that is about one thing, and `links` its
+//! links (`page_links.rs`), which are also what is read of a page that says
+//! nothing and has no feed. Any of them reads the page also where it names a
+//! feed.
 //!
 //! The page of one thing is an entry with its price, and a new one when the
 //! price changes, when it is sold out or there again (`price::changed`).
@@ -61,6 +63,7 @@ struct Asked {
     min: Option<f64>,
     prices: bool,
     list: bool,
+    links: bool,
 }
 
 impl Asked {
@@ -74,6 +77,7 @@ impl Asked {
                 Some(("min", said)) => asked.min = price(said),
                 None if word == "prices" => asked.prices = true,
                 None if word == "list" => asked.list = true,
+                None if word == "links" => asked.links = true,
                 _ => {}
             }
         }
@@ -81,7 +85,7 @@ impl Asked {
     }
 
     fn any(&self) -> bool {
-        self.max.is_some() || self.min.is_some() || self.prices || self.list
+        self.max.is_some() || self.min.is_some() || self.prices || self.list || self.links
     }
 
     /// Whether something at this price is wanted.
@@ -94,6 +98,11 @@ impl Asked {
 /// Whether the page itself is asked for, also where it names a feed.
 pub fn asked(url: &str) -> bool {
     Asked::of(url).any()
+}
+
+/// Whether the links of the page are asked for (`page_links.rs`).
+pub fn asks_links(url: &str) -> bool {
+    Asked::of(url).links
 }
 
 /// The way in which entries were read, if by this module.

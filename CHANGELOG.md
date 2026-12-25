@@ -15,7 +15,7 @@ drivers, the changelogs of AI services, public Telegram channels, Bluesky, new v
 Flathub, the AUR and other registries, Steam Workshop. From Steam also giveaways and free weekends,
 discounts, wishlists, new games of a studio, achievements, and builds without SteamCMD. Outages of
 games and services, and warnings of weather. For most sites the address of a page is enough: XFeeder
-finds the feed.
+finds the feed, and reads the page itself when there is none.
 
 **Better posts.** Videos that play, larger pictures, texts without menus, buttons and repeated
 titles, whole articles for feeds that give an excerpt (`FullText`), posts in forum channels, in
@@ -39,6 +39,24 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **Pages of news without a feed, by their links** (part of `Settings.PageLists`, on by default;
+  `src/page_links.rs`, [docs/pages.md](docs/pages.md)). Put `https://www.anthropic.com/news`,
+  `https://www.arcraiders.com/news` or `https://histmag.org/` in `RSS`, and nothing else: when a page
+  names no feed, none is found and it says nothing for search engines, XFeeder reads the list of
+  links that it consists of. The list is found by its form: many links between the same tags, each
+  with a text as long as a title. No selectors, which break with the next design. A post has the
+  title, the day ("16 grudnia 2026, 13:52 |", "4 days ago", `/2026/12/16/`), the picture and the
+  first lines of its block; `FullText` and `OgImage` work as with a feed. The address is the entry,
+  and what was on the page once, has a day of more than a week ago or comes in at the end of a long
+  page is no news. Measured on saved pages of December 2026: a list on 58 of 60 pages of a section,
+  a tag or an author (of the other two one has a single article, one is drawn by a script) and on 11
+  of 13 pages of news without a feed (two are drawn by a script); on 26 front pages of sites with a
+  feed 391 of the 424 articles of the feed that the page shows. 23 pages of 10.4 MB are read in 74 ms.
+  Eight visits to a page in four channels, with articles added, one deleted, another page for once in
+  between and a new design: every new article was posted once, and nothing else. `#links` behind an
+  address reads the links also where the page names a feed. An address that says it is a feed
+  (`/feed.xml`) is not read so, and neither is a source that had a feed. `false` = such pages give
+  nothing, as before.
 - **Prices, ads, flats and events of pages without a feed** (`Settings.PageLists`, on by default;
   `src/page_list.rs`, `src/price.rs`, [docs/prices.md](docs/prices.md)). Many pages say what they
   show a second time, for search engines (schema.org). The page of a product is a post when the

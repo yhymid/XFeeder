@@ -1356,12 +1356,14 @@ impl Pipeline<'_> {
 
     /// Looks for the feed of the page `ended` (configured as `url`), which
     /// shows no entries and names no feed that can be read (`find_feed`).
+    /// `listed`: how many its links would be, without one.
     async fn search(
         &self,
         ctx: &Ctx<'_>,
         url: &str,
         ended: &str,
         html: &str,
+        listed: Option<usize>,
     ) -> Result<Option<FoundFeed>, Stop> {
         let before = self.state.feed_search(url).unwrap_or_default();
         let again = if before.url.is_empty() {
@@ -1418,6 +1420,15 @@ impl Pipeline<'_> {
                     ..before
                 },
             );
+            if let Some(count) = listed {
+                crate::info!(
+                    "Feed pipeline",
+                    "{} is a web page that names no feed, and none of {} likely addresses is its feed: read by its links from now on, {count} of them (Settings.PageLists)",
+                    sanitize_url(url),
+                    tried.asked.len()
+                );
+                return Ok(None);
+            }
             let others = tried
                 .others
                 .iter()
@@ -1518,7 +1529,8 @@ impl Pipeline<'_> {
         let numbered = crate::alarms::is_warnings(url)
             || crate::service_status::is_status(url)
             || crate::json_list::has_ids(&self.config.root, url)
-            || crate::page_list::are_read(&items);
+            || crate::page_list::are_read(&items)
+            || crate::page_links::are(&items);
         let (moves, skips) = (
             !numbered && crate::moved::enabled(&self.config.root),
             !numbered && crate::moved::skips_old(&self.config.root, url),
@@ -1527,6 +1539,8 @@ impl Pipeline<'_> {
             Some(crate::achievements::since)
         } else if crate::service_status::is_status(url) {
             Some(crate::service_status::since)
+        } else if crate::page_links::are(&items) {
+            Some(crate::page_links::since)
         } else if crate::json_list::options(&self.config.root, url).is_some()
             || crate::page_list::are_read(&items)
         {
@@ -1910,7 +1924,7 @@ impl Pipeline<'_> {
             && earlier.is_none()
             && crate::find_feed::is_site(&fetch_url)
             && !self.reads_page(url)
-            && let Some(found) = self.search(&ctx, url, &fetch_url, "").await?
+            && let Some(found) = self.search(&ctx, url, &fetch_url, "", None).await?
         {
             self.state.set_found_feed(url, &found);
             return Box::pin(self.fetch_core(url, allow_scrapling, settled, discovered, false))
@@ -2419,19 +2433,33 @@ impl Pipeline<'_> {
             // feed. (That of a site has more to say than its front page.)
             let ended = dl.address.as_deref().unwrap_or(&fetch_url);
             let asked = crate::page_list::asked(url);
+            let readable = crate::page_list::enabled(&self.config.root)
+                && via.is_none()
+                && own.is_none()
+                && !self.reads_page(url)
+                && !looks_like_feed(&dl.data);
+            let before = match readable {
+                true => self.state.feed_items(url),
+                false => Vec::new(),
+            };
+            let by_links = crate::page_list::asks_links(url);
+            let linked = crate::page_links::are(&before);
             let itself = || {
-                (crate::page_list::enabled(&self.config.root)
-                    && via.is_none()
-                    && own.is_none()
-                    && !self.reads_page(url)
-                    && !looks_like_feed(&dl.data))
-                .then(|| {
-                    let before = self.state.feed_items(url);
-                    crate::page_list::parse(url, ended, &dl.data, &before)
-                })
-                .flatten()
+                (readable && !by_links)
+                    .then(|| crate::page_list::parse(url, ended, &dl.data, &before))
+                    .flatten()
+            };
+            // Its links, for a page that says nothing and has no feed. Not of
+            // one that had a feed: it is gone, and nobody asked for the page.
+            let links = || {
+                let unread = before.is_empty() && !crate::find_feed::is_feed_address(url);
+                let wanted = by_links || !asked && (unread || linked);
+                (readable && wanted)
+                    .then(|| crate::page_links::parse(ended, &dl.data, chrono::Utc::now()))
+                    .flatten()
             };
             let mut listed = match asked || !finds {
+                _ if linked || by_links => links(),
                 true => itself(),
                 false if earlier.is_some() || crate::find_feed::is_front_page(ended) => None,
                 false => itself().filter(|_| !crate::find_feed::names_one(ended, &dl.data)),
@@ -2457,7 +2485,8 @@ impl Pipeline<'_> {
                     None if section_fails => None,
                     None => {
                         let ended = dl.address.as_deref().unwrap_or(&fetch_url);
-                        self.search(&ctx, url, ended, &dl.data).await?
+                        let listed = links().map(|items| items.len());
+                        self.search(&ctx, url, ended, &dl.data, listed).await?
                     }
                 };
                 if let Some(found) = found {
@@ -2473,8 +2502,12 @@ impl Pipeline<'_> {
                 }
             }
             // (What it named was no feed.)
-            listed = listed.or_else(itself);
+            listed = listed.or_else(itself).or_else(links);
             if let Some(items) = listed {
+                let parser = match crate::page_links::are(&items) {
+                    true => "page-links",
+                    false => "page-list",
+                };
                 crate::info!(
                     "Feed pipeline",
                     "Read from the page itself: {} entries of {}",
@@ -2483,7 +2516,7 @@ impl Pipeline<'_> {
                 );
                 expert(
                     "feed.parsed",
-                    json!({ "url": url, "parser": "page-list", "itemCount": items.len(), "durationMs": started.elapsed().as_millis() as u64, "parseMs": parse_started.elapsed().as_millis() as u64 }),
+                    json!({ "url": url, "parser": parser, "itemCount": items.len(), "durationMs": started.elapsed().as_millis() as u64, "parseMs": parse_started.elapsed().as_millis() as u64 }),
                 );
                 let empty = items.is_empty();
                 let items = self.save(url, via.as_ref(), &dl, items).await?;
@@ -2814,6 +2847,69 @@ mod tests {
             assert_eq!(seen[0].2, seen[1].2);
             assert_ne!(seen[1].2, seen[2].2);
             assert_eq!((&seen[2].2, &seen[3].2), (&seen[3].2, &seen[4].2));
+            std::fs::remove_dir_all(&dir).ok();
+        }
+    }
+
+    /// A page that says nothing and has no feed: its links are its entries.
+    #[tokio::test]
+    async fn a_page_of_news_without_a_feed() {
+        let page = |numbers: &[u32]| -> &'static str {
+            let news = numbers.iter().map(|n| {
+                format!("<li><h3><a href=\"/news/what-is-new-in-{n}\">What is new in version {n}.0</a></h3></li>")
+            });
+            let news = news.collect::<String>();
+            let page = format!(
+                "<!doctype html><html><head><title>News</title></head><body><ul>{news}</ul></body></html>"
+            );
+            Box::leak(page.into_boxed_str())
+        };
+        let on = json!({});
+        let off = json!({ "Settings": { "PageLists": false } });
+        for (settings, path, counts) in [
+            (&on, "", [4, 5, 5]),
+            (&off, "", [0, 0, 0]),
+            // A feed that is gone, and the page of its site in its place.
+            (&on, "/feed.xml", [0, 0, 0]),
+        ] {
+            let pages = vec![
+                page(&[4, 3, 2, 1]),
+                page(&[5, 4, 3, 2]),
+                page(&[5, 4, 3, 2]),
+            ];
+            let url = serve(pages).await;
+            let url = match path {
+                "" => url.replace("/feed.xml", "/news"),
+                _ => url,
+            };
+            let dir = std::env::temp_dir().join(format!(
+                "xfeeder-links-{}-{}-{}",
+                counts[0],
+                path.len(),
+                std::process::id()
+            ));
+            std::fs::create_dir_all(&dir).unwrap();
+            let config = crate::config::from_value(settings, &crate::config::Env::new()).unwrap();
+            let state = StateStore::open(&dir.join("cache.json"), true).unwrap();
+            let (circuit, cancel) = (Circuit::new(), CancellationToken::new());
+            let pipeline = Pipeline {
+                config: &config,
+                state: &state,
+                circuit: &circuit,
+                base: &dir,
+                cancel: &cancel,
+                browser: None,
+            };
+            for count in counts {
+                let checked = pipeline.fetch(&url, None).await.unwrap();
+                assert_eq!(checked.items.len(), count, "{url}");
+                if count == 5 {
+                    let newest = &checked.items[0];
+                    assert_eq!(newest["title"], "What is new in version 5.0");
+                    assert!(newest["isoDate"].is_string() && !crate::moved::is_old(newest));
+                    assert_eq!(checked.items[4]["title"], "What is new in version 1.0");
+                }
+            }
             std::fs::remove_dir_all(&dir).ok();
         }
     }

@@ -128,7 +128,7 @@ fn first<'a>(item: &ElementRef<'a>, selector: &Selector) -> Option<ElementRef<'a
 
 /// The picture of an `<img>` (or `<source>`): `src`, `data-src`, or the
 /// first address of `srcset`; not an inline `data:` image.
-fn image(el: &ElementRef<'_>) -> Option<String> {
+pub(crate) fn image(el: &ElementRef<'_>) -> Option<String> {
     let value = el.value();
     value
         .attr("src")

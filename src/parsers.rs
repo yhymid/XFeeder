@@ -695,6 +695,25 @@ fn without_page_end(text: &str) -> &str {
     }
 }
 
+/// Where a text ends before "23 posts - 16 participants", which a Discourse
+/// forum writes below every topic in its feeds; of a new one it says "1 post -
+/// 1 participant".
+fn without_attendance(text: &str) -> Option<usize> {
+    let end = text.trim_end();
+    let line = end.rfind('\n').map_or(0, |at| at + 1);
+    let words: Vec<&str> = end[line..].split(' ').take(6).collect();
+    let number = |word: &str| !word.is_empty() && word.bytes().all(|b| b.is_ascii_digit());
+    let name = |word: &str| !word.is_empty() && word.chars().all(char::is_alphabetic);
+    match words[..] {
+        [posts, of, "-", people, who]
+            if number(posts) && name(of) && number(people) && name(who) =>
+        {
+            Some(text[..line].trim_end().len())
+        }
+        _ => None,
+    }
+}
+
 fn without_own_edges(text: &str, entry: &serde_json::Map<String, Value>) -> String {
     let field = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or("").trim();
     let link = field("link");
@@ -704,6 +723,11 @@ fn without_own_edges(text: &str, entry: &serde_json::Map<String, Value>) -> Stri
         && is_tag_line(last, link)
     {
         text = without_home_lines(before, link, field("guid"), field("title"));
+    }
+    if link.contains("/t/")
+        && let Some(before) = without_attendance(&text)
+    {
+        text.truncate(before);
     }
     // Before and after the date and the author.
     let untitled = |text: String| match own_title(&text, field("title")) {
@@ -3913,6 +3937,32 @@ mod tests {
         // A few, or mixed with other text: unchanged.
         let few = "[@a](https://github.com/a) and [@b](https://github.com/b) fixed it";
         assert_eq!(tidy_text(few, "x", false), few);
+    }
+
+    #[test]
+    fn a_topic_without_the_number_of_its_posts() {
+        let shown = |text: &str, link: &str| {
+            let entry =
+                json!({ "title": "Release Notes for 751", "link": link, "contentText": text });
+            let done = finish("https://forum.example/latest.rss", vec![entry]);
+            done[0]["contentText"].as_str().unwrap().to_string()
+        };
+        let topic = "https://forum.example/t/release-notes-for-751/5034216";
+        let more = format!("Hi all.\n23 posts - 16 participants\n[Read full topic]({topic})");
+        assert_eq!(shown(&more, topic), "Hi all.");
+        assert_eq!(shown("Hi all.\n1 post - 1 participant", topic), "Hi all.");
+        assert_eq!(shown("Cześć.\n3 posty - 2 uczestników", topic), "Cześć.");
+        assert_eq!(shown("1 post - 1 participant", topic), "");
+        for text in [
+            "Hi all.\n2 cats - 3 small dogs",
+            "Hi all.\nposts - 16 people",
+            "3 - 2",
+        ] {
+            assert_eq!(shown(text, topic), text);
+        }
+        // Elsewhere it is what somebody wrote.
+        let score = "The final.\n3 goals - 2 goals";
+        assert_eq!(shown(score, "https://sport.example/final"), score);
     }
 
     #[test]

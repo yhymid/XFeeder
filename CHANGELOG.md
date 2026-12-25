@@ -1320,6 +1320,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **"23 posts - 16 participants" no longer ends a post.** Discourse writes it below every topic in the
+  feeds of its forums; it is the state of the moment in which the topic was read, for a new one
+  "1 post - 1 participant". 25 entries of Roblox's release notes among the 526 saved feeds. Only at the
+  end, and only for the address of a topic (`/t/`). `TidyPosts: false` = as before.
 - **An author called "Unknown" or "admin" is nobody** and is no longer shown: bevy.org has it on all
   of its 11 posts, WordPress as it was installed on some of others (naukawpolsce.pl,
   ciekawostkihistoryczne.pl). Filters still read what the feed says. `TidyPosts: false` = as before.

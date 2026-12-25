@@ -1407,6 +1407,9 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- A text with `<p>` between its paragraphs and no `</p>` (Hacker News writes them so) is read as HTML
+  where an API does not say what it is; the post showed the tags. Nothing changed in 13,322 saved
+  entries of 526 feeds.
 - **A post of a YouTube channel that is no video** (`/post/…`, a playlist) asked for the still of a
   video that does not exist: eleven letters of any address were taken for a video's number. Runeterra
   links to such posts.

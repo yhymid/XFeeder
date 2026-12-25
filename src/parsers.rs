@@ -1758,12 +1758,12 @@ fn atom_body(node: &Value) -> String {
 }
 
 /// A text that may be HTML or not, as HTML.
-fn as_markup(text: String) -> String {
+pub(crate) fn as_markup(text: String) -> String {
     static MARKUP: OnceLock<Regex> = OnceLock::new();
     let is_markup = text.contains('<')
         && re(
             &MARKUP,
-            r#"(?i)<br\s*/?>|</(?:p|a|li|ul|div|strong|em)>|<a\s[^<>]*href=["'][^<>]*>|<img\s[^<>]*src=["'][^<>]*>"#,
+            r#"(?i)<br\s*/?>|</?p>|</(?:a|li|ul|div|strong|em)>|<a\s[^<>]*href=["'][^<>]*>|<img\s[^<>]*src=["'][^<>]*>"#,
         )
         .find_iter(&text)
         .nth(1)
@@ -3711,6 +3711,21 @@ mod tests {
     }
 
     /// A long commit title is cut in GitHub's feed, and whole in the message.
+    /// Hacker News writes `<p>` between paragraphs and never closes one.
+    #[test]
+    fn what_is_html_in_a_text() {
+        for (text, html) in [
+            ("One.<p>Two &amp; three.<p>Four.", true),
+            ("One.<br>Two.<br/>Three.", true),
+            ("<p>One.</p>", true),
+            ("Use <p> for a paragraph.", false),
+            ("Vec<T> and Option<T> & <b>", false),
+            ("", true),
+        ] {
+            assert_eq!(as_markup(text.to_string()) == text, html, "{text}");
+        }
+    }
+
     #[test]
     fn a_commit_has_its_whole_title() {
         let message = "New games of a studio, new add-ons of a game, the big announcements on\nSteam_x\n\nThe store has no feed for what a studio announces, for the add-ons of a\ngame.\n\nCo-Authored-By: A &lt;a@b.c&gt;";

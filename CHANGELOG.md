@@ -38,6 +38,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- An address on store.steampowered.com that gets `l=polish` or loses it keeps its history: the entries
+  are the same ones. Tried with four feeds: nothing was posted again.
 - **Game Pass posts say what a game is about and who made it**, from Microsoft's catalog, which has it
   in Polish as well (`language=pl-pl` in the address; without `language` it is that of the posts).
   Asked once per product (440 KB for 20). `gamepass.json` is written only when something changed.

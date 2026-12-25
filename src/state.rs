@@ -726,18 +726,25 @@ fn left_lately(state: &Value, now: u64) -> bool {
     since.is_some_and(|since| now.saturating_sub(since) < DAY_MS)
 }
 
-/// Whether two addresses differ at most in `http`, `www.` and the last slash.
+/// Whether two addresses differ at most in `http`, `www.` and the last slash,
+/// or in the language of a feed of Steam: `?l=polish` has the same entries.
 fn same_address(a: &str, b: &str) -> bool {
     let plain = |address: &str| {
         let mut url = url::Url::parse(address).ok()?;
         let host = url.host_str()?.trim_start_matches("www.").to_string();
         let path = url.path().trim_end_matches('/').to_string();
         url.set_path(&path);
+        let steam = host == "store.steampowered.com";
+        let query = url.query().map(|query| {
+            let parts = query.split('&');
+            let parts = parts.filter(|part| !(steam && part.starts_with("l=")));
+            parts.collect::<Vec<_>>().join("&")
+        });
         Some((
             host,
             url.port(),
             url.path().to_string(),
-            url.query().map(str::to_string),
+            query.filter(|query| !steam || !query.is_empty()),
             url.fragment().map(str::to_string),
         ))
     };
@@ -1249,6 +1256,14 @@ mod tests {
                 "https://a.example/%7Eme/?x=1",
                 "https://a.example/%7Eme?x=1",
             ),
+            (
+                "https://store.steampowered.com/feeds/news/app/730",
+                "https://store.steampowered.com/feeds/news/app/730/?l=polish",
+            ),
+            (
+                "https://store.steampowered.com/app/730/?l=polish&cc=pl#sales",
+                "https://store.steampowered.com/app/730/?cc=pl#sales",
+            ),
         ] {
             assert!(same_address(a, b) && same_address(b, a), "{a} {b}");
         }
@@ -1256,6 +1271,11 @@ mod tests {
             ("https://a.example/feed", "https://a.example/feed.xml"),
             ("https://a.example/feed", "https://b.example/feed"),
             ("https://a.example/feed", "https://a.example/feed?tag=x"),
+            ("https://a.example/feed", "https://a.example/feed?l=polish"),
+            (
+                "https://store.steampowered.com/app/730/?cc=us#sales",
+                "https://store.steampowered.com/app/730/?cc=pl#sales",
+            ),
             ("https://a.example/app/1#sales", "https://a.example/app/1"),
             ("https://a.example:81/feed", "https://a.example/feed"),
             ("rsshub://a/b", "https://a.example/b"),

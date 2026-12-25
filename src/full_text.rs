@@ -1801,10 +1801,8 @@ mod tests {
             links(&page(&body)),
             [
                 "[YouTube video](https://youtu.be/8jkeh6O1Rz-)",
-                "[YouTube video](https://youtu.be/BpLc4s3tt0Y)",
-                "[YouTube video](https://youtu.be/i9mnL6QGebs)",
-                "[Video](https://a.example/a.mp4?b=1&c=2)",
-                "[Video](https://a.example/x/b.mp4)",
+                "[YouTube video](https://youtu.be/BpLc4s3tt0Y) · [2](https://youtu.be/i9mnL6QGebs)",
+                "[Video](https://a.example/a.mp4?b=1&c=2) · [2](https://a.example/x/b.mp4)",
             ]
         );
         let text = crate::parsers::rich(&extract(&page(&body), "https://a.example/x/1").unwrap());

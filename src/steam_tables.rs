@@ -149,7 +149,7 @@ mod tests {
         );
         assert_eq!(
             html_to_rich(&cards),
-            ["**Su-22M4 (Iran)**\nAn event vehicle"; 4].join("\n\n")
+            ["**Su-22M4 (Iran)**: An event vehicle"; 4].join("\n")
         );
         // One cell around a text is a frame; other blocks stay what they are.
         let frame = "<div class=\"bb_table\"><div class=\"bb_table_tr\"><div class=\"bb_table_td\">\

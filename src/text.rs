@@ -1474,6 +1474,7 @@ fn rich_from(input: &str, tidy: bool) -> String {
     if tidy {
         crate::typed::lists(&mut out);
         crate::contents::leave_out(&mut out);
+        crate::short_lines::join(&mut out);
     }
     out.join("\n")
 }

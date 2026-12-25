@@ -1297,6 +1297,11 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **Runs of very short lines share lines** (`src/short_lines.rs`): 91 names of banned players
+  (NARAKA), "Steam store page" fifteen times in a sale, now `[Steam store page](a) · [2](b) · [3](c)`,
+  and credits with three lines for each person ("**Camera**: Vitalii Makhnovets"). A video that Steam
+  gives twice, as a player and as a link, is there once. Verses, questions and lists stay. 23 entries
+  of 11 of the 526 saved feeds. `TidyPosts: false` = as before.
 - **Tables in the posts of games on Steam are tables again** (`src/steam_tables.rs`). Steam's RSS has
   them as blocks in each other, so every cell was a line of its own: the schedule of a PUBG tournament
   took 174 lines, its rewards one line for each word. Now a row is a line, or a list where the cells

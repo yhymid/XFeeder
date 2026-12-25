@@ -35,6 +35,7 @@ mod feed;
 mod feed_store;
 mod filter;
 mod find_feed;
+mod formula;
 mod forum;
 mod free_games;
 mod full_text;

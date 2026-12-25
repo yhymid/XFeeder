@@ -73,6 +73,9 @@ enum Kind {
     Audio,
     Canvas,
     Term,
+    Raised,
+    Lowered,
+    Formula,
 }
 
 /// Elements known by their class, each open until the next end of a tag that
@@ -94,6 +97,10 @@ fn of(html: &str, wanted: usize, what: For) -> Option<&str> {
         return None;
     }
     let post = what == For::Post;
+    // (Its spans, one in another, are left out as a whole.)
+    if post && html.contains("katex-html") {
+        return None;
+    }
     let mut open: Vec<Kind> = Vec::new();
     // And how many elements were open around it.
     let mut class: Option<(Class, usize)> = None;
@@ -209,6 +216,9 @@ fn kind(name: &[u8]) -> Option<Kind> {
         b"audio" => Kind::Audio,
         b"canvas" => Kind::Canvas,
         b"dt" => Kind::Term,
+        b"sup" => Kind::Raised,
+        b"sub" => Kind::Lowered,
+        b"math" => Kind::Formula,
         // (`<tablet>`, too: the rule looks for `<table`.)
         _ if name.starts_with(b"table") => Kind::Table,
         _ => return None,
@@ -319,6 +329,8 @@ mod tests {
             ("<video>{}</video>", For::Post),
             ("<dl><dt>{}</dt></dl>", For::Post),
             ("<dl>{}</dl><dt>", For::Post),
+            ("x<sup>{}</sup>", For::Post),
+            ("<math><mtext>{}</mtext></math>", For::Post),
             ("<span class=\"bb_spoiler\">{}</span>", For::Post),
             ("<div class=\"bb_h1\">{}</div>", For::Post),
             ("<div class=\"kg-video-time\">{}</div>", For::Post),
@@ -342,7 +354,7 @@ mod tests {
 
     #[test]
     fn a_part_reads_like_the_whole() {
-        const PIECES: [&str; 62] = [
+        const PIECES: [&str; 70] = [
             "<p>{} One two three four five.</p>",
             "<p>Six <b>seven</b> <a href=\"https://a.example/x\">eight</a> nine.</p>",
             "<p><strong>A title</strong></p>",
@@ -405,6 +417,14 @@ mod tests {
             "<span title=\"<b>{}</b>\">x</span>",
             "• 7f3a037",
             "L",
+            "10<sup>{}</sup>",
+            "x<sub>2</sub>",
+            "<sup>",
+            "</sup>",
+            "2<sup>N-1</sup>",
+            "<math><msup><mi>x</mi><mn>2</mn></msup></math>",
+            "<math>",
+            "<span class=\"katex-html\"><span>{}</span></span>",
         ];
         let mut seed = 0x51ce_b00c_u64;
         let mut parts = 0;

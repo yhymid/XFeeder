@@ -169,10 +169,10 @@ impl<'h> TagFinder<'h> {
     }
 }
 
-struct Element<'h> {
-    whole: std::ops::Range<usize>,
+pub(crate) struct Element<'h> {
+    pub(crate) whole: std::ops::Range<usize>,
     tag: &'h str,
-    inner: &'h str,
+    pub(crate) inner: &'h str,
 }
 
 /// Nothing, or attributes after a space.
@@ -181,7 +181,7 @@ fn has_attributes(rest: &str) -> bool {
 }
 
 /// The elements of these names replaced; `None` keeps one as it is.
-fn replace_elements<'h>(
+pub(crate) fn replace_elements<'h>(
     html: &'h str,
     named: impl Fn(&[u8]) -> bool + Copy,
     opens: impl Fn(&str) -> bool + Copy,
@@ -1156,6 +1156,7 @@ struct Tags {
     link: bool,
     table: bool,
     terms: bool,
+    small: bool,
 }
 
 impl Tags {
@@ -1185,6 +1186,7 @@ impl Tags {
                 [b'a', next, _] if !next.is_ascii_alphanumeric() => tags.link = true,
                 [b't', b'a', b'b'] => tags.table = true,
                 [b'd', b't', next] if !next.is_ascii_alphanumeric() => tags.terms = true,
+                [b's', b'u', b'p' | b'b'] | [b'm', b'a', b't'] => tags.small = true,
                 _ => {}
             }
         }
@@ -1226,6 +1228,10 @@ fn rich_from(input: &str, tidy: bool) -> String {
     };
     let input = match tidy && tags.terms {
         true => terms(&input).into(),
+        false => input,
+    };
+    let input = match tidy && tags.small {
+        true => crate::formula::written(&input),
         false => input,
     };
     let input = input.as_ref();
@@ -1557,7 +1563,7 @@ fn only_inline(html: &str) -> bool {
 
 /// The character shown before the end of `html` on the same line, tags that
 /// only format passed over.
-fn letter_before(html: &str) -> Option<char> {
+pub(crate) fn letter_before(html: &str) -> Option<char> {
     let mut rest = html;
     loop {
         let c = rest.chars().next_back()?;
@@ -1580,7 +1586,7 @@ fn letter_before(html: &str) -> Option<char> {
 }
 
 /// The character shown at the start of `html` on the same line.
-fn letter_after(html: &str) -> Option<char> {
+pub(crate) fn letter_after(html: &str) -> Option<char> {
     let mut rest = html;
     loop {
         let c = rest.chars().next()?;
@@ -1967,7 +1973,9 @@ fn is_page_mark(href: &str, text: &str) -> bool {
     let Some((page, fragment)) = href.split_once('#') else {
         return false;
     };
-    let mark = text.trim().trim_matches(['[', ']', '(', ')']);
+    // (A footnote's number is a small one by now.)
+    let mark: String = text.trim().chars().map(crate::formula::full_size).collect();
+    let mark = mark.trim_matches(['[', ']', '(', ')']);
     const NAMES: [&str; 5] = [
         "permalink",
         "permanent link",

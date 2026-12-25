@@ -1288,6 +1288,13 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **Powers, indexes and formulas can be read** (`src/formula.rs`). Discord and Telegram have no
+  superscripts, so the 10²⁶ of an article was "1026", 2³¹ was "231" and the number of a footnote a
+  part of its word ("proton1"). Digits, signs and single letters are small characters now: 10⁶, CO₂,
+  proton¹. What has none is written as in any plain text: 2^N, d_model. A formula in MathML is a line
+  of text (2^s/7), and one that KaTeX draws a second time is there once. Ordinals, titles and signs
+  stay: 1st, Mme, KDE®. 10 of the 13,322 saved entries, from 8 of 526 feeds, and 2 of 388 saved
+  articles, all read before and after. `TidyPosts: false` = as before.
 - The channel form of the dashboard offers the third way of `FullText` ("Only for entries with little
   text"): `"short"` stood in "Other settings" only. "One message from" (`DigestFrom`) and its hint
   were in English on the Polish page; a test now looks for such texts in the form.

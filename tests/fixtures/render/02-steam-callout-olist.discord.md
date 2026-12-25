@@ -1,6 +1,6 @@
 Update 02/10/2025: We've rolled out a fix which aims to resolve issues with freezing on PS5 when accessing party management. As this fix involves tweaks to controller input, it will need to be deployed on all platforms and it has now been deployed on PC. Cross-play remains unaffected.
 For those of you who have been running into issues with the Performance Overlay, Steam Deck have now released a Beta update that aims to restore this. You can read Steam's update here:
-https://store.steampowered.com/news/app/1675200/view/498333631688738086
+[Post on Steam](https://store.steampowered.com/news/app/1675200/view/498333631688738086)
 Friends, family, funny people,
 We are back with another hotfix offering up several bug fixes and addressing some rather annoying instances of crashing on Xbox.
 What’s more, Hotfix #34 brings a special update to those of you playing on Steam Deck: Baldur’s Gate 3 now features a native Steam Deck build! This means the game can now be run natively on the platform, resulting in a more stable framerate, lower loading times, and smoother gameplay.

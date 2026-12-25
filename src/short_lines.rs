@@ -18,6 +18,10 @@ pub fn join(lines: &mut Vec<String>) {
     let mut at = 0;
     while at < lines.len() {
         let rest = &lines[at..];
+        if repeats(&rest[0], &out) {
+            at += 1;
+            continue;
+        }
         let (joined, taken) = same_label(rest)
             .or_else(|| names(rest))
             .or_else(|| pairs(rest))
@@ -50,21 +54,41 @@ fn target(address: &str) -> &str {
     id.unwrap_or(page.trim_end_matches('/'))
 }
 
+/// Whether a line is only the card of a link in the line before it: "Watch
+/// the [trailer](a).⏎[YouTube video](a)".
+fn repeats(line: &str, before: &[String]) -> bool {
+    let Some((label, address)) = link(line) else {
+        return false;
+    };
+    let Some(before) = before.iter().rev().find(|line| !line.is_empty()) else {
+        return false;
+    };
+    let mut links = before.split("](").skip(1);
+    let same = |rest: &str| {
+        let known = rest.split(')').next().unwrap_or(rest);
+        target(known) == target(address)
+    };
+    links.any(same)
+        && (says_little(label) || crate::text::named_url(address).as_deref() == Some(line))
+}
+
 /// Links that say the same, one under the other: `[Steam store page](a) ·
-/// [2](b) · [3](c)`. The same one again goes.
+/// [2](b) · [3](c)`. The same one again goes, and so does one that leads where
+/// another before it does and only says so.
 fn same_label(lines: &[String]) -> Option<(Vec<String>, usize)> {
     let (label, _) = link(&lines[0])?;
     let mut addresses: Vec<&str> = Vec::new();
     let mut count = 0;
     for line in lines {
-        let Some((_, address)) = link(line).filter(|(other, _)| *other == label) else {
+        let Some((other, address)) = link(line) else {
             break;
         };
+        let known = addresses.iter().any(|a| target(a) == target(address));
+        if other != label && !(known && says_little(other)) {
+            break;
+        }
         count += 1;
-        if !addresses
-            .iter()
-            .any(|known| target(known) == target(address))
-        {
+        if !known {
             addresses.push(address);
         }
     }
@@ -76,6 +100,18 @@ fn same_label(lines: &[String]) -> Option<(Vec<String>, usize)> {
         .zip(addresses)
         .map(|(name, address)| format!("[{name}]({address})"));
     Some((vec![links.collect::<Vec<_>>().join(" · ")], count))
+}
+
+/// "Steam store page", "Open video on YouTube", "View profile". (A name says
+/// what is there: skins that all lead to the shop.)
+fn says_little(label: &str) -> bool {
+    const FIRST: [&str; 17] = [
+        "open", "view", "watch", "visit", "see", "read", "go", "click", "more", "here", "link",
+        "video", "otwórz", "zobacz", "obejrzyj", "przejdź", "czytaj",
+    ];
+    let label = label.to_lowercase();
+    let first = label.split(|c: char| !c.is_alphanumeric()).next();
+    first.is_some_and(|word| FIRST.contains(&word)) || label.ends_with("store page")
 }
 
 /// One or two words, nothing that begins or ends something.
@@ -156,6 +192,34 @@ mod tests {
         join(&mut lines);
         assert_eq!(lines.join("\n"), once);
         once
+    }
+
+    #[test]
+    fn a_place_is_linked_once() {
+        // Elite Dangerous, Blender, latent.space.
+        assert_eq!(
+            joined(
+                "[The pass is out!](https://a.example/1)\n[Steam store page](https://a.example/1/)\nText."
+            ),
+            "[The pass is out!](https://a.example/1)\nText."
+        );
+        assert_eq!(
+            joined(
+                "[ann](https://i.example/ann)\n[View profile](https://i.example/ann)\n\
+                 [Film](https://b.example/f)\n[bob](https://i.example/bob)\n[View profile](https://i.example/bob)"
+            ),
+            "[ann](https://i.example/ann)\n[Film](https://b.example/f)\n[bob](https://i.example/bob)"
+        );
+        assert_eq!(
+            joined(
+                "Watch the [trailer](https://youtu.be/abc) now.\n\n[YouTube video](https://youtu.be/abc)\nMore."
+            ),
+            "Watch the [trailer](https://youtu.be/abc) now.\n\nMore."
+        );
+        let two = "[YouTube video](https://youtu.be/abc?si=1)\n[Open on YouTube](https://www.youtube.com/watch?v=abc)";
+        assert_eq!(joined(two), "[YouTube video](https://youtu.be/abc?si=1)");
+        let other = "[One](https://a.example/1)\n[Two](https://a.example/2)";
+        assert_eq!(joined(other), other);
     }
 
     #[test]

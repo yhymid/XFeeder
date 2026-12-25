@@ -1380,21 +1380,54 @@ fn rich_from(input: &str, tidy: bool) -> String {
             let wanted = outside.is_some_and(|c| !".,;:!?)]}»”’\"'…".contains(c));
             if tidy && space && wanted { " " } else { "" }
         };
+        // Addresses in a row ("…/Black_Mesa/https://store…"): Steam shows a
+        // card for each of them, and its feeds have nothing between them.
+        let bare = tidy && text.starts_with("http") && text.contains("://");
+        let cards = [
+            "//store.steam",
+            "//steamcommunity.",
+            "youtube.com/",
+            "youtu.be/",
+        ];
+        let gap = match cards.iter().any(|site| href.contains(site)) {
+            true => "<br>",
+            false => " ",
+        };
         let before = match glued {
             true => " ",
+            false if bare && letter_before(&html[..link.whole.start]).is_some_and(ends_word) => gap,
             false => apart(starts, html[..link.whole.start].chars().next_back()),
         };
-        let after = apart(ends, html[link.whole.end..].chars().next());
+        let after = match bare && letter_after(&html[link.whole.end..]).is_some_and(begins_word) {
+            true => gap,
+            false => apart(ends, html[link.whole.end..].chars().next()),
+        };
         format!("{before}{LINK_OPEN}{text}{LINK_MID}{href}{LINK_CLOSE}{after}")
     };
     let mut linked = String::new();
     let mut last = 0;
     // A player is a link by now.
     let found = (tags.link || tidy && tags.player).then(|| links(&html, false));
+    let mut before: Option<Link> = None;
     for link in found.into_iter().flatten() {
+        // The card of the link right before it: its address once more.
+        let again = tidy
+            && before.as_ref().is_some_and(|before| {
+                let between = &html[before.whole.end..link.whole.start];
+                html[before.href.clone()] == html[link.href.clone()]
+                    && html[link.inner.clone()].trim_start().starts_with("http")
+                    && between.chars().all(|c| ".,!?:)".contains(c))
+            });
         linked.push_str(&html[last..link.whole.start]);
-        linked.push_str(&shown(&link));
+        match again {
+            true if letter_after(&html[link.whole.end..]).is_some_and(begins_word) => {
+                linked.push(' ')
+            }
+            true => {}
+            false => linked.push_str(&shown(&link)),
+        }
         last = link.whole.end;
+        before = Some(link);
     }
     let html = match last {
         0 => html,
@@ -1587,6 +1620,16 @@ fn only_inline(html: &str) -> bool {
         let name = &name[..end.unwrap_or(name.len())];
         !is_block(name)
     })
+}
+
+/// Whether an address right after this character is not read as one.
+fn ends_word(c: char) -> bool {
+    c.is_alphanumeric() || ".,;:!?…)]}/”’".contains(c)
+}
+
+/// Whether an address right before this character goes on with it.
+fn begins_word(c: char) -> bool {
+    c.is_alphanumeric() || "([„“".contains(c)
 }
 
 /// The character shown before the end of `html` on the same line, tags that
@@ -2750,7 +2793,8 @@ fn masked_link(text: &str, address: &str, alone: bool, tidy: bool) -> String {
         // Nothing to read: a picture that leads somewhere (often to
         // itself), a share button. A video or a game on a line of its
         // own keeps its name (`named_url`).
-        match alone && named_url(url).is_some() {
+        let says = !url.contains("steamcommunity.com/") && !url.contains("/news/");
+        match alone && says && named_url(url).is_some() {
             true => url.to_string(),
             false => String::new(),
         }
@@ -3173,7 +3217,7 @@ fn link_label(label: &str) -> String {
 }
 
 /// A line that is only a URL becomes a short named link.
-fn named_url(line: &str) -> Option<String> {
+pub(crate) fn named_url(line: &str) -> Option<String> {
     let url = Url::parse(line).ok()?;
     if !matches!(url.scheme(), "http" | "https") || line.contains(char::is_whitespace) {
         return None;
@@ -3189,8 +3233,15 @@ fn named_url(line: &str) -> Option<String> {
             let words: Vec<&str> = name.split('_').filter(|word| !word.is_empty()).collect();
             format!("{} {}", words.join(" "), pick("on Steam", "na Steamie"))
         }
-        ("store.steampowered.com", ["app", ..]) => {
+        ("store.steampowered.com", ["app" | "sub" | "bundle", ..]) => {
             pick("Steam store page", "Strona w sklepie Steam").to_string()
+        }
+        ("store.steampowered.com", ["news", "app" | "group", _, "view", ..])
+        | ("steamcommunity.com", [_, _, "announcements", ..]) => {
+            pick("Post on Steam", "Wpis na Steamie").to_string()
+        }
+        ("steamcommunity.com", ["sharedfiles" | "workshop", "filedetails", ..]) => {
+            pick("Steam Community", "Społeczność Steam").to_string()
         }
         ("youtu.be", _) | ("youtube.com", ["watch" | "shorts" | "live" | "embed" | "v", ..]) => {
             pick("YouTube video", "Film na YouTube").to_string()
@@ -5202,6 +5253,85 @@ pub(crate) mod tests {
         ] {
             assert_eq!(short_addresses(&line), None, "{line}");
         }
+    }
+
+    #[test]
+    fn addresses_in_a_row_are_apart() {
+        let card = |address: &str| {
+            format!(r#"<a class="bb_link" href="{address}" target="_blank" rel="" >{address}</a>"#)
+        };
+        let store = |page: &str| card(&format!("https://store.steampowered.com/{page}"));
+        let mesa = store("app/362890/Black_Mesa/");
+        let vietnam = store("app/1012110/Military_Conflict_Vietnam/");
+        for (html, expected) in [
+            // Garry's Mod, Steam's feed of a game.
+            (
+                format!(
+                    r#"<p class="bb_paragraph">Two games{mesa}{vietnam}As with others, you need them.</p>"#
+                ),
+                "Two games\n[Black Mesa on Steam](https://store.steampowered.com/app/362890/Black_Mesa/)\n[Military Conflict Vietnam on Steam](https://store.steampowered.com/app/1012110/Military_Conflict_Vietnam/)\nAs with others, you need them.",
+            ),
+            // Kingdom Come: Deliverance II, DayZ, Borderlands 4.
+            (
+                format!("Royal Edition{}", store("sub/1109733/")),
+                "Royal Edition\n[Steam store page](https://store.steampowered.com/sub/1109733/)",
+            ),
+            (
+                format!(
+                    "Read it here:{}Until then!",
+                    store("news/app/221100/view/712290127331727642?l=english")
+                ),
+                "Read it here:\n[Post on Steam](https://store.steampowered.com/news/app/221100/view/712290127331727642?l=english)\nUntil then!",
+            ),
+            (
+                format!(
+                    "{}{}",
+                    card("https://steamcommunity.com/sharedfiles/filedetails/?id=1"),
+                    card("https://steamcommunity.com/sharedfiles/filedetails/?id=2")
+                ),
+                "[Steam Community](https://steamcommunity.com/sharedfiles/filedetails/?id=1) · [2](https://steamcommunity.com/sharedfiles/filedetails/?id=2)",
+            ),
+            (
+                format!("Take a look below.{}", card("https://youtu.be/LdyQKvYFooM")),
+                "Take a look below.\n[YouTube video](https://youtu.be/LdyQKvYFooM)",
+            ),
+            // Other sites are a part of the line.
+            (
+                format!(
+                    "Fixed a crash.{}Thanks!",
+                    card("https://jira.example/SK8-85759")
+                ),
+                "Fixed a crash. https://jira.example/SK8-85759 Thanks!",
+            ),
+            // The card of the link before it (Subnautica 2, Hell Let Loose).
+            (
+                format!(
+                    r#"Vote on <a href="https://a.example/">Nolt.io.</a>{}Keep diving!"#,
+                    card("https://a.example/")
+                ),
+                "Vote on [Nolt.io.](https://a.example/) Keep diving!",
+            ),
+            (
+                format!(
+                    r#"Tomorrow on <a href="https://youtu.be/8oMD1H5cmG0">our channel</a>.{}"#,
+                    card("https://youtu.be/8oMD1H5cmG0")
+                ),
+                "Tomorrow on [our channel](https://youtu.be/8oMD1H5cmG0).",
+            ),
+            // Nothing to part.
+            (
+                format!(
+                    "See ({}), \u{201e}{}\u{201d}.",
+                    card("https://a.example/1"),
+                    card("https://a.example/2")
+                ),
+                "See (https://a.example/1), \u{201e}https://a.example/2\u{201d}.",
+            ),
+        ] {
+            assert_eq!(rich_from(&html, true), expected);
+        }
+        let html = format!("Two games{mesa}{vietnam}");
+        assert!(rich_from(&html, false).contains("Black_Mesa/https://store"));
     }
 
     #[test]

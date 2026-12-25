@@ -1320,6 +1320,14 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **Links to Steam in a row are links, not one broken address.** The store shows a card for every
+  address in a post, and its feeds have nothing between them: five add-ons of Civilization VII were one
+  link to `…/Crossroads_of_the_World_Collection/https://store.steampowered.com/app/3087430/…`, and
+  `…/app/1623730/Palworld/We've` led nowhere. Now each has its line and its name ("Dwarf Fortress on
+  Steam", "Steam store page", "Post on Steam", "Steam Community"), videos on YouTube, too; the address
+  of another site gets its spaces. The card of the link right before it goes: "Watch the
+  [trailer](…)" and "[YouTube video](…)" to the same. 106 entries of 56 of the 526 saved feeds; the
+  addresses of 59 did not work. `TidyPosts: false` = as before.
 - **Buttons in posts on Steam lead somewhere** (`src/addresses.rs`). A button is
   `[url=https://discord.gg/riskofrain2 style=pill]`, and the store's feeds make all of it the address:
   `https://discord.gg/riskofrain2%20style=pill` is no invitation. 114 links in 55 entries of 20 of the

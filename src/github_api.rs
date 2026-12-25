@@ -28,6 +28,7 @@ use serde_json::{Value, json};
 
 use crate::js::{self, get};
 use crate::parsers::Body;
+use crate::words::pick;
 
 pub const HOST: &str = "api.github.com";
 
@@ -200,7 +201,10 @@ fn comment(item: &Value, repo: &str) -> Option<Value> {
     let summary = bot && !rest.is_empty() && first.chars().count() <= 160;
     let (title, text) = match summary && !first.starts_with(['#', '-', '*', '|', '<', '`']) {
         true => (crate::md_changelog::plain(&first), rest.as_str()),
-        false => (format!("{user} on commit {sha}"), said.as_ref()),
+        false => (
+            format!("{user} {} {sha}", pick("on commit", "o commicie")),
+            said.as_ref(),
+        ),
     };
     let head = format!("💬 {repo} • {sha}");
     let entry = json!({
@@ -246,6 +250,11 @@ fn event(item: &Value, repo: &str) -> Option<Value> {
             let page = get(about, "pages").as_array()?.first()?;
             let link = s(get(page, "html_url"));
             let (name, done) = (s(get(page, "title")), s(get(page, "action")));
+            let done = match done.as_str() {
+                "created" => pick("created", "nowa strona"),
+                "edited" => pick("edited", "zmieniona"),
+                other => other,
+            };
             // Each edit of a page is one.
             let key = format!("{link}#{}", s(get(page, "sha")));
             Some(json!({
@@ -253,7 +262,7 @@ fn event(item: &Value, repo: &str) -> Option<Value> {
                 "link": link,
                 "guid": key,
                 "identityKey": key,
-                "contentSnippet": format!("📖 {name} in the wiki of {repo}: {done}"),
+                "contentSnippet": format!("📖 {name} {} {repo}: {done}", pick("in the wiki of", "w wiki projektu")),
                 "isoDate": s(get(item, "created_at")),
                 "author": js::path(item, &["actor", "login"]),
                 "categories": ["github", "wiki"],
@@ -275,12 +284,12 @@ fn issue(item: &Value, repo: Option<&str>) -> Option<Value> {
     let (icon, kind) = if is_pr {
         ("🔀", "Pull request")
     } else {
-        ("🐞", "Issue")
+        ("🐞", pick("Issue", "Zgłoszenie"))
     };
     let number = s(get(item, "number"));
     let user = s(js::path(item, &["user", "login"]));
     let body = s(get(item, "body"));
-    let head = format!("{icon} {kind} #{number} in {repo}");
+    let head = format!("{icon} {kind} #{number} {} {repo}", pick("in", "w"));
     let mut text = head.clone();
     if !body.trim().is_empty() {
         text.push_str("\n\n");
@@ -307,11 +316,14 @@ fn release(item: &Value, repo: &str) -> Option<Value> {
     let tag = s(get(item, "tag_name"));
     let name = s(get(item, "name"));
     let pre = if get(item, "prerelease") == &Value::Bool(true) {
-        " (pre-release)"
+        pick(" (pre-release)", " (wersja testowa)")
     } else {
         ""
     };
-    let head = format!("🚀 Release {tag}{pre} of {repo}");
+    let head = match pick("", "pl") {
+        "" => format!("🚀 Release {tag}{pre} of {repo}"),
+        _ => format!("🚀 Wydanie {tag}{pre} projektu {repo}"),
+    };
     let mut text = head.clone();
     let body = s(get(item, "body"));
     if !body.trim().is_empty() {
@@ -343,22 +355,27 @@ fn reference(item: &Value, repo: &str, tag: bool) -> Option<Value> {
     } else {
         format!("https://github.com/{repo}/tree/{name}")
     };
-    let sha: String = s(js::path(item, &["commit", "sha"]))
-        .chars()
-        .take(7)
-        .collect();
+    let commit = s(js::path(item, &["commit", "sha"]));
+    let sha: String = commit.chars().take(7).collect();
     let what = if tag {
-        "🏷️ New tag"
+        pick("🏷️ New tag", "🏷️ Nowy tag")
     } else {
-        "🌿 New branch"
+        pick("🌿 New branch", "🌿 Nowa gałąź")
     };
-    Some(json!({
-        "title": format!("{what} {name} in {repo}"),
+    let title = format!("{what} {name} {} {repo}", pick("in", "w"));
+    let mut entry = json!({
+        "title": title,
         "link": link,
         "guid": format!("{link}#{}", if tag { "tag" } else { "branch" }),
-        "contentSnippet": format!("{what} {name} in {repo} • {sha}"),
+        "contentSnippet": format!("{title} • {sha}"),
         "categories": ["github", if tag { "tag" } else { "branch" }],
-    }))
+    });
+    // The title says the rest.
+    if crate::text::tidy() && !sha.is_empty() {
+        let text = format!("Commit [{sha}](https://github.com/{repo}/commit/{commit})");
+        entry["contentText"] = json!(text);
+    }
+    Some(entry)
 }
 
 /// Parser for api.github.com list endpoints.
@@ -469,6 +486,36 @@ mod tests {
             branches[0]["title"],
             "🌿 New branch 3.0-beta in yhymid/XFeeder"
         );
+        assert_eq!(
+            branches[0]["contentText"],
+            "Commit [abcdef1](https://github.com/yhymid/XFeeder/commit/abcdef123)"
+        );
+        crate::words::in_polish(|| {
+            let list = |what: &str, item: Value| {
+                let url = format!("https://api.github.com/repos/yhymid/XFeeder/{what}");
+                let entry = parse(&url, &body(json!([item]))).remove(0);
+                (s(&entry["title"]), s(&entry["contentSnippet"]))
+            };
+            let (title, _) = list(
+                "tags",
+                json!({ "name": "v3.1", "commit": { "sha": "abcdef123" } }),
+            );
+            assert_eq!(title, "🏷️ Nowy tag v3.1 w yhymid/XFeeder");
+            let link = "https://github.com/yhymid/XFeeder/1";
+            let (_, text) = list(
+                "issues",
+                json!({ "html_url": link, "number": 6, "title": "Crash" }),
+            );
+            assert_eq!(text, "🐞 Zgłoszenie #6 w yhymid/XFeeder");
+            let (_, text) = list(
+                "releases",
+                json!({ "html_url": link, "tag_name": "v4", "prerelease": true }),
+            );
+            assert_eq!(
+                text,
+                "🚀 Wydanie v4 (wersja testowa) projektu yhymid/XFeeder"
+            );
+        });
 
         // Other hosts and unknown endpoints are left to the other parsers.
         assert!(parse("https://example.com/repos/a/b/commits", &body(json!([{}]))).is_empty());

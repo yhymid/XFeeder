@@ -38,6 +38,9 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- What XFeeder says of a repository from GitHub's API is Polish with `Settings.Language: "pl"`: "Nowa
+  gałąź", "Nowy tag", "Wydanie … projektu", "Zgłoszenie #6 w …". A post on a new branch or tag no
+  longer says its title twice; below it is the commit, as a link.
 - **`FullText: true` reads the articles of feeds that only have summaries**: antyweb.pl,
   dobreprogramy.pl, komputerswiat.pl, benchmark.pl, ithardware.pl, cyberdefence24.pl, space24.pl,
   fly4free.pl, thehackernews.com, therecord.media, asahilinux.org and others give two or three

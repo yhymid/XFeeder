@@ -1368,6 +1368,9 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   [Apply to attend.](a)". `TidyPosts: false` = as before.
 - `FullText`: "Listen to this essay", "18 minute listen" and "Animation by …" above an article are
   left out as "3 min read" is. `TidyPosts: false` = as before.
+- Lists typed with longer dashes ("– Skrzydła Serafina: …" in Valve's notes in Polish) look like all
+  others: three lines in a row, or two under a line that names them. What somebody says stays. 5
+  entries of 3 of the 526 saved feeds. `TidyPosts: false` = as before.
 - "The article X appeared first on Colossal." goes from the end of a post when it stands behind other
   sentences in one paragraph, too, and with it what the site says there each time. 9 of 10 entries of
   thisiscolossal.com. `TidyPosts: false` = as before.

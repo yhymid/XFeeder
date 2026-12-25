@@ -156,6 +156,39 @@ pub fn lists(lines: &mut [String]) {
         }
         at = below;
     }
+    dashed(lines);
+}
+
+/// Lines that begin with a longer dash are mostly what somebody says ("– To
+/// ważne – dodał."). Three in a row, or two under a line that names them, are
+/// a list: Valve's notes in Polish, the news of Monster Hunter Wilds.
+fn dashed(lines: &mut [String]) {
+    let item = |line: &str| {
+        let text = line.strip_prefix(['–', '—'])?;
+        let text = text.strip_prefix(' ').unwrap_or(text);
+        // ("—" alone, "–––––")
+        let begins = |c: char| c.is_alphanumeric() || "[*`\"„“'".contains(c);
+        text.starts_with(begins).then(|| line.len() - text.len())
+    };
+    let mut at = 0;
+    while at < lines.len() {
+        let run = lines[at..].iter().map_while(|line| item(line)).count();
+        if run < 2 {
+            at += run.max(1);
+            continue;
+        }
+        let above = at.checked_sub(1).map_or("", |at| lines[at].trim_end());
+        let named = above.ends_with([':', ']']) || above.len() > 4 && above.ends_with("**");
+        let talk = |line: &&String| is_said(line) || line.trim_end().ends_with(['?', '”']);
+        let talks = lines[at..at + run].iter().filter(talk).count();
+        if (named || run >= 3) && talks * 3 <= run {
+            for line in &mut lines[at..at + run] {
+                let end = item(line).unwrap_or(0);
+                line.replace_range(..end, "• ");
+            }
+        }
+        at += run;
+    }
 }
 
 /// What the lines of such a run begin with in a post.
@@ -413,6 +446,42 @@ mod tests {
             "a - b\n--- c",
         ] {
             assert_eq!(after(same), same);
+        }
+    }
+
+    #[test]
+    fn lists_with_longer_dashes() {
+        for (typed, shown) in [
+            // Deadlock's notes in Polish, Monster Hunter Wilds, Meridian 59.
+            (
+                "Lista zmian:\n– Skrzydła Serafina: nie zapewniają już redukcji obrażeń.\n– Nawiedzony Strzał: 3 s.",
+                "Lista zmian:\n• Skrzydła Serafina: nie zapewniają już redukcji obrażeń.\n• Nawiedzony Strzał: 3 s.",
+            ),
+            (
+                "**Discontinued Items**\n– Voucher: Pack\n– Palico Voucher",
+                "**Discontinued Items**\n• Voucher: Pack\n• Palico Voucher",
+            ),
+            (
+                "Write to us:\n—[Reports](https://a.example/1)\n—[Discussions](https://a.example/2)",
+                "Write to us:\n• [Reports](https://a.example/1)\n• [Discussions](https://a.example/2)",
+            ),
+            (
+                "Text.\n– One\n– Two\n– Three",
+                "Text.\n• One\n• Two\n• Three",
+            ),
+        ] {
+            assert_eq!(after(typed), shown);
+            assert_eq!(after(shown), shown);
+        }
+        for stays in [
+            // One after the other says something, or somebody signs.
+            "Tekst.\n– Znalezienie się w tym gronie to zaszczyt.\n– Traktuję to jako wyróżnienie.",
+            "Rozmowa:\n– Czy to koniec?\n– Nie.\n– A co dalej?",
+            "Zeznania:\n– To jest bardzo ważne – mówi Jan.\n– Zgadzam się z tym – dodaje Ewa.",
+            "With love:\n– The Ghost Ship crew",
+            "——————\n—",
+        ] {
+            assert_eq!(after(stays), stays);
         }
     }
 

@@ -2378,10 +2378,12 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
         // (`Settings.JsonLists`)
         "When" => (
             "🗓️",
-            match (time("starts"), time("until")) {
-                (Some(starts), Some(until)) => Some(format!("{starts} – {until}")),
-                (Some(starts), None) => Some(starts),
-                (None, until) => until.map(|t| format!("{} {t}", pick("until", "do"))),
+            match (words(), time("starts"), time("until")) {
+                // (An hour of the place, of which nobody said the zone.)
+                (Some(words), ..) => Some(words),
+                (_, Some(starts), Some(until)) => Some(format!("{starts} – {until}")),
+                (_, Some(starts), None) => Some(starts),
+                (_, None, until) => until.map(|t| format!("{} {t}", pick("until", "do"))),
             },
         ),
         _ => {

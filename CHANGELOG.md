@@ -45,12 +45,14 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   price changes, when it is sold out or there again: "📉 Lexar NM790 2TB: 1,599 zł", "Before: 1,743
   zł (−8%)", "The lowest price since 3 November 2026". A page with a list gives a post for each new
   thing, with the price, the place and the picture. After `#` in the address: `max=1500`, `min=200`,
-  `prices`, `list`. Tried on 25 December 2026: 14 of 20 shops have such data (Skąpiec, Morele, Xbox,
-  PlayStation Store, GOG, Nintendo, IKEA, allkeyshop and all of Shopify) and 11 of 33 lists (OLX,
-  Allegro Lokalnie, Gratka, Morizon, Domiporta, Eventbrite, Meetup). A page of 4 MB is read in 7 ms.
-  Ten visits to a page of a product and one of ads, each in several channels: every change was
-  posted once, an ad that moved up from the next page not at all, two ads of one title both. A page
-  that names a feed, or led to one before, is read as before. `false` = as before.
+  `prices`, `list`. Tried on 25 December 2026: 16 of 22 shops have such data (Skąpiec, Morele,
+  ProLine, Sferis, Xbox, PlayStation Store, GOG, Nintendo, IKEA, allkeyshop and all of Shopify) and
+  16 of 51 lists (OLX, Allegro Lokalnie, Gratka, Domiporta, eBilet, Eventbrite, Meetup). A list of
+  addresses alone takes its names from the links of the page, and an hour without a zone is said as
+  it is at the place. A page of 4 MB is read in 7 ms. Ten visits to a page of a product and one of
+  ads, each in several channels: every change was posted once, an ad that moved up from the next
+  page not at all, two ads of one title both. A page that names a feed, or led to one before, is
+  read as before. `false` = as before.
 - **New versions of apps from Google Play** (`src/registries.rs`): the address of the app's page is
   enough, `https://play.google.com/store/apps/details?id=com.discord`. A post has the version, what is
   new, the icon and the developer, in the language of the posts unless the address has `hl=`. The

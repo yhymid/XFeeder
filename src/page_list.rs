@@ -24,7 +24,9 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 
+use scraper::{ElementRef, Html, Selector};
 use serde_json::{Map, Value, json};
 use url::Url;
 
@@ -162,7 +164,55 @@ fn is_entry(thing: &Value) -> bool {
     !kinds.iter().any(|kind| {
         NONE.contains(kind) || kind.ends_with("Organization") || kind.ends_with("Business")
     }) && address(thing).is_some()
-        && !name(thing).is_empty()
+        && (kinds == [BARE] || !name(thing).is_empty())
+}
+
+/// What a list of addresses alone consists of (`{"@type": "ListItem", "url":
+/// "…"}`): the names stand in the links of the page.
+const BARE: &str = "ListItem";
+
+/// What the links of a page to these addresses say: a heading in one, else
+/// the longest text that is not a whole card, else what stands for a picture.
+fn names_of_links(source: &str, base: &Url, wanted: &HashSet<&str>) -> HashMap<String, String> {
+    static LINK: LazyLock<Selector> =
+        LazyLock::new(|| Selector::parse("a[href]").expect("static selector"));
+    static HEADING: LazyLock<Selector> =
+        LazyLock::new(|| Selector::parse("h1, h2, h3, h4, h5, h6").expect("static selector"));
+    static PICTURE: LazyLock<Selector> =
+        LazyLock::new(|| Selector::parse("img[alt]").expect("static selector"));
+    const CARD: usize = 200;
+    let mut names: HashMap<String, (u8, String)> = HashMap::new();
+    for link in Html::parse_document(source).select(&LINK) {
+        let to = link.attr("href").and_then(|to| base.join(to.trim()).ok());
+        let Some(to) = to
+            .map(String::from)
+            .filter(|to| wanted.contains(to.as_str()))
+        else {
+            continue;
+        };
+        let said = |element: ElementRef| text(&json!(element.text().collect::<String>()));
+        let attr = |element: ElementRef, name: &str| text(&json!(element.attr(name)));
+        let picture = link.select(&PICTURE).next();
+        let candidates = [
+            (3, link.select(&HEADING).next().map(said)),
+            (2, Some(said(link)).filter(|text| text.len() <= CARD)),
+            (1, Some(attr(link, "title"))),
+            (1, picture.map(|picture| attr(picture, "alt"))),
+        ];
+        for (rank, name) in candidates {
+            let Some(name) = name.filter(|name| name.chars().count() > 2) else {
+                continue;
+            };
+            let better = names
+                .get(&to)
+                .is_none_or(|(had, text)| (rank, name.len()) > (*had, text.len()));
+            if better {
+                names.insert(to.clone(), (rank, name));
+            }
+        }
+    }
+    let names = names.into_iter().map(|(to, (_, name))| (to, name));
+    names.collect()
 }
 
 /// All lists in the data, the longest first. Things that stand alone, one in
@@ -210,13 +260,18 @@ fn same_page(a: &Url, b: &Url) -> bool {
 }
 
 /// The longest list of the page, of things of one kind, with their addresses.
-fn longest<'a>(all: &'a [Value], base: &Url) -> Vec<(String, Cow<'a, Value>)> {
+fn longest<'a>(all: &'a [Value], base: &Url, source: &str) -> Vec<(String, Cow<'a, Value>)> {
     let mut found = Vec::new();
     for value in all {
         lists(value, 0, &mut found);
     }
-    let alone = all.iter().filter(|value| is_entry(value));
-    found.push(alone.map(Cow::Borrowed).collect());
+    // (Songkick has a script with a list of one for each concert.)
+    let alone = all.iter().flat_map(|value| match value {
+        Value::Array(list) => list.iter().collect(),
+        value => vec![value],
+    });
+    let alone = alone.filter(|value| is_entry(value)).map(Cow::Borrowed);
+    found.push(alone.collect());
     let mut best = Vec::new();
     for things in found {
         // (A `@graph` holds all that a page knows, one next to the other.)
@@ -245,7 +300,21 @@ fn longest<'a>(all: &'a [Value], base: &Url) -> Vec<(String, Cow<'a, Value>)> {
             best = things;
         }
     }
-    best
+    let bare = |thing: &Value| name(thing).is_empty();
+    if best.len() < LEAST || !best.iter().any(|(_, thing)| bare(thing)) {
+        return best;
+    }
+    let wanted = best.iter().map(|(link, _)| link.as_str()).collect();
+    let names = names_of_links(source, base, &wanted);
+    let named = best.into_iter().filter_map(|(link, thing)| {
+        if !bare(&thing) {
+            return Some((link, thing));
+        }
+        let mut thing = thing.into_owned();
+        thing["name"] = json!(names.get(&link)?);
+        Some((link, Cow::Owned(thing)))
+    });
+    named.collect()
 }
 
 /// What a page is about, when that is one thing with a price or a version.
@@ -337,7 +406,7 @@ fn place(thing: &Value) -> String {
         };
         let town = text(path(place, &["address", "addressLocality"]));
         for part in [own, town] {
-            if !part.is_empty() && !said.contains(&part) {
+            if !part.is_empty() && !said.iter().any(|said| said.contains(&part)) {
                 said.push(part);
             }
         }
@@ -359,6 +428,21 @@ fn time(value: &Value) -> Option<String> {
     // (Noon of a day is that day for most readers.)
     let noon = is_day(value).then(|| format!("{text}T12:00:00Z"));
     crate::text::parse_date_str(noon.as_deref().unwrap_or(text)).map(crate::text::iso)
+}
+
+/// "30 October 2027, 20:00": an hour without a zone is the one at the place.
+fn local_time(value: &Value) -> Option<String> {
+    let text = js::trimmed_str(value)?;
+    let time = [
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%dT%H:%M",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d %H:%M",
+    ]
+    .iter()
+    .find_map(|form| chrono::NaiveDateTime::parse_from_str(text, form).ok())?;
+    let format = |pattern: &str| time.format(pattern).to_string();
+    Some(crate::words::date(&time, format, "%-d %B %Y, %H:%M"))
 }
 
 /// "2026-12-25", without an hour.
@@ -412,7 +496,7 @@ pub fn parse(url: &str, page: &str, source: &str, before: &[Value]) -> Option<Ve
     let way = way(before);
     let base = Url::parse(page).or_else(|_| Url::parse(url)).ok()?;
     let all: Vec<Value> = ld::in_page(source).collect();
-    let best = longest(&all, &base);
+    let best = longest(&all, &base, source);
     let sure = asked.any() || way.is_some();
     let now = crate::text::now_iso();
     if !asked.list && way != Some(LIST) {
@@ -579,9 +663,11 @@ fn entry(link: &str, thing: &Value, price: Option<&Price>, watched: bool, now: &
     }
     let (starts, until) = (time(get(thing, "startDate")), time(get(thing, "endDate")));
     if starts.is_some() {
-        let until = until.filter(|until| Some(until) != starts.as_ref());
+        // (The day alone of an end is no end of that evening.)
+        let until = until.filter(|until| Some(until) > starts.as_ref());
         let day = is_day(get(thing, "startDate"));
-        entry["offer"] = json!({ "status": "When", "starts": starts, "until": until, "day": day });
+        entry["offer"] = json!({ "status": "When", "starts": starts, "until": until, "day": day,
+            "when": local_time(get(thing, "startDate")) });
     } else if let Some(sale) = price.and_then(price::sale) {
         entry["offer"] = sale;
     }
@@ -767,13 +853,42 @@ mod tests {
         assert_eq!(read[0]["contentText"], "**Where:** Stary Maneż, Gdańsk");
         assert_eq!(
             read[0]["offer"],
-            json!({ "status": "When", "starts": "2027-01-12T17:00:00.000Z", "until": "2027-01-12T20:00:00.000Z", "day": false })
+            json!({ "status": "When", "starts": "2027-01-12T17:00:00.000Z", "until": "2027-01-12T20:00:00.000Z", "day": false, "when": null })
         );
         assert_eq!(
             read[1]["offer"],
-            json!({ "status": "When", "starts": "2027-01-15T12:00:00.000Z", "until": null, "day": true })
+            json!({ "status": "When", "starts": "2027-01-15T12:00:00.000Z", "until": null, "day": true, "when": null })
         );
         assert!(read[2]["offer"].is_null());
+        // A script for each, and an hour of which nobody says the zone.
+        let alone = |n: usize| json!([event(n, "2027-10-30T20:00:00", "2027-10-30")]);
+        let read = crate::words::in_polish(|| {
+            super::tests::read(
+                "https://tickets.example/",
+                &[alone(1), alone(2), alone(3)],
+                &[],
+            )
+        });
+        let offer = &read.unwrap()[2]["offer"];
+        assert_eq!(offer["when"], "30 października 2027, 20:00");
+    }
+
+    #[test]
+    fn a_list_of_addresses_alone() {
+        let url = "https://jobs.example/town";
+        let bare = |n: usize| json!({ "@type": "ListItem", "position": n, "url": format!("https://jobs.example/ad/{n}") });
+        let list = json!({ "@type": "ItemList", "itemListElement": (1..=4).map(bare).collect::<Vec<_>>() });
+        let source = page(std::slice::from_ref(&list)).replace(
+            "</html>",
+            r#"<a href="/ad/1"><img alt="Logo of a company" src="x"></a><h2><a href="/ad/1"> Baker &amp;
+                cook </a></h2><a href="/ad/2"><h3>Driver</h3><p>Tczew, 30 zł an hour, from Monday to Friday</p></a>
+               <a href="/ad/3" title="Clerk"></a><a href="/ad/5">Somebody else</a></html>"#,
+        );
+        let read = parse(url, url, &source, &[]).unwrap();
+        // (Nobody says what the fourth is.)
+        assert_eq!(titles(&read), ["Baker & cook", "Driver", "Clerk"]);
+        assert_eq!(read[1]["link"], "https://jobs.example/ad/2");
+        assert_eq!(super::tests::read(url, &[list], &[]), None);
     }
 
     #[test]

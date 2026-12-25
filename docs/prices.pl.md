@@ -19,7 +19,7 @@ się zmieni, gdy rzecz się wyprzeda i gdy znów jest dostępna:
 |---|---|
 | Skąpiec: najniższa cena ze wszystkich sklepów, które zna | `https://www.skapiec.pl/site/cat/1/comp/932562482` |
 | allkeyshop: najniższa cena w sklepach z kluczami do gier | `https://www.allkeyshop.com/blog/buy-baldurs-gate-3-cd-key-compare-prices/` |
-| Morele | `https://www.morele.net/dysk-ssd-lexar-nm790-2tb-m-2-2280-pci-e-x4-gen4-nvme-lnm790x002t-rnnng-12848184/` |
+| Morele, ProLine, Sferis | `https://www.morele.net/dysk-ssd-lexar-nm790-2tb-m-2-2280-pci-e-x4-gen4-nvme-lnm790x002t-rnnng-12848184/`, `https://proline.pl/sapphire-radeon-rx-9060-xt-pulse-16gb-pci-e-gddr6-11350-03-20g-p8209861`, `https://www.sferis.pl/karta-graf-sapphire-pulse-rx-9060-xt-gaming-16gb-i579563` |
 | Xbox | `https://www.xbox.com/pl-PL/games/store/elden-ring/9p3j32ctxlrz` |
 | PlayStation Store | strona gry pod `https://store.playstation.com/pl-pl/` |
 | GOG | `https://www.gog.com/en/game/cyberpunk_2077` |
@@ -39,9 +39,10 @@ z ceną, miejscem, stanem i zdjęciem:
 | OLX | `https://www.olx.pl/elektronika/gry-konsole/q-steam-deck/?search%5Border%5D=created_at:desc` |
 | Allegro Lokalnie | `https://allegrolokalnie.pl/oferty/q/steam%20deck?sort=startingTime-desc` |
 | Sprzedajemy.pl | `https://sprzedajemy.pl/elektronika` |
-| Mieszkania: Gratka, Morizon, Domiporta | `https://gratka.pl/nieruchomosci/mieszkania/tczew`, `https://www.morizon.pl/mieszkania/tczewski/miasto-tczew/`, `https://www.domiporta.pl/mieszkanie/sprzedam/pomorskie/tczew` |
-| Półka sklepu | `https://www.morele.net/kategoria/dyski-ssd-518/` |
-| Wydarzenia, z dniem i miejscem | `https://www.eventbrite.com/d/poland--gda%C5%84sk/events/`, `https://www.meetup.com/find/pl--gda%C5%84sk/` |
+| Mieszkania: Gratka, Domiporta, Nieruchomości-online, Morizon | `https://gratka.pl/nieruchomosci/mieszkania/tczew?sort=newest`, `https://www.domiporta.pl/mieszkanie/sprzedam/pomorskie/tczew?SortingOrderDirection=InsertionDateDescending`, `https://www.nieruchomosci-online.pl/szukaj.html?3,mieszkanie,sprzedaz,,Tczew`, `https://www.morizon.pl/mieszkania/tczewski/miasto-tczew/` |
+| Praca: Aplikuj.pl | `https://www.aplikuj.pl/praca/tczew` |
+| Półka sklepu: Morele, odnowione Maki od Apple | `https://www.morele.net/kategoria/dyski-ssd-518/`, `https://www.apple.com/pl/shop/refurbished/mac` |
+| Wydarzenia, z dniem i miejscem | `https://www.ebilet.pl/muzyka`, `https://www.eventbrite.com/d/poland--gda%C5%84sk/events/`, `https://www.meetup.com/find/pl--gda%C5%84sk/`; strona miasta na Songkicku |
 | Filmy w kinach | `https://www.rottentomatoes.com/browse/movies_in_theaters` |
 
 Ogłoszenie, które pojawia się na końcu długiej strony, nie wychodzi: inne się sprzedały, a to
@@ -86,5 +87,5 @@ godzinę wystarcza dla cen i nie męczy sklepu.
 ## Które strony da się czytać
 
 Pokazuje to `xfeeder preview ADRES`. Nie wszystkie mają takie dane, a niektóre nie wpuszczają żadnych
-programów: z 33 list, które odpowiedziały, miało je 11, a ze sklepów 14 z 20. Dla pozostałych są
+programów: z 51 list, które odpowiedziały, miało je 16, a ze sklepów 16 z 22. Dla pozostałych są
 [`HtmlLists`](configuration.pl.md) z selektorami strony. `Settings.PageLists: false` wyłącza to wszystko.

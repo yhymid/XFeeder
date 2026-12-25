@@ -20,7 +20,7 @@ post when the price changes, when the thing is sold out, and when it is there ag
 |---|---|
 | Skąpiec: the lowest price of all shops it knows | `https://www.skapiec.pl/site/cat/1/comp/932562482` |
 | allkeyshop: the lowest price of the shops with game keys | `https://www.allkeyshop.com/blog/buy-baldurs-gate-3-cd-key-compare-prices/` |
-| Morele | `https://www.morele.net/dysk-ssd-lexar-nm790-2tb-m-2-2280-pci-e-x4-gen4-nvme-lnm790x002t-rnnng-12848184/` |
+| Morele, ProLine, Sferis | `https://www.morele.net/dysk-ssd-lexar-nm790-2tb-m-2-2280-pci-e-x4-gen4-nvme-lnm790x002t-rnnng-12848184/`, `https://proline.pl/sapphire-radeon-rx-9060-xt-pulse-16gb-pci-e-gddr6-11350-03-20g-p8209861`, `https://www.sferis.pl/karta-graf-sapphire-pulse-rx-9060-xt-gaming-16gb-i579563` |
 | Xbox | `https://www.xbox.com/pl-PL/games/store/elden-ring/9p3j32ctxlrz` |
 | PlayStation Store | the page of a game under `https://store.playstation.com/pl-pl/` |
 | GOG | `https://www.gog.com/en/game/cyberpunk_2077` |
@@ -40,9 +40,10 @@ price, the place, the condition and the picture:
 | OLX | `https://www.olx.pl/elektronika/gry-konsole/q-steam-deck/?search%5Border%5D=created_at:desc` |
 | Allegro Lokalnie | `https://allegrolokalnie.pl/oferty/q/steam%20deck?sort=startingTime-desc` |
 | Sprzedajemy.pl | `https://sprzedajemy.pl/elektronika` |
-| Flats: Gratka, Morizon, Domiporta | `https://gratka.pl/nieruchomosci/mieszkania/tczew`, `https://www.morizon.pl/mieszkania/tczewski/miasto-tczew/`, `https://www.domiporta.pl/mieszkanie/sprzedam/pomorskie/tczew` |
-| A shelf of a shop | `https://www.morele.net/kategoria/dyski-ssd-518/` |
-| Events, with the day and the place | `https://www.eventbrite.com/d/poland--gda%C5%84sk/events/`, `https://www.meetup.com/find/pl--gda%C5%84sk/` |
+| Flats: Gratka, Domiporta, Nieruchomości-online, Morizon | `https://gratka.pl/nieruchomosci/mieszkania/tczew?sort=newest`, `https://www.domiporta.pl/mieszkanie/sprzedam/pomorskie/tczew?SortingOrderDirection=InsertionDateDescending`, `https://www.nieruchomosci-online.pl/szukaj.html?3,mieszkanie,sprzedaz,,Tczew`, `https://www.morizon.pl/mieszkania/tczewski/miasto-tczew/` |
+| Jobs: Aplikuj.pl | `https://www.aplikuj.pl/praca/tczew` |
+| A shelf of a shop: Morele, refurbished Macs of Apple | `https://www.morele.net/kategoria/dyski-ssd-518/`, `https://www.apple.com/pl/shop/refurbished/mac` |
+| Events, with the day and the place | `https://www.ebilet.pl/muzyka`, `https://www.eventbrite.com/d/poland--gda%C5%84sk/events/`, `https://www.meetup.com/find/pl--gda%C5%84sk/`; the page of a town on Songkick |
 | Films in cinemas | `https://www.rottentomatoes.com/browse/movies_in_theaters` |
 
 An ad that comes in at the end of a long page is not posted: others were sold, and it moved up from
@@ -87,7 +88,7 @@ kind to the shop.
 
 ## Which pages can be read
 
-`xfeeder preview ADDRESS` shows it. Not all have such data, and some let no program in at all: of 33
-lists that answered, 11 had it, and so did 14 of 20 shops. For the others there are
+`xfeeder preview ADDRESS` shows it. Not all have such data, and some let no program in at all: of 51
+lists that answered, 16 had it, and so did 16 of 22 shops. For the others there are
 [`HtmlLists`](configuration.md) with the selectors of the page. `Settings.PageLists: false` switches all
 of this off.

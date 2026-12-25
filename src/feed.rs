@@ -2426,7 +2426,7 @@ impl Pipeline<'_> {
             };
             let mut listed = match asked || !finds {
                 true => itself(),
-                false if earlier.is_some() || crate::find_feed::is_site(ended) => None,
+                false if earlier.is_some() || crate::find_feed::is_front_page(ended) => None,
                 false => itself().filter(|_| !crate::find_feed::names_one(ended, &dl.data)),
             };
             // A page: the feed it led to before, or one it may have.

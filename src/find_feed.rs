@@ -306,6 +306,18 @@ pub fn is_site(page: &str) -> bool {
     })
 }
 
+/// The same without the pages that have a name or a question of their own
+/// next to the front page (`/search.html?flats`).
+pub fn is_front_page(page: &str) -> bool {
+    is_site(page)
+        && Url::parse(page).is_ok_and(|page| {
+            let segments = segments(&page);
+            let name = segments.last().and_then(|file| file.rsplit_once('.'));
+            page.query().is_none()
+                && name.is_none_or(|(name, _)| ["index", "default", "home"].contains(&name))
+        })
+}
+
 /// The page's address as a folder: without the query, a file name's place.
 fn folder(page: &Url) -> Url {
     let mut folder = page.clone();
@@ -642,6 +654,18 @@ mod tests {
         assert!(is_site(FRONT) && is_site("https://example.com/pl/blog/?x=1"));
         assert!(!is_site("https://example.com/feed.xml/a") && !is_site("https://example.com/feed"));
         assert!(is_site("https://example.com/index.php?lang=pl"));
+        for front in ["", "pl/", "blog", "index.html"] {
+            assert!(
+                is_front_page(&format!("https://example.com/{front}")),
+                "{front}"
+            );
+        }
+        for page in ["search.html?3,flat", "?q=deck", "events.html", "ads/deck"] {
+            assert!(
+                !is_front_page(&format!("https://example.com/{page}")),
+                "{page}"
+            );
+        }
         for feed in [
             "rss.xml",
             "user.atom",

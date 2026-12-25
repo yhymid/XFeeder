@@ -31,6 +31,8 @@ mod deliver;
 mod diag;
 mod diagnostics;
 mod discussion;
+#[cfg(test)]
+mod docs_tests;
 mod ea_news;
 mod epic_news;
 mod essence;

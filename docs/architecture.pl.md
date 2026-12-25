@@ -31,8 +31,13 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `histories.rs` | Który kubełek `cache.json` należy do którego kanału, także po ręcznej edycji, która zmieniła jego klucz: zmiana nazwy, przestawienie, połączenie, podział kanałów. |
 | `moved.rs` | Co ostatnia lista feedu mówi o nowej, zanim ta ją zastąpi: wpisy, których adres się zmienił (`Settings.MovedEntries`), stare wpisy listy, która się wydłużyła albo którą pamięć podręczna oddała w starej wersji (`Settings.SkipOldEntries`). |
 | `ahead.rs` | Czyta kilka feedów kanału naraz (`Settings.MaxConcurrentFeeds`) i oddaje je w ich kolejności; czytanie trwa dalej, gdy wychodzą posty jednego feedu. |
+| `quiet.rs` | Cisza nocna (`QuietHours`): kiedy kanał nie jest sprawdzany i jak to, co przyszło w tym czasie, idzie jedną wiadomością. |
+| `ping.rs`, `sender.rs`, `forum.rs`, `template.rs` | Jak wychodzą posty kanału: kogo wołają (`Ping`), pod jaką nazwą i obrazkiem (`Username`, `AvatarUrl`), jako wątek na forum (`ForumPosts`, `ForumTags`), własnymi słowami kanału (`Template`). |
 | `once.rs` | Wpis, który mają dwa feedy kanału, albo darmowa gra, którą podają dwa źródła (`free_games::giveaway`), jest wysyłany raz (`Settings.OncePerChannel`): który feed co wysłał, z pamięci, z `__xfeeder.posted` w `cache.json` (100 ostatnich postów, zapisywane z każdym postem) i z `sent.json`. |
 | `whole.rs` | Czy wpis ma już wszystko, co jest do przeczytania, dla `FullText`: co parsery mówią o swoich listach (`whole`), wpisy ze wspólną stroną. |
+| `full_text.rs`, `excerpt.rs`, `about.rs`, `deal.rs`, `mail.rs` | `FullText`: artykuł wpisu, który ma mało tekstu albo tylko jego początek, to, co strona mówi o sobie, cała okazja z serwisów Pepper, mail ze strony archiwum listy. |
+| `og_image.rs`, `image_proxy.rs` | Obrazki: ten, który strona podaje do podglądu linku (`OgImage`), i pośrednik dla stron, które swoich nie oddają (`ImageProxy`). |
+| `beginning.rs`, `refrain.rs`, `buttons.rs`, `byline.rs`, `contents.rs`, `addresses.rs`, `run_on.rs`, `wrapped.rs`, `short_lines.rs`, `typed.rs`, `discussion.rs`, `steam_tables.rs`, `formula.rs` | Tekst posta (`Settings.TidyPosts`): z długiego tylko tyle, ile widać, bez tego, co ma każdy post strony, bez przycisków, linii z datą i autorem i spisów treści; naprawione linki, zgubione i zbędne końce linii, krótkie linie razem, to, co autorzy piszą ręcznie, cztery linie agregatora jako jedna, tabele Steama, potęgi i wzory. |
 | `subject.rs` | Czego dotyczy post, gdy nie mówi tego tytuł (`Settings.PostSubject`): nazwa gry ze Steama, o którą XFeeder pyta raz; repozytorium albo pakiet z linku, gałąź commita z adresu jego feedu. |
 | `things.rs` | Czym są wpisy jednej wiadomości, która zbiera wiele: commity, gry, filmy, … |
 | `video.rs` | Film, który odtwarza się w poście wpisu na Discordzie (`Settings.PostVideos`): z tekstu, z elementów wpisu albo z Bluesky, i jego klatka. |
@@ -42,6 +47,10 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `pages.rs` | Strony, których feed wynika z ich adresu (pakiet, gra na Steamie, tag), i takie, które mają go w swoich danych. |
 | `html_list.rs`, `json_list.rs` | To, co opisuje config: strona jako lista kart (`Settings.HtmlLists`), JSON dowolnego API (`Settings.JsonLists`), razem ze śledzonymi w nim wartościami. |
 | `registries.rs` | Nowe wersje z rejestrów bez feedu (Flathub, AUR, Arch, npm, dodatki Firefoksa, App Store, Open VSX, Modrinth, endoflife.date) i nowe modele konta na Hugging Face, z ich JSON-a. |
+| `youtube.rs`, `telegram_channel.rs`, `bluesky.rs`, `wordpress.rs`, `rsshub.rs` | Źródła czytane po swojemu: kanały i playlisty YouTube, publiczne kanały Telegrama, Bluesky, WordPress przez swoje API, trasy RSSHuba. |
+| `riot.rs`, `runeterra.rs`, `blizzard.rs`, `overwatch.rs`, `hoyoverse.rs`, `kuro.rs`, `plaync.rs`, `poe2.rs`, `osu.rs`, `epic_news.rs`, `rockstar.rs`, `ea_news.rs`, `ubisoft_news.rs` | Newsy i patch notes gier, których producenci nie mają feedu, z danych, które wczytują ich własne strony. |
+| `nvidia.rs`, `amd.rs`, `unity.rs`, `md_changelog.rs`, `helpcenter.rs` | Sterowniki, wersje Unity, changelogi w plikach Markdown (OpenAI, Gemini, xAI) albo w jednym długim artykule pomocy (ChatGPT). |
+| `free_games.rs`, `gamepass.rs` | Co sklepy dają za darmo (Epic, Steam, GOG, GamerPower) i co przychodzi do Xbox Game Pass i z niego znika. |
 | `workshop.rs` | Aktualizacje przedmiotu z Warsztatu Steam ze strony z informacjami o zmianach. |
 | `essence.rs` | Które części odpowiedzi decydują o jej wpisach (`Settings.SkipUnchangedBody`): czas wygenerowania, liczniki i host obrazków Steama nie wchodzą do klucza, po którym poznaje się odpowiedź bez nowości. |
 | `http.rs` | Wspólne klienty `reqwest`, ponawianie GET z `Retry-After`, ograniczanie pasma i liczby połączeń, opcjonalna polityka tylko adresów publicznych, liczniki bajtów i zapytań. |
@@ -53,21 +62,27 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `state.rs` | `cache.json` (historia dostaw) z atomowym zapisem, kwarantanną uszkodzonych plików i blokadą „unsafe”; zmiany stanu feedów i kiedy są zapisywane. |
 | `feed_store.rs` | `cache.feeds.json` (walidatory, zdrowie, zapisane wpisy): wpisy spakowane w pamięci, plik czytany i zapisywany feed po feedzie; jego odczyt dla dashboardu. |
 | `diagnostics.rs` | Opcjonalny stały rejestrator: pliki zdarzeń JSON-lines i okresowy raport opóźnień w Markdown (`Settings.Diagnostics`). |
+| `alive.rs` | Czy worker działa: `READY` i watchdog systemd, `xfeeder health`. |
+| `words.rs` | Własne słowa XFeedera w postach, po angielsku i po polsku (`Settings.Language`), i język, w którym pytany jest Steam (`Settings.SteamLanguage`). |
 | `telemetry.rs` | Ograniczone, pseudonimizowane zdarzenia aktywności i metryki dla dashboardu: wszystkie raz na minutę, nowe co 2 s (co 4 s, gdy ich nie ma). |
 | `dashboard.rs` | API JSON, sesje z hasłem, sprawdzanie Host/Origin, rewizje `If-Match`, sterowanie workerem. |
 | `dashboard/ui.rs` | Strony HTML renderowane po stronie serwera i formularze (bez JavaScriptu; CSP `default-src 'none'`), zapis ze sprawdzaniem rewizji, wykresy SVG, odczyt dziennika, sprawdzanie webhooków Discorda tylko do odczytu. |
 | `dashboard/i18n.rs` | Tłumaczenie gotowego HTML z angielskiego na polski (dokładne teksty i wzorce), wybierane ciasteczkiem `xf_lang`. |
+| `opml.rs` | Feedy wszystkich kanałów jako jeden plik OPML i feedy z takiego pliku w kanale. |
 | `requests.rs` | Prośby dashboardu do workera: jeden plik JSON na prośbę w `requests/`, wykonywany przez harmonogram w każdym takcie (`Check`, `Forget`). |
 | `adaptive.rs` | Opcjonalny interwał na feed liczony z dat wpisów (`Settings.AdaptivePolling`), nigdy dłuższy niż `TimeChecker`. |
 | `clearance.rs` | Tymczasowe, opcjonalne ponowne użycie ciasteczka Cloudflare z przeglądarki (`Scrapling.ReuseClearance`). |
 | `github_api.rs` | Listy z REST API GitHuba jako feedy; token tylko dla api.github.com. |
 | `markdown.rs` | Markdown GitHuba (issue, wydania, komentarze z API) jako HTML, dla wspólnej ścieżki tekstu wszystkich feedów. |
 | `sent.rs` | `sent.json`: ID wiadomości i wpisy postów z webhooków, do późniejszej edycji. |
+| `hooks.rs` | Slack, Mattermost i dowolny adres, który przyjmuje JSON, jako cele. |
 | `steam_merge.rs` | Jeden post na aktualizację gry: ogłoszenie Steam i build SteamDB edytują wspólny post (`Settings.SteamMerge`). |
 | `mojang.rs` | Notki o zmianach Minecraft Java i Bedrock z plików JSON launchera; każdy wpis ma własny identyfikator. |
 | `steam_events.rs` | JSON wydarzeń sklepu Steam jako feed; łatki odróżnione od newsów po typie wydarzenia. |
 | `steam_changes.rs` | Co zmieniło się w grze na Steamie, słowami (`SteamPics.Details`). |
 | `steam_lists.rs` | Publiczne listy Steama: co klient pokazuje przy starcie, bestsellery i najczęściej grane gry tygodnia, wersje gier Valve. |
+| `achievements.rs`, `steam_wishlist.rs` | Nowe osiągnięcia gry na Steamie; lista życzeń konta: taniej, z datą, już jest, za darmo. |
+| `pics_live.rs` | `SteamPics.Live`: połączenie ze Steamem, które mówi o nowym buildzie w kilka sekund. |
 | `steam_new.rs` | Co nowego w sklepie Steam: gry studia, to, co należy do gry, to, na co czekają gracze; zapowiedź, dzień premiery, premiera. |
 | `service_status.rs` | Czy usługa działa: strony statusu (Statuspage, Riot, PlayStation, Xbox, Nintendo) wymieniają to, co nie działa teraz; po porównaniu z ostatnią listą problem ma post, gdy się zaczyna, i drugi, gdy się kończy. |
 | `alarms.rs` | Ostrzeżenia: listy IMGW o pogodzie i rzekach w Polsce, Regionalny System Ostrzegania (RSO), MeteoAlarm dla Europy; 380 polskich powiatów z nazwy i numeru. |

@@ -31,8 +31,13 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `histories.rs` | Which bucket of `cache.json` belongs to which channel, also after a hand edit that changed its key: channels renamed, moved, merged, split. |
 | `moved.rs` | What a feed's last list says about the new one, before that replaces it: entries whose address changed (`Settings.MovedEntries`), old ones of a list that got longer or that a cache gave in an old version (`Settings.SkipOldEntries`). |
 | `ahead.rs` | Reads a channel's feeds a few at a time (`Settings.MaxConcurrentFeeds`) and hands them over in their order; the reading goes on while the posts of one feed go out. |
+| `quiet.rs` | Quiet hours (`QuietHours`): when a channel is not checked, and what comes in meanwhile as one message. |
+| `ping.rs`, `sender.rs`, `forum.rs`, `template.rs` | How a channel's posts go out: whom they mention (`Ping`), under which name and picture (`Username`, `AvatarUrl`), as a thread of a forum (`ForumPosts`, `ForumTags`), in the channel's own words (`Template`). |
 | `once.rs` | An entry that two feeds of a channel have, or a giveaway that two sources list (`free_games::giveaway`), is posted once (`Settings.OncePerChannel`): which feed posted what, from memory, `__xfeeder.posted` in `cache.json` (the last 100 posts, written with every post) and `sent.json`. |
 | `whole.rs` | Whether an entry has all there is to read, for `FullText`: what the parsers say about their lists (`whole`), entries that share a page. |
+| `full_text.rs`, `excerpt.rs`, `about.rs`, `deal.rs`, `mail.rs` | `FullText`: the article of an entry with little text or only its beginning, what a page says about itself, the whole deal of the Pepper sites, the mail on a page of a list's archive. |
+| `og_image.rs`, `image_proxy.rs` | Pictures: the one that a page names for link previews (`OgImage`), a relay for sites that do not give theirs away (`ImageProxy`). |
+| `beginning.rs`, `refrain.rs`, `buttons.rs`, `byline.rs`, `contents.rs`, `addresses.rs`, `run_on.rs`, `wrapped.rs`, `short_lines.rs`, `typed.rs`, `discussion.rs`, `steam_tables.rs`, `formula.rs` | The text of a post (`Settings.TidyPosts`): only as much of a long one as is shown, without what every post of the site has, buttons, the line with date and author, tables of contents; links repaired, lost and needless line breaks, short lines together, what authors type by hand, an aggregator's four lines as one, tables of Steam, powers and formulas. |
 | `subject.rs` | What a post is about where its title does not say it (`Settings.PostSubject`): a Steam game's name, asked for once; a repository or a package from the link, the branch of a commit from its feed's address. |
 | `things.rs` | What the entries of one message with many of them are: commits, games, videos, … |
 | `video.rs` | The video that plays in an entry's Discord post (`Settings.PostVideos`): from the text, the entry's elements or Bluesky, and its still. |
@@ -42,6 +47,10 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `pages.rs` | Pages whose feed follows from their own address (a package, a Steam game, a tag), and those that have it in their data. |
 | `html_list.rs`, `json_list.rs` | What the config describes: a page as a list of cards (`Settings.HtmlLists`), the JSON of any API (`Settings.JsonLists`), with values in it that are watched. |
 | `registries.rs` | New versions from registries that have no feed (Flathub, AUR, Arch, npm, Firefox add-ons, App Store, Open VSX, Modrinth, endoflife.date) and new models of a Hugging Face account, from their JSON. |
+| `youtube.rs`, `telegram_channel.rs`, `bluesky.rs`, `wordpress.rs`, `rsshub.rs` | Sources with a way of their own: channels and playlists of YouTube, public Telegram channels, Bluesky, WordPress by its API, routes of an RSSHub. |
+| `riot.rs`, `runeterra.rs`, `blizzard.rs`, `overwatch.rs`, `hoyoverse.rs`, `kuro.rs`, `plaync.rs`, `poe2.rs`, `osu.rs`, `epic_news.rs`, `rockstar.rs`, `ea_news.rs`, `ubisoft_news.rs` | News and patch notes of games whose makers have no feed, from the data that their own pages load. |
+| `nvidia.rs`, `amd.rs`, `unity.rs`, `md_changelog.rs`, `helpcenter.rs` | Drivers, versions of Unity, changelogs that are Markdown files (OpenAI, Gemini, xAI) or one long help article (ChatGPT). |
+| `free_games.rs`, `gamepass.rs` | What stores give away (Epic, Steam, GOG, GamerPower), and what comes to and leaves Xbox Game Pass. |
 | `workshop.rs` | Updates of a Steam Workshop item from its page of change notes. |
 | `essence.rs` | Which parts of an answer decide its entries (`Settings.SkipUnchangedBody`): generation times, counters and Steam's image host are left out of the key that recognises an answer without news. |
 | `http.rs` | Shared `reqwest` client(s), GET retries with `Retry-After`, bandwidth shaping and concurrency permits, optional public-only outbound policy, byte/rate accounting. |
@@ -53,21 +62,27 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `state.rs` | `cache.json` (delivery history) with atomic writes, corrupt-file quarantine and an "unsafe" latch; what changes in the feeds' state and when it is saved. |
 | `feed_store.rs` | `cache.feeds.json` (validators, health, saved entries): entries packed in memory, the file read and written feed by feed; the dashboard's reader of it. |
 | `diagnostics.rs` | Optional always-on recorder: JSON-lines event files and a periodic Markdown latency report (`Settings.Diagnostics`). |
+| `alive.rs` | Whether the worker gets on: `READY` and the watchdog of systemd, `xfeeder health`. |
+| `words.rs` | XFeeder's own words in posts, English and Polish (`Settings.Language`), and the language that Steam is asked in (`Settings.SteamLanguage`). |
 | `telemetry.rs` | Bounded, pseudonymised activity events and metrics for the dashboard: all of them once a minute, the news every 2 s (4 s when there is none). |
 | `dashboard.rs` | JSON API, password sessions, Host/Origin checks, `If-Match` revisions, worker control. |
 | `dashboard/ui.rs` | Server-rendered HTML pages and form posts (no JavaScript; CSP `default-src 'none'`), revision-checked saves, SVG charts, journal reader, read-only Discord webhook check. |
 | `dashboard/i18n.rs` | English → Polish translation of finished HTML (exact strings and patterns), chosen by the `xf_lang` cookie. |
+| `opml.rs` | The feeds of all channels as one OPML file, and those of such a file into a channel. |
 | `requests.rs` | Dashboard → worker requests: one JSON file per request in `requests/`, applied by the scheduler on each tick (`Check`, `Forget`). |
 | `adaptive.rs` | Optional per-feed check interval from entry dates (`Settings.AdaptivePolling`), never longer than `TimeChecker`. |
 | `clearance.rs` | Temporary, optional reuse of a Cloudflare clearance cookie from the browser (`Scrapling.ReuseClearance`). |
 | `github_api.rs` | GitHub REST API list endpoints as feeds; token only for api.github.com. |
 | `markdown.rs` | GitHub's Markdown (issues, releases, comments of its API) as HTML, for the text path of every feed. |
 | `sent.rs` | `sent.json`: message ids and entries of webhook posts, for later edits. |
+| `hooks.rs` | Slack, Mattermost and any address that takes JSON as destinations. |
 | `steam_merge.rs` | One post per game update: a Steam announcement and its SteamDB build edit each other's post (`Settings.SteamMerge`). |
 | `mojang.rs` | Minecraft Java and Bedrock patch notes from the launcher's JSON files; each entry keeps its own id. |
 | `steam_events.rs` | Steam store events JSON as a feed; patch notes told apart from news by event type. |
 | `steam_changes.rs` | What changed in a Steam game, in words (`SteamPics.Details`). |
 | `steam_lists.rs` | Steam's public lists: what its client shows at the start, the week's best sellers and most played games, versions of Valve's games. |
+| `achievements.rs`, `steam_wishlist.rs` | New achievements of a game on Steam; the wishlist of an account: cheaper, dated, out, given away. |
+| `pics_live.rs` | `SteamPics.Live`: a connection to Steam that tells of a new build within seconds. |
 | `steam_new.rs` | What is new in Steam's store: games of a studio, what belongs to a game, what players look forward to; announced, dated, out. |
 | `service_status.rs` | Whether a service works: status pages (Statuspage, Riot, PlayStation, Xbox, Nintendo) list what is wrong now; compared with the last list, a problem has a post when it begins and one when it is over. |
 | `alarms.rs` | Warnings: IMGW's lists of weather and rivers in Poland, the regional warning system (RSO), MeteoAlarm for Europe; the 380 counties of Poland by name and number. |

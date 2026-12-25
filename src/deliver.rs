@@ -2351,6 +2351,15 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
                 (starts, _) => starts.map(|t| format!("{} {t}", pick("from", "od"))),
             },
         ),
+        // (`Settings.JsonLists`)
+        "When" => (
+            "🗓️",
+            match (time("starts"), time("until")) {
+                (Some(starts), Some(until)) => Some(format!("{starts} – {until}")),
+                (Some(starts), None) => Some(starts),
+                (None, until) => until.map(|t| format!("{} {t}", pick("until", "do"))),
+            },
+        ),
         _ => {
             let icon = match status {
                 _ if on_sale(status) => "🏷️",

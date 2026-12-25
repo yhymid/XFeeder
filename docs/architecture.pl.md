@@ -40,6 +40,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `in_flight.rs` | Post w drodze (`Settings.SendJournal`): zapisany w `cache.sending.json` przed zapytaniem, rozliczany przy następnym starcie, gdy XFeeder skończył w trakcie. |
 | `find_feed.rs` | Gdzie może być feed strony internetowej (`Settings.FindFeeds`): feedy, które wskazuje, linki, które na feed wyglądają, blog serwisu, typowe adresy. Tylko czyta stronę; o adresy pyta `feed.rs`. |
 | `pages.rs` | Strony, których feed wynika z ich adresu (pakiet, gra na Steamie, tag), i takie, które mają go w swoich danych. |
+| `html_list.rs`, `json_list.rs` | To, co opisuje config: strona jako lista kart (`Settings.HtmlLists`), JSON dowolnego API (`Settings.JsonLists`), razem ze śledzonymi w nim wartościami. |
 | `registries.rs` | Nowe wersje z rejestrów bez feedu (Flathub, AUR, Arch, npm, dodatki Firefoksa, App Store, Open VSX, Modrinth, endoflife.date) i nowe modele konta na Hugging Face, z ich JSON-a. |
 | `workshop.rs` | Aktualizacje przedmiotu z Warsztatu Steam ze strony z informacjami o zmianach. |
 | `essence.rs` | Które części odpowiedzi decydują o jej wpisach (`Settings.SkipUnchangedBody`): czas wygenerowania, liczniki i host obrazków Steama nie wchodzą do klucza, po którym poznaje się odpowiedź bez nowości. |

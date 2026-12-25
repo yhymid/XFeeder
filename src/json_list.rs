@@ -1,0 +1,649 @@
+//! The JSON answer of any API, read as a feed (`Settings.JsonLists`).
+//!
+//! ```json
+//! "Settings": { "JsonLists": {
+//!   "https://catalog.gog.com/v1/catalog": {
+//!     "items": "products",
+//!     "title": "{title}, {price.final}",
+//!     "link": "https://www.gog.com/pl/game/{slug}",
+//!     "image": "coverHorizontal",
+//!     "id": "{id}:{price.final}"
+//!   }
+//! } }
+//! ```
+//!
+//! XFeeder reads the usual names (`title`, `url`, `published_at`, …) by
+//! itself (`parsers::parse_api_x`); this says where they are when an API calls
+//! them something else, or puts them deeper. `HtmlLists` is the same for pages.
+//!
+//! A value is a path into an entry: names and numbers with dots between them
+//! (`mission.description`, `images.0.url`), `*` or a name on a list for each
+//! of its members (`tags.name`), `|` for the first of several that is there
+//! (`url|story_url`). With `{…}` in it, it is a text with paths in it. A list
+//! of values is read until one says something. What stands in `items` is the
+//! list; without it the answer itself is, or the one
+//! entry. In an object of entries `@key` is the name of each.
+//!
+//! `id` is what makes an entry a new one (else its link does). `watch` is
+//! something in it that changes, a price, a state: when it is not what it was
+//! at the last check, the entry comes again and says what it was (`since`).
+
+use serde_json::{Map, Value, json};
+
+use crate::diag::{sanitize_text, sanitize_url};
+use crate::js;
+use crate::words::pick;
+
+/// At most this many entries from one answer.
+const MAX_ITEMS: usize = 200;
+/// So many entries that are watched are remembered when they are gone.
+const GONE: usize = 100;
+
+const KEYS: [&str; 13] = [
+    "items",
+    "title",
+    "link",
+    "text",
+    "date",
+    "image",
+    "author",
+    "id",
+    "categories",
+    "starts",
+    "until",
+    "watch",
+    "maxItems",
+];
+
+fn lists(root: &Value) -> &Value {
+    js::path(root, &["Settings", "JsonLists"])
+}
+
+/// The options for `url`: those of the longest beginning of it.
+pub fn options<'a>(root: &'a Value, url: &str) -> Option<&'a Map<String, Value>> {
+    let lists = lists(root).as_object()?;
+    let ours = lists
+        .iter()
+        .filter(|(prefix, _)| !prefix.is_empty() && url.starts_with(prefix.as_str()));
+    let (_, options) = ours.max_by_key(|(prefix, _)| prefix.len())?;
+    options.as_object()
+}
+
+/// What is wrong with `Settings.JsonLists`.
+pub fn problems(root: &Value) -> Vec<String> {
+    let all = lists(root);
+    if all.is_null() {
+        return Vec::new();
+    }
+    let Some(lists) = all.as_object() else {
+        return vec!["Settings.JsonLists must be an object of URL prefixes.".into()];
+    };
+    let mut problems = Vec::new();
+    for (prefix, options) in lists {
+        let label = format!("Settings.JsonLists[\"{}\"]", sanitize_url(prefix));
+        if !(prefix.starts_with("https://") || prefix.starts_with("http://")) {
+            problems.push(format!("{label} is not an http(s) URL prefix."));
+        }
+        let Some(options) = options.as_object() else {
+            problems.push(format!(
+                "{label} must be an object: {{ \"title\": \"…\" }}."
+            ));
+            continue;
+        };
+        if !options.contains_key("title") {
+            problems.push(format!("{label} needs a title."));
+        }
+        for (key, value) in options {
+            let number = |n: u64| (1..=MAX_ITEMS as u64).contains(&n);
+            if !KEYS.contains(&key.as_str()) {
+                let key = sanitize_text(key);
+                problems.push(format!("{label}: \"{key}\" is ignored."));
+            } else if key == "maxItems" {
+                if !value.as_u64().is_some_and(number) {
+                    problems.push(format!("{label}.maxItems must be 1 to {MAX_ITEMS}."));
+                }
+            } else if !(value.is_string() || key != "items" && texts(value)) {
+                problems.push(format!("{label}.{key} must be a text."));
+            }
+        }
+    }
+    problems
+}
+
+/// Several ways to the same thing.
+fn texts(value: &Value) -> bool {
+    let list = value.as_array();
+    list.is_some_and(|list| !list.is_empty() && list.iter().all(Value::is_string))
+}
+
+/// One entry of the answer, with its name when they are in an object.
+#[derive(Clone, Copy)]
+struct Item<'a> {
+    key: Option<&'a str>,
+    value: &'a Value,
+}
+
+/// What stands at `path`: nothing, one thing or several.
+fn at<'a>(value: &'a Value, path: &str) -> Vec<&'a Value> {
+    let mut found = vec![value];
+    for step in path.trim().split('.').filter(|step| !step.is_empty()) {
+        let mut next: Vec<&Value> = Vec::new();
+        for value in found {
+            match (value, step) {
+                (Value::Array(list), "*") => next.extend(list),
+                (Value::Object(map), "*") => next.extend(map.values()),
+                (Value::Array(list), step) => match step.parse::<usize>() {
+                    Ok(number) => next.extend(list.get(number)),
+                    Err(_) => next.extend(list.iter().filter_map(|member| member.get(step))),
+                },
+                (Value::Object(map), step) => next.extend(map.get(step)),
+                _ => {}
+            }
+        }
+        found = next;
+    }
+    found
+}
+
+/// A text, a number, or a list of them as "a, b".
+fn said(value: &Value) -> String {
+    match value {
+        Value::Null | Value::Object(_) => String::new(),
+        Value::Array(list) => {
+            let all = list.iter().map(said).filter(|text| !text.is_empty());
+            all.collect::<Vec<_>>().join(", ")
+        }
+        Value::String(text) => crate::text::clean_invisible(text).trim().to_string(),
+        other => js::to_string(other),
+    }
+}
+
+/// The first of the paths (`a|b`) that says something.
+fn first(item: Item<'_>, paths: &str) -> String {
+    for path in paths.split('|').map(str::trim) {
+        if path == "@key" {
+            return item.key.unwrap_or("").to_string();
+        }
+        let found = at(item.value, path).into_iter().map(said);
+        let found: Vec<String> = found.filter(|text| !text.is_empty()).collect();
+        if !found.is_empty() {
+            return found.join(", ");
+        }
+    }
+    String::new()
+}
+
+/// What a value is for.
+#[derive(Clone, Copy, PartialEq)]
+enum For {
+    /// A line: the title, a name.
+    Line,
+    /// An address: nothing when a part of it is not there.
+    Address,
+    /// The text of the post, HTML.
+    Text,
+}
+
+/// A path, or a text with paths in `{…}`.
+fn fill(item: Item<'_>, how: &str, goal: For) -> String {
+    let value = |paths: &str| {
+        let value = first(item, paths);
+        match goal {
+            For::Text => markup(value),
+            _ => value,
+        }
+    };
+    if !how.contains('{') {
+        return value(how);
+    }
+    let (mut out, mut rest) = (String::with_capacity(how.len() + 40), how);
+    let (mut paths, mut empty) = (0, 0);
+    while let Some(start) = rest.find('{') {
+        let Some(end) = rest[start..].find('}').map(|end| start + end) else {
+            break;
+        };
+        out.push_str(&rest[..start]);
+        let value = value(&rest[start + 1..end]);
+        paths += 1;
+        empty += usize::from(value.is_empty());
+        out.push_str(&value);
+        rest = &rest[end + 1..];
+    }
+    out.push_str(rest);
+    if (paths > 0 && empty == paths) || (goal == For::Address && empty > 0) {
+        return String::new();
+    }
+    // "Falcon 9 – " when the last part is not there.
+    let ends = |c: char| c.is_whitespace() || "–—-:·|,".contains(c);
+    match empty {
+        0 => out,
+        _ => out.trim_matches(ends).to_string(),
+    }
+}
+
+/// A value in a text of HTML.
+fn markup(value: String) -> String {
+    let html = crate::parsers::as_markup(value.clone());
+    match html.contains('<') {
+        true => html,
+        false => html.replace("\r\n", "\n").replace('\n', "<br>"),
+    }
+}
+
+/// The text of a post. A line of it (up to `<br>`) that has nothing to say is
+/// left out: "Released: " of a game without a date.
+fn text(item: Item<'_>, how: &str) -> String {
+    let how = how.replace('\n', "<br>");
+    let mut lines: Vec<String> = Vec::new();
+    for line in how.split("<br>") {
+        let filled = fill(item, line, For::Text);
+        if !filled.is_empty() || line.trim().is_empty() {
+            lines.push(filled);
+        }
+    }
+    lines.join("<br>")
+}
+
+/// The entries, or `None` when there is no list where one should be.
+pub fn parse(url: &str, data: &Value, options: &Map<String, Value>) -> Option<Vec<Value>> {
+    let ways = |key: &str| -> Vec<&str> {
+        match options.get(key) {
+            Some(Value::Array(ways)) => ways.iter().filter_map(Value::as_str).collect(),
+            way => way.and_then(Value::as_str).into_iter().collect(),
+        }
+    };
+    let place_of = ways("items").first().copied().unwrap_or("");
+    let list = match place_of {
+        "" => Some(data),
+        path => at(data, path).into_iter().next(),
+    }?;
+    let one = |value| Item { key: None, value };
+    let items: Vec<Item> = match (list, place_of) {
+        (Value::Array(list), _) => list.iter().map(one).collect(),
+        // The answer is the entry.
+        (Value::Object(_), "") => vec![one(list)],
+        (Value::Object(map), _) => map
+            .iter()
+            .map(|(key, value)| Item {
+                key: Some(key),
+                value,
+            })
+            .collect(),
+        _ => return None,
+    };
+    let max = options.get("maxItems").and_then(Value::as_u64);
+    let max = max.map_or(MAX_ITEMS, |n| (n as usize).clamp(1, MAX_ITEMS));
+    let now = std::cell::OnceCell::new();
+    let entries = items.into_iter().filter_map(|item| {
+        // The first way that says something.
+        let filled = |key: &str, goal: For| -> String {
+            let mut said = ways(key).into_iter().map(|how| fill(item, how, goal));
+            said.find(|text| !text.is_empty()).unwrap_or_default()
+        };
+        let title = filled("title", For::Line);
+        if title.is_empty() {
+            return None;
+        }
+        let some = |text: String| match text.is_empty() {
+            true => Value::Null,
+            false => json!(text),
+        };
+        let link = filled("link", For::Address);
+        let mut texts = ways("text").into_iter().map(|how| text(item, how));
+        let body = texts.find(|text| !text.is_empty()).unwrap_or_default();
+        let time = |key: &str| {
+            ways(key).into_iter().find_map(|how| {
+                // (A number is a time as well.)
+                let own = match how.contains(['{', '|']) {
+                    false => at(item.value, how).into_iter().next().cloned(),
+                    true => Some(some(fill(item, how, For::Line))),
+                };
+                crate::text::parse_date(&own?)
+            })
+        };
+        let date = time("date");
+        let date = date.unwrap_or_else(|| now.get_or_init(crate::text::now_iso).clone());
+        let id = filled("id", For::Line);
+        let guid = [&id, &link, &title]
+            .into_iter()
+            .find(|text| !text.is_empty());
+        let categories = filled("categories", For::Line);
+        let categories = categories.split(", ").filter(|word| !word.is_empty());
+        let mut entry = json!({
+            "title": title,
+            "link": some(link.clone()),
+            "contentSnippet": crate::parsers::snippet(&body, 500),
+            "isoDate": date,
+            "enclosure": some(filled("image", For::Address)),
+            "author": some(filled("author", For::Line)),
+            "guid": guid,
+            "categories": categories.collect::<Vec<_>>(),
+        });
+        let own = guid.map_or("", String::as_str).to_string();
+        if options.contains_key("watch") {
+            let watched = filled("watch", For::Line);
+            // (A history knows the guid as well: not the number of what is
+            // watched, or it would be sent once.)
+            let key = json!(format!("{}#{own}:{watched}", place(url)));
+            entry["guid"] = key.clone();
+            entry["identityKey"] = key;
+            entry["watched"] = json!([own, watched]);
+        } else if !id.is_empty() {
+            entry["identityKey"] = json!(format!("{}#{id}", place(url)));
+        }
+        let body = crate::parsers::rich(&body);
+        if !body.is_empty() {
+            entry["contentText"] = json!(body);
+        }
+        let (starts, until) = (time("starts"), time("until"));
+        if starts.is_some() || until.is_some() {
+            entry["offer"] = json!({ "status": "When", "starts": starts, "until": until });
+        }
+        Some(entry)
+    });
+    Some(entries.take(max).collect())
+}
+
+/// Whether something in the entries of `url` is watched.
+pub fn watches(root: &Value, url: &str) -> bool {
+    options(root, url).is_some_and(|options| options.contains_key("watch"))
+}
+
+/// Whether the entries of `url` have numbers of their own.
+pub fn has_ids(root: &Value, url: &str) -> bool {
+    let own =
+        |options: &Map<String, Value>| options.contains_key("id") || options.contains_key("watch");
+    options(root, url).is_some_and(own)
+}
+
+/// `items`, read now, compared with `before`, the list of the last check: an
+/// entry whose watched value changed is a new one, also when it goes back to
+/// a value that it had (a price goes up again, and down again). One whose
+/// value is gone for once has not changed, and one that is gone from the list
+/// stays at its end, or it would be new when it is back.
+pub fn since(before: &[Value], mut items: Vec<Value>, now: &str) -> Vec<Value> {
+    // `watched`: the entry's own number and the value.
+    let part = |entry: &Value, at: usize| js::to_string_or_empty(&entry["watched"][at]);
+    let known = |entry: &Value| {
+        let own = part(entry, 0);
+        let mut last = before.iter().filter(|last| last["watched"].is_array());
+        last.find(|last| part(last, 0) == own)
+    };
+    for item in &mut items {
+        let Some(last) = known(item) else {
+            continue;
+        };
+        let (value, had) = (part(item, 1), part(last, 1));
+        if value.is_empty() || value == had {
+            for field in ["watched", "was", "guid", "identityKey"] {
+                if let Some(value) = last.get(field) {
+                    item[field] = value.clone();
+                }
+            }
+        } else {
+            let key = json!(format!("{}@{now}", js::to_string(&item["identityKey"])));
+            item["guid"] = key.clone();
+            item["identityKey"] = key;
+            item["was"] = json!(had);
+        }
+        if let Some(was) = js::trimmed_str(&item["was"]) {
+            let was = format!("**{}:** {}", pick("Before", "Było"), readable(was));
+            let text = js::to_string_or_empty(&item["contentText"]);
+            item["contentText"] = json!(match text.is_empty() {
+                true => was,
+                false => format!("{text}\n{was}"),
+            });
+        }
+    }
+    let listed: std::collections::HashSet<String> =
+        items.iter().map(|item| part(item, 0)).collect();
+    let gone = before.iter().filter(|last| last["watched"].is_array());
+    let gone = gone.filter(|last| !listed.contains(&part(last, 0)));
+    items.extend(gone.take(GONE).cloned());
+    items
+}
+
+/// A time as people read it: "2026-12-26 11:40 UTC". Everything else as it is.
+fn readable(value: &str) -> String {
+    match chrono::DateTime::parse_from_rfc3339(value) {
+        Ok(at) => at.to_utc().format("%Y-%m-%d %H:%M UTC").to_string(),
+        Err(_) => value.to_string(),
+    }
+}
+
+/// The address without its query, which says how many entries to give, in
+/// which order, …
+fn place(url: &str) -> &str {
+    url.split(['?', '#']).next().unwrap_or(url)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn options_of(value: Value) -> Map<String, Value> {
+        value.as_object().unwrap().clone()
+    }
+
+    fn read(data: &Value, how: Value) -> Option<Vec<Value>> {
+        parse(
+            "https://api.example/v1/list?limit=5",
+            data,
+            &options_of(how),
+        )
+    }
+
+    fn launches() -> Value {
+        json!({ "count": 2, "results": [
+            { "id": "a1", "name": "Falcon 9", "slug": "falcon-9", "net": "2026-12-27T10:00:00Z",
+              "last_updated": "2026-12-25T06:50:18Z", "status": { "abbrev": "Go" }, "crew": null,
+              "image": { "image_url": "https://img.example/f9.jpg" }, "stages": [{ "serial": "B1" }, { "serial": "B2" }],
+              "mission": { "description": "27 satellites & a <cake>.\nSecond line.", "agencies": [{ "name": "SpaceX" }, { "name": "NASA" }] } },
+            { "id": 7, "name": "Long March", "status": {}, "net": 1798285200 },
+            { "id": "a3", "status": { "abbrev": "TBD" } } ] })
+    }
+
+    #[test]
+    fn an_api_with_names_of_its_own() {
+        let how = json!({
+            "items": "results", "title": "{name} – {status.abbrev}", "link": "https://launch.example/{slug}",
+            "text": "{mission.description}<br>**By:** {mission.agencies.name}<br>**Crew:** {crew}<br>**Stages:** {stages.*.serial}",
+            "date": "last_updated", "image": "image.image_url", "author": "mission.agencies.0.name",
+            "categories": "mission.agencies.name", "id": "{id}:{net}", "starts": "net" });
+        let items = read(&launches(), how).unwrap();
+        assert_eq!(
+            items[0],
+            json!({
+                "title": "Falcon 9 – Go",
+                "link": "https://launch.example/falcon-9",
+                "contentSnippet": items[0]["contentSnippet"],
+                "contentText": "27 satellites & a <cake>.\nSecond line.\n**By:** SpaceX, NASA\n**Stages:** B1, B2",
+                "isoDate": "2026-12-25T06:50:18.000Z",
+                "enclosure": "https://img.example/f9.jpg",
+                "author": "SpaceX",
+                "guid": "a1:2026-12-27T10:00:00Z",
+                "identityKey": "https://api.example/v1/list#a1:2026-12-27T10:00:00Z",
+                "categories": ["SpaceX", "NASA"],
+                "offer": { "status": "When", "starts": "2026-12-27T10:00:00.000Z", "until": null },
+            })
+        );
+        // Parts that are not there: no half of an address, no loose dash. A
+        // time as a number; no date: that of the check.
+        assert_eq!(items[1]["title"], "Long March");
+        assert_eq!(items[1]["link"], Value::Null);
+        assert_eq!(items[1]["enclosure"], Value::Null);
+        assert_eq!(items[1].get("contentText"), None);
+        assert_eq!(items[1]["offer"]["starts"], "2026-12-26T11:40:00.000Z");
+        assert_eq!(
+            items[1]["identityKey"],
+            "https://api.example/v1/list#7:1798285200"
+        );
+        assert!(items[1]["isoDate"].is_string());
+        // "– TBD" is a title, if a poor one; without any there is no entry.
+        assert_eq!(items[2]["title"], "TBD");
+        let named = json!({ "items": "results", "title": "name" });
+        assert_eq!(read(&launches(), named).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn where_the_list_is() {
+        let titles = |data: &Value, how: Value| -> Option<Vec<String>> {
+            let items = read(data, how)?;
+            Some(items.iter().map(|i| js::to_string(&i["title"])).collect())
+        };
+        let (a, b) = (json!({ "n": "A" }), json!({ "n": "B" }));
+        // The answer is the list, or the entry.
+        assert_eq!(
+            titles(&json!([a, b]), json!({ "title": "n" })).unwrap(),
+            ["A", "B"]
+        );
+        assert_eq!(titles(&a, json!({ "title": "n" })).unwrap(), ["A"]);
+        // Deeper; an object of entries with their names.
+        let data = json!({ "data": { "games": { "730": a, "440": b } }, "none": [], "text": "x" });
+        assert_eq!(
+            titles(
+                &data,
+                json!({ "items": "data.games", "title": "{@key}: {n}" })
+            )
+            .unwrap(),
+            ["730: A", "440: B"]
+        );
+        // An empty list is an answer; no list is none.
+        let none = json!({ "items": "none", "title": "n" });
+        assert_eq!(titles(&data, none).unwrap(), [""; 0]);
+        for items in ["data.films", "text", "none.0"] {
+            assert_eq!(
+                titles(&data, json!({ "items": items, "title": "n" })),
+                None,
+                "{items}"
+            );
+        }
+        let two = json!({ "title": "n", "maxItems": 1 });
+        assert_eq!(titles(&json!([a, b]), two).unwrap(), ["A"]);
+    }
+
+    #[test]
+    fn the_first_that_is_there() {
+        let data = json!([
+            { "title": "Ask", "url": null, "story_url": "https://a.example/1", "points": 0, "tags": ["x", "", "y"], "open": true },
+            { "title": "Show", "url": "https://a.example/2" },
+        ]);
+        let how = json!({ "title": "{title} ({points|none} {open})", "link": ["none", "url|story_url"], "categories": "tags" });
+        let items = read(&data, how).unwrap();
+        assert_eq!(items[0]["title"], "Ask (0 true)");
+        assert_eq!(items[0]["link"], "https://a.example/1");
+        assert_eq!(items[0]["guid"], "https://a.example/1");
+        assert_eq!(items[0].get("identityKey"), None);
+        assert_eq!(items[0]["categories"], json!(["x", "y"]));
+        assert_eq!(items[1]["link"], "https://a.example/2");
+        // A brace that is not closed is a brace.
+        let items = read(&data, json!({ "title": "{title} {x" })).unwrap();
+        assert_eq!(items[0]["title"], "Ask {x");
+    }
+
+    /// A price goes down, up and down again: three posts.
+    #[test]
+    fn a_value_that_is_watched() {
+        let how = json!({ "title": "{name}: {price}", "id": "id", "watch": "price" });
+        let shop = |prices: [Value; 2]| json!([{ "id": 1, "name": "A", "price": prices[0] }, { "id": 2, "name": "B", "price": prices[1] }]);
+        let mut last: Vec<Value> = Vec::new();
+        let mut check = |prices: [Value; 2], now: &str| {
+            let items = read(&shop(prices), how.clone()).unwrap();
+            last = since(&last, items, now);
+            let said = |item: &Value| {
+                let key = js::to_string(&item["identityKey"]);
+                let key = key.rsplit('#').next().unwrap_or_default().to_string();
+                let text = item["contentText"].as_str().unwrap_or("-");
+                format!("{} | {key} | {text}", js::to_string(&item["title"]))
+            };
+            last.iter().map(said).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            check([json!(100), json!("9 zł")], "t1"),
+            ["A: 100 | 1:100 | -", "B: 9 zł | 2:9 zł | -"]
+        );
+        // Nothing new: the same entries.
+        assert_eq!(
+            check([json!(100), json!("9 zł")], "t2")[0],
+            "A: 100 | 1:100 | -"
+        );
+        assert_eq!(
+            check([json!(50), json!("9 zł")], "t3"),
+            ["A: 50 | 1:50@t3 | **Before:** 100", "B: 9 zł | 2:9 zł | -"]
+        );
+        // It stays what it is, with what it was.
+        assert_eq!(
+            check([json!(50), json!("9 zł")], "t4")[0],
+            "A: 50 | 1:50@t3 | **Before:** 100"
+        );
+        // Gone for once, and back.
+        assert_eq!(
+            check([Value::Null, json!("9 zł")], "t5")[0],
+            "A | 1:50@t3 | **Before:** 100"
+        );
+        assert_eq!(
+            check([json!(100), json!("8 zł")], "t6"),
+            [
+                "A: 100 | 1:100@t6 | **Before:** 50",
+                "B: 8 zł | 2:8 zł@t6 | **Before:** 9 zł"
+            ]
+        );
+        assert_eq!(
+            check([json!(50), json!("8 zł")], "t7")[0],
+            "A: 50 | 1:50@t7 | **Before:** 100"
+        );
+        assert_eq!(
+            readable("2026-12-26T12:40:00+01:00"),
+            "2026-12-26 11:40 UTC"
+        );
+        assert_eq!(readable("2026-12-26"), "2026-12-26");
+        // Not in the list for once: remembered, the same when it is back.
+        let only = read(
+            &json!([{ "id": 2, "name": "B", "price": "8 zł" }]),
+            how.clone(),
+        )
+        .unwrap();
+        let short = since(&last, only, "t8");
+        assert_eq!(short.len(), 2);
+        assert_eq!(short[1]["title"], "A: 50");
+        let both = read(&shop([json!(50), json!("8 zł")]), how).unwrap();
+        let back = since(&short, both, "t9");
+        assert_eq!(back.len(), 2);
+        assert_eq!(back[0]["identityKey"], short[1]["identityKey"]);
+    }
+
+    #[test]
+    fn whose_settings_and_what_is_wrong_with_them() {
+        let root = json!({ "Settings": { "JsonLists": {
+            "https://api.example/": { "title": "a" },
+            "https://api.example/v1/": { "title": "b", "maxItems": 5 },
+            "ftp://x": { "title": 1, "Title": "x", "maxItems": 0, "link": ["a", "b"], "id": [1], "items": ["a"] },
+            "https://b.example/": { "items": "list" },
+            "https://c.example/": "title",
+        } } });
+        let title = |url: &str| options(&root, url).map(|options| options["title"].clone());
+        assert_eq!(title("https://api.example/v1/list"), Some(json!("b")));
+        assert_eq!(title("https://api.example/v2"), Some(json!("a")));
+        assert_eq!(title("https://other.example/"), None);
+        let list = problems(&root);
+        assert_eq!(
+            list,
+            [
+                "Settings.JsonLists[\"ftp://x/\"] is not an http(s) URL prefix.",
+                "Settings.JsonLists[\"ftp://x/\"].title must be a text.",
+                "Settings.JsonLists[\"ftp://x/\"]: \"Title\" is ignored.",
+                "Settings.JsonLists[\"ftp://x/\"].maxItems must be 1 to 200.",
+                "Settings.JsonLists[\"ftp://x/\"].id must be a text.",
+                "Settings.JsonLists[\"ftp://x/\"].items must be a text.",
+                "Settings.JsonLists[\"https://b.example/\"] needs a title.",
+                "Settings.JsonLists[\"https://c.example/\"] must be an object: { \"title\": \"…\" }.",
+            ],
+            "{list:#?}"
+        );
+        assert!(problems(&json!({})).is_empty());
+        assert_eq!(
+            problems(&json!({ "Settings": { "JsonLists": [] } })).len(),
+            1
+        );
+    }
+}

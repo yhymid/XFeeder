@@ -54,6 +54,7 @@ mod http;
 mod image_proxy;
 mod in_flight;
 mod js;
+mod json_list;
 mod kuro;
 mod mail;
 mod markdown;

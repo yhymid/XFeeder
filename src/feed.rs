@@ -1349,6 +1349,7 @@ impl Pipeline<'_> {
     /// store has no page of.)
     fn reads_page(&self, url: &str) -> bool {
         crate::html_list::options(&self.config.root, url).is_some()
+            || crate::json_list::options(&self.config.root, url).is_some()
             || parsers::html_fallback_for(url)
             || crate::steam_new::is_studio(url)
     }
@@ -1513,8 +1514,10 @@ impl Pipeline<'_> {
             return Err(Stop::Cancelled);
         }
         // A warning that is like the one before it is another one: they have
-        // numbers.
-        let numbered = crate::alarms::is_warnings(url) || crate::service_status::is_status(url);
+        // numbers. So have the entries of an API, when the config says so.
+        let numbered = crate::alarms::is_warnings(url)
+            || crate::service_status::is_status(url)
+            || crate::json_list::has_ids(&self.config.root, url);
         let (moves, skips) = (
             !numbered && crate::moved::enabled(&self.config.root),
             !numbered && crate::moved::skips_old(&self.config.root, url),
@@ -1523,6 +1526,8 @@ impl Pipeline<'_> {
             Some(crate::achievements::since)
         } else if crate::service_status::is_status(url) {
             Some(crate::service_status::since)
+        } else if crate::json_list::watches(&self.config.root, url) {
+            Some(crate::json_list::since)
         } else {
             None
         };
@@ -2121,6 +2126,40 @@ impl Pipeline<'_> {
             return Err(Stop::Cancelled);
         }
         let body = Body::new(dl.data.clone());
+        // `Settings.JsonLists`: an API whose entries the config describes.
+        if let Some(options) = crate::json_list::options(&self.config.root, url)
+            && let Some(json) = &body.json
+        {
+            if let Some(items) = crate::json_list::parse(url, json, options) {
+                crate::info!(
+                    "Feed pipeline",
+                    "JSON list: {} entries from {}",
+                    items.len(),
+                    sanitize_url(url)
+                );
+                expert(
+                    "feed.parsed",
+                    json!({ "url": url, "parser": "json-list", "itemCount": items.len(), "durationMs": started.elapsed().as_millis() as u64, "parseMs": parse_started.elapsed().as_millis() as u64 }),
+                );
+                // (A list without entries is one, too.)
+                let empty = items.is_empty();
+                let items = self.save(url, via.as_ref(), &dl, items).await?;
+                return Ok((
+                    Outcome {
+                        items,
+                        empty,
+                        body: dl.body_key,
+                        ..Default::default()
+                    },
+                    None,
+                ));
+            }
+            crate::warn!(
+                "Feed pipeline",
+                "Settings.JsonLists found no list in {} (check \"items\")",
+                sanitize_url(url)
+            );
+        }
         // Parsed once: the empty check and parseSteamEvents share the result.
         let mut steam_items = crate::steam_events::answered(url, &body)
             .then(|| crate::steam_events::parse(url, &body));
@@ -2705,6 +2744,50 @@ mod tests {
             .await
             .unwrap();
         assert!(unlisted.items.is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A list without entries is an answer: the first entry after it is new.
+    #[tokio::test]
+    async fn json_lists_read_an_api_by_its_names() {
+        let two = r#"{"results":[{"id":2,"called":"Second","where":"/n/2"},{"id":1,"called":"First","where":"/n/1"}]}"#;
+        let url = serve(vec![r#"{"results":[]}"#, two, r#"{"message":"gone"}"#]).await;
+        let dir = std::env::temp_dir().join(format!("xfeeder-json-lists-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let how = json!({ "items": "results", "title": "called", "link": "where", "id": "id" });
+        let config = crate::config::from_value(
+            &json!({ "Settings": { "JsonLists": { url.clone(): how } } }),
+            &crate::config::Env::new(),
+        )
+        .unwrap();
+        let state = StateStore::open(&dir.join("cache.json"), false).unwrap();
+        let (circuit, cancel) = (Circuit::new(), CancellationToken::new());
+        let pipeline = Pipeline {
+            config: &config,
+            state: &state,
+            circuit: &circuit,
+            base: &dir,
+            cancel: &cancel,
+            browser: None,
+        };
+        let mut found = None;
+        let mut answers = Vec::new();
+        for _ in 0..3 {
+            let (outcome, _) = pipeline
+                .fetch_core(&url, false, None, &mut found, true)
+                .await
+                .unwrap();
+            let items = crate::parsers::finish(&url, outcome.items);
+            answers.push((items, outcome.empty));
+        }
+        assert!(answers[0].0.is_empty() && answers[0].1);
+        let base = url.trim_end_matches("/feed.xml");
+        assert_eq!(answers[1].0[0]["title"], "Second");
+        assert_eq!(answers[1].0[0]["link"], format!("{base}/n/2"));
+        assert_eq!(answers[1].0[0]["identityKey"], format!("{url}#2"));
+        assert_eq!((answers[1].0.len(), answers[1].1), (2, false));
+        // No list: not an empty one.
+        assert!(answers[2].0.is_empty() && !answers[2].1);
         std::fs::remove_dir_all(&dir).ok();
     }
 

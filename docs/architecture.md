@@ -40,6 +40,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `in_flight.rs` | The post on its way (`Settings.SendJournal`): noted in `cache.sending.json` before its request, settled at the next start when XFeeder ended in between. |
 | `find_feed.rs` | Where the feed of a web page may be (`Settings.FindFeeds`): feeds it names, links that look like one, the site's blog, the usual addresses. Only reads the page; `feed.rs` asks for the addresses. |
 | `pages.rs` | Pages whose feed follows from their own address (a package, a Steam game, a tag), and those that have it in their data. |
+| `html_list.rs`, `json_list.rs` | What the config describes: a page as a list of cards (`Settings.HtmlLists`), the JSON of any API (`Settings.JsonLists`), with values in it that are watched. |
 | `registries.rs` | New versions from registries that have no feed (Flathub, AUR, Arch, npm, Firefox add-ons, App Store, Open VSX, Modrinth, endoflife.date) and new models of a Hugging Face account, from their JSON. |
 | `workshop.rs` | Updates of a Steam Workshop item from its page of change notes. |
 | `essence.rs` | Which parts of an answer decide its entries (`Settings.SkipUnchangedBody`): generation times, counters and Steam's image host are left out of the key that recognises an answer without news. |

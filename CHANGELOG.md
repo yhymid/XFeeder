@@ -45,6 +45,15 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   address and the picture: with fifty channels in one place nothing told them apart. Now "👤 arhn.eu
   • 🕒 25 December 2026 16:00" is under the picture as in all other posts, and the title is bold and
   as it is written ("*" and "_" formatted it). `TidyPosts: false` = as before.
+- **Any JSON API as a feed** (`Settings.JsonLists`, off without the setting; `src/json_list.rs`): where
+  the title, the link, the text, the picture and the rest are in the answer of an API that has names
+  of its own, as ways (`mission.description`, `tags.name`) or texts with ways in them
+  (`{title}: {price.final}`). `watch` is a value that changes, a price, a state, a date: when it is
+  another than at the last check the entry comes again with what it was ("**Before:** 100 zł"). An
+  empty list is an answer. [docs/json-lists.md](docs/json-lists.md) has six examples, each tried on
+  25.12.2026: launches into space, prices on GOG, words on Hacker News, the euro and gold of the
+  Polish central bank, the air of a station. Thirteen steps on a server of its own (new, cheaper,
+  dearer, cheaper again, a price gone for once, a game gone and back): each change once, none twice.
 - **Warnings of weather, rivers and other dangers as a source** (`src/alarms.rs`): for Poland the
   lists of IMGW by county or voivodeship (`…/api/data/warningsmeteo#tczewski`, `…/warningshydro`) and
   the regional warning system (RSO: also roads, drinking water, air, attacks from the air), for the

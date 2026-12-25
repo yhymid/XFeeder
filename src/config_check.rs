@@ -227,6 +227,7 @@ const SETTINGS: &[&str] = &[
     "FindFeeds",
     "HtmlFallback",
     "HtmlLists",
+    "JsonLists",
     "DropBrokenImages",
     "PostVideos",
     "TidyPosts",

@@ -50,10 +50,6 @@ pub fn continued(excerpt: &str, article: &str) -> Option<String> {
 /// header (chip.pl, focus.pl) or in no element of its own (osworld.pl).
 pub fn first_paragraph(page: &Html, excerpt: &str, found: &str) -> Option<String> {
     const NO_TEXT: [&str; 6] = ["head", "script", "style", "noscript", "template", "a"];
-    const INLINE: [&str; 17] = [
-        "a", "abbr", "b", "br", "code", "em", "font", "i", "mark", "s", "small", "span", "strong",
-        "sub", "sup", "time", "u",
-    ];
     let given = letters(excerpt);
     let run = given.get(..RUN)?;
     if place(run, &letters(found)).is_some() {
@@ -86,7 +82,7 @@ pub fn first_paragraph(page: &Html, excerpt: &str, found: &str) -> Option<String
     })?;
     let inline = |node: &Node| {
         let tag = node.as_element();
-        tag.is_some_and(|tag| INLINE.contains(&tag.name()))
+        tag.is_some_and(|tag| crate::full_text::INLINE.contains(&tag.name()))
     };
     let mut first = begin;
     while let Some(around) = first.parent().filter(|around| inline(around.value())) {

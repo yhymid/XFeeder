@@ -1209,6 +1209,11 @@ section below as its description.
   begins with it, the post read "… and the log says so Two sites changed their files …". The heading
   is now the first line of the message, and the text begins after it: 14 of the last 60 commits of
   this repository. `TidyPosts: false` = as before.
+- **Small headings of an article are there** (`FullText`). `<h5>` and `<h6>` were left out: the names of
+  the heroes in Overwatch's patch notes, the parts of Hytale's and of Lost Ark's. A small heading with
+  another one right after it goes (an offer above the text), and so do the author as a link above the
+  article and a list of the date, the time and the number of comments (BleepingComputer). Compared on
+  388 saved articles: 9 changed. `TidyPosts: false` = as before.
 - **Mails of a mailing list's archive are text, not code** (`FullText`, seclists.org and other
   archives made by MHonArc, `src/mail.rs`). Each part of a mail between two quotes became a code
   block of its own, and the list of the other mails of the thread was in the text, too. Now quotes

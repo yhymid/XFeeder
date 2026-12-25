@@ -47,7 +47,13 @@ const CONTAINERS: [&str; 8] = [
 ];
 /// The kept parts of an article. Lists are kept whole: the post text reads
 /// their numbers and nesting (`text::html_to_rich`).
-const PARTS: &str = "h1, h2, h3, h4, p, ul, ol, blockquote, pre";
+const PARTS: &str = "h1, h2, h3, h4, h5, h6, p, ul, ol, blockquote, pre";
+
+/// Elements inside a paragraph.
+pub const INLINE: [&str; 17] = [
+    "a", "abbr", "b", "br", "code", "em", "font", "i", "mark", "s", "small", "span", "strong",
+    "sub", "sup", "time", "u",
+];
 
 type Remembered = (Option<(String, String)>, Instant);
 static PAGES: LazyLock<Mutex<HashMap<String, Remembered>>> = LazyLock::new(Default::default);
@@ -234,10 +240,6 @@ fn container<'a>(page: &'a Html, url: &Place) -> Option<ElementRef<'a>> {
 /// `<article>`, or else a long one outside of menus and forms; a question on
 /// Hacker News.
 fn lines_in_a_block(page: &Html, found: bool) -> Option<ElementRef<'_>> {
-    const INLINE: [&str; 17] = [
-        "a", "abbr", "b", "br", "code", "em", "font", "i", "mark", "s", "small", "span", "strong",
-        "sub", "sup", "time", "u",
-    ];
     let question = page.select(&selector("table.fatitem .toptext")).next();
     if question.is_some() {
         return question;
@@ -296,7 +298,9 @@ fn is_teaser(block: ElementRef, url: &Place) -> bool {
     });
     first_link.is_some_and(home)
         || block
-            .select(&selector("h1 a[href], h2 a[href], h3 a[href], h4 a[href]"))
+            .select(&selector(
+                "h1 a[href], h2 a[href], h3 a[href], h4 a[href], h5 a[href], h6 a[href]",
+            ))
             .take(20)
             .any(home)
 }
@@ -539,7 +543,7 @@ fn is_chrome(part: ElementRef, page: &Place) -> bool {
     let around = |targets: &[Leads]| !targets.is_empty() && !targets.contains(&Leads::Out);
     match part.value().name() {
         // The title of this article (`deliver` shows it).
-        "h1" | "h2" | "h3" | "h4" => {
+        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
             let (rest, targets) = links(part, page);
             rest == 0 && !targets.is_empty() && targets.iter().all(|t| *t == Leads::Here)
         }
@@ -822,6 +826,9 @@ pub fn article(
         }
         let tag = part.value().name();
         let heading = tag.starts_with('h');
+        if !tidy && matches!(tag, "h5" | "h6") {
+            continue;
+        }
         // The title, which the post has already. Another `<h1>` is a heading
         // of the text, when there is text before it.
         if tag == "h1" {
@@ -853,9 +860,13 @@ pub fn article(
         };
         if heading {
             // Another article's title with no text under it; a heading whose
-            // text was left out.
+            // text was left out; a small one with none before the next part.
             while pieces
-                .pop_if(|last| last.kind == Kind::Title || (left_out && last.kind == Kind::Heading))
+                .pop_if(|last| {
+                    last.kind == Kind::Title
+                        || last.kind == Kind::Heading
+                            && (left_out || last.is_small() && last.html[1..3] > *tag)
+                })
                 .is_some()
             {}
         }
@@ -962,6 +973,11 @@ impl Piece {
     fn text(&self) -> String {
         crate::text::strip_html(&self.html)
     }
+
+    /// `<h5>` or `<h6>`.
+    fn is_small(&self) -> bool {
+        self.html.starts_with("<h5") || self.html.starts_with("<h6")
+    }
 }
 
 /// Leaves out what stands between an article's title and its text: labels of
@@ -969,9 +985,15 @@ impl Piece {
 /// author, which a post shows below.
 fn without_head(pieces: &mut Vec<Piece>) {
     let texts: Vec<String> = pieces.iter().take(8).map(Piece::text).collect();
+    // "December 22, 2026", "04:25 PM" and the number of comments as a list.
+    static WITH_DATE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)^[•\s]*(?:\d{1,5}|\d{1,2}:\d{2}(?:\s?[ap]\.?m\.?)?(?:\s[a-z]{2,5})?)$")
+            .expect("static")
+    });
     let byline = |at: usize| {
         let mut lines = texts.get(at).into_iter().flat_map(|text| text.lines());
-        lines.next().is_some_and(is_byline) && lines.all(|l| l.trim().is_empty() || is_byline(l))
+        lines.next().is_some_and(is_byline)
+            && lines.all(|l| l.trim().is_empty() || is_byline(l) || WITH_DATE.is_match(l))
     };
     let label = |text: &str| {
         (2..=30).contains(&text.chars().count())
@@ -994,6 +1016,8 @@ fn without_head(pieces: &mut Vec<Piece>) {
             Kind::Text(short) => {
                 byline(at) && (first || one_date()) || first && short && label(text.trim())
             }
+            // Its author or its section, as a link.
+            Kind::Title if first && at + 1 < texts.len() => true,
             // A date as a heading may be that of the first notes of a list.
             _ => {
                 first
@@ -1379,6 +1403,9 @@ mod tests {
              <li><time>23 grudnia 2026</time><time>23 grudnia 2026</time></li></ul>",
             "<h2>Posted on November 2, 2026 by Bevy Contributors</h2>",
             "<h2>November 16, 2026</h2><p>By Parth Sareen and Zain Hasan (Together AI)</p>",
+            // BleepingComputer: the author, the date, the time and the comments.
+            "<h1>A new sail</h1><h6><a href='/author/bill/' rel='author'>Bill T.</a></h6>\
+             <ul><li>December 22, 2026</li><li>04:25 PM</li><li><a href='#c'>0</a></li></ul>",
             // Accounts, credits and a wall.
             "<p>If you haven't yet, follow us on <a href='https://x.com/a'>X</a> or \
              <a href='https://mastodon.world/@a'>Mastodon</a> to know when we post.</p>",
@@ -1410,6 +1437,16 @@ mod tests {
             (
                 "<p class='a'>It sails.</p><p class='b'>It sails.</p>",
                 "It sails.\nONE",
+            ),
+            // Small headings have their text under them (Overwatch, Hytale), or
+            // go (GamerPower's offers of others above "About this giveaway").
+            (
+                "<h2>Tank</h2><h5>D.Va</h5><ul><li>Health</li></ul><h6>Domina</h6><p>Shield</p>",
+                "**Tank**\n**D.Va**\n• Health\n\n**Domina**\nShield\nONE",
+            ),
+            (
+                "<h5>Cheap keys here</h5><h3>About</h3><p>It sails.</p>",
+                "**About**\nIt sails.\nONE",
             ),
             // Another h1 is a heading of the text.
             (

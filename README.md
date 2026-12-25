@@ -16,7 +16,7 @@ The code of the bot is on the [`main`](https://github.com/yhymid/XFeeder/tree/ma
 | [free-stuff.md](free-stuff.md) | Free games: Epic, Steam (free to keep and free weekends), GOG, Xbox PC Game Pass (added / coming / leaving / EA Play), GamerPower for other stores | 4 stores + GamerPower |
 | [status.md](status.md) | Is it down? Outages and maintenance: Riot, PlayStation, Xbox, Nintendo, and 34 services with a Statuspage (Epic, Discord, Twitch, GitHub, OpenAI, …) | 38 services |
 | [warnings.md](warnings.md) | Warnings of weather, rivers and other dangers: Poland by county (IMGW, RSO), 39 countries by region (MeteoAlarm), earthquakes | 45 lists |
-| [json-apis.md](json-apis.md) | APIs without a feed, with the settings to read them: launches into space, prices on GOG, Hacker News by word, NBP, the air | 6 APIs |
+| [json-apis.md](json-apis.md) | APIs without a feed: ProtonDB, anti-cheats on Linux, Hacker News by word, launches into space, NBP, the air, prices on GOG | 8 APIs |
 | [drivers.md](drivers.md) | NVIDIA Game Ready / Studio / Linux, AMD Radeon and chipset, Intel Arc and Arc Pro, Mesa | 9 sources |
 | [ai.md](ai.md) | Claude, ChatGPT / OpenAI, Gemini, GitHub Copilot, Cursor, Ollama, OpenClaw, Grok, Artificial Analysis | 17 sources |
 | [game-dev.md](game-dev.md) | Unreal Engine, Unity, Roblox, Blender, OBS Studio, Godot (4.x / 3.x, stable / pre-release), s&box | 7 tools |

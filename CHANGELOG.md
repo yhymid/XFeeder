@@ -1288,6 +1288,12 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **Sentences that a site runs into each other are lines again** (`src/run_on.rs`): "…za 5 529 PLN za
+  osobę.Czekają na Was 31°C" at Wakacyjni Piraci, whose feed loses the line breaks (26 of 31 entries),
+  and in 104 older ones of technotim.com. `http.Client` in an article on Go is a name, so one text
+  does not decide: a fifth of the feed's entries must have such places, after many different words.
+  No other of the 526 saved feeds has. `contentSnippet`, by which some entries are known, stays as it
+  is. `TidyPosts: false` = as before.
 - **Who wrote a quoted Reddit post is not one word with the rest**: Reddit's own code for it has no
   spaces around the links, "byu/Motu_motu iniOS27". `TidyPosts: false` = as before.
 - **Captions next to a picture's `<figure>` are left out as those inside of it are** (chip.pl, NASA,

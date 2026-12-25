@@ -1092,6 +1092,7 @@ pub fn finish(url: &str, mut items: Vec<Value>) -> Vec<Value> {
         }
     }
     if crate::text::tidy() {
+        crate::run_on::apart(&mut items);
         for index in crate::refrain::leave_out(&mut items) {
             if let Some(map) = items[index].as_object_mut() {
                 tidy_edges(map);

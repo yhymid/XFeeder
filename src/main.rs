@@ -80,6 +80,7 @@ mod rerender;
 mod riot;
 mod rockstar;
 mod rsshub;
+mod run_on;
 mod runeterra;
 mod scrapling;
 mod sender;

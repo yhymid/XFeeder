@@ -16,7 +16,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
-use chrono::{DateTime, TimeDelta, Utc};
+use chrono::{DateTime, Datelike, TimeDelta, Utc};
 use regex::Regex;
 use scraper::{ElementRef, Html, Node, Selector};
 use serde_json::{Value, json};
@@ -563,40 +563,115 @@ fn ago(text: &str, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
     Some(now - TimeDelta::minutes(many * [1, 60, 24 * 60, 7 * 24 * 60][one]))
 }
 
-/// A day in a short text of a card: "16 grudnia 2026, 13:52 |", "Published on
-/// Dec 3, 2026 • 4 min read", "22 Dec 2026 at 12:07 pm UTC".
-fn day_in(text: &str, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
-    static WORDS: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
-            r"(?xi)^(?:(?:last\s+)?(?:published|posted|updated|added|date|opublikowano|opublikowany|dodano|dodany|data(?:\s+publikacji)?|aktualizacja|veröffentlicht|publié|le|am|on|z\ dnia|dnia)\b[:\s]*)+",
-        )
-        .expect("static")
-    });
-    static AT: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i),?\s+(?:at|o(?:\s+godz\.?)?|um|à|-|–|\|)\s+(\d\d?:\d\d)").expect("static")
-    });
-    if text.len() > 120 || !text.bytes().any(|b| b.is_ascii_digit()) && text.len() > 12 {
-        return None;
+/// What is known of the days on a page.
+#[derive(Clone, Copy)]
+struct Days {
+    now: DateTime<Utc>,
+    /// `11 / 12 / 2026` is in December.
+    day_first: Option<bool>,
+}
+
+impl Days {
+    /// Of `11 / 12 / 2026` nobody can tell which is the month, but next to it
+    /// on the page stands `20 / 12 / 2026`; else the language of the page.
+    fn of(page: &Html, cards: &[ElementRef], now: DateTime<Utc>) -> Days {
+        let texts = cards.iter().flat_map(|card| card.descendants());
+        let texts = texts.filter_map(|node| node.value().as_text());
+        let numbers: Vec<_> = texts.filter_map(|text| numbers(text.trim())).collect();
+        let day = numbers.iter().any(|(first, _, _)| *first > 12);
+        let month = numbers.iter().any(|(_, second, _)| *second > 12);
+        let language = page
+            .root_element()
+            .attr("lang")
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let day_first = match (day, month) {
+            (true, false) => Some(true),
+            (false, true) => Some(false),
+            _ => match language.split(['-', '_']).next().unwrap_or("") {
+                "" | "en" if language != "en-gb" => None,
+                _ => Some(true),
+            },
+        };
+        Days { now, day_first }
     }
-    let text = AT.replace_all(text, " $1");
-    text.split(['|', '•', '·', '—', '–', '\u{2022}'])
-        .find_map(|part| {
+
+    /// `11 / 12 / 2026` and "Dec 21", which are half of a date.
+    fn half(self, text: &str) -> Option<DateTime<Utc>> {
+        static NO_YEAR: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"^(?:\p{L}{3,12}\.?\s+\d{1,2}|\d{1,2}\.?\s+\p{L}{3,12}\.?)$")
+                .expect("static")
+        });
+        if let (Some((first, second, year)), Some(day_first)) = (numbers(text), self.day_first) {
+            let (day, month) = if day_first {
+                (first, second)
+            } else {
+                (second, first)
+            };
+            return crate::text::parse_date_str(&format!("{year}-{month:0>2}-{day:0>2}"));
+        }
+        if !NO_YEAR.is_match(text) {
+            return None;
+        }
+        // The last one that has been: sites leave out the year of these days.
+        let years = [self.now.year(), self.now.year() - 1];
+        let mut days = years
+            .iter()
+            .filter_map(|year| crate::text::parse_date_str(&format!("{text} {year}")));
+        days.find(|day| *day <= self.now + TimeDelta::days(1))
+    }
+
+    /// A day in a short text of a card: "16 grudnia 2026, 13:52 |", "Published
+    /// on Dec 3, 2026 • 4 min read", "22 Dec 2026 at 12:07 pm UTC".
+    fn in_text(self, text: &str) -> Option<DateTime<Utc>> {
+        static WORDS: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(
+                r"(?xi)^(?:(?:last\s+)?(?:published|posted|updated|added|date|opublikowano|opublikowany|dodano|dodany|data(?:\s+publikacji)?|aktualizacja|veröffentlicht|publié|le|am|on|z\ dnia|dnia)\b[:\s]*)+",
+            )
+            .expect("static")
+        });
+        static AT: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"(?i),?\s+(?:at|o(?:\s+godz\.?)?|um|à|-|–|\|)\s+(\d\d?:\d\d)")
+                .expect("static")
+        });
+        if text.len() > 120 || !text.bytes().any(|b| b.is_ascii_digit()) && text.len() > 12 {
+            return None;
+        }
+        let text = AT.replace_all(text, " $1");
+        text.split(['|', '•', '·', '—', '–']).find_map(|part| {
             let part = WORDS.replace(part.trim(), "");
             let part = part.trim().trim_end_matches([',', '.', ':', ';', '-']);
-            (part.len() >= 2 && part.len() <= 40)
-                .then(|| crate::text::parse_date_str(part).or_else(|| ago(part, now)))?
+            if part.len() < 2 || part.len() > 40 {
+                return None;
+            }
+            crate::text::parse_date_str(part)
+                .or_else(|| ago(part, self.now))
+                .or_else(|| self.half(part))
         })
+    }
+}
+
+/// `11 / 12 / 2026` as its three numbers.
+fn numbers(text: &str) -> Option<(u32, u32, u32)> {
+    static NUMBERS: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^(\d\d?)\s*/\s*(\d\d?)\s*/\s*(20\d\d)$").expect("static"));
+    if !text.contains('/') {
+        return None;
+    }
+    let found = NUMBERS.captures(text)?;
+    let number = |at: usize| found[at].parse().ok();
+    Some((number(1)?, number(2)?, number(3)?))
 }
 
 /// The day of a card: what a program can read, else a text that is a date.
-fn date(card: ElementRef, link: &str, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+fn date(card: ElementRef, link: &str, days: Days) -> Option<DateTime<Utc>> {
     static TIME: LazyLock<Selector> =
         LazyLock::new(|| selector("time, [datetime], [data-date], [data-time]"));
     let read = |element: ElementRef| {
         let attrs = ["datetime", "data-date", "data-time", "title"];
         let attrs = attrs.iter().filter_map(|name| element.attr(name));
         let mut attrs = attrs.filter_map(crate::text::parse_date_str);
-        attrs.next().or_else(|| day_in(&said(element), now))
+        attrs.next().or_else(|| days.in_text(&said(element)))
     };
     let texts = card.descendants().filter_map(|node| node.value().as_text());
     card.select(&TIME)
@@ -604,9 +679,9 @@ fn date(card: ElementRef, link: &str, now: DateTime<Utc>) -> Option<DateTime<Utc
         .or_else(|| {
             texts
                 .map(|text| text.trim())
-                .find_map(|text| day_in(text, now))
+                .find_map(|text| days.in_text(text))
         })
-        .or_else(|| blocks(card).iter().find_map(|text| day_in(text, now)))
+        .or_else(|| blocks(card).iter().find_map(|text| days.in_text(text)))
         .or_else(|| day_of(link))
 }
 
@@ -684,15 +759,20 @@ pub fn parse(at: &str, source: &str, now: DateTime<Utc>) -> Option<Vec<Value>> {
                 .or_insert(Some(number));
         }
     }
-    let entries = chosen.iter().enumerate().take(MAX_ITEMS).map(|(number, &index)| {
+    let cards = chosen
+        .iter()
+        .enumerate()
+        .take(MAX_ITEMS)
+        .map(|(number, &index)| {
+            let link = links[index].element;
+            let blocks = link.ancestors().filter_map(ElementRef::wrap);
+            let own = blocks.take_while(|block| around[&block.id()] == Some(number));
+            own.last().unwrap_or(link)
+        });
+    let cards: Vec<ElementRef> = cards.collect();
+    let days = Days::of(&page, &cards, now);
+    let entries = chosen.iter().zip(cards).map(|(&index, card)| {
         let link = &links[index];
-        let mut card = link.element;
-        for block in link.element.ancestors().filter_map(ElementRef::wrap) {
-            if around[&block.id()] != Some(number) {
-                break;
-            }
-            card = block;
-        }
         // ("Read full article: …", for those who hear the page.)
         let mut headings = card.descendants().filter_map(ElementRef::wrap);
         let heading = headings.find(|e| is_heading(*e)).map(said);
@@ -706,7 +786,7 @@ pub fn parse(at: &str, source: &str, now: DateTime<Utc>) -> Option<Vec<Value>> {
             "title": crate::text::headline(&title, TITLE).unwrap_or_default(),
             "link": link.to,
             "guid": link.to,
-            "isoDate": date(card, &link.to, now).map(crate::text::iso),
+            "isoDate": date(card, &link.to, days).map(crate::text::iso),
             "enclosure": picture(card, &base),
             "contentSnippet": crate::parsers::snippet(&crate::parsers::as_markup(about.clone()), 500),
             "categories": [],
@@ -900,6 +980,10 @@ mod tests {
 
     #[test]
     fn days_as_cards_write_them() {
+        let days = |day_first| Days {
+            now: now(),
+            day_first,
+        };
         for (text, day) in [
             ("16 grudnia 2026, 13:52 |", "2026-12-16T13:52"),
             ("Published on Dec 3, 2026 • 4 min read", "2026-12-03T00:00"),
@@ -914,21 +998,34 @@ mod tests {
             ("vor 3 Stunden", "2026-12-25T09:00"),
             ("il y a 2 jours", "2026-12-23T12:00"),
             ("5h", "2026-12-25T07:00"),
+            // Without a year: the last one that has been.
+            ("Dec 21", "2026-12-21T00:00"),
+            ("30 gru", "2025-12-30T00:00"),
+            ("20 / 12 / 2026", "2026-12-20T00:00"),
         ] {
-            let read = day_in(text, now()).map(crate::text::iso);
+            let read = days(None).in_text(text).map(crate::text::iso);
             assert_eq!(read.as_deref().map(|day| &day[..16]), Some(day), "{text}");
         }
         for none in [
             "3 min read",
             "3 min",
-            "Dec 21",
             "12.08.26",
             "Episode 695",
             "Update 4 days",
             "30 days",
             "1920",
         ] {
-            assert_eq!(day_in(none, now()), None, "{none}");
+            assert_eq!(days(None).in_text(none), None, "{none}");
+        }
+        for (day_first, day) in [
+            (None, None),
+            (Some(true), Some("12-11")),
+            (Some(false), Some("11-12")),
+        ] {
+            let read = days(day_first)
+                .in_text("11 / 12 / 2026")
+                .map(crate::text::iso);
+            assert_eq!(read.as_deref().map(|read| &read[5..10]), day);
         }
         let day = |link: &str| day_of(link).map(|day| crate::text::iso(day)[..10].to_string());
         assert_eq!(
@@ -941,6 +1038,33 @@ mod tests {
         );
         assert_eq!(day("https://a.example/2026/12/patch"), None);
         assert_eq!(day("https://a.example/20269999/x"), None);
+    }
+
+    /// thewitcher.com: the day stands before the month, as one card shows.
+    #[test]
+    fn the_days_of_a_page_tell_their_order() {
+        let card = |n: usize, day: &str| {
+            format!(
+                "<li><a href=\"/news/{n}/what-is-new-now\"><div>Update {n} is out for everybody</div><div>{day}</div></a></li>"
+            )
+        };
+        for (first, months) in [
+            ("20 / 12 / 2026", ["12-20", "12-11"]),
+            ("12/20/2026", ["12-20", "11-12"]),
+        ] {
+            let cards = [
+                card(4, first),
+                card(3, "11/12/2026"),
+                card(2, "11/12/2026"),
+                card(1, "11/12/2026"),
+            ];
+            let read = read(&format!("<ul>{}</ul>", cards.concat()));
+            let days: Vec<&str> = read
+                .iter()
+                .map(|e| &e["isoDate"].as_str().unwrap()[5..10])
+                .collect();
+            assert_eq!(days[..2], months);
+        }
     }
 
     /// What is news of a page that was seen before.

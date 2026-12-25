@@ -211,6 +211,18 @@ const EXACT: &[(&str, &str)] = &[
         "Słowa samego XFeedera w postach: „Otwórz”, „do”, „Za darmo”.",
     ),
     (
+        "Language of what comes from Steam",
+        "Język tego, co przychodzi ze Steama",
+    ),
+    (
+        "As the posts; news as their addresses say",
+        "Jak posty, a newsy tak, jak mówią ich adresy",
+    ),
+    (
+        "Names and texts of games and their news, where the studio translates them. Nothing is posted again.",
+        "Nazwy i opisy gier oraz ich newsy tam, gdzie studio je tłumaczy. Nic nie idzie drugi raz.",
+    ),
+    (
         "Settings.Language: posts are in \"en\" (English) or \"pl\" (Polish).",
         "Settings.Language: posty są w \"en\" (po angielsku) albo \"pl\" (po polsku).",
     ),

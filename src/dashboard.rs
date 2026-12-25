@@ -2624,6 +2624,18 @@ mod tests {
         let saved: Value = serde_json::from_str(&text).unwrap();
         assert!(saved["Settings"].get("HonestUserAgent").is_none());
 
+        // The language of Steam: a form without it changes nothing.
+        let mut steam = Vec::new();
+        for extra in ["&steam_language=polish", "", "&steam_language=klingon"] {
+            let rev = revision(&std::fs::read_to_string(dir.join("config.json")).unwrap());
+            let form = format!("rev={rev}&merge_hours=2.5{extra}");
+            call(&server, Method::POST, "/settings/features", &form, &auth).await;
+            let text = std::fs::read_to_string(dir.join("config.json")).unwrap();
+            let saved: Value = serde_json::from_str(&text).unwrap();
+            steam.push(saved["Settings"]["SteamLanguage"].clone());
+        }
+        assert_eq!(json!(steam), json!(["polish", "polish", null]));
+
         // Telegram's long posts and albums: written once switched on.
         let save_telegram = async |extra: &str| {
             let rev = revision(&std::fs::read_to_string(dir.join("config.json")).unwrap());

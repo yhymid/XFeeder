@@ -62,7 +62,7 @@ pub fn answered(url: &str, body: &Body) -> bool {
 
 static PATCH_TITLE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)\b(patch(\s*notes)?|hotfix|update\s*v?\d+(\.\d+)*|release notes|changelog)\b|\bv?\d+\.\d+(\.\d+)?\b.*\b(released|stable|unstable)\b",
+        r"(?i)\b(patch(\s*notes)?|hotfix|(update|aktualizacja)\s*v?\d+(\.\d+)*|release notes|changelog|poprawk[ai]|łatka|lista zmian)\b|\bv?\d+\.\d+(\.\d+)?\b.*\b(released|stable|unstable)\b",
     )
     .unwrap()
 });
@@ -419,6 +419,10 @@ mod tests {
                   "announcement_body": { "gid": "a2", "posttime": 1_795_000_000, "body": "x", "tags": [] } },
                 { "gid": "3", "appid": 730, "published": 1, "event_type": 28, "event_name": "Update 21",
                   "announcement_body": { "gid": "a3", "posttime": 1_795_000_000, "body": "x", "tags": [] } },
+                { "gid": "4", "appid": 730, "published": 1, "event_type": 28, "event_name": "Aktualizacja 1.2",
+                  "announcement_body": { "gid": "a4", "posttime": 1_795_000_000, "body": "x", "tags": [] } },
+                { "gid": "5", "appid": 730, "published": 1, "event_type": 28, "event_name": "Aktualizacja ze studia",
+                  "announcement_body": { "gid": "a5", "posttime": 1_795_000_000, "body": "x", "tags": [] } },
             ]})),
             xml: Default::default(),
         };
@@ -427,6 +431,8 @@ mod tests {
         assert_eq!(items[0]["categories"][0], json!("Beta"));
         assert_eq!(items[1]["categories"][0], json!("Patch"));
         assert_eq!(items[2]["categories"][0], json!("Patch"));
+        assert_eq!(items[3]["categories"][0], json!("Patch"));
+        assert_eq!(items[4]["categories"][0], json!("News"));
     }
 
     #[test]

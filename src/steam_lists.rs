@@ -253,43 +253,6 @@ fn kind(number: i64) -> &'static str {
     }
 }
 
-/// Steam's number of a language, as the pictures' addresses have it
-/// (`ELanguage`).
-fn language_number(name: &str) -> Option<usize> {
-    const NAMES: [&str; 29] = [
-        "english",
-        "german",
-        "french",
-        "italian",
-        "koreana",
-        "spanish",
-        "schinese",
-        "tchinese",
-        "russian",
-        "thai",
-        "japanese",
-        "portuguese",
-        "polish",
-        "danish",
-        "dutch",
-        "finnish",
-        "norwegian",
-        "swedish",
-        "hungarian",
-        "czech",
-        "romanian",
-        "turkish",
-        "brazilian",
-        "bulgarian",
-        "greek",
-        "arabic",
-        "ukrainian",
-        "latam",
-        "vietnamese",
-    ];
-    NAMES.iter().position(|known| *known == name)
-}
-
 /// The message's own picture, in `language` or in English; without one, that
 /// of the game it is about.
 fn picture(message: &Value, words: &Value, language: &str, app: Option<i64>) -> Option<String> {
@@ -303,7 +266,7 @@ fn picture(message: &Value, words: &Value, language: &str, app: Option<i64>) -> 
             let old = "https://cdn.fastly.steamstatic.com/steam/marketing";
             return Some(format!("{old}/{gid}/{file}"));
         }
-        let number = language_number(language)?;
+        let number = crate::words::steam_number(language)?;
         let cdn = "https://shared.fastly.steamstatic.com/store_item_assets/mm";
         Some(format!("{cdn}/{gid}/{number}/{file}"))
     });

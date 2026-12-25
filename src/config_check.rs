@@ -215,6 +215,7 @@ const SETTINGS: &[&str] = &[
     "MaxConcurrentFeeds",
     "FirstRunSend",
     "Language",
+    "SteamLanguage",
     "AdaptivePolling",
     "PostText",
     "ImageProxy",
@@ -536,6 +537,12 @@ pub fn problems(shape: &Value, channels: &[Channel], env: &Env) -> Vec<String> {
     let language = js::get(js::get(shape, "Settings"), "Language");
     if !language.is_null() && !["en", "pl"].map(Value::from).contains(language) {
         out.push("Settings.Language: posts are in \"en\" (English) or \"pl\" (Polish).".into());
+    }
+    let language = js::get(js::get(shape, "Settings"), "SteamLanguage");
+    let known = language.as_str().and_then(crate::words::steam_number);
+    if !language.is_null() && known.is_none() {
+        let names = crate::words::STEAM.join(", ");
+        out.push(format!("Settings.SteamLanguage: Steam knows {names}."));
     }
     names(js::get(shape, "Telegram"), "Telegram", TELEGRAM, &mut out);
     api_url(js::get(shape, "Telegram"), "Telegram", &mut out);

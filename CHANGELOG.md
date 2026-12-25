@@ -40,6 +40,13 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 - An address on store.steampowered.com that gets `l=polish` or loses it keeps its history: the entries
   are the same ones. Tried with four feeds: nothing was posted again.
+- **All of Steam in one language** (`Settings.SteamLanguage`: `"polish"`, `"german"`, …; off by
+  default). Studios translate their news on Steam, and the feed of a game gives them when it is asked
+  for: of 203 games 49 had some of their ten newest in Polish, 25 at least half, among them all of
+  Counter-Strike 2, Dota 2, Deadlock, Team Fortress 2 and GTA V. The others come in English as before.
+  One line does it for all games and groups, without a change of their addresses. All 203 feeds have
+  the same entries, links and dates in both languages: switched on and off on one history, nothing was
+  posted again. Also on the settings page of the dashboard.
 - **Game Pass posts say what a game is about and who made it**, from Microsoft's catalog, which has it
   in Polish as well (`language=pl-pl` in the address; without `language` it is that of the posts).
   Asked once per product (440 KB for 20). `gamepass.json` is written only when something changed.

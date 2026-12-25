@@ -188,7 +188,7 @@ pub fn feed_url(page: &str) -> Option<String> {
             if number(id) =>
         {
             // The language of the page, or that of the posts: Valve, CD
-            // Projekt and Rockstar translate their news.
+            // PROJEKT RED and Rockstar translate their news.
             let own = Some(crate::words::steam()).filter(|own| *own != "english");
             let language = query("l").or(own.map(Into::into));
             let language = language.map_or(String::new(), |l| format!("?l={l}"));

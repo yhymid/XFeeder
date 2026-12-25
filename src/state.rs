@@ -928,6 +928,26 @@ impl StateStore {
         })
     }
 
+    /// Whether the saved validators are of an answer in `language`
+    /// (`words::steam_news`; none for nearly all feeds).
+    pub fn is_asked_in(&self, url: &str, language: Option<&str>) -> bool {
+        self.with_feed_state(url, |state| state["askedIn"].as_str() == language)
+    }
+
+    /// Remembers the language of the last answer.
+    pub fn set_asked_in(&self, url: &str, language: Option<&str>) {
+        self.feeds.with(|feeds| {
+            let Some(state) = feeds.get_mut(url).map(Feed::fields) else {
+                return;
+            };
+            match language {
+                Some(language) => state.insert("askedIn".into(), json!(language)),
+                None => state.remove("askedIn"),
+            };
+        });
+        self.feeds_changed(Changed::Validators);
+    }
+
     pub fn feed_items(&self, url: &str) -> Vec<Value> {
         self.feeds.entries(url)
     }

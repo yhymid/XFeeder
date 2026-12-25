@@ -70,7 +70,7 @@ static STEAMDB_FEED: LazyLock<Regex> = LazyLock::new(|| {
 });
 static UPDATE_WORDS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)\b(update|updated|patch|patches|hotfix|hot-fix|release notes|patch notes|changelog|change log|fixes|bug ?fix(es)?|version|aktualizacja|poprawki)\b|\bv?\d+\.\d+(\.\d+)?\b",
+        r"(?i)\b(update|updated|patch|patches|hotfix|hot-fix|release notes|patch notes|changelog|change log|fixes|bug ?fix(es)?|version|aktualizacj[ai]|poprawk[ai]|poprawiono|naprawiono|łatka|lista zmian)\b|\bv?\d+\.\d+(\.\d+)?\b",
     )
     .unwrap()
 });

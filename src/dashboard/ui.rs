@@ -4885,7 +4885,7 @@ fn features_form(config: &Value, rev: &str) -> String {
         "<form method=\"post\" action=\"/settings/features\" class=\"stack\">{}\
          <fieldset><legend>Adaptive polling</legend><p class=\"muted\">Feeds that post often are checked more often (never less often than the channel's “Check every”). Off = every feed is checked at its channel's interval.</p>{}<div class=\"grid3\">{}{}{}</div></fieldset>\
          <fieldset><legend>Steam + SteamDB in one post</legend><p class=\"muted\">A SteamDB patch note and the Steam news about the same update become one post (edited when the second arrives).</p>{}<div class=\"grid3\">{}</div></fieldset>\
-         <fieldset><legend>Posts and feeds</legend>{}{}</fieldset>\
+         <fieldset><legend>Posts and feeds</legend>{}{}{}</fieldset>\
          <fieldset><legend>Cloudflare</legend>{}<small>Reuses a solved Cloudflare clearance for plain requests until it expires, so the browser is started less often. Temporary mechanism.</small></fieldset>\
          <fieldset><legend>Telegram (defaults for all channels)</legend>{}<div class=\"grid3\">{}{}{}</div><div class=\"grid3\">{}{}{}{}{}</div></fieldset>\
          <div class=\"row\">{}<button>Save</button></div></form>",
@@ -4926,6 +4926,16 @@ fn features_form(config: &Value, rev: &str) -> String {
             &[("en", "English"), ("pl", "Polish")],
             js::get(settings, "Language").as_str().unwrap_or("en"),
             "XFeeder's own words in posts: “Open”, “until”, “Free now”."
+        ),
+        select(
+            "Language of what comes from Steam",
+            "steam_language",
+            &[("", "As the posts; news as their addresses say")]
+                .into_iter()
+                .chain(crate::words::STEAM.map(|name| (name, name)))
+                .collect::<Vec<_>>(),
+            js::get(settings, "SteamLanguage").as_str().unwrap_or(""),
+            "Names and texts of games and their news, where the studio translates them. Nothing is posted again."
         ),
         GLOBAL_SWITCHES
             .iter()
@@ -5130,6 +5140,19 @@ fn settings_features(server: &Server, req: &Req) -> Response {
     let language = req.f("language");
     if language == "pl" || language == "en" && !section["Language"].is_null() {
         section["Language"] = json!(language);
+    }
+    // (A page from before an update does not have it.)
+    if let Some(section) = section.as_object_mut()
+        && req.form.contains_key("steam_language")
+    {
+        match crate::words::steam_number(req.f("steam_language")) {
+            Some(number) => {
+                section.insert("SteamLanguage".into(), json!(crate::words::STEAM[number]));
+            }
+            None => {
+                section.shift_remove("SteamLanguage");
+            }
+        }
     }
     let shown: Vec<&str> = req.f("switches").split(' ').collect();
     for &(key, field, default, _) in &GLOBAL_SWITCHES {

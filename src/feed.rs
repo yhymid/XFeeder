@@ -1569,9 +1569,18 @@ impl Pipeline<'_> {
                 dl.body_key,
                 found,
             );
+            self.note_language(url);
         }
         // (Dry runs never persist snapshots.)
         Ok(items)
+    }
+
+    /// In which language of Steam the last answer was asked for.
+    fn note_language(&self, url: &str) {
+        let language = crate::words::steam_news(url).map(|_| crate::words::steam());
+        if !self.state.is_asked_in(url, language) {
+            self.state.set_asked_in(url, language);
+        }
     }
 
     /// `Settings.SkipUnchangedBody` (on unless `false`): a 200 whose body is
@@ -1680,6 +1689,7 @@ impl Pipeline<'_> {
             None => crate::free_games::sale_page(url)
                 .or_else(|| crate::steam_lists::chart_page(url))
                 .or_else(|| crate::steam_new::api_address(url))
+                .or_else(|| crate::words::steam_news(url))
                 .or_else(|| crate::github_api::count_comments(url))
                 .unwrap_or_else(|| url.to_string()),
         };
@@ -1701,9 +1711,12 @@ impl Pipeline<'_> {
         };
         // The found feed that `dl` is the answer of.
         let mut via: Option<FoundFeed> = None;
+        // The answer in another language is not the one that is saved.
+        let language = crate::words::steam_news(url).map(|_| crate::words::steam());
+        let other_language = !self.state.is_asked_in(url, language);
         // A page whose address tells the feed: kept in the history under the
         // feed's own address, like a feed found on its page.
-        let validators = known_page.is_none() || !another;
+        let validators = (known_page.is_none() || !another) && !other_language;
         let fetch_url = match known_page.or_else(|| channel_feed(&fetch_url)) {
             Some(feed) if earlier.is_none() => {
                 *discovered = Some(feed.clone());
@@ -1965,6 +1978,7 @@ impl Pipeline<'_> {
                     &header(&dl.headers, "etag"),
                     &header(&dl.headers, "last-modified"),
                 );
+                self.note_language(url);
                 return Ok((
                     Outcome {
                         items,

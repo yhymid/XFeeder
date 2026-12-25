@@ -1288,6 +1288,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **Who wrote a quoted Reddit post is not one word with the rest**: Reddit's own code for it has no
+  spaces around the links, "byu/Motu_motu iniOS27". `TidyPosts: false` = as before.
 - **Captions next to a picture's `<figure>` are left out as those inside of it are** (chip.pl, NASA,
   rascal.pl, android.com.pl): a post began with "NASA/Frank Michaux", or had "Grafika reprezentatywna
   wygenerowana przez AI" between two paragraphs. Under a quote it names the author and stays. 26

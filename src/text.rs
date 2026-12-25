@@ -1351,6 +1351,10 @@ fn rich_from(input: &str, tidy: bool) -> String {
             Some(target) => target,
             None => href.to_string(),
         };
+        // Reddit's own code for a quoted post has none: "by<a …>u/X</a> in<a …>".
+        let joined = |c: char| c.is_alphabetic();
+        let glued =
+            tidy && href.contains("reddit.com/") && html[..link.whole.start].ends_with(joined);
         // A space inside the link's end parts it from the next word:
         // `<a href="…">vote </a>as always`.
         let (starts, ends) = spaced_ends(inner);
@@ -1358,7 +1362,10 @@ fn rich_from(input: &str, tidy: bool) -> String {
             let wanted = outside.is_some_and(|c| !".,;:!?)]}»”’\"'…".contains(c));
             if tidy && space && wanted { " " } else { "" }
         };
-        let before = apart(starts, html[..link.whole.start].chars().next_back());
+        let before = match glued {
+            true => " ",
+            false => apart(starts, html[..link.whole.start].chars().next_back()),
+        };
         let after = apart(ends, html[link.whole.end..].chars().next());
         format!("{before}{LINK_OPEN}{text}{LINK_MID}{href}{LINK_CLOSE}{after}")
     };
@@ -4803,6 +4810,18 @@ pub(crate) mod tests {
             rich_from(&format!("<p>Today:</p>{gallery}"), true),
             "Today:\nThe first picture of the day.\nAnd the second one."
         );
+    }
+
+    #[test]
+    fn who_wrote_a_quoted_reddit_post() {
+        let quote = r#"<blockquote class="reddit-embed-bq"><a href="https://www.reddit.com/r/iOS27/comments/1/">Worse again</a><br> by<a href="https://www.reddit.com/user/Motu_motu/">u/Motu_motu</a> in<a href="https://www.reddit.com/r/iOS27/">iOS27</a></blockquote>"#;
+        assert_eq!(
+            rich_from(quote, true),
+            "> [Worse again](https://www.reddit.com/r/iOS27/comments/1/)\n> by [u/Motu\\_motu](https://www.reddit.com/user/Motu_motu/) in [iOS27](https://www.reddit.com/r/iOS27/)"
+        );
+        // Another site's link stays a part of its word.
+        let html = r#"Re<a href="https://a.example/">Verse</a>"#;
+        assert_eq!(rich_from(html, true), "Re[Verse](https://a.example/)");
     }
 
     #[test]

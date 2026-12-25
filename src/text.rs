@@ -2118,12 +2118,62 @@ fn layout_table(inner: &str) -> bool {
         })
 }
 
+/// Puts the cells of a table under its columns: one that spans two of them, or
+/// two rows, leaves the other places empty.
+#[derive(Default)]
+struct Columns {
+    /// In how many more rows a cell from above has each column.
+    taken: Vec<usize>,
+}
+
+impl Columns {
+    fn row(
+        &mut self,
+        cells: impl Iterator<Item = ((String, bool), usize, usize)>,
+    ) -> Vec<(String, bool)> {
+        let mut row = Vec::new();
+        for (cell, across, down) in cells {
+            self.pass(&mut row);
+            let mut cell = Some(cell);
+            for _ in 0..across {
+                if self.taken.len() <= row.len() {
+                    self.taken.resize(row.len() + 1, 0);
+                }
+                self.taken[row.len()] = down - 1;
+                row.push(cell.take().unwrap_or_default());
+            }
+        }
+        self.pass(&mut row);
+        row
+    }
+
+    fn pass(&mut self, row: &mut Vec<(String, bool)>) {
+        while let Some(rows) = self.taken.get_mut(row.len()).filter(|rows| **rows > 0) {
+            *rows -= 1;
+            row.push(Default::default());
+        }
+    }
+}
+
+/// `colspan="3"` of a cell; 1 without it.
+fn span(attributes: &str, name: &str) -> usize {
+    const MOST: usize = 30;
+    let lower = attributes.to_ascii_lowercase();
+    let value = lower.split_once(name).map_or("", |(_, value)| value);
+    let value = value.trim_start_matches(|c: char| c.is_whitespace() || "=\"'".contains(c));
+    let digits = value.bytes().take_while(u8::is_ascii_digit).count();
+    value[..digits.min(3)].parse().unwrap_or(1).clamp(1, MOST)
+}
+
 fn render_table(inner: &str, tidy: bool) -> String {
     static ROW: OnceLock<Regex> = OnceLock::new();
     static CELL: OnceLock<Regex> = OnceLock::new();
     static BOLD: OnceLock<Regex> = OnceLock::new();
     let row_re = re(&ROW, r"(?is)<tr(?-u:\b)[^>]*>(.*?)(?:</tr\s*>|$)");
-    let cell_re = re(&CELL, r"(?is)<(th|td)(?-u:\b)[^>]*>(.*?)(?:</t[hd]\s*>|$)");
+    let cell_re = re(
+        &CELL,
+        r"(?is)<(th|td)((?-u:\b)[^>]*)>(.*?)(?:</t[hd]\s*>|$)",
+    );
     let bold_re = re(
         &BOLD,
         r"(?is)^\s*(?:<p(?-u:\b)[^>]*>\s*)?<(?:b|strong)>.*</(?:b|strong)>\s*(?:</p>\s*)?$",
@@ -2133,25 +2183,33 @@ fn render_table(inner: &str, tidy: bool) -> String {
             .replace('<', "&lt;")
             .replace('>', "&gt;")
     };
+    let mut columns = Columns::default();
     let mut rows: Vec<Vec<(String, bool)>> = row_re
         .captures_iter(inner)
         .map(|r| {
-            cell_re
-                .captures_iter(&r[1])
+            let cells = cell_re
+                .captures_iter(r.get(1).map_or("", |row| row.as_str()))
                 .map(|c| {
-                    let raw = &c[2];
+                    let raw = &c[3];
                     let headed = raw.contains(HEAD_OPEN);
                     let text = strip_html(&raw.replace([HEAD_OPEN, HEAD_CLOSE], ""))
                         .split_whitespace()
                         .collect::<Vec<_>>()
                         .join(" ");
+                    // (A list of one item that was typed.)
+                    let text = match text.strip_prefix("• ").filter(|_| tidy) {
+                        Some(item) if !item.contains('•') => item.to_string(),
+                        _ => text,
+                    };
                     let header = c[1].eq_ignore_ascii_case("th") || headed || bold_re.is_match(raw);
-                    (text, header)
-                })
-                .collect()
+                    let spans = |name| if tidy { span(&c[2], name) } else { 1 };
+                    ((text, header), spans("colspan"), spans("rowspan"))
+                });
+            columns.row(cells)
         })
         .collect();
     rows.retain(|r| r.iter().any(|(t, _)| !t.is_empty()));
+    let mut counts: Vec<usize> = rows.iter().map(Vec::len).collect();
     let width = rows.iter().map(Vec::len).max().unwrap_or(0);
     let used: Vec<usize> = (0..width)
         .filter(|&i| {
@@ -2181,9 +2239,14 @@ fn render_table(inner: &str, tidy: bool) -> String {
         if let [(text, true)] = filled.as_slice() {
             title = Some(format!("<p>{}</p>", b(text)));
             rows.remove(0);
+            counts.remove(0);
         }
     }
-    let body = render_rows(&rows, cols, tidy, &b, &esc);
+    // A row with more or fewer cells than the first one: some of them span
+    // columns, and it does not say which (Steam's RSS). No name of a column
+    // fits there.
+    let merged: Vec<bool> = counts.iter().map(|n| tidy && *n != counts[0]).collect();
+    let body = render_rows(&rows, &merged, cols, tidy, &b, &esc);
     match title {
         Some(title) => format!("{title}{body}"),
         None => body,
@@ -2208,6 +2271,7 @@ fn visible_len(text: &str) -> usize {
 
 fn render_rows(
     rows: &[Vec<(String, bool)>],
+    merged: &[bool],
     cols: usize,
     tidy: bool,
     b: &dyn Fn(&str) -> String,
@@ -2272,7 +2336,10 @@ fn render_rows(
     if cols == 2 && !header_row {
         return key_value(rows);
     }
-    let data = if header_row { &rows[1..] } else { rows };
+    let (data, merged) = match header_row {
+        true => (&rows[1..], &merged[1..]),
+        false => (rows, merged),
+    };
     let heads: Vec<&str> = if header_row {
         rows[0].iter().map(|(t, _)| t.as_str()).collect()
     } else {
@@ -2282,22 +2349,47 @@ fn render_rows(
         Some(h) => format!("{}: {}", esc(&label(h)), esc(v)),
         None => esc(v),
     };
-    let matrix = header_row && heads[0].is_empty() && data.iter().all(|r| r[0].1);
+    let most = if tidy { 8 } else { 4 };
+    // Its rows have names, too. (A wide one has many more cells than a post
+    // has lines: a tournament's hours for each of its days.)
+    let named = |(r, merged): (&Vec<(String, bool)>, &bool)| r[0].1 || *merged;
+    let wide = tidy && cols > most;
+    let matrix = header_row
+        && match heads[0].is_empty() {
+            true => tidy || data.iter().zip(merged).all(named),
+            false => wide && data.iter().zip(merged).all(named),
+        };
     if matrix {
+        let nothing = |text: &str| text.is_empty() || wide && matches!(text, "-" | "–" | "—");
         return para(
             data.iter()
-                .map(|r| {
+                .zip(merged)
+                .map(|(r, merged)| {
+                    if *merged {
+                        return esc(&joined(r));
+                    }
                     let rest: Vec<String> = (1..cols)
-                        .filter(|&i| !r[i].0.is_empty())
+                        .filter(|&i| !nothing(&r[i].0))
                         .map(|i| field(i, &r[i].0))
                         .collect();
-                    format!("{} — {}", b(&r[0].0), rest.join(" · "))
+                    match tidy && r[0].0.is_empty() {
+                        true => rest.join(" · "),
+                        false => format!("{} — {}", b(&r[0].0), rest.join(" · ")),
+                    }
                 })
                 .collect(),
         );
     }
-    let most = if tidy { 8 } else { 4 };
-    let short = cols <= most && rows.iter().all(|r| visible_len(&joined(r)) <= 100);
+    let lengths = || rows.iter().map(|r| visible_len(&joined(r)));
+    let short = cols <= most
+        && match tidy {
+            // (One long row does not make a list of lists of the others.)
+            true if cols > 2 => {
+                lengths().filter(|n| *n > 100).count() * 4 <= rows.len()
+                    && lengths().all(|n| n <= 180)
+            }
+            _ => lengths().all(|n| n <= 100),
+        };
     if short {
         let mut lines = Vec::new();
         if header_row {
@@ -2312,7 +2404,11 @@ fn render_rows(
     }
     list(
         data.iter()
-            .map(|r| {
+            .zip(merged)
+            .map(|(r, merged)| {
+                if *merged {
+                    return esc(&joined(r));
+                }
                 let fields: Vec<String> = (0..cols)
                     .filter(|&i| !r[i].0.is_empty())
                     .map(|i| field(i, &r[i].0))
@@ -4403,6 +4499,68 @@ pub(crate) mod tests {
             )),
             format!("• Component: IGC\n{e}◦ Version: 2.20\n{e}◦ Notes: {long}")
         );
+    }
+
+    #[test]
+    fn a_name_of_a_column_stands_only_where_it_fits() {
+        let row = |cells: &[&str]| -> String {
+            let cells = cells.iter().map(|cell| match cell.strip_prefix('#') {
+                Some(head) => format!("<th>{head}</th>"),
+                None => format!("<td>{cell}</td>"),
+            });
+            format!("<tr>{}</tr>", cells.collect::<String>())
+        };
+        let table = |rows: &[&[&str]]| -> String {
+            let rows: String = rows.iter().map(|cells| row(cells)).collect();
+            html_to_rich(&format!("<table>{rows}</table>"))
+        };
+        // The first column has no name: its cells name the rows, bold or not.
+        assert_eq!(
+            table(&[&["#", "#VM", "#Container"], &["Size", "GBs", "MBs"]]),
+            "**Size** — VM: GBs · Container: MBs"
+        );
+        // One long row does not make a list of lists of the others.
+        let long = "y".repeat(110);
+        let rows: [&[&str]; 5] = [
+            &["#Night", "#Date", "#Rewards"],
+            &["1", "Dec 24", "A present"],
+            &["2", "Dec 25", "Two presents"],
+            &["3", "Dec 26", "Three presents"],
+            &["4", "Dec 27", &long],
+        ];
+        assert_eq!(
+            table(&rows),
+            format!(
+                "**Night · Date · Rewards**\n1 · Dec 24 · A present\n2 · Dec 25 · Two presents\n\
+                 3 · Dec 26 · Three presents\n4 · Dec 27 · {long}"
+            )
+        );
+        // A wide one: a line for each row, without the empty places. A row
+        // with fewer cells has none of the names.
+        let days = ["#Day", "#1", "#2", "#3", "#4", "#5", "#6", "#7", "#8"];
+        let open = [
+            "#Open", "07:00", "–", "08:00", "–", "–", "09:00", "–", "10:00",
+        ];
+        assert_eq!(
+            table(&[&days, &["Group stage", "Finals"], &open]),
+            "Group stage · Finals\n**Open** — 1: 07:00 · 3: 08:00 · 6: 09:00 · 8: 10:00"
+        );
+        // Cells that say how many columns and rows they take.
+        let spans = r#"<table><tr><th></th><th colspan="2">2005</th><th colspan=1>2017</th></tr><tr><td rowspan='2'>ext3</td><td>read</td><td>write</td><td>silent</td></tr><tr><td>prop</td><td>ignore</td><td>prop</td></tr></table>"#;
+        assert_eq!(
+            html_to_rich(spans),
+            "**ext3** — 2005: read · write · 2017: silent\n2005: prop · ignore · 2017: prop"
+        );
+        for (attributes, wide) in [
+            ("", 1),
+            (" colspan=\"3\"", 3),
+            (" COLSPAN = 2", 2),
+            (" colspan=\"0\"", 1),
+            (" colspan=\"99999999999999999999999\"", 30),
+            (" colspan", 1),
+        ] {
+            assert_eq!(span(attributes, "colspan"), wide, "{attributes}");
+        }
     }
 
     #[test]

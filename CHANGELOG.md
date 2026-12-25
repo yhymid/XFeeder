@@ -1297,6 +1297,13 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **Tables of a page name a column only where it fits, and take fewer lines.** Cells that span columns
+  or rows (`colspan`, `rowspan`) moved all after them under the wrong name: "2017" for results of 2005
+  in an article on file systems. A row with more or fewer cells than the first one gets no names. When
+  the first column has no name of its own, each row begins with its first cell: "**Size** — Virtual
+  Machines: Larger (GBs) · Containers: Smaller (MBs)". One long row no longer makes a list of lists of
+  all others, and a table of more than eight columns has a line for each row. 9 entries of 7 of the
+  526 saved feeds. `TidyPosts: false` = as before.
 - **Smileys of the Pepper sites are emoji** (pepper.pl, mydealz.de, hotukdeals.com and the others):
   their feeds have "(y)", "(popcorn)" and "(party)" as they were typed, 24 in 1,517 posts. Codes
   without an emoji stay ("(nutella)"). `TidyPosts: false` = as before.

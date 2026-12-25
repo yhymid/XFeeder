@@ -46,7 +46,7 @@ Format legend:
 | Destiny 2 | https://www.bungie.net/en/rss/News | **RSS** | title `^Destiny 2 (Update\|Hotfix)` (feed mixes in Marathon) | ✅ 200 | Steam 1085660 |
 | Marathon | https://www.bungie.net/en/rss/News | **RSS** | title contains `Marathon` | ✅ 200 | Steam 3065800 |
 | Path of Exile | https://www.pathofexile.com/forum/view-forum/patch-notes | HTML | whole forum = patch notes | ✅ 200 | Steam 238960; https://www.pathofexile.com/news/rss (announcements) |
-| Path of Exile 2 | https://www.pathofexile.com/forum/view-forum/2212 | HTML | whole forum | ✅ 200 | Steam 2694490 |
+| Path of Exile 2 | https://pathofexile2.com/community/patch-notes | JSON (the list behind the page) | the tag of the page: `patch-notes`; news: https://pathofexile2.com/community/announcement | ✅ 200, `poe2.rs` (Beta 4757674; 20 entries each with the whole text on 2026-12-25) | Steam 2694490 |
 | RuneScape | https://secure.runescape.com/m=news/latest_news.rss | **RSS** | `category = Game Updates` | ✅ 200 | — |
 | Old School RuneScape | https://secure.runescape.com/m=news/latest_news.rss?oldschool=true | **RSS** | `category = Game Updates` | ✅ 200 | — |
 | osu! | https://osu.ppy.sh/home/changelog?stream=lazer (send `Accept: application/json`; in 3.1 and from a datacenter IP also an honest User-Agent, which Beta sends by itself since 8185b48 (checked 2026-12-23: 21 entries with no setting): `"Settings": { "RequestHeaders": { "https://osu.ppy.sh/": { "User-Agent": "XFeeder (+https://github.com/yhymid/XFeeder)", "Accept": "application/json" } } }`) | JSON | `stream` = lazer / stable40 / web | ✅ 200 (2026-12-19 from a cloud machine: XFeeder's default browser UA got 403 from Cloudflare even with the Accept header, its own UA 200: 21 builds; the news Atom 20 entries) | news Atom https://osu.ppy.sh/home/news?format=atom; API v2 = 403 Cloudflare |
@@ -105,14 +105,14 @@ Format legend:
 
 ### Mojang (Minecraft)
 - Entries have `id`, `title`, `version`, `type` / `patchNoteType`, `date`, `image.url` (relative to `https://launchercontent.mojang.com`), `contentPath`, `shortText`.
-- Full body: `https://launchercontent.mojang.com/v2/<contentPath>`.
+- Full body: `https://launchercontent.mojang.com/v2/<contentPath>`. With `"FullText": true` XFeeder reads it (Beta bdf79f6): the whole list of changes instead of 255 characters.
 - Entries have no web URL. For a link, use `v2/news.json`, which has `readMoreLink`.
 
 ### HoYoverse / Kuro
 - Genshin channels: 395 = all, 396 = info, **397 = updates**, 398 = events. HSR: 248 = all, 249 = news, **250 = notices**, 251 = events. ZZZ: 288 = all, 295 = news, **296 = notices**, 297 = events (the tabs of its news page; source of the key: RSSHub `lib/routes/mihoyo/zzz/news.ts`).
 - Fields: `iInfoId` (id), `sTitle`, `dtStartTime` (no time zone, probably UTC+8), `sContent` (full HTML), and `sExt`: a JSON **string** whose `banner[0].url` is the image.
 - The lists are **not sorted by date** (pinned items come first), so sort after parsing.
-- Wuthering Waves body: `…/json/G152/en/article/<articleId>.json`.
+- Wuthering Waves body: `…/json/G152/en/article/<articleId>.json`; `"FullText": true` reads it, and the same way the articles of AION 2 (Beta bdf79f6).
 - HoYoLAB fallback for Genshin: `https://bbs-api-os.hoyolab.com/community/post/wapi/userPost?size=10&uid=1015537`.
 
 ### Rockstar
@@ -127,8 +127,8 @@ Format legend:
 ### `Settings.HtmlLists` for pages without data (checked 2026-12-19)
 
 Checked with `xfeeder preview` on the live pages: Lost Ark 9 entries, War Thunder 12, Path of
-Exile `patch-notes` 30, Path of Exile 2 (`/forum/view-forum/2212`) 30, with titles, links,
-dates and images. The Path of Exile prefix covers both forums. Its dates are left out on
+Exile `patch-notes` 30, with titles, links, dates and images. Path of Exile 2 left that forum
+for its own site (see the table). The dates of the Path of Exile forum are left out on
 purpose: the list writes no time zone, so XFeeder uses the time it first sees a thread.
 
 ```json
@@ -170,7 +170,8 @@ entries with titles, links and dates, the cards with images. A card's date is in
 documents (edited in place); XFeeder posts each URL once.
 
 ### Others
-- **Path of Exile forums** have no RSS; a `/rss` suffix returns the same HTML. The dates in the list have no time zone.
+- **Path of Exile's forum** has no RSS; a `/rss` suffix returns the same HTML. The dates in the list have no time zone.
+- **Path of Exile 2** has a forum of its own since version 1.0 (December 2026): the page `/community/<tag>` asks `/internal-api/community/posts?limit=20&offset=0&sort=new&tags[]=<tag>`, whose posts are ProseMirror documents. The hotfixes of 23–25 December are only there, not at `view-forum/2212`.
 - **Jagex RSS** is ISO-8859-1. The `dc` namespace lacks its trailing slash, and items are not date-ordered.
 - **FFXIV Atom** has two links per entry, the image first, so use `rel="alternate"`.
 - **ESO RSS** titles are padded with whitespace.

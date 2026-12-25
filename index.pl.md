@@ -206,7 +206,7 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | Path of Exile | [games/steam.pl.md](games/steam.pl.md) | Steam 238960 | ✅ JSON wydarzeń / RSS |
 | Path of Exile | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ `Settings.HtmlLists` (selektory w games/publishers.pl.md; 30 wpisów 2026-12-19) |
 | Path of Exile 2 | [games/steam.pl.md](games/steam.pl.md) | Steam 2694490 | ✅ JSON wydarzeń / RSS |
-| Path of Exile 2 | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ `Settings.HtmlLists` (selektory w games/publishers.pl.md; 30 wpisów 2026-12-19) |
+| Path of Exile 2 | [games/publishers.pl.md](games/publishers.pl.md) | publisher | ✅ adapter `poe2.rs` (Beta 4757674) |
 | PAYDAY 3 | [games/steam.pl.md](games/steam.pl.md) | Steam 1272080 | ✅ JSON wydarzeń / RSS |
 | PEAK | [games/steam.pl.md](games/steam.pl.md) | Steam 3527290 | ✅ JSON wydarzeń / RSS |
 | Phantom Blade Zero | [games/steam.pl.md](games/steam.pl.md) | Steam 4115450 | ✅ JSON wydarzeń / RSS |

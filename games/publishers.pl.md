@@ -46,7 +46,7 @@ Legenda formatów:
 | Destiny 2 | https://www.bungie.net/en/rss/News | **RSS** | tytuł `^Destiny 2 (Update\|Hotfix)` (feed miesza z Marathonem) | ✅ 200 | Steam 1085660 |
 | Marathon | https://www.bungie.net/en/rss/News | **RSS** | tytuł zawiera `Marathon` | ✅ 200 | Steam 3065800 |
 | Path of Exile | https://www.pathofexile.com/forum/view-forum/patch-notes | HTML | całe forum = patch notes | ✅ 200 | Steam 238960; https://www.pathofexile.com/news/rss (ogłoszenia) |
-| Path of Exile 2 | https://www.pathofexile.com/forum/view-forum/2212 | HTML | całe forum | ✅ 200 | Steam 2694490 |
+| Path of Exile 2 | https://pathofexile2.com/community/patch-notes | JSON (lista za stroną) | tag strony: `patch-notes`; newsy: https://pathofexile2.com/community/announcement | ✅ 200, `poe2.rs` (Beta 4757674; po 20 wpisów z całym tekstem 2026-12-25) | Steam 2694490 |
 | RuneScape | https://secure.runescape.com/m=news/latest_news.rss | **RSS** | `category = Game Updates` | ✅ 200 | — |
 | Old School RuneScape | https://secure.runescape.com/m=news/latest_news.rss?oldschool=true | **RSS** | `category = Game Updates` | ✅ 200 | — |
 | osu! | https://osu.ppy.sh/home/changelog?stream=lazer (wyślij `Accept: application/json`; w 3.1 i z IP centrum danych także uczciwy User-Agent, który Beta od 8185b48 wysyła sama (sprawdzone 2026-12-23: 21 wpisów bez żadnego ustawienia): `"Settings": { "RequestHeaders": { "https://osu.ppy.sh/": { "User-Agent": "XFeeder (+https://github.com/yhymid/XFeeder)", "Accept": "application/json" } } }`) | JSON | `stream` = lazer / stable40 / web | ✅ 200 (2026-12-19 z maszyny w chmurze: domyślny przeglądarkowy UA XFeedera dostał 403 od Cloudflare nawet z nagłówkiem Accept, jego własny UA 200: 21 buildów; Atom newsów 20 wpisów) | Atom newsów https://osu.ppy.sh/home/news?format=atom; API v2 = 403 Cloudflare |
@@ -105,14 +105,14 @@ Legenda formatów:
 
 ### Mojang (Minecraft)
 - Wpisy mają `id`, `title`, `version`, `type` / `patchNoteType`, `date`, `image.url` (względny wobec `https://launchercontent.mojang.com`), `contentPath`, `shortText`.
-- Pełna treść: `https://launchercontent.mojang.com/v2/<contentPath>`.
+- Pełna treść: `https://launchercontent.mojang.com/v2/<contentPath>`. Z `"FullText": true` XFeeder ją czyta (Beta bdf79f6): cała lista zmian zamiast 255 znaków.
 - Wpisy nie mają adresu strony. Do linku użyj `v2/news.json`, który ma `readMoreLink`.
 
 ### HoYoverse / Kuro
 - Kanały Genshina: 395 = wszystko, 396 = informacje, **397 = aktualizacje**, 398 = wydarzenia. HSR: 248 = wszystko, 249 = newsy, **250 = komunikaty**, 251 = wydarzenia. ZZZ: 288 = wszystko, 295 = newsy, **296 = komunikaty**, 297 = wydarzenia (zakładki jej strony z newsami; skąd klucz: RSSHub `lib/routes/mihoyo/zzz/news.ts`).
 - Pola: `iInfoId` (id), `sTitle`, `dtStartTime` (bez strefy czasowej, prawdopodobnie UTC+8), `sContent` (pełny HTML) i `sExt`: **napis** z JSON-em, w którym `banner[0].url` to obrazek.
 - Listy **nie są posortowane po dacie** (przypięte wpisy są pierwsze), więc sortuj po parsowaniu.
-- Treść Wuthering Waves: `…/json/G152/en/article/<articleId>.json`.
+- Treść Wuthering Waves: `…/json/G152/en/article/<articleId>.json`; `"FullText": true` ją czyta, a tak samo artykuły AION 2 (Beta bdf79f6).
 - Zapasowe źródło Genshina na HoYoLAB: `https://bbs-api-os.hoyolab.com/community/post/wapi/userPost?size=10&uid=1015537`.
 
 ### Rockstar
@@ -127,8 +127,8 @@ Legenda formatów:
 ### `Settings.HtmlLists` dla stron bez danych (sprawdzone 2026-12-19)
 
 Sprawdzone przez `xfeeder preview` na żywych stronach: Lost Ark 9 wpisów, War Thunder 12, Path
-of Exile `patch-notes` 30, Path of Exile 2 (`/forum/view-forum/2212`) 30, z tytułami, linkami,
-datami i obrazkami. Prefiks Path of Exile obejmuje oba fora. Daty pominięte celowo: lista nie
+of Exile `patch-notes` 30, z tytułami, linkami, datami i obrazkami. Path of Exile 2 przeszło z tego
+forum na własną stronę (patrz tabela). Daty z forum Path of Exile pominięte celowo: lista nie
 podaje strefy czasowej, więc XFeeder bierze czas, w którym pierwszy raz widzi wątek.
 
 ```json
@@ -170,7 +170,8 @@ updated: … days ago”): czytana od Beta d681d7c. Strony to żywe dokumenty (e
 miejscu); XFeeder wysyła każdy URL raz.
 
 ### Inne
-- **Fora Path of Exile** nie mają RSS; dopisek `/rss` zwraca ten sam HTML. Daty na liście nie mają strefy czasowej.
+- **Forum Path of Exile** nie ma RSS; dopisek `/rss` zwraca ten sam HTML. Daty na liście nie mają strefy czasowej.
+- **Path of Exile 2** ma od wersji 1.0 (grudzień 2026) własne forum: strona `/community/<tag>` pyta `/internal-api/community/posts?limit=20&offset=0&sort=new&tags[]=<tag>`, a wpisy to dokumenty ProseMirror. Hotfixy z 23–25 grudnia są tylko tam, nie pod `view-forum/2212`.
 - **RSS Jagex** jest w ISO-8859-1. Przestrzeni nazw `dc` brakuje końcowego ukośnika, a wpisy nie są ułożone po dacie.
 - **Atom FFXIV** ma dwa linki na wpis, obrazek pierwszy, więc używaj `rel="alternate"`.
 - Tytuły w **RSS ESO** mają białe znaki na brzegach.

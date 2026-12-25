@@ -2801,7 +2801,7 @@ fn masked_link(text: &str, address: &str, alone: bool, tidy: bool) -> String {
                     })
             })
         });
-    if !web {
+    if !web || tidy && crate::addresses::is_file_name(&raw, url) {
         text
     } else if tidy && raw.is_empty() {
         // Nothing to read: a picture that leads somewhere (often to

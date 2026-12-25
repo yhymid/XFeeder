@@ -1368,6 +1368,9 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   [Apply to attend.](a)". `TidyPosts: false` = as before.
 - `FullText`: "Listen to this essay", "18 minute listen" and "Animation by …" above an article are
   left out as "3 min read" is. `TidyPosts: false` = as before.
+- **The name of a file is no link.** Chats make "lsposed.zip" and "README.md" lead to sites of these
+  names, which anybody may own. The name stays, the link goes; a link to the file itself stays.
+  `TidyPosts: false` = as before.
 - Lists typed with longer dashes ("– Skrzydła Serafina: …" in Valve's notes in Polish) look like all
   others: three lines in a row, or two under a line that names them. What somebody says stays. 5
   entries of 3 of the 526 saved feeds. `TidyPosts: false` = as before.

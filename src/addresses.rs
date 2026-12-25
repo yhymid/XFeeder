@@ -25,6 +25,35 @@ pub fn clean(address: &str) -> Cow<'_, str> {
     }
 }
 
+/// Whether a link is only the name of a file: chats make "lsposed.zip" and
+/// "README.md" lead to sites of these names, which anybody may own.
+pub fn is_file_name(label: &str, address: &str) -> bool {
+    // (Asked for every link: most labels are words.)
+    let Some((name, kind)) = label.rsplit_once('.').filter(|_| label.len() <= 80) else {
+        return false;
+    };
+    let host = address.split_once("://").map_or("", |(_, rest)| rest);
+    if !host.trim_end_matches('/').eq_ignore_ascii_case(label) {
+        return false;
+    }
+    let kind = kind.to_ascii_lowercase();
+    let name = name.to_ascii_lowercase();
+    match kind.as_str() {
+        "zip" | "mov" => true,
+        "md" => matches!(
+            name.as_str(),
+            "readme" | "changelog" | "contributing" | "license"
+        ),
+        "sh" | "py" | "rs" => {
+            matches!(
+                name.as_str(),
+                "install" | "setup" | "build" | "main" | "lib" | "test"
+            )
+        }
+        _ => false,
+    }
+}
+
 /// An address up to the look of the button that has it.
 fn without_button(address: &str) -> &str {
     let look = |at: &usize| {
@@ -106,6 +135,28 @@ fn without_counters(address: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_is_no_site() {
+        for (label, address, file) in [
+            // LSPosed's channel on Telegram.
+            ("lsposed.zip", "http://lsposed.zip/", true),
+            ("README.md", "http://readme.md", true),
+            ("install.sh", "https://install.sh", true),
+            // Sites, and files that are where they say.
+            ("docs.rs", "https://docs.rs", false),
+            ("moje.cert.pl", "https://moje.cert.pl", false),
+            ("mod.zip", "https://files.example/mod.zip", false),
+            ("the file", "http://lsposed.zip/", false),
+        ] {
+            assert_eq!(is_file_name(label, address), file, "{label}");
+        }
+        let link = "<p>Get <a href=\"http://lsposed.zip/\">lsposed.zip</a> or <a href=\"https://docs.rs/\">docs.rs</a></p>";
+        assert_eq!(
+            crate::text::html_to_rich(link),
+            "Get lsposed.zip or [docs.rs](https://docs.rs/)"
+        );
+    }
 
     #[test]
     fn the_look_of_a_button_is_no_address() {

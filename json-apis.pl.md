@@ -17,7 +17,7 @@ Pierwszą tabelę XFeeder czyta od Beta d446f70 bez żadnych ustawień: wpisz ad
 | Powietrze na stacji (729: Gdańsk) | https://api.gios.gov.pl/pjp-api/v1/rest/aqindex/getIndex/729 | gdy zrobi się lepsze albo gorsze | nie podano |
 
 - **ProtonDB** ma osobną stronę dla każdej gry: numer jest ten sam co na Steamie. ELDEN RING `1245620`, The Witcher 3 `292030`, GTA V `271590`, Cyberpunk 2077 `1091500`, PUBG `578080`, Counter-Strike 2 `730`, Apex Legends `1172470`, Rainbow Six Siege `359550`, Rust `252490`, Call of Duty `1938090`.
-- **Powietrze**: numery stacji są w `https://api.gios.gov.pl/pjp-api/v1/rest/station/findAll?page=0&size=300` (Tczew 20607, Gdańsk 729, 731, 736).
+- **Powietrze**: numery stacji są w `https://api.gios.gov.pl/pjp-api/v1/rest/station/findAll?page=0&size=300` (Gdańsk 729, 731, 736).
 - **NBP**: `usd`, `gbp`, `chf`, `czk`, … zamiast `eur`.
 
 ## Z ustawieniem

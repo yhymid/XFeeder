@@ -26,6 +26,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 70 feedów, po dwa wpisy z każd
 |  | Baby Steps (Niko Matsakis) | https://smallcultfollowing.com/babysteps/atom.xml | 2 w miesiącu | — | Dokąd zmierza język |
 |  | sunshowers | https://sunshowers.io/index.xml | rzadko | `OgImage` | Testy, async, cargo-nextest |
 |  | BurntSushi | https://burntsushi.net/index.xml | rzadko | — | Wyrażenia regularne, daty, ripgrep |
+|  | seanmonstar | https://seanmonstar.com/rss | 3 w miesiącu | — | hyper i reqwest, pisze ich autor (dodane 2026-12-26) |
 |  | Kobzol | https://kobzol.github.io/feed.xml | rzadko | — | Szybkość kompilatora i infrastruktura Rusta |
 |  | David Lattimore | https://davidlattimore.github.io/feed.xml | rzadko | — | Linker wild, szybkość budowania |
 |  | Yoshua Wuyts | https://blog.yoshuawuyts.com/rss.xml | 1 w miesiącu | — | Async i system typów |
@@ -181,4 +182,4 @@ Ile to wpisów: Rust: około 5 dziennie, Inżynieria oprogramowania: około 6 dz
 | Bartosz Ciechanowski | najlepsze interaktywne wyjaśnienia, jakie są; ostatnie z grudnia 2024: https://ciechanow.ski/atom.xml |
 | fasterthanli.me, without.boats, Raph Levien, Mara Bos, Cliffle, Faultlore, Luca Palmieri, This Week in Bevy, Random ASCII, Lil'Log | warto przeczytać wstecz, bez nowych wpisów od 6 miesięcy do 3 lat |
 | MDN blog, Mozilla Hacks | bez nowych wpisów od 4 do 6 miesięcy |
-| dystroy, seanmonstar, Alice Ryhl, Jack Wrenn | brak feedu pod typowymi adresami |
+| dystroy (`https://dystroy.org/blog/atom.xml`), Alice Ryhl (`https://ryhl.io/rss.xml`), Jack Wrenn (`https://jack.wrenn.fyi/atom.xml`) | feedy działają, ale nic w nich nowego od 5, 13 i 9 miesięcy |

@@ -74,6 +74,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 69 feedów, po dwa wpisy z każd
 | ⭐ | Polski Gamedev | https://polskigamedev.pl/feed/ | 1 w tygodniu | — | Polskie studia, premiery, branża |
 |  | GRYOnline.pl | https://www.gry-online.pl/rss/news.xml | 50 dziennie | — | Największy polski serwis o grach: newsy cały dzień |
 |  | CD-Action | https://cdaction.pl/feed/ | 20 dziennie | — | Newsy i felietony magazynu |
+|  | gram.pl | https://www.gram.pl/rss/content.xml | 30 dziennie | `FullText` | Gry i filmy, cały dzień (dodane 2026-12-26) |
 |  | PPE.pl | https://www.ppe.pl/rss.html | 60 dziennie | `OgImage` | Konsole, filmy, opinie graczy |
 |  | XGP.pl | https://xgp.pl/feed/ | 8 dziennie | `FullText`, `OgImage` | Xbox, Game Pass, promocje |
 |  | Konsolowe.info | https://konsolowe.info/feed/ | 4 dziennie | `OgImage` | PlayStation, Xbox, Nintendo |
@@ -251,7 +252,9 @@ Ile to wpisów: Bezpieczeństwo i prywatność: około 3 dziennie, Technologia: 
 
 | Strona | Powód (23.12.2026) |
 |---|---|
-| gram.pl, Polygamia, Histmag, Morfitronik, Culture.pl, pulsar (Polityka) | brak feedu pod typowymi adresami, strona żadnego nie podaje |
+| Histmag, pulsar (Polityka) | brak feedu; od 2026-12-26 czytane po linkach: [pages.pl.md](../pages.pl.md) |
+| Polygamia | feed jest (`https://polygamia.pl/rss/aktualnosci`), ale ostatni wpis jest z 9 listopada, a najnowsze są sponsorowane |
+| Morfitronik, Culture.pl | nie odpowiada; 403 |
 | Miastogier, Upoluj Ebooka, Crazy Nauka | proszą o potwierdzenie, że nie jest się robotem (403, JDM Shield) |
 | PAYLOAD, Planeta Gracza, Twoja Historia, Gynvael Coldwind, Tomasz Dunia, We Need More Space, Graczpospolita, Kanał SciFun | działają, ale nic nie piszą od 3 do 13 miesięcy |
 | Zgarnij Premię | pod adresem feedu jest strona, nie feed |

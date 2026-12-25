@@ -37,7 +37,7 @@ Checked **2026-11-23**. No source here needs a headless browser.
 - **Copilot / GitHub changelog** feeds hold only 10 items, so poll at least hourly.
 - **GitHub `releases.atom`** holds 10 entries. Repos with many release candidates (Ollama, OpenClaw) can push a stable release out of the feed between polls, so poll every 15–30 min.
 - **OpenAI news** is the cleanest official feed but less detailed than the help-center notes. It has no images.
-- **Artificial Analysis** has no feed. Its sitemap is 3.5 MB, too big to poll often. The articles page works with `Settings.HtmlLists` (checked 2026-12-19 with `xfeeder preview`: 12 entries with title, link, day and image):
+- **Artificial Analysis** has no feed. Its sitemap is 3.5 MB, too big to poll often. Since Beta 960c03f the address of the articles page is enough ([pages.md](pages.md)). For older versions it works with `Settings.HtmlLists` (checked 2026-12-19 with `xfeeder preview`: 12 entries with title, link, day and image):
 
 ```json
 { "Settings": { "HtmlLists": {

@@ -14,7 +14,7 @@ Każdy plik ma wersję polską i angielską.
 |---|---|---|
 | [games/steam.pl.md](games/steam.pl.md) | Gry na Steamie: trzy źródła Steama, odróżnianie łatek od newsów, obrazki i wszystkie gry ze sprawdzonym AppID | 203 gry |
 | [games/publishers.pl.md](games/publishers.pl.md) | Gry spoza Steama albo z lepszym źródłem niż Steam: Riot, Blizzard, Mojang, HoYoverse, EA, Ubisoft, Activision, Epic, Bungie, Jagex, GGG, Wargaming, Square Enix i inni | 49 gier |
-| [games/polish.pl.md](games/polish.pl.md) | Które gry mają newsy po polsku: na Steamie i we własnych listach wydawców, z adresami | 49 gier na Steamie, 28 list |
+| [games/polish.pl.md](games/polish.pl.md) | Które gry mają newsy po polsku: na Steamie i we własnych listach wydawców, z adresami | 49 gier na Steamie, 31 list |
 | [free-stuff.pl.md](free-stuff.pl.md) | Darmowe gry: Epic, Steam (do zatrzymania i darmowe weekendy), GOG, Xbox PC Game Pass (nowe / wkrótce / znikające / EA Play), GamerPower dla innych sklepów | 4 sklepy + GamerPower |
 | [status.pl.md](status.pl.md) | Czy działa? Awarie i prace serwisowe: Riot, PlayStation, Xbox, Nintendo i 34 usługi ze Statuspage (Epic, Discord, Twitch, GitHub, OpenAI, …) | 38 usług |
 | [warnings.pl.md](warnings.pl.md) | Ostrzeżenia przed pogodą, stanem rzek i innymi zagrożeniami: Polska według powiatów (IMGW, RSO), 39 krajów według regionów (MeteoAlarm), trzęsienia ziemi | 45 list |
@@ -25,10 +25,11 @@ Każdy plik ma wersję polską i angielską.
 | [software.pl.md](software.pl.md) | Nowe wersje programów, pakietów, modeli AI i modów: Arch Linux, AUR, Flathub, npm, crates.io, PyPI, endoflife.date, Hugging Face, dodatki Firefoksa, Modrinth, Open VSX, App Store, Warsztat Steam | 101 adresów |
 | [android.pl.md](android.pl.md) | Aplikacje na Androida: gdzie nowa wersja, beta i alpha są najszybciej. Porównanie Google Play, własnych list Discorda i Chrome'a, Uptodown, APKMirror i innych, z godzinami | 80 adresów |
 | [prices.pl.md](prices.pl.md) | Ceny, ogłoszenia, mieszkania, praca, wydarzenia: strony bez feedu, które XFeeder czyta z tego, co mówią wyszukiwarkom. Skąpiec, Morele, PlayStation Store, Xbox, GOG, OLX, Allegro Lokalnie, Gratka, eBilet i inne | 30 adresów |
+| [pages.pl.md](pages.pl.md) | Strony z aktualnościami bez feedu, które XFeeder czyta po linkach: Cyberpunk 2077, Wiedźmin i Wild Rift po polsku, ARC Raiders, Marvel Rivals, Anthropic, Histmag i inne | 13 stron |
 | [tracked.pl.md](tracked.pl.md) | Co XFeeder śledzi na produkcji: polskie newsy, darmowe gry, repozytoria, YouTube, Steam (ze SteamDB) | 49 feedów |
-| [reading/polish.pl.md](reading/polish.pl.md) | Strony po polsku: bezpieczeństwo, technologia, gry, przeceny, nauka, ciekawostki | 69 feedów |
+| [reading/polish.pl.md](reading/polish.pl.md) | Strony po polsku: bezpieczeństwo, technologia, gry, przeceny, nauka, ciekawostki | 70 feedów |
 | [reading/tech.pl.md](reading/tech.pl.md) | Wiadomości o technologii, Linux i Steam Deck, sprzęt, bezpieczeństwo, własny serwer | 73 feedy |
-| [reading/programming.pl.md](reading/programming.pl.md) | Rust, inżynieria oprogramowania, AI, tworzenie gier, sieć WWW | 70 feedów |
+| [reading/programming.pl.md](reading/programming.pl.md) | Rust, inżynieria oprogramowania, AI, tworzenie gier, sieć WWW | 71 feedów |
 | [reading/games-deals.pl.md](reading/games-deals.pl.md) | Newsy o grach, pakiety, przeceny i jak dostawać tylko naprawdę gorące okazje | 20 feedów |
 | [reading/curiosities.pl.md](reading/curiosities.pl.md) | Nauka, kosmos, historia, sztuka i osobliwości | 44 feedy |
 | [reading/youtube.pl.md](reading/youtube.pl.md) | Kanały YouTube, po polsku i po angielsku | 46 kanałów |

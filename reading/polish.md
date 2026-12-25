@@ -74,6 +74,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 69 feeds, two entries of each went all
 | ⭐ | Polski Gamedev | https://polskigamedev.pl/feed/ | 1 a week | — | Polish studios, premieres, the industry |
 |  | GRYOnline.pl | https://www.gry-online.pl/rss/news.xml | 50 a day | — | The biggest Polish game site: news all day |
 |  | CD-Action | https://cdaction.pl/feed/ | 20 a day | — | News and columns of the magazine |
+|  | gram.pl | https://www.gram.pl/rss/content.xml | 30 a day | `FullText` | Games and films, all day (added 2026-12-26) |
 |  | PPE.pl | https://www.ppe.pl/rss.html | 60 a day | `OgImage` | Consoles, films, opinions of players |
 |  | XGP.pl | https://xgp.pl/feed/ | 8 a day | `FullText`, `OgImage` | Xbox, Game Pass, promotions |
 |  | Konsolowe.info | https://konsolowe.info/feed/ | 4 a day | `OgImage` | PlayStation, Xbox, Nintendo |
@@ -251,7 +252,9 @@ How many posts that is: Security and privacy: about 3 a day, Technology: about 1
 
 | Site | Why (2026-12-23) |
 |---|---|
-| gram.pl, Polygamia, Histmag, Morfitronik, Culture.pl, pulsar (Polityka) | no feed at any usual address, none named by the page |
+| Histmag, pulsar (Polityka) | no feed; read by their links since 2026-12-26: [pages.md](../pages.md) |
+| Polygamia | has a feed (`https://polygamia.pl/rss/aktualnosci`), but its last entry is of 9 November and the newest ones are sponsored |
+| Morfitronik, Culture.pl | no answer; 403 |
 | Miastogier, Upoluj Ebooka, Crazy Nauka | ask for proof of being human (403, JDM Shield) |
 | PAYLOAD, Planeta Gracza, Twoja Historia, Gynvael Coldwind, Tomasz Dunia, We Need More Space, Graczpospolita, Kanał SciFun | work, but have written nothing for 3 to 13 months |
 | Zgarnij Premię | the address answers with a page instead of a feed |

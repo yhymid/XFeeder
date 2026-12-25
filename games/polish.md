@@ -51,6 +51,9 @@ Steam's own groups with news in Polish: 27766192 (the Steam client), 4145017, 39
 
 | Game | Address | In Polish | Newest | Note |
 |---|---|---|---|---|
+| Cyberpunk 2077 | `https://www.cyberpunk.net/pl/news` | 17/17 | 2026-12-20 | a page read by its links, looked at on 2026-12-26 (Beta 960c03f, [pages.md](../pages.md)) |
+| The Witcher 3 and 4 | `https://www.thewitcher.com/pl/news#links` | 12/12 | 2026-12-20 | the same |
+| Wild Rift | `https://wildrift.leagueoflegends.com/pl-pl/news/#links` | 7/7 | 2026-12-23 | the same |
 | League of Legends: patch notes | `https://www.leagueoflegends.com/pl-pl/news/tags/patch-notes/` | 29/30 | 2026-12-08 | — |
 | League of Legends: all news | `https://www.leagueoflegends.com/pl-pl/news/` | 30/30 | 2026-12-18 | — |
 | Teamfight Tactics | `https://teamfighttactics.leagueoflegends.com/pl-pl/news/tags/patch-notes/` | 30/30 | 2026-12-15 | — |
@@ -97,7 +100,7 @@ A list under another address is a new source for XFeeder: what is in it at the f
 | Xbox Wire | `news.xbox.com/pl-pl/feed/`: 404 |
 | Minecraft | the community feed under `pl-pl` is in Spanish; the page of articles gives a program no list, in English neither |
 | GOG | `gog.com/pl/news`: the same English posts |
-| NVIDIA GeForce, Cyberpunk 2077, The Witcher, Wild Rift, Diablo Immortal (their own sites) | the pages give a program no list, in either language. Cyberpunk 2077 has its news in Polish on Steam, Diablo Immortal in Blizzard's list above |
+| NVIDIA GeForce, Diablo Immortal (their own sites) | the pages give a program no list, in either language. Diablo Immortal is in Blizzard's list above |
 | Rocket League, Epic Games Store news | answer 403 from here: not checked |
 
 Outside of games: `https://blog.google/intl/pl-pl/rss/` and `https://news.samsung.com/pl/feed` are current and in Polish; `https://news.microsoft.com/pl-pl/feed/` has nothing since May 2025.

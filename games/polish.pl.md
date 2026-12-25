@@ -51,6 +51,9 @@ Grupy samego Steama z newsami po polsku: 27766192 (klient Steama), 4145017, 3904
 
 | Gra | Adres | Po polsku | Najnowszy | Uwaga |
 |---|---|---|---|---|
+| Cyberpunk 2077 | `https://www.cyberpunk.net/pl/news` | 17/17 | 2026-12-20 | strona czytana po linkach, sprawdzona 2026-12-26 (Beta 960c03f, [pages.pl.md](../pages.pl.md)) |
+| Wiedźmin 3 i 4 | `https://www.thewitcher.com/pl/news#links` | 12/12 | 2026-12-20 | tak samo |
+| Wild Rift | `https://wildrift.leagueoflegends.com/pl-pl/news/#links` | 7/7 | 2026-12-23 | tak samo |
 | League of Legends: patch notes | `https://www.leagueoflegends.com/pl-pl/news/tags/patch-notes/` | 29/30 | 2026-12-08 | — |
 | League of Legends: wszystkie newsy | `https://www.leagueoflegends.com/pl-pl/news/` | 30/30 | 2026-12-18 | — |
 | Teamfight Tactics | `https://teamfighttactics.leagueoflegends.com/pl-pl/news/tags/patch-notes/` | 30/30 | 2026-12-15 | — |
@@ -97,7 +100,7 @@ Lista pod innym adresem to dla XFeedera nowe źródło: to, co jest w niej przy 
 | Xbox Wire | `news.xbox.com/pl-pl/feed/`: 404 |
 | Minecraft | feed społeczności pod `pl-pl` jest po hiszpańsku; strona z artykułami nie daje programowi żadnej listy, także po angielsku |
 | GOG | `gog.com/pl/news`: te same angielskie wpisy |
-| NVIDIA GeForce, Cyberpunk 2077, Wiedźmin, Wild Rift, Diablo Immortal (ich własne strony) | strony nie dają programowi żadnej listy, w żadnym z tych języków. Cyberpunk 2077 ma newsy po polsku na Steamie, a Diablo Immortal na liście Blizzarda powyżej |
+| NVIDIA GeForce, Diablo Immortal (ich własne strony) | strony nie dają programowi żadnej listy, w żadnym z tych języków. Diablo Immortal jest na liście Blizzarda powyżej |
 | Rocket League, newsy Epic Games Store | odpowiadają stąd 403: niesprawdzone |
 
 Poza grami: `https://blog.google/intl/pl-pl/rss/` i `https://news.samsung.com/pl/feed` są aktualne i po polsku; `https://news.microsoft.com/pl-pl/feed/` nie ma niczego od maja 2025.

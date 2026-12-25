@@ -13,9 +13,9 @@ XFeeder reads all of them since Beta b2a65e2 (`alarms.rs`): one post for each wa
   "Webhook": "${DISCORD_WEBHOOK_WARNINGS}",
   "TimeChecker": 10,
   "RSS": [
-    "https://danepubliczne.imgw.pl/api/data/warningsmeteo#tczewski",
-    "https://danepubliczne.imgw.pl/api/data/warningshydro#pomorskie",
-    "https://komunikaty.tvp.pl/komunikaty/pomorskie/wszystkie"
+    "https://danepubliczne.imgw.pl/api/data/warningsmeteo#krakowski",
+    "https://danepubliczne.imgw.pl/api/data/warningshydro#malopolskie",
+    "https://komunikaty.tvp.pl/komunikaty/malopolskie/wszystkie"
   ]
 }
 ```
@@ -28,7 +28,7 @@ XFeeder reads all of them since Beta b2a65e2 (`alarms.rs`): one post for each wa
 | IMGW, rivers | `https://danepubliczne.imgw.pl/api/data/warningshydro` | high water and drought, by river and voivodeship; 8 KB |
 | RSO, everything | `https://komunikaty.tvp.pl/komunikaty/wszystkie/wszystkie` | the messages of the voivodes' offices, with IMGW's among them; 86 on this day |
 
-- **Counties and voivodeships** go after `#` at IMGW: by name (`tczewski`, `Gdynia`, `pomorskie`), or by the number of the statistical office (`2214`, `22`), several with commas. `level=2` leaves out the first level (a fog in winter is one).
+- **Counties and voivodeships** go after `#` at IMGW: by name (`krakowski`, `Kraków`, `malopolskie`), or by the number of the statistical office (`1206`, `12`), several with commas. `level=2` leaves out the first level (a fog in winter is one).
 - **RSO by voivodeship**: `dolnoslaskie`, `kujawsko-pomorskie`, `lodzkie`, `lubelskie`, `lubuskie`, `malopolskie`, `mazowieckie`, `opolskie`, `podkarpackie`, `podlaskie`, `pomorskie`, `slaskie`, `swietokrzyskie`, `warminsko-mazurskie`, `wielkopolskie`, `zachodniopomorskie`, or `wszystkie` (all).
 - **RSO by kind**: `meteorologiczne` (weather), `hydrologiczne` (rivers), `informacje-drogowe` (roads), `ogolne` (drinking water, air, the police), `atak-z-powietrza` (attacks from the air), or `wszystkie`. With both services in one channel a warning of IMGW comes twice: in RSO leave out `meteorologiczne` by taking the other kinds.
 - **IMGW answers 404** with `{"status":false}` while no warning is in force. Its times are those of a clock in Poland, without saying so.

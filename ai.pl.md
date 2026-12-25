@@ -37,7 +37,7 @@ Sprawdzone **2026-11-23**. Żadne źródło tutaj nie wymaga przeglądarki bez i
 - **Feedy Copilota / changelogu GitHuba** mają tylko 10 wpisów, więc sprawdzaj je co najmniej co godzinę.
 - **`releases.atom` na GitHubie** ma 10 wpisów. Repozytoria z wieloma kandydatami do wydania (Ollama, OpenClaw) mogą wypchnąć stabilne wydanie z feedu między sprawdzeniami, więc sprawdzaj co 15–30 min.
 - **Newsy OpenAI** to najczystszy oficjalny feed, ale mniej szczegółowy niż notatki w centrum pomocy. Nie ma obrazków.
-- **Artificial Analysis** nie ma feedu. Jego sitemap ma 3,5 MB, za dużo, żeby sprawdzać go często. Strona artykułów działa z `Settings.HtmlLists` (sprawdzone 2026-12-19 przez `xfeeder preview`: 12 wpisów z tytułem, linkiem, dniem i obrazkiem):
+- **Artificial Analysis** nie ma feedu. Jego sitemap ma 3,5 MB, za dużo, żeby sprawdzać go często. Od Bety 960c03f wystarczy sam adres strony artykułów ([pages.pl.md](pages.pl.md)). W starszych wersjach działa z `Settings.HtmlLists` (sprawdzone 2026-12-19 przez `xfeeder preview`: 12 wpisów z tytułem, linkiem, dniem i obrazkiem):
 
 ```json
 { "Settings": { "HtmlLists": {

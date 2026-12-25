@@ -17,7 +17,7 @@ XFeeder reads the first table since Beta d446f70 without any setting: put the ad
 | The air at a station in Poland (729: Gdańsk) | https://api.gios.gov.pl/pjp-api/v1/rest/aqindex/getIndex/729 | when it gets better or worse | none given |
 
 - **ProtonDB** has one page for each game: the number is Steam's. ELDEN RING `1245620`, The Witcher 3 `292030`, GTA V `271590`, Cyberpunk 2077 `1091500`, PUBG `578080`, Counter-Strike 2 `730`, Apex Legends `1172470`, Rainbow Six Siege `359550`, Rust `252490`, Call of Duty `1938090`.
-- **The air**: the numbers of the stations are in `https://api.gios.gov.pl/pjp-api/v1/rest/station/findAll?page=0&size=300` (Tczew 20607, Gdańsk 729, 731, 736).
+- **The air**: the numbers of the stations are in `https://api.gios.gov.pl/pjp-api/v1/rest/station/findAll?page=0&size=300` (Gdańsk 729, 731, 736).
 - **NBP**: `usd`, `gbp`, `chf`, `czk`, … in place of `eur`.
 
 ## With a setting

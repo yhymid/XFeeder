@@ -12,7 +12,7 @@ The code of the bot is on the [`main`](https://github.com/yhymid/XFeeder/tree/ma
 |---|---|---|
 | [games/steam.md](games/steam.md) | PC games on Steam: how Steam's three sources work, how to tell patches from news, images, and every game with a checked AppID | 203 games |
 | [games/publishers.md](games/publishers.md) | Games outside Steam, or with a better source than Steam: Riot, Blizzard, Mojang, HoYoverse, EA, Ubisoft, Activision, Epic, Bungie, Jagex, GGG, Wargaming, Square Enix and others | 49 games |
-| [games/polish.md](games/polish.md) | Which games have their news in Polish: on Steam and in the publishers' own lists, with the addresses | 49 games on Steam, 28 lists |
+| [games/polish.md](games/polish.md) | Which games have their news in Polish: on Steam and in the publishers' own lists, with the addresses | 49 games on Steam, 31 lists |
 | [free-stuff.md](free-stuff.md) | Free games: Epic, Steam (free to keep and free weekends), GOG, Xbox PC Game Pass (added / coming / leaving / EA Play), GamerPower for other stores | 4 stores + GamerPower |
 | [status.md](status.md) | Is it down? Outages and maintenance: Riot, PlayStation, Xbox, Nintendo, and 34 services with a Statuspage (Epic, Discord, Twitch, GitHub, OpenAI, …) | 38 services |
 | [warnings.md](warnings.md) | Warnings of weather, rivers and other dangers: Poland by county (IMGW, RSO), 39 countries by region (MeteoAlarm), earthquakes | 45 lists |
@@ -23,10 +23,11 @@ The code of the bot is on the [`main`](https://github.com/yhymid/XFeeder/tree/ma
 | [software.md](software.md) | New versions of programs, packages, AI models and mods: Arch Linux, AUR, Flathub, npm, crates.io, PyPI, endoflife.date, Hugging Face, Firefox add-ons, Modrinth, Open VSX, App Store, Steam Workshop | 101 addresses |
 | [android.md](android.md) | Android apps: where a new version, a beta and an alpha come first. Google Play, Discord's and Chrome's own lists, Uptodown, APKMirror and others compared, with the hours | 80 addresses |
 | [prices.md](prices.md) | Prices, ads, flats, jobs, events: pages without a feed that XFeeder reads by what they tell search engines. Skąpiec, Morele, PlayStation Store, Xbox, GOG, OLX, Allegro Lokalnie, Gratka, eBilet and others | 30 addresses |
+| [pages.md](pages.md) | Pages of news without a feed that XFeeder reads by their links: Cyberpunk 2077, The Witcher, Wild Rift, ARC Raiders, Marvel Rivals, Anthropic, Histmag and others | 13 pages |
 | [tracked.md](tracked.md) | What XFeeder tracks in production: Polish news, free games, repos, YouTube, Steam (with SteamDB) | 49 feeds |
-| [reading/polish.md](reading/polish.md) | Sites in Polish: security, technology, games, deals, science, curiosities | 69 feeds |
+| [reading/polish.md](reading/polish.md) | Sites in Polish: security, technology, games, deals, science, curiosities | 70 feeds |
 | [reading/tech.md](reading/tech.md) | Technology news, Linux and the Steam Deck, hardware, security, self-hosting | 73 feeds |
-| [reading/programming.md](reading/programming.md) | Rust, software engineering, AI, making games, the web | 70 feeds |
+| [reading/programming.md](reading/programming.md) | Rust, software engineering, AI, making games, the web | 71 feeds |
 | [reading/games-deals.md](reading/games-deals.md) | Game news, bundles, price drops, and how to get only the really hot deals | 20 feeds |
 | [reading/curiosities.md](reading/curiosities.md) | Science, space, history, art and oddities | 44 feeds |
 | [reading/youtube.md](reading/youtube.md) | YouTube channels, in Polish and English | 46 channels |

@@ -13,9 +13,9 @@ XFeeder czyta je wszystkie od Beta b2a65e2 (`alarms.rs`): jeden post na każde o
   "Webhook": "${DISCORD_WEBHOOK_WARNINGS}",
   "TimeChecker": 10,
   "RSS": [
-    "https://danepubliczne.imgw.pl/api/data/warningsmeteo#tczewski",
-    "https://danepubliczne.imgw.pl/api/data/warningshydro#pomorskie",
-    "https://komunikaty.tvp.pl/komunikaty/pomorskie/wszystkie"
+    "https://danepubliczne.imgw.pl/api/data/warningsmeteo#krakowski",
+    "https://danepubliczne.imgw.pl/api/data/warningshydro#malopolskie",
+    "https://komunikaty.tvp.pl/komunikaty/malopolskie/wszystkie"
   ]
 }
 ```
@@ -28,7 +28,7 @@ XFeeder czyta je wszystkie od Beta b2a65e2 (`alarms.rs`): jeden post na każde o
 | IMGW, rzeki | `https://danepubliczne.imgw.pl/api/data/warningshydro` | wezbrania i susza, według rzek i województw; 8 KB |
 | RSO, wszystko | `https://komunikaty.tvp.pl/komunikaty/wszystkie/wszystkie` | komunikaty urzędów wojewódzkich, a wśród nich te z IMGW; tego dnia 86 |
 
-- **Powiaty i województwa** przy IMGW idą po `#`: z nazwy (`tczewski`, `Gdynia`, `pomorskie`) albo z numeru GUS (`2214`, `22`), kilka po przecinkach. `level=2` pomija pierwszy stopień (jest nim zimowa mgła).
+- **Powiaty i województwa** przy IMGW idą po `#`: z nazwy (`krakowski`, `Kraków`, `malopolskie`) albo z numeru GUS (`1206`, `12`), kilka po przecinkach. `level=2` pomija pierwszy stopień (jest nim zimowa mgła).
 - **RSO według województw**: `dolnoslaskie`, `kujawsko-pomorskie`, `lodzkie`, `lubelskie`, `lubuskie`, `malopolskie`, `mazowieckie`, `opolskie`, `podkarpackie`, `podlaskie`, `pomorskie`, `slaskie`, `swietokrzyskie`, `warminsko-mazurskie`, `wielkopolskie`, `zachodniopomorskie` albo `wszystkie`.
 - **RSO według rodzaju**: `meteorologiczne`, `hydrologiczne`, `informacje-drogowe`, `ogolne` (woda pitna, powietrze, policja), `atak-z-powietrza` albo `wszystkie`. Gdy w jednym kanale są obie służby, ostrzeżenie IMGW przyjdzie dwa razy: weź wtedy z RSO rodzaje inne niż `meteorologiczne`.
 - **IMGW odpowiada 404** z `{"status":false}`, gdy żadne ostrzeżenie nie obowiązuje. Jego godziny są według zegara w Polsce, choć nic o tym nie mówi.

@@ -36,14 +36,14 @@ Post o każdej nowej rzeczy, z ceną, miejscem i zdjęciem. Najlepiej lista od n
 
 | Strona | Adres (od najnowszych, gdzie się da) | Ile na stronie | Uwagi |
 |---|---|---|---|
-| OLX | https://www.olx.pl/elektronika/gry-konsole/q-steam-deck/?search%5Border%5D=created_at:desc | 20 | ✅ każde wyszukiwanie i kategoria; samo miasto: `/elektronika/gry-konsole/tczew/q-steam-deck/` |
+| OLX | https://www.olx.pl/elektronika/gry-konsole/q-steam-deck/?search%5Border%5D=created_at:desc | 20 | ✅ każde wyszukiwanie i kategoria; samo miasto: `/elektronika/gry-konsole/krakow/q-steam-deck/` |
 | Allegro Lokalnie | https://allegrolokalnie.pl/oferty/q/steam%20deck?sort=startingTime-desc | 60 | ✅ także `sort=price-asc` |
 | Sprzedajemy.pl | https://sprzedajemy.pl/elektronika | 30 | ✅ |
-| Gratka | https://gratka.pl/nieruchomosci/mieszkania/tczew?sort=newest | 35 | ✅ |
-| Domiporta | https://www.domiporta.pl/mieszkanie/sprzedam/pomorskie/tczew?SortingOrderDirection=InsertionDateDescending | 36 | ✅ z dniem dodania |
-| Nieruchomości-online | https://www.nieruchomosci-online.pl/szukaj.html?3,mieszkanie,sprzedaz,,Tczew | 43 | ✅ |
-| Morizon | https://www.morizon.pl/mieszkania/tczewski/miasto-tczew/ | 35 | ✅ adresów od najnowszych zabrania `robots.txt` |
-| Aplikuj.pl | https://www.aplikuj.pl/praca/tczew | 50 | ✅ same nazwy stanowisk |
+| Gratka | https://gratka.pl/nieruchomosci/mieszkania/krakow?sort=newest | 35 | ✅ |
+| Domiporta | https://www.domiporta.pl/mieszkanie/sprzedam/malopolskie/krakow?SortingOrderDirection=InsertionDateDescending | 36 | ✅ z dniem dodania |
+| Nieruchomości-online | https://www.nieruchomosci-online.pl/szukaj.html?3,mieszkanie,sprzedaz,,Kraków | 47 | ✅ |
+| Morizon | https://www.morizon.pl/mieszkania/krakow/ | 35 | ✅ adresów od najnowszych zabrania `robots.txt` |
+| Aplikuj.pl | https://www.aplikuj.pl/praca/krakow | 50 | ✅ same nazwy stanowisk |
 | Morele, półka | https://www.morele.net/kategoria/dyski-ssd-518/ | 30 | ✅ z `#prices` post także przy zmianie ceny |
 | Apple, odnowione Maki | https://www.apple.com/pl/shop/refurbished/mac | 41 | ✅ |
 | Datart (Czechy) | https://www.datart.cz/graficke-karty-amd-radeon-rx-9060-xt | 9 | ✅ w koronach |

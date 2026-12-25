@@ -26,6 +26,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 70 feeds, two entries of each went all
 |  | Baby Steps (Niko Matsakis) | https://smallcultfollowing.com/babysteps/atom.xml | 2 a month | — | Where the language is going |
 |  | sunshowers | https://sunshowers.io/index.xml | rarely | `OgImage` | Tests, async, cargo-nextest |
 |  | BurntSushi | https://burntsushi.net/index.xml | rarely | — | Regular expressions, dates, ripgrep |
+|  | seanmonstar | https://seanmonstar.com/rss | 3 a month | — | hyper and reqwest, by their author (added 2026-12-26) |
 |  | Kobzol | https://kobzol.github.io/feed.xml | rarely | — | The compiler's speed and Rust's infrastructure |
 |  | David Lattimore | https://davidlattimore.github.io/feed.xml | rarely | — | The wild linker, speed of builds |
 |  | Yoshua Wuyts | https://blog.yoshuawuyts.com/rss.xml | 1 a month | — | Async and the type system |
@@ -181,4 +182,4 @@ How many posts that is: Rust: about 5 a day, Engineering: about 6 a day, Artific
 | Bartosz Ciechanowski | the best interactive explanations there are; the last one is from December 2024: https://ciechanow.ski/atom.xml |
 | fasterthanli.me, without.boats, Raph Levien, Mara Bos, Cliffle, Faultlore, Luca Palmieri, This Week in Bevy, Random ASCII, Lil'Log | worth reading back, no new posts for 6 months to 3 years |
 | MDN blog, Mozilla Hacks | no new posts for 4 to 6 months |
-| dystroy, seanmonstar, Alice Ryhl, Jack Wrenn | no feed at the usual addresses |
+| dystroy (`https://dystroy.org/blog/atom.xml`), Alice Ryhl (`https://ryhl.io/rss.xml`), Jack Wrenn (`https://jack.wrenn.fyi/atom.xml`) | the feeds work, but have written nothing for 5, 13 and 9 months |

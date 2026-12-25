@@ -29,7 +29,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `app.rs` | Channel runner (pending detection, per-destination buckets, burst limit, 500 ms send pacing, persist after every confirmed send) and the round-robin scheduler (30 s tick, per-channel interval, failure backoff, optional concurrency, graceful shutdown). |
 | `feed.rs` | Feed pipeline: conditional download, fallbacks, parser chain, saved-snapshot replay on failure, per-feed circuit breaker. |
 | `histories.rs` | Which bucket of `cache.json` belongs to which channel, also after a hand edit that changed its key: channels renamed, moved, merged, split. |
-| `moved.rs` | What a feed's last list says about the new one, before that replaces it: entries whose address changed (`Settings.MovedEntries`), old ones of a list that got longer (`Settings.SkipOldEntries`). |
+| `moved.rs` | What a feed's last list says about the new one, before that replaces it: entries whose address changed (`Settings.MovedEntries`), old ones of a list that got longer or that a cache gave in an old version (`Settings.SkipOldEntries`). |
 | `ahead.rs` | Reads a channel's feeds a few at a time (`Settings.MaxConcurrentFeeds`) and hands them over in their order; the reading goes on while the posts of one feed go out. |
 | `once.rs` | An entry that two feeds of a channel have, or a giveaway that two sources list (`free_games::giveaway`), is posted once (`Settings.OncePerChannel`): which feed posted what, from memory, `__xfeeder.posted` in `cache.json` (the last 100 posts, written with every post) and `sent.json`. |
 | `subject.rs` | What a post is about where its title does not say it (`Settings.PostSubject`): a Steam game's name, asked for once; a repository or a package from the link. |

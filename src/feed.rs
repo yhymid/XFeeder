@@ -1516,11 +1516,11 @@ impl Pipeline<'_> {
             items = crate::achievements::since(&before, items, &now);
         }
         if skips {
-            let old = crate::moved::mark_old(&before, &mut items);
+            let old = crate::moved::mark_old(&before, &mut items, chrono::Utc::now());
             if old > 0 {
                 crate::info!(
                     "Feed pipeline",
-                    "{} got longer: {old} of its {} entries are older than all it had before and count as seen (Settings.SkipOldEntries)",
+                    "{}: {old} of its {} entries are older than all it had before and count as seen (it got longer, or this is an old version of it; Settings.SkipOldEntries)",
                     sanitize_url(url),
                     items.len()
                 );

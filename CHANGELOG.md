@@ -360,6 +360,14 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   older than all the feed had before, in a list that got longer by as many, now count as seen; one
   or two with an old date are still posted. Not for YouTube playlists that somebody puts together
   and the stores' free games. In 489 feeds compared after 12 hours it had nothing to do.
+- **An old version of a feed posts nothing** (`Settings.SkipOldEntries`, too). On 25.12.2026
+  thisiscolossal.com answered with its feed of February, `Last-Modified: 16 Feb 2026`, from a cache
+  in front of the site, and ten articles of that month went out as news. In a feed with its newest
+  entries first, a list of nothing but older ones than before now counts as seen, and so does an
+  entry older than a week that comes in at the end because a newer one was deleted. Lists with
+  another order (Hacker News, sites that show old articles again) and running offers are left alone.
+  Tried with the two real versions: 10 posts before, none now, and the next new article is posted.
+  Of 253 feeds compared after two and a half days it touches this one and no other.
 - **Sites that refuse a browser's name are asked as XFeeder** (`Settings.HonestUserAgent`, on by
   default, `false` = as before). XFeeder asks as `Chrome/120`; some sites see that it is none, or
   find the version too old, and let feed readers in all the same. After HTTP 403, 405, 406, 418

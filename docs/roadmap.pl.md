@@ -65,7 +65,7 @@ w `RSS`.
 | | Filmy odtwarzane w poście (`PostVideos`), przycisk przy podcastach, gra albo repozytorium, o którym jest post (`PostSubject`), większe obrazki i bez zepsutych (`DropBrokenImages`) | włączone |
 | Teksty | Bez menu, przycisków, spisów treści, podpisów zdjęć i powtórzonych tytułów; listy, tabele, kod i nagłówki jak na stronie (`TidyPosts`) | włączone |
 | | `FullText` bierze też artykuły feedów, które dają zajawki, razem z filmami | z `FullText` |
-| Żaden post dwa razy, żaden zgubiony | Wpis z dwóch feedów (`OncePerChannel`), nowe adresy (`MovedEntries`), feed, który się wydłuża (`SkipOldEntries`), awaria w trakcie wysyłki (`SendJournal`), przestawiony config | włączone |
+| Żaden post dwa razy, żaden zgubiony | Wpis z dwóch feedów (`OncePerChannel`), nowe adresy (`MovedEntries`), feed, który się wydłuża albo przychodzi w starej wersji (`SkipOldEntries`), awaria w trakcie wysyłki (`SendJournal`), przestawiony config | włączone |
 | | Feed, który nagle podaje inne linki (`RepostGuard`) | wyłączone |
 | Worker, który działa dalej | Jeden zły feed (`SkipCrashingFeeds`), pełny dysk, uszkodzony stan, cofnięty zegar, długa przerwa na prośbę Discorda; feed, który wrócił, jest zauważany szybciej (`QuickRecovery`); watchdog dla systemd, `xfeeder health` | włączone |
 | Sieć | Nagłówki według adresu (`RequestHeaders`), treści przez proxy (`Proxy.Content`), inny adres Bot API (`Telegram.ApiUrl`) | wyłączone |

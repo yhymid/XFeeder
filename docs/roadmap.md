@@ -65,7 +65,7 @@ in `RSS`.
 | | Videos that play in the post (`PostVideos`), a button for podcasts, the game or repository a post is about (`PostSubject`), larger pictures and no broken ones (`DropBrokenImages`) | on |
 | Texts | Without menus, buttons, tables of contents, captions and repeated titles; lists, tables, code and headings as on the page (`TidyPosts`) | on |
 | | `FullText` also takes the articles of feeds that give excerpts, with their videos | with `FullText` |
-| No post twice, none lost | An entry of two feeds (`OncePerChannel`), new addresses (`MovedEntries`), a feed that gets longer (`SkipOldEntries`), a crash while sending (`SendJournal`), a rearranged config | on |
+| No post twice, none lost | An entry of two feeds (`OncePerChannel`), new addresses (`MovedEntries`), a feed that gets longer or comes in an old version (`SkipOldEntries`), a crash while sending (`SendJournal`), a rearranged config | on |
 | | A feed that suddenly lists other links (`RepostGuard`) | off |
 | A worker that goes on | One bad feed (`SkipCrashingFeeds`), a full disk, damaged state, a clock set back, a long pause Discord asks for; a feed that is back is noticed sooner (`QuickRecovery`); a watchdog for systemd, `xfeeder health` | on |
 | Network | Headers by address (`RequestHeaders`), content through the proxy (`Proxy.Content`), another address of the Bot API (`Telegram.ApiUrl`) | off |

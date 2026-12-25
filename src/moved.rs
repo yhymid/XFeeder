@@ -21,10 +21,13 @@
 //! When a feed gets longer (ten entries become a hundred, an archive is
 //! imported) the entries behind its old end look new as well. They are older
 //! than everything it had: marked with `oldEntry`, histories take them in as
-//! seen.
+//! seen. So are those of an old version of the whole feed, which a cache in
+//! front of the site can give (thisiscolossal.com answered with its feed of
+//! February on 2026-12-25), and the one that comes in for a deleted entry.
 
 use std::collections::{HashMap, HashSet};
 
+use chrono::{DateTime, TimeDelta, Utc};
 use serde_json::{Value, json};
 use url::Url;
 
@@ -54,16 +57,19 @@ pub fn skips_old(root: &Value, url: &str) -> bool {
 /// with an old date.
 const OLD_MIN: usize = 3;
 
+/// In a list that did not get longer, an entry has to be this old. The front
+/// page of Hacker News has stories come and go, and an older one that gets
+/// there is news.
+const OLD_DAYS: i64 = 7;
+
 /// Marks the entries of `items` that are older than all of `before`, the
-/// feed's last list, when the feed got longer by as many. Returns how many
-/// were not marked before.
-pub fn mark_old(before: &[Value], items: &mut [Value]) -> usize {
+/// feed's last list, and no news. Returns how many were not marked before.
+pub fn mark_old(before: &[Value], items: &mut [Value], now: DateTime<Utc>) -> usize {
     let had: HashMap<&str, bool> = before
         .iter()
         .map(|entry| (field(entry, "link"), is_old(entry)))
         .collect();
     let mut old = Vec::new();
-    let date = |entry: &Value| crate::text::parse_date_str(field(entry, "isoDate"));
     let oldest = before.iter().filter_map(date).min();
     for (index, item) in items.iter_mut().enumerate() {
         match had.get(field(item, "link")) {
@@ -75,13 +81,38 @@ pub fn mark_old(before: &[Value], items: &mut [Value]) -> usize {
             None => {}
         }
     }
-    if old.len() < OLD_MIN || items.len() < before.len() + OLD_MIN {
-        return 0;
+    let got_longer = old.len() >= OLD_MIN && items.len() >= before.len() + OLD_MIN;
+    if !got_longer {
+        // Where the newest are always first, an older one gets into a list as
+        // long as before only when another is gone; and one whose newest entry
+        // is older than before, or all of whose entries are, is an old version.
+        if old.is_empty() || !by_date(before) || !by_date(items) {
+            return 0;
+        }
+        let all = old.len() == items.len();
+        let room = items.len() <= before.len() || date(&items[0]) < date(&before[0]);
+        let since = now - TimeDelta::days(OLD_DAYS);
+        old.retain(|&index| {
+            let item = &items[index];
+            // (An offer that runs is news whenever it began.)
+            item.get("offer").is_none_or(Value::is_null)
+                && (all || room && date(item).is_some_and(|date| date < since))
+        });
     }
     for &index in &old {
         items[index]["oldEntry"] = json!(true);
     }
     old.len()
+}
+
+fn date(entry: &Value) -> Option<DateTime<Utc>> {
+    crate::text::parse_date_str(field(entry, "isoDate"))
+}
+
+/// Whether a list has its newest entries first.
+fn by_date(list: &[Value]) -> bool {
+    let dates: Vec<_> = list.iter().map_while(date).collect();
+    dates.len() == list.len() && list.len() >= LIST_MIN && dates.is_sorted_by(|a, b| a >= b)
 }
 
 pub fn is_old(entry: &Value) -> bool {
@@ -551,10 +582,16 @@ mod tests {
         assert_eq!(mark(FEED, &numbered(1..6), &mut numbered(6..11)), 0);
     }
 
+    fn on(day: u32) -> DateTime<Utc> {
+        let day = format!("2026-12-{day:02}T12:00:00Z");
+        crate::text::parse_date_str(&day).expect("a date")
+    }
+
     #[test]
     fn a_longer_list_brings_old_entries() {
         let site = "https://site.example";
         let old = |items: &[Value]| items.iter().filter(|item| is_old(item)).count();
+        let mark_old = |before: &[Value], items: &mut [Value]| mark_old(before, items, on(23));
         let before = posts(site, 11..21);
         // Two new ones, eight from behind the old end.
         let mut items = posts(site, 3..23);
@@ -570,8 +607,8 @@ mod tests {
         // A few posts with an old date are posts.
         let mut items = posts(site, 9..21);
         assert_eq!(mark_old(&before, &mut items), 0);
-        // So is a list that did not get longer (sorted by something else).
-        let mut items = [posts(site, 14..21), posts(site, 1..4)].concat();
+        // So is a list that did not get longer and is sorted by something else.
+        let mut items = [posts(site, 1..4), posts(site, 14..21)].concat();
         assert_eq!(mark_old(&before, &mut items), 0);
         assert_eq!(old(&items), 0);
         // The first list, and one without dates, say nothing.
@@ -584,6 +621,51 @@ mod tests {
         };
         let before = undated(posts(site, 11..21));
         assert_eq!(mark_old(&before, &mut undated(posts(site, 1..21))), 0);
+    }
+
+    #[test]
+    fn an_old_version_of_a_feed_has_no_news() {
+        let site = "https://site.example";
+        let marked = |items: &[Value]| -> Vec<bool> { items.iter().map(is_old).collect() };
+        let before = posts(site, 11..21);
+        // All of it is older than what the feed had, however old that is.
+        for (days, today) in [(1..11, 21), (1..11, 11), (2..6, 21), (1..12, 21)] {
+            let mut items = posts(site, days);
+            let unknown = items.len().min(10);
+            assert_eq!(mark_old(&before, &mut items, on(today)), unknown, "{today}");
+            // Then the site gives its own again: nothing of that is old.
+            let mut next = posts(site, 13..23);
+            assert_eq!(mark_old(&items, &mut next, on(23)), 0);
+            assert!(!next.iter().any(is_old));
+        }
+        // One was deleted, and an older one takes the last place.
+        let deleted = || {
+            let mut items = posts(site, 10..21);
+            items.remove(4);
+            items
+        };
+        let mut items = deleted();
+        assert_eq!(mark_old(&before, &mut items, on(21)), 1);
+        assert_eq!(marked(&items)[8..], [false, true]);
+        // Within a week it is posted: a front page has stories come and go.
+        assert_eq!(mark_old(&before, &mut deleted(), on(16)), 0);
+        // One that is not sorted by date has older ones for its own reasons.
+        let mut items = deleted();
+        items.swap(0, 1);
+        assert_eq!(mark_old(&before, &mut items, on(21)), 0);
+        let mut mixed = before.clone();
+        mixed.swap(0, 1);
+        assert_eq!(mark_old(&mixed, &mut deleted(), on(21)), 0);
+        // An offer that began earlier and runs.
+        let mut items = deleted();
+        items[9]["offer"] = json!({ "status": "active" });
+        assert_eq!(mark_old(&before, &mut items, on(21)), 0);
+        // Nothing older, and lists too short to tell their order.
+        assert_eq!(mark_old(&before, &mut posts(site, 12..22), on(23)), 0);
+        assert_eq!(
+            mark_old(&posts(site, 11..13), &mut posts(site, 1..3), on(23)),
+            0
+        );
     }
 
     /// A list whose site, or whose reader, writes addresses and dates in

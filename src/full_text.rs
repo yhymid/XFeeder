@@ -1701,7 +1701,14 @@ pub async fn with_text(
     }
     let link = link?;
     let found = lookup(link, cancel, |answer| of_page(answer, link, excerpt)).await?;
-    let (text, snippet) = (found.text, found.snippet);
+    let (mut text, mut snippet) = (found.text, found.snippet);
+    if crate::text::tidy()
+        && let Some(notes) = whole::without_warranty(&text)
+    {
+        text = notes.to_string();
+        let said = js::get(entry, "contentSnippet").as_str();
+        snippet = said.unwrap_or("").to_string();
+    }
     if !found.article {
         let title = js::get(entry, "title").as_str().unwrap_or("");
         let bare = all && text_len(entry) < crate::about::LEAST;

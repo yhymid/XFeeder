@@ -112,6 +112,18 @@ pub fn place(at: &str) -> Option<(&str, &str)> {
         .filter(|(address, field)| address.starts_with("https://") && !field.is_empty())
 }
 
+/// A text without the words before it on what a warranty does not cover:
+/// 1,900 characters above the notes of AMD's RAID driver. `None`: it has none.
+pub fn without_warranty(text: &str) -> Option<&str> {
+    if !text.starts_with("WARNING:") {
+        return None;
+    }
+    let notes = text.find("\n**")?;
+    text[..notes]
+        .contains("WARRANTY")
+        .then_some(text[notes..].trim_start())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,6 +133,20 @@ mod tests {
         let items: Vec<Value> = links.iter().map(|link| json!({ "link": link })).collect();
         let whole = |item| of(source, item, items.iter()) == Text::Whole;
         items.iter().map(whole).collect()
+    }
+
+    #[test]
+    fn what_a_warranty_does_not_cover_is_no_news() {
+        let warning = "WARNING: AMD processors are to be used as they are.\nDAMAGES ARE NOT COVERED UNDER ANY AMD PRODUCT WARRANTY.";
+        let notes = "**Release Highlights**\n• Added security fixes.";
+        let text = format!("{warning}\n\n{notes}");
+        assert_eq!(without_warranty(&text), Some(notes));
+        assert_eq!(without_warranty(warning), None);
+        assert_eq!(without_warranty(notes), None);
+        assert_eq!(
+            without_warranty("WARNING: back up first.\n\n**Steps**\n• One"),
+            None
+        );
     }
 
     #[test]

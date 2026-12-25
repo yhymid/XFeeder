@@ -1320,6 +1320,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- `FullText`: the notes of AMD's RAID driver begin with 1,900 characters on what a warranty does not
+  cover, and a post had room for nothing else. They go. `TidyPosts: false` = as before.
 - **Links in OpenAI's release notes** that its help center writes without the site
   (`/en/articles/20001274`) were only their words: "Learn more about ChatGPT Voice." 14 in the last 60
   notes. The other adapters lose none (counted over the 526 saved feeds).

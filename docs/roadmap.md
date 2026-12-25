@@ -48,6 +48,31 @@ rejected, so the review does not have to be repeated.
 | Disable a feed after N failures in a row (`Settings.DisableAfterFailures`) | rss-to-telegram-worker (10 failures), FeedCord `EnableAutoRemove` | Off by default. The dashboard shows the state and has **Fetch again**; nothing is removed from `config.json`. |
 | Skip parsing when the body is unchanged (`Settings.SkipUnchangedBody`) | ifnmg-news-bot (`content_hash`) | On by default, `false` = always parse. The body key is saved with the feed snapshot, so a restart of the same build reuses it. 106 local feeds without `ETag`/`Last-Modified`, 5 checks: 510 -> 102 parses, CPU 3.43 -> 1.92 s. |
 
+### Not from this page
+
+What came to Beta without having been on the list. Each change is described in the
+[changelog](../CHANGELOG.md); "on" can be turned off with `false`, a source works once its address is
+in `RSS`.
+
+| Area | What was added | Default |
+|---|---|---|
+| Games without a feed | Giveaways of Epic, Steam, GOG and GamerPower; Riot, Blizzard, HoYoverse, Wuthering Waves, AION 2, osu!, Fortnite, Rocket League, Fall Guys, Rockstar, EA, Ubisoft; Xbox Game Pass | sources |
+| Programs without a feed | NVIDIA and AMD drivers, Unity, the changelogs of the OpenAI, Gemini and xAI APIs, ChatGPT's release notes; new versions from Flathub, the AUR, Arch, npm, the App Store, Modrinth and other registries; Steam Workshop | sources |
+| Any page | Lists of cards (`Settings.HtmlLists`), sitemaps; the page of a category, a tag, a forum, a package, a game or a GitLab project leads to its feed (`Settings.FindFeeds`) | `HtmlLists` off, `FindFeeds` on |
+| Steam | Builds without SteamCMD (`SteamPics.Direct`), within seconds (`Live`), of hidden games (`Tokens`), with their changes in words (`Details`) | off |
+| | Every giveaway and free weekend (`steampics://free`), discounts of chosen games (`#sales`), wishlists, new games of a studio, achievements, best sellers, most played games, the deals of the front page, what changed in builds of CS2, Dota 2 and Deadlock | sources |
+| Posts | A name and a picture for each channel (`Username`, `AvatarUrl`), posts in Polish (`Settings.Language`), silent posts (`Silent`), many entries as one message (`DigestFrom`) | off |
+| | Videos that play in the post (`PostVideos`), a button for podcasts, the game or repository a post is about (`PostSubject`), larger pictures and no broken ones (`DropBrokenImages`) | on |
+| Texts | Without menus, buttons, tables of contents, captions and repeated titles; lists, tables, code and headings as on the page (`TidyPosts`) | on |
+| | `FullText` also takes the articles of feeds that give excerpts, with their videos | with `FullText` |
+| No post twice, none lost | An entry of two feeds (`OncePerChannel`), new addresses (`MovedEntries`), a feed that gets longer (`SkipOldEntries`), a crash while sending (`SendJournal`), a rearranged config | on |
+| | A feed that suddenly lists other links (`RepostGuard`) | off |
+| A worker that goes on | One bad feed (`SkipCrashingFeeds`), a full disk, damaged state, a clock set back, a long pause Discord asks for; a feed that is back is noticed sooner (`QuickRecovery`); a watchdog for systemd, `xfeeder health` | on |
+| Network | Headers by address (`RequestHeaders`), content through the proxy (`Proxy.Content`), another address of the Bot API (`Telegram.ApiUrl`) | off |
+| | Sites that refuse a browser's name are asked as XFeeder (`HonestUserAgent`) | on |
+| Tools | A channel can be paused, `--check-config` finds slips, `xfeeder preview` names the switches that help a feed (`--pages`), feeds broken at random as a test, [notes on Rust](rust-notes/README.md) | – |
+| Less work | 524 feeds: 57 -> 34 MB of memory; a check of 293 feeds without news: 1.9 -> 0.4 s of CPU; 100 feeds: 9.3 -> 1.9 MB written a minute; the texts of feeds: half the work | on |
+
 ## Candidates
 
 | Feature | Source | Why / cost |

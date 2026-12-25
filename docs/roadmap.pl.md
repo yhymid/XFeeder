@@ -48,6 +48,31 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 | Wyłączanie feedu po N błędach z rzędu (`Settings.DisableAfterFailures`) | rss-to-telegram-worker (10 błędów), FeedCord `EnableAutoRemove` | Domyślnie wyłączone. Dashboard pokazuje stan i ma **Pobieraj znowu**; nic nie jest usuwane z `config.json`. |
 | Pomijanie parsowania, gdy treść się nie zmieniła (`Settings.SkipUnchangedBody`) | ifnmg-news-bot (`content_hash`) | Domyślnie włączone, `false` = zawsze parsuj. Klucz treści jest zapisany z kopią feedu, więc restart tej samej wersji też z niego korzysta. 106 lokalnych feedów bez `ETag`/`Last-Modified`, 5 sprawdzeń: 510 -> 102 parsowania, CPU 3,43 -> 1,92 s. |
 
+### Spoza tej strony
+
+Co trafiło na Betę, choć nie było go na liście. Każdą zmianę opisuje
+[changelog](../CHANGELOG.md); „włączone” wyłącza `false`, a źródło działa, gdy jego adres jest
+w `RSS`.
+
+| Dziedzina | Co doszło | Domyślnie |
+|---|---|---|
+| Gry bez feedu | Rozdawnictwa z Epic, Steam, GOG i GamerPower; Riot, Blizzard, HoYoverse, Wuthering Waves, AION 2, osu!, Fortnite, Rocket League, Fall Guys, Rockstar, EA, Ubisoft; Xbox Game Pass | źródła |
+| Programy bez feedu | Sterowniki NVIDIA i AMD, Unity, changelogi API OpenAI, Gemini i xAI, nowości ChatGPT; nowe wersje z Flathuba, AUR, Archa, npm, App Store, Modrintha i innych rejestrów; Warsztat Steam | źródła |
+| Dowolna strona | Listy kart (`Settings.HtmlLists`), sitemapy; strona kategorii, tagu, forum, pakietu, gry albo projektu na GitLabie prowadzi do swojego feedu (`Settings.FindFeeds`) | `HtmlLists` wyłączone, `FindFeeds` włączone |
+| Steam | Buildy bez SteamCMD (`SteamPics.Direct`), w kilka sekund (`Live`), ukrytych gier (`Tokens`), ze zmianami opisanymi słowami (`Details`) | wyłączone |
+| | Każda rozdawana gra i darmowy weekend (`steampics://free`), przeceny wybranych gier (`#sales`), listy życzeń, nowe gry studia, osiągnięcia, bestsellery, najczęściej grane, promocje ze strony głównej, zmiany w buildach CS2, Dota 2 i Deadlock | źródła |
+| Posty | Nazwa i obrazek dla każdego kanału (`Username`, `AvatarUrl`), posty po polsku (`Settings.Language`), ciche posty (`Silent`), wiele wpisów w jednej wiadomości (`DigestFrom`) | wyłączone |
+| | Filmy odtwarzane w poście (`PostVideos`), przycisk przy podcastach, gra albo repozytorium, o którym jest post (`PostSubject`), większe obrazki i bez zepsutych (`DropBrokenImages`) | włączone |
+| Teksty | Bez menu, przycisków, spisów treści, podpisów zdjęć i powtórzonych tytułów; listy, tabele, kod i nagłówki jak na stronie (`TidyPosts`) | włączone |
+| | `FullText` bierze też artykuły feedów, które dają zajawki, razem z filmami | z `FullText` |
+| Żaden post dwa razy, żaden zgubiony | Wpis z dwóch feedów (`OncePerChannel`), nowe adresy (`MovedEntries`), feed, który się wydłuża (`SkipOldEntries`), awaria w trakcie wysyłki (`SendJournal`), przestawiony config | włączone |
+| | Feed, który nagle podaje inne linki (`RepostGuard`) | wyłączone |
+| Worker, który działa dalej | Jeden zły feed (`SkipCrashingFeeds`), pełny dysk, uszkodzony stan, cofnięty zegar, długa przerwa na prośbę Discorda; feed, który wrócił, jest zauważany szybciej (`QuickRecovery`); watchdog dla systemd, `xfeeder health` | włączone |
+| Sieć | Nagłówki według adresu (`RequestHeaders`), treści przez proxy (`Proxy.Content`), inny adres Bot API (`Telegram.ApiUrl`) | wyłączone |
+| | Strony, które odmawiają nazwie przeglądarki, są pytane jako XFeeder (`HonestUserAgent`) | włączone |
+| Narzędzia | Kanał można wstrzymać, `--check-config` znajduje pomyłki, `xfeeder preview` podpowiada przełączniki dla feedu (`--pages`), test na losowo zepsutych feedach, [notatki o Ruście](rust-notes/README.pl.md) | – |
+| Mniej pracy | 524 feedy: 57 -> 34 MB pamięci; sprawdzenie 293 feedów bez nowości: 1,9 -> 0,4 s CPU; 100 feedów: 9,3 -> 1,9 MB zapisu na minutę; teksty feedów: połowa pracy | włączone |
+
 ## Kandydaci
 
 | Funkcja | Źródło | Dlaczego / koszt |

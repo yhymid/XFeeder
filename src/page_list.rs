@@ -538,6 +538,12 @@ pub fn parse(url: &str, page: &str, source: &str, before: &[Value]) -> Option<Ve
     Some(entries.take(MAX_ITEMS).collect())
 }
 
+/// "Turntable, like new.: 100 zł" without the full stop.
+fn with_price(name: &str, price: &str) -> String {
+    let name = name.trim_end_matches([' ', '.', ',', ':', ';', '-']);
+    format!("{name}: {price}")
+}
+
 /// Watched: an entry of its own for every price.
 fn watch(entry: &mut Value, link: &str, value: &str) {
     let key = json!(format!("{link}#{value}"));
@@ -567,7 +573,7 @@ fn about(
     let version = version(thing);
     let priced = price.as_ref().filter(|price| !price.value().is_empty());
     let (title, value) = match priced {
-        Some(price) => (format!("{name}: {}", price.shown()), price.value()),
+        Some(price) => (with_price(&name, &price.shown()), price.value()),
         None if version.is_empty() => return None,
         None => (format!("{name} {version}"), version),
     };
@@ -609,7 +615,7 @@ fn entry(link: &str, thing: &Value, price: Option<&Price>, watched: bool, now: &
     let shown = price.map(Price::shown).unwrap_or_default();
     let title = match shown.is_empty() {
         true => name,
-        false => format!("{name}: {shown}"),
+        false => with_price(&name, &shown),
     };
     let mut body = String::new();
     let about = text(get(thing, "description"));

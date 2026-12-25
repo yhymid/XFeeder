@@ -1464,6 +1464,7 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- The name of an ad or a product loses its full stop when the price follows ("Like new.: 100 zł").
 - What the author of a deal wrote in the place of a code ("30% coupon", "€12.25 less at the till") is
   shown as it is, not as "Code: `…`": 8 of the 38 codes of Pepper and mydealz of one day.
 - One `<p>` between two sentences makes a text of an API HTML ("new day, new movie<p>Have fun!" on

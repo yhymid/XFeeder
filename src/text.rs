@@ -1229,6 +1229,16 @@ fn rich_from(input: &str, tidy: bool) -> String {
         true => without_shortcodes(&input),
         false => input.as_ref().into(),
     };
+    // Some feeds cut a text in the middle of a letter: "do grona dost\u{fffd}...".
+    let input = match tidy && input.contains('\u{fffd}') {
+        true => ["...", "…", "</p>"]
+            .iter()
+            .fold(input.into_owned(), |text, end| {
+                text.replace(&format!("\u{fffd}{end}"), end)
+            })
+            .into(),
+        false => input,
+    };
     // React's marks between two texts: “<!-- -->the<!-- -->”.
     let input = match tidy && input.contains("<!-- -->") {
         true => input.replace("<!-- -->", "").into(),
@@ -3145,11 +3155,9 @@ fn named_url(line: &str) -> Option<String> {
     let segments: Vec<&str> = url.path_segments().map(|s| s.collect()).unwrap_or_default();
     let label = match (host.as_str(), segments.as_slice()) {
         ("store.steampowered.com", ["app" | "bundle", _, name, ..]) if !name.is_empty() => {
-            format!(
-                "{} {}",
-                name.replace('_', " "),
-                pick("on Steam", "na Steamie")
-            )
+            // (`Company_of_Heroes__Definitive_Edition`: a dash was there.)
+            let words: Vec<&str> = name.split('_').filter(|word| !word.is_empty()).collect();
+            format!("{} {}", words.join(" "), pick("on Steam", "na Steamie"))
         }
         ("store.steampowered.com", ["app", ..]) => {
             pick("Steam store page", "Strona w sklepie Steam").to_string()
@@ -5004,6 +5012,23 @@ pub(crate) mod tests {
             rich_from(&format!("<p>Today:</p>{gallery}"), true),
             "Today:\nThe first picture of the day.\nAnd the second one."
         );
+    }
+
+    #[test]
+    fn names_and_letters_that_were_cut() {
+        assert_eq!(
+            rich_from(
+                "<p>https://store.steampowered.com/app/1/Company_of_Heroes__Definitive_Edition/</p>",
+                true
+            ),
+            "[Company of Heroes Definitive Edition on Steam](https://store.steampowered.com/app/1/Company_of_Heroes__Definitive_Edition/)"
+        );
+        assert_eq!(
+            rich_from("do grona dost\u{fffd}...", true),
+            "do grona dost..."
+        );
+        assert_eq!(rich_from("<p>dost\u{fffd}</p>", true), "dost");
+        assert_eq!(rich_from("a \u{fffd} b", true), "a \u{fffd} b");
     }
 
     #[test]

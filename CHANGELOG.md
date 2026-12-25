@@ -1297,6 +1297,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- What NASA's sites have below every text, also in their feeds, is left out: the day, the editor, the
+  subjects, other articles, and whom a journalist can call. A letter that a feed cut in two ("do grona
+  dost�...") goes, and the name of a game on Steam has no double spaces ("Company of Heroes  Definitive
+  Edition"). `TidyPosts: false` = as before.
 - **Runs of very short lines share lines** (`src/short_lines.rs`): 91 names of banned players
   (NARAKA), "Steam store page" fifteen times in a sale, now `[Steam store page](a) · [2](b) · [3](c)`,
   and credits with three lines for each person ("**Camera**: Vitalii Makhnovets"). A video that Steam

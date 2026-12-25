@@ -673,9 +673,27 @@ pub(crate) fn without_edges(text: &str, entry: &serde_json::Map<String, Value>) 
     format!("{score}\n{text}").trim_end().to_string()
 }
 
+/// What NASA's sites have below every text, and in their feeds, too: the day,
+/// the editor, the subjects, other articles, and whom a journalist can call.
+fn without_page_end(text: &str) -> &str {
+    let page = text.find("\n**Details**\nLast Updated\n");
+    let text = page.map_or(text, |at| text[..at].trim_end());
+    let text = match page {
+        Some(_) => text.strip_suffix("**Share**").unwrap_or(text).trim_end(),
+        None => text,
+    };
+    match text.rsplit_once("\n-end-\n") {
+        Some((said, contacts)) if contacts.contains('@') && contacts.len() < 1_000 => {
+            said.trim_end()
+        }
+        _ => text,
+    }
+}
+
 fn without_own_edges(text: &str, entry: &serde_json::Map<String, Value>) -> String {
     let field = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or("").trim();
     let link = field("link");
+    let text = without_page_end(text);
     let mut text = without_home_lines(text, link, field("guid"), field("title"));
     while let Some((before, last)) = text.trim_end().rsplit_once('\n')
         && is_tag_line(last, link)
@@ -3890,6 +3908,22 @@ mod tests {
         // A few, or mixed with other text: unchanged.
         let few = "[@a](https://github.com/a) and [@b](https://github.com/b) fixed it";
         assert_eq!(tidy_text(few, "x", false), few);
+    }
+
+    #[test]
+    fn what_nasa_has_below_every_text() {
+        let text = "The crew is safe.\nhttps://www.nasa.gov/live\n-end-\nJoshua Finch\nHeadquarters, Washington\n202-358-1100\njoshua.a.finch@nasa.gov\n\n**Share**\n**Details**\nLast Updated\nDec 22, 2026\nEditor\nJessica Taveau\n\n**Related Terms**\n• [Humans in Space](https://www.nasa.gov/humans-in-space/)";
+        assert_eq!(
+            without_page_end(text),
+            "The crew is safe.\nhttps://www.nasa.gov/live"
+        );
+        for text in [
+            "A text.\n**Details**\nMore of it.",
+            "A text.\n-end-\nAnd a joke after it.",
+            "",
+        ] {
+            assert_eq!(without_page_end(text), text);
+        }
     }
 
     #[test]

@@ -63,7 +63,7 @@ fn question(page: &url::Url, sort: u32, count: u32, filters: &Value) -> Option<S
     };
     let input = json!({
         "query": { "start": 0, "count": count, "sort": sort, "filters": filters },
-        "context": { "language": word("l", "english"),
+        "context": { "language": word("l", crate::words::steam()),
                      "country_code": word("cc", "US").to_ascii_uppercase(), "steam_realm": 1 },
         "data_request": { "include_assets": true, "include_release": true,
                           "include_basic_info": true, "include_platforms": true },
@@ -302,7 +302,9 @@ fn day(release: &Value) -> (Option<i64>, Option<String>) {
     let shown = text(get(release, "coming_soon_display"));
     let Some(date) = date.filter(|_| !shown.starts_with("text")) else {
         let words = Some(words.to_string());
-        return (None, words.filter(|w| !w.is_empty() && w != "Coming soon"));
+        // (What the status says already.)
+        let soon = |words: &str| matches!(words, "Coming soon" | "Wkrótce dostępne");
+        return (None, words.filter(|w| !w.is_empty() && !soon(w)));
     };
     // The last day of a year or a quarter stands for all of it: midnight in
     // Seattle, seven or eight hours behind.

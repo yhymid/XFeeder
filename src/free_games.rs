@@ -111,7 +111,7 @@ pub fn sale_page(url: &str) -> Option<String> {
     };
     let input = json!({
         "ids": [{ "appid": id }],
-        "context": { "language": asked("l", "english"), "country_code": asked("cc", "US").to_uppercase(), "steam_realm": 1 },
+        "context": { "language": asked("l", crate::words::steam()), "country_code": asked("cc", "US").to_uppercase(), "steam_realm": 1 },
         "data_request": { "include_assets": true, "include_basic_info": true },
     });
     let api = "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/";

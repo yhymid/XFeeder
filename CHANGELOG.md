@@ -38,6 +38,13 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **Steam in Polish** (`Settings.Language: "pl"`). XFeeder's own words were Polish, the store's were
+  not: now it is asked for the names and descriptions of games in Polish, too ("Wiedźmin 4", "Nie
+  ogłoszono"), for new games, wishlists, giveaways, discounts, charts and achievements. The page of a
+  game in `RSS` leads to its news in Polish: Valve, CD PROJEKT RED and Rockstar translate theirs, all
+  notes of Counter-Strike 2, Dota 2 and Deadlock among them. The same entries: 14 games had the same
+  links, ids and dates in both languages. A feed's own address stays as it is and can get
+  `/?l=polish`; `l=english` = English.
 - What XFeeder says of a repository from GitHub's API is Polish with `Settings.Language: "pl"`: "Nowa
   gałąź", "Nowy tag", "Wydanie … projektu", "Zgłoszenie #6 w …". A post on a new branch or tag no
   longer says its title twice; below it is the commit, as a link.

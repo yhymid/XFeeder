@@ -187,8 +187,11 @@ pub fn feed_url(page: &str) -> Option<String> {
         | ("steamcommunity.com", ["app" | "games", id] | ["app" | "games", id, "announcements"])
             if number(id) =>
         {
-            // The language of the posts, where there is a translation.
-            let language = query("l").map_or(String::new(), |l| format!("?l={l}"));
+            // The language of the page, or that of the posts: Valve, CD
+            // Projekt and Rockstar translate their news.
+            let own = Some(crate::words::steam()).filter(|own| *own != "english");
+            let language = query("l").or(own.map(Into::into));
+            let language = language.map_or(String::new(), |l| format!("?l={l}"));
             format!("https://store.steampowered.com/feeds/news/app/{id}/{language}")
         }
         ("steamcommunity.com", ["sharedfiles" | "workshop", "filedetails"]) => format!(
@@ -536,6 +539,16 @@ mod tests {
             // What it leads to is a feed, not another page.
             assert_eq!(feed_url(feed), None, "{feed}");
         }
+        // The news of a game in the language of the posts, unless the address
+        // says another.
+        crate::words::in_polish(|| {
+            let game = "https://store.steampowered.com/app/730/CounterStrike_2/";
+            let feed = "https://store.steampowered.com/feeds/news/app/730/";
+            assert_eq!(feed_url(game), Some(format!("{feed}?l=polish")));
+            let english = feed_url(&format!("{game}?l=english"));
+            assert_eq!(english, Some(format!("{feed}?l=english")));
+            assert_eq!(feed_url(feed), None);
+        });
     }
 
     #[test]

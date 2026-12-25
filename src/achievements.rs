@@ -79,10 +79,7 @@ pub fn parse(app: u32, body: &Body) -> Vec<Value> {
     });
     all.map(|all| {
         let names: Vec<&String> = all.keys().collect();
-        let title = match all.len() {
-            1 => "1 achievement".to_string(),
-            count => format!("{count} achievements"),
-        };
+        let title = crate::words::achievements(all.len());
         let mut entry = entry(app, &title, &names, &all);
         entry[FIELD] = Value::Object(all.clone());
         vec![entry]
@@ -115,7 +112,11 @@ fn entry(app: u32, title: &str, these: &[&String], all: &Map<String, Value>) -> 
         let _ = write!(lines, "<p>{name}{between}{what}</p>");
     }
     if these.len() > SHOWN {
-        let _ = write!(lines, "<p>…and {} more</p>", these.len() - SHOWN);
+        let more = these.len() - SHOWN;
+        let _ = match crate::words::pick("", "pl") {
+            "" => write!(lines, "<p>…and {more} more</p>"),
+            _ => write!(lines, "<p>…i jeszcze {more}</p>"),
+        };
     }
     let icon = these.first().map(|id| text(&all[*id][2]));
     // (The older address, `cdn…/steamcommunity/public/images`, has no new ones.)
@@ -267,6 +268,10 @@ mod tests {
         assert_eq!(list[0]["title"], "50 new achievements (50 in all)");
         let shown = list[0]["contentText"].as_str().unwrap();
         assert!(shown.ends_with("…and 30 more"), "{shown}");
+        let list = crate::words::in_polish(|| check(&[], &many));
+        assert_eq!(list[0]["title"], "50 osiągnięć");
+        let shown = list[0]["contentText"].as_str().unwrap();
+        assert!(shown.ends_with("…i jeszcze 30"), "{shown}");
         // None yet, and an answer that is no answer.
         assert!(check(&[], &[]).is_empty());
         assert!(answered(answer(&[]).json.as_ref().unwrap()));

@@ -123,7 +123,7 @@ fn list(url: &str) -> Option<List> {
 /// game's achievements.
 pub fn chart_page(url: &str) -> Option<String> {
     let page = page(url).filter(|page| page.host_str() != Some("api.steampowered.com"))?;
-    let language = word(&page, "l").unwrap_or_else(|| "english".into());
+    let language = word(&page, "l").unwrap_or_else(|| crate::words::steam().into());
     let ask = |what: &str, input: &Value| {
         let api = format!("https://api.steampowered.com/{what}/v1/");
         let api = url::Url::parse_with_params(&api, [("input_json", input.to_string())]);
@@ -198,7 +198,10 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
     match list {
         List::Messages => {
             let language = page(url).and_then(|page| word(&page, "l"));
-            messages(json, &language.unwrap_or_else(|| "english".into()))
+            messages(
+                json,
+                &language.unwrap_or_else(|| crate::words::steam().into()),
+            )
         }
         List::TopSellers => top_sellers(url, json).into_iter().collect(),
         List::MostPlayed => most_played(json).into_iter().collect(),
@@ -492,19 +495,6 @@ fn top_sellers(url: &str, json: &Value) -> Option<Value> {
     }))
 }
 
-/// 1211235 → "1,211,235".
-fn thousands(number: i64) -> String {
-    let digits = number.to_string();
-    let mut out = String::with_capacity(digits.len() + 4);
-    for (at, digit) in digits.chars().enumerate() {
-        if at > 0 && (digits.len() - at).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
-}
-
 fn most_played(json: &Value) -> Option<Value> {
     let answer = get(json, "response");
     // The Tuesday after the week that is counted.
@@ -526,7 +516,12 @@ fn most_played(json: &Value) -> Option<Value> {
             html(&name)
         );
         if let Some(most) = get(rank, "peak_in_game").as_i64().filter(|&most| most > 0) {
-            let _ = write!(line, " · {} {}", thousands(most), pick("at once", "naraz"));
+            let _ = write!(
+                line,
+                " · {} {}",
+                crate::words::thousands(most),
+                pick("at once", "naraz")
+            );
         }
         let before = get(rank, "last_week_rank").as_i64().unwrap_or(0);
         let climbed = match before {
@@ -741,8 +736,24 @@ mod tests {
         let entry = most_played(&new).unwrap();
         assert!(text(&entry["contentText"]).contains("396,526 at once · 🆕"));
         assert!(!text(&entry["enclosure"]).contains("/431960/"));
-        assert_eq!(thousands(7), "7");
-        assert_eq!(thousands(1_000), "1,000");
+    }
+
+    #[test]
+    fn steam_is_asked_in_the_language_of_the_posts() {
+        let pages = [
+            "https://store.steampowered.com/charts/topselling/PL",
+            "https://store.steampowered.com/charts/mostplayed",
+            "https://steamcommunity.com/stats/730/achievements",
+        ];
+        let asked = |page: &str| chart_page(page).unwrap();
+        for page in pages {
+            assert!(asked(page).contains("english"), "{page}");
+            let polish = crate::words::in_polish(|| asked(page));
+            assert!(polish.contains("polish"), "{polish}");
+            let page = format!("{page}?l=german");
+            let said = crate::words::in_polish(|| asked(&page));
+            assert!(said.contains("german"), "{said}");
+        }
     }
 
     #[test]

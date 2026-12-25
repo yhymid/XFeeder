@@ -196,7 +196,7 @@ impl List {
         }
         let mut input = json!({
             "steamid": steamid,
-            "context": { "language": word("l", "english"),
+            "context": { "language": word("l", crate::words::steam()),
                          "country_code": word("cc", "US").to_ascii_uppercase(), "steam_realm": 1 },
             "data_request": { "include_assets": true, "include_release": true,
                               "include_basic_info": true, "include_platforms": true },

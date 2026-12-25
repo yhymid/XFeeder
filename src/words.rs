@@ -1,7 +1,8 @@
 //! The fixed words of posts in Polish (`Settings.Language`: `"pl"`, else
 //! English): "Open", "until", "Free now", "12 new posts". What comes from a
 //! feed stays as it is, and so do the categories: `Filters` and `Ping` go by
-//! them. Builds and changelists keep the words of SteamDB.
+//! them. Builds and changelists keep the words of SteamDB. Steam is asked in
+//! this language, too ([`steam`]): its store knows "Wiedźmin 4".
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -75,6 +76,24 @@ pub fn status(english: &str) -> Cow<'_, str> {
     .into()
 }
 
+/// Steam's name for this language, for an address that does not say `l=…`.
+pub fn steam() -> &'static str {
+    if polish() { "polish" } else { "english" }
+}
+
+/// 1211235 → "1,211,235", in Polish "1 211 235".
+pub fn thousands(number: i64) -> String {
+    let digits = number.to_string();
+    let mut out = String::with_capacity(digits.len() + 4);
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at).is_multiple_of(3) {
+            out.push_str(pick(",", "\u{a0}"));
+        }
+        out.push(digit);
+    }
+    out
+}
+
 /// The form of a Polish noun after a number: 1 post, 2 posty, 5 postów.
 fn form<'a>(count: usize, one: &'a str, few: &'a str, many: &'a str) -> &'a str {
     match (count, count % 10, count % 100) {
@@ -89,6 +108,17 @@ fn form<'a>(count: usize, one: &'a str, few: &'a str, many: &'a str) -> &'a str 
 pub fn new_posts(count: usize) -> String {
     let what = form(count, "nowy post", "nowe posty", "nowych postów");
     format!("{count} {}", pick("new posts", what))
+}
+
+/// "318 achievements".
+pub fn achievements(count: usize) -> String {
+    let what = form(count, "osiągnięcie", "osiągnięcia", "osiągnięć");
+    let english = if count == 1 {
+        "achievement"
+    } else {
+        "achievements"
+    };
+    format!("{count} {}", pick(english, what))
 }
 
 /// "2 new achievements (4 in all)".
@@ -201,5 +231,26 @@ mod tests {
             assert_eq!(date(&day, format, "%Y"), "2026");
         });
         assert_eq!(quarter(4, "2027"), "Q4 2027");
+        assert_eq!(
+            [7, 1_000, 1_211_235].map(thousands),
+            ["7", "1,000", "1,211,235"]
+        );
+        assert_eq!(
+            [1, 318].map(achievements),
+            ["1 achievement", "318 achievements"]
+        );
+        in_polish(|| {
+            assert_eq!(thousands(1_211_235), "1\u{a0}211\u{a0}235");
+            let all = [1, 42, 53, 318].map(achievements);
+            assert_eq!(
+                all,
+                [
+                    "1 osiągnięcie",
+                    "42 osiągnięcia",
+                    "53 osiągnięcia",
+                    "318 osiągnięć"
+                ]
+            );
+        });
     }
 }

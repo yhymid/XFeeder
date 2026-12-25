@@ -194,7 +194,7 @@ pub async fn entries(
         let ids: Vec<Value> = apps.iter().map(|app| json!({ "appid": app })).collect();
         let question = json!({
             "ids": ids,
-            "context": { "language": "english", "steam_realm": 1,
+            "context": { "language": crate::words::steam(), "steam_realm": 1,
                          "country_code": if country.is_empty() { "US" } else { country } },
             "data_request": { "include_basic_info": true, "include_assets": true,
                               "include_all_purchase_options": true },

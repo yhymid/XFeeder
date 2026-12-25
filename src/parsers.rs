@@ -1005,8 +1005,13 @@ pub fn finish(url: &str, mut items: Vec<Value>) -> Vec<Value> {
         if crate::text::tidy() {
             tidy_edges(map);
         }
-        // A TIFF or an SVG would be a broken picture in the post.
-        let shown = |image: &Value| image.as_str().is_none_or(crate::text::is_shown_format);
+        // A TIFF or an SVG would be a broken picture in the post. GitLab has
+        // one picture for all who have none.
+        let nobody = |image: &str| crate::text::tidy() && image.contains("/assets/no_avatar-");
+        let shown = |image: &Value| {
+            let image = image.as_str();
+            image.is_none_or(|image| crate::text::is_shown_format(image) && !nobody(image))
+        };
         if !map.get("enclosure").is_none_or(shown) {
             map.insert("enclosure".into(), Value::Null);
         }
@@ -4387,6 +4392,22 @@ mod tests {
         let text = out[0]["contentText"].as_str().unwrap();
         assert_eq!(text, "Keeps entities.");
         assert_eq!(out[1]["contentText"].as_str().unwrap(), "Body text.");
+    }
+
+    /// gitlab.com, 25.12.2026.
+    #[test]
+    fn pictures_of_people_on_gitlab() {
+        let entry = |image: &str| json!({ "title": "INKSCAPE_1_4_4", "link": "https://gitlab.com/inkscape/inkscape/-/tags/INKSCAPE_1_4_4", "enclosure": image });
+        let nobody = "https://gitlab.com/assets/no_avatar-53242e3b7bd7df7a35b7dd4217f8035f.png";
+        let someone =
+            "https://gitlab.com/uploads/-/system/user/avatar/8651774/avatar.png?v=1798095480";
+        let items = finish(
+            "https://gitlab.com/inkscape/inkscape/-/tags?format=atom",
+            vec![entry(nobody), entry(someone)],
+        );
+        assert!(items[0]["enclosure"].is_null());
+        assert_eq!(items[1]["enclosure"], someone);
+        assert!(crate::text::is_avatar(&items[1]["enclosure"]));
     }
 
     #[test]

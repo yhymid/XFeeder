@@ -91,6 +91,22 @@ fn number(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// GitLab, on whatever site it runs (GNOME, KDE, Debian, gitlab.com): only its
+/// addresses have a "-" between the project and the page.
+fn gitlab(parts: &[&str]) -> Option<String> {
+    let at = parts.iter().position(|part| *part == "-")?;
+    let feed = match &parts[at + 1..] {
+        ["releases", ..] => "releases.atom".to_string(),
+        ["tags"] => "tags?format=atom".to_string(),
+        ["commits", branch @ ..] if !branch.is_empty() => {
+            format!("commits/{}?format=atom", branch.join("/"))
+        }
+        ["issues"] => "issues.atom?state=opened".to_string(),
+        _ => return None,
+    };
+    (at >= 2).then(|| format!("{}/-/{feed}", parts[..at].join("/")))
+}
+
 /// The feed of the page at `page`, when its address tells it.
 pub fn feed_url(page: &str) -> Option<String> {
     let url = Url::parse(page).ok()?;
@@ -105,6 +121,9 @@ pub fn feed_url(page: &str) -> Option<String> {
         let mut pairs = url.query_pairs();
         pairs.find(|(key, _)| key == name).map(|(_, value)| value)
     };
+    if let Some(feed) = gitlab(&parts).filter(|_| query("format").is_none()) {
+        return Some(format!("https://{host}/{feed}"));
+    }
     let feed = match (site, parts.as_slice()) {
         ("pypi.org", ["project", name, ..]) => {
             format!("https://pypi.org/rss/project/{name}/releases.xml")
@@ -418,6 +437,26 @@ mod tests {
             ),
             ("https://github.com/yhymid/XFeeder/commits/Beta.atom", ""),
             ("https://github.com/yhymid/XFeeder/commits", ""),
+            (
+                "https://gitlab.gnome.org/GNOME/gimp/-/releases",
+                "https://gitlab.gnome.org/GNOME/gimp/-/releases.atom",
+            ),
+            (
+                "https://gitlab.com/inkscape/inkscape/-/tags",
+                "https://gitlab.com/inkscape/inkscape/-/tags?format=atom",
+            ),
+            (
+                "https://gitlab.com/a/b/c/-/commits/feature/x?ref_type=heads",
+                "https://gitlab.com/a/b/c/-/commits/feature/x?format=atom",
+            ),
+            (
+                "https://invent.kde.org/plasma/kwin/-/issues",
+                "https://invent.kde.org/plasma/kwin/-/issues.atom?state=opened",
+            ),
+            ("https://gitlab.com/a/b/-/tags?format=atom", ""),
+            ("https://gitlab.com/a/b/-/releases.atom", ""),
+            ("https://gitlab.com/a/b/-/merge_requests", ""),
+            ("https://a.example/x/-/releases", ""),
             ("https://github.com/yhymid/XFeeder", ""),
             ("https://github.com/yhymid/XFeeder/releases.atom", ""),
             ("https://dev.to/t/rust", "https://dev.to/feed/tag/rust"),

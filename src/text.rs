@@ -3085,6 +3085,9 @@ pub fn is_avatar(value: &Value) -> bool {
     let path = url.path();
     host == "avatars.githubusercontent.com"
         || (host.ends_with("gravatar.com") && path.starts_with("/avatar/"))
+        // GitLab, on whatever site it runs.
+        || path.starts_with("/uploads/-/system/user/avatar/")
+        || path.starts_with("/assets/no_avatar-")
         // `github.com/<name>.png` is the picture of an account.
         || (host == "github.com"
             && path

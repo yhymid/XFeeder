@@ -197,7 +197,8 @@ section below as its description.
   feed PyPI names on every page; a game's store page, crates.io, Stack Overflow, Kickstarter or a
   group of Pepper.pl gave nothing. Their feeds follow from the address, so the page is not asked for
   at all: one request instead of two or more. PyPI, crates.io, RubyGems, NuGet, Packagist, Steam
-  (games and groups), GitHub releases, tags and commits, Stack Exchange, dev.to tags, arXiv lists,
+  (games and groups), GitHub releases, tags and commits, the same and the issues of GitLab on any
+  site (gitlab.com, GNOME, KDE, Debian), Stack Exchange, dev.to tags, arXiv lists,
   the Pepper sites, Kickstarter, Filmweb, Royal Road, Webtoons, Letterboxd and MyAnimeList; Apple
   Podcasts and SoundCloud pages have the feed's address in their data. All were checked on
   23.12.2026. A page that led to another feed until now starts anew with its own: what the feed

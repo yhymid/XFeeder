@@ -1591,12 +1591,19 @@ impl Pipeline<'_> {
             );
         }
         if dl.ok && dl.status != Some(304) && self.state.persist {
+            // A price that waits (`price::told`) has to be read again when the
+            // page is the same: what is said of it depends on the time.
+            let waits = items.iter().any(|item| item.get("held").is_some());
+            let kept = |name: &str| match waits {
+                true => String::new(),
+                false => header(&dl.headers, name),
+            };
             self.state.set_feed_snapshot(
                 url,
-                &header(&dl.headers, "etag"),
-                &header(&dl.headers, "last-modified"),
+                &kept("etag"),
+                &kept("last-modified"),
                 &items,
-                dl.body_key,
+                dl.body_key.filter(|_| !waits),
                 found,
             );
             self.note_language(url);

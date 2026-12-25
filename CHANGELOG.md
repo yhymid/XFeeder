@@ -51,8 +51,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   addresses alone takes its names from the links of the page, and an hour without a zone is said as
   it is at the place. A page of 4 MB is read in 7 ms. Ten visits to a page of a product and one of
   ads, each in several channels: every change was posted once, an ad that moved up from the next
-  page not at all, two ads of one title both. A page that names a feed, or led to one before, is
-  read as before. `false` = as before.
+  page not at all, two ads of one title both. A price that goes there and back all day (allkeyshop:
+  €12.39, €12.77, €12.39) comes again only when it stays for six hours; "sold out" and "available
+  again" come twice a day, then only when it stays so for an hour. A page that names a feed, or led
+  to one before, is read as before. `false` = as before.
 - **New versions of apps from Google Play** (`src/registries.rs`): the address of the app's page is
   enough, `https://play.google.com/store/apps/details?id=com.discord`. A post has the version, what is
   new, the icon and the developer, in the language of the posts unless the address has `hl=`. The

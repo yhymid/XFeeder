@@ -15,6 +15,10 @@ się zmieni, gdy rzecz się wyprzeda i gdy znów jest dostępna:
 > **Było:** 1 743 zł (−8%)
 > Najniższa cena od 3.11.2026
 
+Serwery niektórych sklepów nie zgadzają się co do ceny, a inne sklepy próbują kilku. Cena, która
+wyszła w ciągu ostatniej doby, wychodzi drugi raz dopiero, gdy utrzyma się sześć godzin; „wyprzedane"
+i „znów dostępne" wychodzą dwa razy na dobę, a potem dopiero, gdy trwa to godzinę.
+
 | Sklep | Adres |
 |---|---|
 | Skąpiec: najniższa cena ze wszystkich sklepów, które zna | `https://www.skapiec.pl/site/cat/1/comp/932562482` |

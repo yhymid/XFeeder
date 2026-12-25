@@ -566,8 +566,10 @@ pub fn since(before: &[Value], mut items: Vec<Value>, now: &str) -> Vec<Value> {
             continue;
         };
         let (value, had) = (part(item, 1), part(last, 1));
-        if value.is_empty() || value == had {
-            for field in ["watched", "was", "guid", "identityKey"] {
+        let told = crate::price::told(last, &had, &value, now);
+        let news = told.as_ref().map_or(value != had, |told| told.news);
+        if value.is_empty() || value == had && !news {
+            for field in ["watched", "was", "guid", "identityKey", "told", "held"] {
                 if let Some(value) = last.get(field) {
                     item[field] = value.clone();
                 }
@@ -576,7 +578,16 @@ pub fn since(before: &[Value], mut items: Vec<Value>, now: &str) -> Vec<Value> {
             let key = json!(format!("{}@{now}", js::to_string(&item["identityKey"])));
             item["guid"] = key.clone();
             item["identityKey"] = key;
-            item["was"] = json!(had);
+            item["was"] = json!(told.as_ref().map_or(had.as_str(), |told| &told.known));
+            if !news {
+                item["oldEntry"] = json!(true);
+            }
+        }
+        if let Some(told) = told.filter(|told| !told.said.is_empty()) {
+            item["told"] = json!(told.said);
+            if let Some(held) = told.held {
+                item["held"] = json!(held);
+            }
         }
         if let Some(was) = crate::price::changed(last, item, now) {
             item["contentText"] = json!(was);

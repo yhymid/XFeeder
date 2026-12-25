@@ -16,6 +16,10 @@ post when the price changes, when the thing is sold out, and when it is there ag
 > **Before:** 1,743 zł (−8%)
 > The lowest price since 3 November 2026
 
+The servers of some shops do not agree on a price, and others try several. One that was posted within
+the last day comes again only when it stays for six hours; "sold out" and "available again" come twice
+a day, and then only when it stays so for an hour.
+
 | Shop | An address |
 |---|---|
 | Skąpiec: the lowest price of all shops it knows | `https://www.skapiec.pl/site/cat/1/comp/932562482` |

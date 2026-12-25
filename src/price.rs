@@ -310,6 +310,73 @@ pub fn sale(price: &Price) -> Option<Value> {
         .then(|| json!({ "status": format!("Sale −{off}%"), "price": cost(normal, &price.money) }))
 }
 
+/// How many prices of the last day are kept of one that never rests.
+const SAID: usize = 20;
+
+/// What readers know of a price, and whether they are told the one of now.
+pub struct Told {
+    /// `[value, time]` of the last day, and of the last one always.
+    pub said: Vec<[String; 2]>,
+    /// The price that they were told last.
+    pub known: String,
+    /// Since when it is another one that they were not told.
+    pub held: Option<String>,
+    pub news: bool,
+}
+
+/// The servers of some shops do not agree (allkeyshop: €12.39, €12.77, €12.39,
+/// €12.77 within two hours), and others try prices. A price that was said
+/// within the last day waits until it is there for six hours; "sold out" and
+/// "available again" are said twice a day, and then wait for one. `None`: what
+/// is watched is no price.
+pub fn told(last: &Value, had: &str, value: &str, now: &str) -> Option<Told> {
+    Price::read(value)?;
+    let said = last["told"].as_array().into_iter().flatten();
+    let mut said: Vec<[String; 2]> = said.map(|one| [text(&one[0]), text(&one[1])]).collect();
+    let known = said.last().map_or(had, |one| one[0].as_str()).to_string();
+    if value == known {
+        let (held, news) = (None, false);
+        return Some(Told {
+            said,
+            known,
+            held,
+            news,
+        });
+    }
+    let time = |at: &str| crate::text::parse_date_str(at).map(|at| at.timestamp());
+    let lasts = |at: &str| Some(time(now)? - time(at)?);
+    let within = |at: &str, hours: i64| lasts(at).is_some_and(|seconds| seconds < hours * 3600);
+    let gone = |value: &str| value.ends_with("SoldOut");
+    let (times, most, hours) = if gone(&known) == gone(value) {
+        let same = said
+            .iter()
+            .filter(|[one, at]| one == value && within(at, 24));
+        (same.count(), 1, 6)
+    } else {
+        // (Before the first of them it was there, as things mostly are.)
+        let before = std::iter::once(false).chain(said.iter().map(|[one, _]| gone(one)));
+        let turns = before.zip(&said).filter(|(before, [one, at])| {
+            gone(one) == gone(value) && gone(one) != *before && within(at, 24)
+        });
+        (turns.count(), 2, 1)
+    };
+    let held = js::trimmed_str(get(last, "held")).filter(|_| value == had);
+    let held = held.unwrap_or(now).to_string();
+    let news = times < most || !within(&held, hours);
+    if news {
+        said.retain(|[_, at]| within(at, 24));
+        said.drain(..said.len().saturating_sub(SAID));
+        said.push([value.to_string(), now.to_string()]);
+    }
+    let held = (!news).then_some(held);
+    Some(Told {
+        said,
+        known,
+        held,
+        news,
+    })
+}
+
 /// How the price of `item` changed since `last`, the entry of the check
 /// before: `was`, what it was, and the lowest one since the first look, which
 /// goes on from one check to the next. `None`: it did not, or what is watched
@@ -599,5 +666,49 @@ mod tests {
         // A version is no price.
         let (_, said) = look(&Value::Null, "1.2.3", Some("1.2.2"), "2027-02-02T10:00:00Z");
         assert_eq!(said, None);
+    }
+
+    /// What is posted when a price goes there and back: `Some` with the one
+    /// that the post says it was.
+    #[test]
+    fn a_price_that_goes_there_and_back() {
+        let mut list: Vec<Value> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut look = |value: &str, now: &str| {
+            let item =
+                json!({ "watched": ["a", value], "identityKey": format!("a#{value}"), "way": "x" });
+            list = crate::json_list::since(&list, vec![item], now);
+            let key = text(&list[0]["identityKey"]);
+            let new = seen.insert(key) && !crate::moved::is_old(&list[0]);
+            new.then(|| text(&list[0]["was"]))
+        };
+        let (cheap, dear, none) = ("12.39 EUR", "12.77 EUR", "12.39 EUR SoldOut");
+        for (value, now, said) in [
+            (cheap, "2026-12-25T10:00:00Z", Some("")),
+            (dear, "2026-12-25T10:30:00Z", Some(cheap)),
+            (cheap, "2026-12-25T11:00:00Z", Some(dear)),
+            // And again: not before it is that for six hours.
+            (dear, "2026-12-25T11:30:00Z", None),
+            (cheap, "2026-12-25T12:00:00Z", None),
+            (dear, "2026-12-25T12:30:00Z", None),
+            (dear, "2026-12-25T18:29:00Z", None),
+            (dear, "2026-12-25T18:30:00Z", Some(cheap)),
+            (dear, "2026-12-25T19:00:00Z", None),
+            // Another one is news at once, and so is an old one after a day.
+            ("11.99 EUR", "2026-12-25T19:30:00Z", Some(dear)),
+            (dear, "2026-12-25T20:00:00Z", None),
+            ("11.99 EUR", "2026-12-26T19:30:00Z", None),
+            (dear, "2026-12-26T19:31:00Z", Some("11.99 EUR")),
+            (cheap, "2026-12-27T10:00:00Z", Some(dear)),
+            // Gone and back twice a day, then after an hour.
+            (none, "2026-12-27T12:00:00Z", Some(cheap)),
+            (cheap, "2026-12-27T12:10:00Z", Some(none)),
+            (none, "2026-12-27T12:20:00Z", Some(cheap)),
+            (cheap, "2026-12-27T12:30:00Z", Some(none)),
+            (none, "2026-12-27T12:40:00Z", None),
+            (none, "2026-12-27T13:40:00Z", Some(cheap)),
+        ] {
+            assert_eq!(look(value, now).as_deref(), said, "{value} {now}");
+        }
     }
 }

@@ -38,6 +38,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **Game Pass posts say what a game is about and who made it**, from Microsoft's catalog, which has it
+  in Polish as well (`language=pl-pl` in the address; without `language` it is that of the posts).
+  Asked once per product (440 KB for 20). `gamepass.json` is written only when something changed.
+  `TidyPosts: false` = the text as before.
 - **Steam in Polish** (`Settings.Language: "pl"`). XFeeder's own words were Polish, the store's were
   not: now it is asked for the names and descriptions of games in Polish, too ("Wiedźmin 4", "Nie
   ogłoszono"), for new games, wishlists, giveaways, discounts, charts and achievements. The page of a

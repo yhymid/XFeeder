@@ -6,10 +6,12 @@
 //!
 //! A list ("sigl") answers a JSON array: the list itself first
 //! (`{"siglId", "title": "Recently added", "description", …}`), then one
-//! `{"id": "9N77PDNB7CWZ"}` per product, with no names and no dates. Names
-//! and pictures come from Microsoft's catalog (`displaycatalog`, the
-//! `browse` template, up to 20 products per request) and are kept in
-//! `gamepass.json` next to the cache, so a product is looked up once. The
+//! `{"id": "9N77PDNB7CWZ"}` per product, with no names and no dates. Names,
+//! pictures, what a game is about and who made it come from Microsoft's
+//! catalog (`displaycatalog`, the `details` template: 20 products per request,
+//! 440 KB) and are kept in `gamepass.json` next to the cache, so a product is
+//! looked up once. Without `language` in the address both are asked in the
+//! language of the posts (`Settings.Language`). The
 //! date of an entry is when XFeeder first saw the product on that list (the
 //! catalog has no Game Pass date; its release date is the game's).
 //!
@@ -53,12 +55,15 @@ pub struct Fetched {
 struct Saved {
     path: Option<PathBuf>,
     loaded: bool,
-    /// `<id>|<language>|<market>` → `{title, image, addOn, at}`.
+    /// `<id>|<language>|<market>` → `{title, image, addOn, about, by, at}`
+    /// (`about` and `by` since December 2026).
     products: Map<String, Value>,
     /// `<list>:<id>` → first seen (ISO).
     seen: Map<String, Value>,
     /// list id → its title.
     lists: Map<String, Value>,
+    /// Whether the file does not have all of this yet.
+    changed: bool,
 }
 
 static SAVED: LazyLock<Mutex<Saved>> = LazyLock::new(|| Mutex::new(Saved::default()));
@@ -85,7 +90,7 @@ impl Saved {
     }
 
     fn save(&mut self) -> std::io::Result<()> {
-        let Some(path) = &self.path else {
+        let Some(path) = self.path.as_ref().filter(|_| self.changed) else {
             return Ok(());
         };
         if self.products.len() > MAX_PRODUCTS {
@@ -106,7 +111,9 @@ impl Saved {
             "lists": self.lists,
         }))
         .map_err(std::io::Error::other)?;
-        crate::state::write_atomic(path, &body, 0o600)
+        crate::state::write_atomic(path, &body, 0o600)?;
+        self.changed = false;
+        Ok(())
     }
 }
 
@@ -136,7 +143,31 @@ fn read_list(body: &str) -> Result<(String, String, Vec<String>), String> {
     Ok((list, title, ids))
 }
 
-/// `{title, image, addOn}` per product id from a catalog answer.
+/// What a game is about: its short text, or the first paragraph of the long
+/// one that is not a notice on games in the making.
+fn about(local: &Value) -> String {
+    const LONGEST: usize = 400;
+    const NOTICES: [&str; 2] = ["This game is a work in progress", "Prace nad tą grą"];
+    let field = |key: &str| get(local, key).as_str().unwrap_or("").trim();
+    let long = field("ProductDescription").lines().map(str::trim);
+    let mut long = long.filter(|line| {
+        line.chars().count() >= 60 && !NOTICES.iter().any(|notice| line.starts_with(notice))
+    });
+    let text = match field("ShortDescription") {
+        "" => long.next().unwrap_or(""),
+        short => short,
+    };
+    let text = crate::js::collapse_ws(&crate::text::strip_html(text));
+    let text = text.trim();
+    if text.chars().count() <= LONGEST {
+        return text.to_string();
+    }
+    let cut: String = text.chars().take(LONGEST).collect();
+    let cut = cut.rsplit_once(' ').map_or(cut.as_str(), |(cut, _)| cut);
+    format!("{}…", cut.trim_end_matches([',', '.', ' ', '–', '-']))
+}
+
+/// `{title, image, addOn, about, by}` per product id from a catalog answer.
 fn read_products(body: &str) -> Vec<(String, Value)> {
     let Ok(value) = serde_json::from_str::<Value>(body) else {
         return Vec::new();
@@ -172,7 +203,8 @@ fn read_products(body: &str) -> Vec<(String, Value)> {
                     .is_some_and(|s| s.starts_with("ProductAddOn"));
             Some((
                 id,
-                json!({ "title": title, "image": image, "addOn": add_on }),
+                json!({ "title": title, "image": image, "addOn": add_on, "about": about(local),
+                        "by": get(local, "DeveloperName").as_str().unwrap_or("").trim() }),
             ))
         })
         .collect()
@@ -227,12 +259,22 @@ fn entry(
     } else {
         format!("Game Pass: {shown}")
     };
+    let about = get(product, "about").as_str().unwrap_or("");
+    let (plain, marked) = match about.is_empty() || !crate::text::tidy() {
+        true => (text.clone(), text),
+        false => (
+            format!("{text}\n{about}"),
+            format!("{text}\n{}", crate::text::escape_markdown(about)),
+        ),
+    };
+    let by = crate::js::trimmed_str(get(product, "by")).filter(|_| crate::text::tidy());
     let key = format!("gp:{list}:{id}");
     json!({
         "title": title,
         "link": store_link(&title, id, language),
-        "contentSnippet": text,
-        "contentText": text,
+        "contentSnippet": plain,
+        "contentText": marked,
+        "author": by,
         "isoDate": seen,
         "enclosure": get(product, "image"),
         "guid": key,
@@ -290,8 +332,13 @@ async fn fetch_from(
             .unwrap_or(fallback)
             .to_string()
     };
-    let (language, market) = (param("language", "en-us"), param("market", "US"));
-    let body = match get_json(url, cancel).await {
+    let own = crate::words::pick("en-us", "pl-pl");
+    let (language, market) = (param("language", own), param("market", "US"));
+    let asked = match query.contains_key("language") {
+        true => url.to_string(),
+        false => format!("{url}&language={language}"),
+    };
+    let body = match get_json(&asked, cancel).await {
         Ok(body) => body,
         Err(error) => return failed(format!("Game Pass list: {error}")),
     };
@@ -311,7 +358,9 @@ async fn fetch_from(
             crate::diag::sanitize_text(old)
         );
     }
-    saved.lists.insert(list.clone(), json!(list_title));
+    if saved.lists.insert(list.clone(), json!(list_title)) != Some(json!(list_title)) {
+        saved.changed = true;
+    }
     let key = |id: &str| format!("{id}|{language}|{market}");
     let now = crate::text::now_iso();
     // A product the catalog did not name is asked for again a day later.
@@ -320,6 +369,14 @@ async fn fetch_from(
         .iter()
         .filter(|id| match saved.products.get(&key(id)) {
             None => true,
+            // Known since before it was asked what a game is about, and new
+            // here: there will be a post.
+            Some(product)
+                if get(product, "about").is_null()
+                    && get(product, "missing") != &Value::Bool(true) =>
+            {
+                !saved.seen.contains_key(&format!("{list}:{id}"))
+            }
             Some(product) => {
                 get(product, "missing") == &Value::Bool(true)
                     && crate::text::parse_date_str(&crate::js::to_string_or_empty(get(
@@ -336,13 +393,14 @@ async fn fetch_from(
             return failed("cancelled".into());
         }
         let lookup = format!(
-            "{catalog}?bigIds={}&market={}&languages={}&fieldsTemplate=browse",
+            "{catalog}?bigIds={}&market={}&languages={}&fieldsTemplate=details",
             batch.join(","),
             market,
             language
         );
         match get_json(&lookup, cancel).await {
             Ok(body) => {
+                saved.changed = true;
                 let found = read_products(&body);
                 for id in batch {
                     match found.iter().find(|(f, _)| f == id) {
@@ -350,6 +408,12 @@ async fn fetch_from(
                             let mut product = product.clone();
                             product["at"] = json!(now);
                             saved.products.insert(key(id), product);
+                        }
+                        // (Known from before: it keeps its name.)
+                        None if saved.products.contains_key(&key(id))
+                            && get(&saved.products[&key(id)], "title").is_string() =>
+                        {
+                            saved.products[&key(id)]["about"] = json!("");
                         }
                         None => {
                             crate::warn!(
@@ -377,6 +441,7 @@ async fn fetch_from(
             continue;
         };
         let seen_key = format!("{list}:{id}");
+        saved.changed |= !saved.seen.contains_key(&seen_key);
         let seen = saved
             .seen
             .entry(seen_key)
@@ -403,7 +468,7 @@ mod tests {
     /// The shapes seen on 17.12.2026 (sigls "Recently added", PL; one
     /// catalog product with the `browse` template), trimmed.
     const LIST: &str = r#"[{"siglId":"3fdd7f57-7092-4b65-bd40-5a9dac1b2b84","title":"Recently added","description":"With games added all the time…","requiresShuffling":"False","imageUrl":"https://cms-assets.xboxservices.com/x.png"},{"id":"9N77PDNB7CWZ"},{"id":"9msvgc96bbhp"},{"id":"bad id"},{"id":"9UNKNOWN0000"}]"#;
-    const CATALOG_ANSWER: &str = r#"{"Products":[{"ProductBSchema":"ProductAddOn;3","ProductId":"9N77PDNB7CWZ","ProductFamily":"Games","ProductKind":"Durable","LocalizedProperties":[{"ProductTitle":"Starfield: Shattered Space","Images":[{"ImagePurpose":"Poster","Uri":"//store-images.s-microsoft.com/image/poster"},{"ImagePurpose":"SuperHeroArt","Uri":"//store-images.s-microsoft.com/image/hero"}]}]},{"ProductBSchema":"ProductGame;3","ProductId":"9MSVGC96BBHP","ProductKind":"Game","LocalizedProperties":[{"ProductTitle":"Some Game","Images":[{"ImagePurpose":"TitledHeroArt","Uri":"https://store-images.s-microsoft.com/image/titled"}]}]}]}"#;
+    const CATALOG_ANSWER: &str = r#"{"Products":[{"ProductBSchema":"ProductAddOn;3","ProductId":"9N77PDNB7CWZ","ProductFamily":"Games","ProductKind":"Durable","LocalizedProperties":[{"ProductTitle":"Starfield: Shattered Space","Images":[{"ImagePurpose":"Poster","Uri":"//store-images.s-microsoft.com/image/poster"},{"ImagePurpose":"SuperHeroArt","Uri":"//store-images.s-microsoft.com/image/hero"}]}]},{"ProductBSchema":"ProductGame;3","ProductId":"9MSVGC96BBHP","ProductKind":"Game","LocalizedProperties":[{"ProductTitle":"Some Game","DeveloperName":"Some Studio","ShortDescription":"","ProductDescription":"This game is a work in progress. It may or may not change over time.\n\nWrite *poems* for your crush and erase any mistakes along the way to the end.\n\nMore.","Images":[{"ImagePurpose":"TitledHeroArt","Uri":"https://store-images.s-microsoft.com/image/titled"}]}]}]}"#;
 
     #[test]
     fn lists_and_products_are_read() {
@@ -422,6 +487,37 @@ mod tests {
         );
         assert_eq!(products[0].1["addOn"], true);
         assert_eq!(products[1].1["addOn"], false);
+        assert_eq!(products[0].1["about"], "");
+        let said = "Write *poems* for your crush and erase any mistakes along the way to the end.";
+        assert_eq!(products[1].1["about"], said);
+        let long = json!({ "ShortDescription": "word ".repeat(200) });
+        let cut = about(&long);
+        assert!(
+            cut.ends_with("word…") && cut.chars().count() <= 400,
+            "{cut}"
+        );
+        let post = entry(
+            "l",
+            "Recently added",
+            "9MSVGC96BBHP",
+            &products[1].1,
+            "",
+            "en-us",
+        );
+        assert_eq!(
+            post["contentText"],
+            "Game Pass: Recently added\nWrite \\*poems\\* for your crush and erase any mistakes along the way to the end."
+        );
+        assert_eq!(
+            post["contentSnippet"],
+            format!("Game Pass: Recently added\n{said}")
+        );
+        assert_eq!(post["author"], "Some Studio");
+        // Saved by 3.1, without what it is about.
+        let old = json!({ "title": "Old", "image": null, "addOn": false });
+        let post = entry("l", "Leaving soon", "A", &old, "", "en-us");
+        assert_eq!(post["contentText"], "Game Pass: Leaving soon");
+        assert_eq!(post["author"], Value::Null);
         assert_eq!(
             products[1].1["image"],
             "https://store-images.s-microsoft.com/image/titled"
@@ -491,8 +587,13 @@ mod tests {
             json!(["Recently added", "Game Pass", "Add-on"])
         );
         // The second check asks only for the list: names are kept, and so is
-        // the first-seen date.
+        // the first-seen date. Nothing is new, so nothing is written.
+        let file = state_path(&dir);
+        let written = std::fs::read(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
         let second = fetch_from(&dir, &url, &catalog, true, &cancel).await;
+        assert!(!file.exists());
+        std::fs::write(&file, written).unwrap();
         assert_eq!(second.items[0]["isoDate"], first.items[0]["isoDate"]);
         let lines = requests.lock().unwrap().clone();
         assert_eq!(
@@ -501,7 +602,7 @@ mod tests {
             "{lines:?}"
         );
         assert!(lines.iter().any(|l| l.contains(
-            "bigIds=9N77PDNB7CWZ,9MSVGC96BBHP,9UNKNOWN0000&market=PL&languages=en-us&fieldsTemplate=browse"
+            "bigIds=9N77PDNB7CWZ,9MSVGC96BBHP,9UNKNOWN0000&market=PL&languages=en-us&fieldsTemplate=details"
         )));
         // The product the catalog does not know is left out, not a failure,
         // and not asked for again the same day.
@@ -512,6 +613,28 @@ mod tests {
         assert_eq!(
             saved["lists"]["3fdd7f57-7092-4b65-bd40-5a9dac1b2b84"],
             "Recently added"
+        );
+        // A product that an older version saved, new on this list, is asked
+        // for once more; one that is on it already is not.
+        {
+            let mut saved = SAVED.lock().await;
+            for product in saved.products.values_mut() {
+                product.as_object_mut().unwrap().remove("about");
+            }
+            let key = "3fdd7f57-7092-4b65-bd40-5a9dac1b2b84:9MSVGC96BBHP";
+            saved.seen.remove(key).unwrap();
+        }
+        let third = fetch_from(&dir, &url, &catalog, true, &cancel).await;
+        assert!(
+            third.items[1]["contentText"]
+                .as_str()
+                .unwrap()
+                .contains("poems")
+        );
+        let lines = requests.lock().unwrap().clone();
+        assert!(
+            lines.iter().any(|l| l.contains("bigIds=9MSVGC96BBHP&")),
+            "{lines:?}"
         );
         std::fs::remove_dir_all(&dir).ok();
     }

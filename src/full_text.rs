@@ -876,10 +876,11 @@ pub fn article(
             || (look && is_chrome(part, &place))
         {
             left_out |= tidy && !heading;
-            // "In this article:" above the contents made of headings.
+            // "In this article:" above the contents, "Read more about:" above
+            // the tags.
             let above = |last: &mut Piece| {
                 let text = last.text();
-                heading
+                (heading || matches!(tag, "ul" | "ol"))
                     && last.kind == Kind::Text(true)
                     && text.trim_end().ends_with(':')
                     && text.chars().count() <= 40
@@ -1118,7 +1119,22 @@ fn without_the_sites(pieces: &mut Vec<Piece>, page: &str, others: &mut Others) {
     }
 }
 
-/// What stands over a list of other articles, as `once::words`.
+/// What stands over the lines about the author, as `once::words`.
+const AUTHOR: [&str; 12] = [
+    "about the author",
+    "about the authors",
+    "about the writer",
+    "author",
+    "authors",
+    "meet the author",
+    "o autorze",
+    "o autorce",
+    "o autorach",
+    "autor",
+    "über den autor",
+    "über die autorin",
+];
+/// The same over a list of other articles.
 const OTHERS: [&str; 54] = [
     "related",
     "related articles",
@@ -1180,16 +1196,28 @@ const OTHERS: [&str; 54] = [
 /// them, and a list of other articles (titles that link to them, each with a
 /// short text or none; whatever stands under "Related stories").
 fn without_tail(pieces: &mut Vec<Piece>) {
-    let others = pieces.iter().rposition(|piece| {
-        piece.kind != Kind::Text(false)
-            && piece.html.len() <= 200
-            && OTHERS.contains(&crate::once::words(&piece.text()).as_str())
-    });
-    if let Some(at) = others {
-        let length = |pieces: &[Piece]| -> usize { pieces.iter().map(|p| p.html.len()).sum() };
+    let length = |pieces: &[Piece]| -> usize { pieces.iter().map(|p| p.html.len()).sum() };
+    let titled = |pieces: &[Piece], titles: &[&str]| {
+        pieces.iter().rposition(|piece| {
+            piece.kind != Kind::Text(false)
+                && piece.html.len() <= 200
+                && titles.contains(&crate::once::words(&piece.text()).as_str())
+        })
+    };
+    if let Some(at) = titled(pieces, &OTHERS) {
         let (article, after) = pieces.split_at(at);
         if after.iter().all(|piece| piece.kind != Kind::Text(false))
             && length(after) * 2 <= length(article)
+        {
+            pieces.truncate(at);
+        }
+    }
+    // The one who wrote it, in a few lines at the very end.
+    if let Some(at) = titled(pieces, &AUTHOR) {
+        let (article, after) = pieces.split_at(at);
+        if after.len() <= 6
+            && after[1..].iter().all(|piece| piece.kind != Kind::Heading)
+            && length(after) * 3 <= length(article)
         {
             pieces.truncate(at);
         }
@@ -1507,6 +1535,11 @@ mod tests {
                 "<p>It sails.</p><a href='#speed'><h3 id='speed'>Speed</h3></a>",
                 "It sails.\n\n**Speed**\nONE",
             ),
+            // What is in a list that goes ("Read more about:" and the tags).
+            (
+                "<p>It sails.</p><p>Read more about:</p><ul><li><a href='/tag/sail'>Sail</a></li></ul>",
+                "It sails.\nONE",
+            ),
             // Where telepolis.pl shows an offer.
             ("<p>It sails.</p><p>[SALE-7785]</p>", "It sails.\nONE"),
             // Another h1 is a heading of the text.
@@ -1530,6 +1563,16 @@ mod tests {
         // The same words over a part of the article.
         let body = format!("<article><p>{one}</p><h2>Recommended</h2><p>{one}</p></article>");
         assert!(text_of("T", &body).contains("**Recommended**"));
+        // Its author in a few lines (gamedeveloper.com), and an article about
+        // authors.
+        let who = "Imran Khan has been in the games industry in various forms. ".repeat(2);
+        let about = |rest: &str| {
+            let body = format!("<article><p>{one}</p><h2>About the Author</h2>{rest}</article>");
+            text_of("T", &body).replace(" ONE", "")
+        };
+        assert_eq!(about(&format!("<p>Imran Khan</p><p>{who}</p>")), "ONE");
+        let more = about(&format!("<p>{who}</p><h2>His book</h2><p>{who}</p>"));
+        assert!(more.contains("**About the Author**"), "{more}");
         // A page longer than what is read, cut within a sentence.
         let body = format!(
             "<style>{}</style><article><p>{one}</p><p>Steam used to feel vibrant. Now</p></article>",

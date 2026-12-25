@@ -1199,6 +1199,9 @@ fn rich_from(input: &str, tidy: bool) -> String {
         }
         out.push(line);
     }
+    if tidy {
+        crate::contents::leave_out(&mut out);
+    }
     out.join("\n")
 }
 

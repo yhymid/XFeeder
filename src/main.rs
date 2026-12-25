@@ -18,6 +18,7 @@ mod byline;
 mod clearance;
 mod config;
 mod config_check;
+mod contents;
 mod dashboard;
 mod dates;
 mod deliver;

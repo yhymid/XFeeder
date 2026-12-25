@@ -1215,6 +1215,14 @@ section below as its description.
   article and a list of the date, the time and the number of comments (BleepingComputer). Contents
   made of headings in links (Semafor) or of buttons (Electronic Arts) go as those made of lists did.
   Compared on 388 saved articles: 12 changed. `TidyPosts: false` = as before.
+- **Tables of contents are left out of posts** (`src/contents.rs`). The one of corrode.dev has up to 30
+  links to parts of the page and filled the whole post; android.com.pl's was a heading "Spis treści"
+  with nothing under it, Gamers Nexus' says "AutoTOC". 33 entries of 8 of the 526 saved feeds. Lists
+  without links under "Contents" stay: they tell what is in an update (The Division 2).
+  `TidyPosts: false` = as before.
+- **The end of an article is its text's** (`FullText`): "Read more about:" above tags that were left
+  out went only with a colonless heading, and the lines "About the Author" stayed (Game Developer,
+  Spider's Web). `TidyPosts: false` = as before.
 - **Mails of a mailing list's archive are text, not code** (`FullText`, seclists.org and other
   archives made by MHonArc, `src/mail.rs`). Each part of a mail between two quotes became a code
   block of its own, and the list of the other mails of the thread was in the text, too. Now quotes

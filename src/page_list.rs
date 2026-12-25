@@ -5,7 +5,7 @@
 //! ```text
 //! https://www.olx.pl/elektronika/gry-konsole/q-steam-deck/?search[order]=created_at:desc#max=1500
 //! https://allegrolokalnie.pl/oferty/q/steam%20deck
-//! https://gratka.pl/nieruchomosci/mieszkania/tczew
+//! https://gratka.pl/nieruchomosci/mieszkania/krakow
 //! https://www.eventbrite.com/d/poland--gda%C5%84sk/events/
 //! https://www.morele.net/kategoria/dyski-ssd-518/#prices
 //! https://www.morele.net/dysk-ssd-lexar-nm790-2tb-…-12848184/
@@ -734,7 +734,7 @@ mod tests {
 
     fn ad(number: usize, price: u32) -> Value {
         json!({ "@type": "Offer", "name": format!("Ad {number}"), "url": format!("/ad/{number}"),
-            "price": price, "priceCurrency": "PLN", "areaServed": { "name": "Tczew" },
+            "price": price, "priceCurrency": "PLN", "areaServed": { "name": "Kraków" },
             "itemCondition": "https://schema.org/UsedCondition" })
     }
 
@@ -773,7 +773,7 @@ mod tests {
         assert_eq!(read[0]["guid"], read[0]["link"]);
         assert_eq!(
             read[0]["contentText"],
-            "**Where:** Tczew\n**Condition:** used"
+            "**Where:** Kraków\n**Condition:** used"
         );
         assert_eq!(
             (read[0]["sign"].as_str(), read[0]["way"].as_str()),
@@ -896,7 +896,7 @@ mod tests {
         let source = page(std::slice::from_ref(&list)).replace(
             "</html>",
             r#"<a href="/ad/1"><img alt="Logo of a company" src="x"></a><h2><a href="/ad/1"> Baker &amp;
-                cook </a></h2><a href="/ad/2"><h3>Driver</h3><p>Tczew, 30 zł an hour, from Monday to Friday</p></a>
+                cook </a></h2><a href="/ad/2"><h3>Driver</h3><p>Kraków, 30 zł an hour, from Monday to Friday</p></a>
                <a href="/ad/3" title="Clerk"></a><a href="/ad/5">Somebody else</a></html>"#,
         );
         let read = parse(url, url, &source, &[]).unwrap();

@@ -1,9 +1,9 @@
 //! Warnings of weather, water and other dangers, from those who issue them.
 //!
 //! ```text
-//! https://danepubliczne.imgw.pl/api/data/warningsmeteo#tczewski    weather in Poland, for a county
-//! https://danepubliczne.imgw.pl/api/data/warningshydro#pomorskie   rivers in Poland, for a voivodeship
-//! https://komunikaty.tvp.pl/komunikaty/pomorskie/wszystkie         all kinds in a voivodeship (RSO)
+//! https://danepubliczne.imgw.pl/api/data/warningsmeteo#krakowski    weather in Poland, for a county
+//! https://danepubliczne.imgw.pl/api/data/warningshydro#malopolskie rivers in Poland, for a voivodeship
+//! https://komunikaty.tvp.pl/komunikaty/malopolskie/wszystkie       all kinds in a voivodeship (RSO)
 //! https://feeds.meteoalarm.org/api/v1/warnings/feeds-czechia#Praha Europe, by country (MeteoAlarm)
 //! ```
 //!
@@ -14,7 +14,7 @@
 //! 208 counties with the same fog, all warnings of a county behind one link.
 //!
 //! After `#`, separated by commas: counties and voivodeships by name or by
-//! number (`tczewski`, `2214`, `pomorskie`, `22`), for MeteoAlarm a region by
+//! number (`krakowski`, `1206`, `malopolskie`, `12`), for MeteoAlarm a region by
 //! its name or `EMMA_ID`; `level=2`: only from this level on; for MeteoAlarm
 //! `lang=de`, the language of the texts (else that of the posts, English, or
 //! what there is). Rivers are listed by voivodeship: a county stands for its

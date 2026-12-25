@@ -43,8 +43,8 @@ z ceną, miejscem, stanem i zdjęciem:
 | OLX | `https://www.olx.pl/elektronika/gry-konsole/q-steam-deck/?search%5Border%5D=created_at:desc` |
 | Allegro Lokalnie | `https://allegrolokalnie.pl/oferty/q/steam%20deck?sort=startingTime-desc` |
 | Sprzedajemy.pl | `https://sprzedajemy.pl/elektronika` |
-| Mieszkania: Gratka, Domiporta, Nieruchomości-online, Morizon | `https://gratka.pl/nieruchomosci/mieszkania/tczew?sort=newest`, `https://www.domiporta.pl/mieszkanie/sprzedam/pomorskie/tczew?SortingOrderDirection=InsertionDateDescending`, `https://www.nieruchomosci-online.pl/szukaj.html?3,mieszkanie,sprzedaz,,Tczew`, `https://www.morizon.pl/mieszkania/tczewski/miasto-tczew/` |
-| Praca: Aplikuj.pl | `https://www.aplikuj.pl/praca/tczew` |
+| Mieszkania: Gratka, Domiporta, Nieruchomości-online, Morizon | `https://gratka.pl/nieruchomosci/mieszkania/krakow?sort=newest`, `https://www.domiporta.pl/mieszkanie/sprzedam/malopolskie/krakow?SortingOrderDirection=InsertionDateDescending`, `https://www.nieruchomosci-online.pl/szukaj.html?3,mieszkanie,sprzedaz,,Kraków`, `https://www.morizon.pl/mieszkania/krakow/` |
+| Praca: Aplikuj.pl | `https://www.aplikuj.pl/praca/krakow` |
 | Półka sklepu: Morele, odnowione Maki od Apple | `https://www.morele.net/kategoria/dyski-ssd-518/`, `https://www.apple.com/pl/shop/refurbished/mac` |
 | Wydarzenia, z dniem i miejscem | `https://www.ebilet.pl/muzyka`, `https://www.eventbrite.com/d/poland--gda%C5%84sk/events/`, `https://www.meetup.com/find/pl--gda%C5%84sk/`; strona miasta na Songkicku |
 | Filmy w kinach | `https://www.rottentomatoes.com/browse/movies_in_theaters` |

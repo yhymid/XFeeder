@@ -121,7 +121,7 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   central bank, the air at a station in Poland. [docs/json-lists.md](docs/json-lists.md) has them all
   and says how to read any other, with prices on GOG as an example. Tried on 25.12.2026.
 - **Warnings of weather, rivers and other dangers as a source** (`src/alarms.rs`): for Poland the
-  lists of IMGW by county or voivodeship (`…/api/data/warningsmeteo#tczewski`, `…/warningshydro`) and
+  lists of IMGW by county or voivodeship (`…/api/data/warningsmeteo#krakowski`, `…/warningshydro`) and
   the regional warning system (RSO: also roads, drinking water, air, attacks from the air), for the
   rest of Europe MeteoAlarm by country and region. "🟡 Gęsta mgła – 1. stopień", with what is to
   come, how likely, where, and from when until when in the reader's own time. Until now these lists

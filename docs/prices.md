@@ -44,8 +44,8 @@ price, the place, the condition and the picture:
 | OLX | `https://www.olx.pl/elektronika/gry-konsole/q-steam-deck/?search%5Border%5D=created_at:desc` |
 | Allegro Lokalnie | `https://allegrolokalnie.pl/oferty/q/steam%20deck?sort=startingTime-desc` |
 | Sprzedajemy.pl | `https://sprzedajemy.pl/elektronika` |
-| Flats: Gratka, Domiporta, Nieruchomości-online, Morizon | `https://gratka.pl/nieruchomosci/mieszkania/tczew?sort=newest`, `https://www.domiporta.pl/mieszkanie/sprzedam/pomorskie/tczew?SortingOrderDirection=InsertionDateDescending`, `https://www.nieruchomosci-online.pl/szukaj.html?3,mieszkanie,sprzedaz,,Tczew`, `https://www.morizon.pl/mieszkania/tczewski/miasto-tczew/` |
-| Jobs: Aplikuj.pl | `https://www.aplikuj.pl/praca/tczew` |
+| Flats: Gratka, Domiporta, Nieruchomości-online, Morizon | `https://gratka.pl/nieruchomosci/mieszkania/krakow?sort=newest`, `https://www.domiporta.pl/mieszkanie/sprzedam/malopolskie/krakow?SortingOrderDirection=InsertionDateDescending`, `https://www.nieruchomosci-online.pl/szukaj.html?3,mieszkanie,sprzedaz,,Kraków`, `https://www.morizon.pl/mieszkania/krakow/` |
+| Jobs: Aplikuj.pl | `https://www.aplikuj.pl/praca/krakow` |
 | A shelf of a shop: Morele, refurbished Macs of Apple | `https://www.morele.net/kategoria/dyski-ssd-518/`, `https://www.apple.com/pl/shop/refurbished/mac` |
 | Events, with the day and the place | `https://www.ebilet.pl/muzyka`, `https://www.eventbrite.com/d/poland--gda%C5%84sk/events/`, `https://www.meetup.com/find/pl--gda%C5%84sk/`; the page of a town on Songkick |
 | Films in cinemas | `https://www.rottentomatoes.com/browse/movies_in_theaters` |

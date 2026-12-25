@@ -157,6 +157,46 @@ pub fn lists(lines: &mut [String]) {
         at = below;
     }
     dashed(lines);
+    signed(lines);
+}
+
+/// Two lines in a row, and more, that begin with the same sign are a list as
+/// well: "· Added", "・Fixed", "● New", "+ More", "\\* Moved", "-[Link](…)".
+/// One alone is a footnote or a heading.
+fn signed(lines: &mut [String]) {
+    /// The sign and how long it is with the space after it.
+    fn sign(line: &str) -> Option<(char, usize)> {
+        let first = line.chars().next()?;
+        let (after, spaced) = match first {
+            '·' | '・' | '●' | '‣' | '∙' => (first.len_utf8(), false),
+            '+' => (1, true),
+            '\\' if line.starts_with("\\*") => (2, true),
+            // (A number under zero is none.)
+            '-' if line[1..].starts_with(|c: char| c.is_alphabetic() || c == '[') => (1, false),
+            _ => return None,
+        };
+        let text = &line[after..];
+        let words = text.trim_start_matches([' ', '\u{a0}', '\u{3000}']);
+        let begins = |c: char| c.is_alphanumeric() || "[*`\"„“'(\\".contains(c);
+        (words.starts_with(begins) && !(spaced && words.len() == text.len()))
+            .then(|| (first, line.len() - words.len()))
+    }
+    let mut at = 0;
+    while at < lines.len() {
+        let Some((first, _)) = sign(&lines[at]) else {
+            at += 1;
+            continue;
+        };
+        let same = |line: &&String| sign(line).is_some_and(|(sign, _)| sign == first);
+        let run = lines[at..].iter().take_while(same).count();
+        if run >= 2 {
+            for line in &mut lines[at..at + run] {
+                let end = sign(line).map_or(0, |(_, end)| end);
+                line.replace_range(..end, "• ");
+            }
+        }
+        at += run;
+    }
 }
 
 /// Lines that begin with a longer dash are mostly what somebody says ("– To
@@ -480,6 +520,46 @@ mod tests {
             "Zeznania:\n– To jest bardzo ważne – mówi Jan.\n– Zgadzam się z tym – dodaje Ewa.",
             "With love:\n– The Ghost Ship crew",
             "——————\n—",
+        ] {
+            assert_eq!(after(stays), stays);
+        }
+    }
+
+    #[test]
+    fn lists_with_other_signs() {
+        for (typed, shown) in [
+            // Farlight 84, Hunt: Showdown, Genshin Impact, Half-Life: Alyx.
+            (
+                "· Added a map.\n· Fixed two.",
+                "• Added a map.\n• Fixed two.",
+            ),
+            ("・Dec. 30\n・Dec. 31", "• Dec. 30\n• Dec. 31"),
+            ("●One\n● Two\nText.", "• One\n• Two\nText."),
+            (
+                "+ Apps ([A](https://a.example))\n+ Heat",
+                "• Apps ([A](https://a.example))\n• Heat",
+            ),
+            (
+                "\\* Add a setting\n\\* Fix a glitch",
+                "• Add a setting\n• Fix a glitch",
+            ),
+            (
+                "-[One](https://a.example/1)\n-[Two](https://a.example/2)",
+                "• [One](https://a.example/1)\n• [Two](https://a.example/2)",
+            ),
+        ] {
+            assert_eq!(after(typed), shown);
+            assert_eq!(after(shown), shown);
+        }
+        for stays in [
+            // One alone, names with stars, numbers, two signs.
+            "Out now\\*.\n\\* Not in all regions.",
+            "\\*\\*ax67\n\\*\\*Hu2o",
+            "\\*As of 2018\n\\*As of 2019",
+            "-10 % on all\n-20 % on some",
+            "● Event\n· One",
+            "+1\n+2",
+            "·\n·",
         ] {
             assert_eq!(after(stays), stays);
         }

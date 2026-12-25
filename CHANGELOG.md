@@ -1368,6 +1368,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   [Apply to attend.](a)". `TidyPosts: false` = as before.
 - `FullText`: "Listen to this essay", "18 minute listen" and "Animation by …" above an article are
   left out as "3 min read" is. `TidyPosts: false` = as before.
+- **Lists typed with other signs look like all others**: "· Added", "・Fixed", "● New", "* Moved", "+
+  More", "-[Link](…)" in the notes of Farlight 84, Palworld, The Sims 4, Lethal Company, FINAL FANTASY
+  XIV and others stood beside lists with "• ". Two lines in a row with the same sign are a list; one
+  alone is a footnote. 53 entries of 23 of the 526 saved feeds. `TidyPosts: false` = as before.
 - **The name of a file is no link.** Chats make "lsposed.zip" and "README.md" lead to sites of these
   names, which anybody may own. The name stays, the link goes; a link to the file itself stays.
   `TidyPosts: false` = as before.

@@ -8,10 +8,10 @@ to the release of Patch 8.0
 **\* The end date listed on Steam does not reflect the release date for Patch 8.0.**
 **How to Participate**
 Begin the quest "Keyward Bound" by speaking to the Catlike Mammet in The Gold Saucer (X:5.4 Y:7.0).
-\* Players must be level 15 and above to start the quest.
-\* Players must first complete one of the following main scenario quests: "The Gridanian Envoy," "The Ul'dahn Envoy," or "The Lominsan Envoy."
-\* Players must first complete the quest "It Could Happen to You" to be able to travel to the Manderville Gold Saucer via airship from any of the three city-states.
-\* Please note that a keyboard is required to participate in this content. Gamepads and on-screen keyboards cannot be used.
+• Players must be level 15 and above to start the quest.
+• Players must first complete one of the following main scenario quests: "The Gridanian Envoy," "The Ul'dahn Envoy," or "The Lominsan Envoy."
+• Players must first complete the quest "It Could Happen to You" to be able to travel to the Manderville Gold Saucer via airship from any of the three city-states.
+• Please note that a keyboard is required to participate in this content. Gamepads and on-screen keyboards cannot be used.
 
 **Rewards**
 \* After this collaboration event has ended, it will be held as a special event at irregular intervals.

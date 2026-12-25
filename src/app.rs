@@ -2011,8 +2011,16 @@ impl App {
             if self.stopping() {
                 return Err(Stop::Cancelled);
             }
+            // A page of a sitemap under its own name (never in a dry run:
+            // nothing is fetched for it).
+            let page_title = if self.dry_run {
+                None
+            } else {
+                crate::og_image::with_page_title(entry, &self.cancel).await
+            };
+            let entry = page_title.as_ref().unwrap_or(entry);
             // `OgImage`: the article page's preview image for an entry
-            // without one (never in a dry run: nothing is fetched for it).
+            // without one.
             let page_image = if self.dry_run {
                 None
             } else {

@@ -6,6 +6,9 @@
 //! content), the first 256 KB read (the `<head>` is at the start of a page),
 //! 8 s at most. Answers are remembered for 6 hours, so an entry sent
 //! to several channels, or retried, is fetched once.
+//!
+//! The same head has the name of a page that a sitemap only gives the address
+//! of ([`with_page_title`]).
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -30,7 +33,14 @@ const KEYS: [&str; 5] = [
     "twitter:image:src",
 ];
 
-type Remembered = (Option<String>, Instant);
+/// What the head of a page names.
+#[derive(Clone, Default)]
+struct Head {
+    image: Option<String>,
+    title: Option<String>,
+}
+
+type Remembered = (Head, Instant);
 static PAGES: LazyLock<Mutex<HashMap<String, Remembered>>> = LazyLock::new(Default::default);
 
 /// Whether the channel asks for it (`OgImage: true`, also from
@@ -98,19 +108,73 @@ fn find_ignore_case(text: &str, needle: &str) -> Option<usize> {
         .position(|w| w.eq_ignore_ascii_case(needle))
 }
 
-/// The preview image of an article page (fetched once per 6 hours).
-pub async fn lookup(link: &str, cancel: &CancellationToken) -> Option<String> {
+/// What a page is called, without the name of its site after it.
+fn title(html: &str) -> Option<String> {
+    let line = |text: &str| js::collapse_ws(&crate::text::decode_entities(text));
+    let named = metas(html, &["og:title", "twitter:title"]);
+    let title = named.first().map(|title| line(title)).or_else(|| {
+        let start = find_ignore_case(html, "<title")?;
+        let (_, text) = html.get(start..)?.split_once('>')?;
+        Some(line(text.get(..find_ignore_case(text, "</title")?)?))
+    })?;
+    let title = title.trim();
+    let site = metas(html, &["og:site_name"]);
+    let site = site.first().map(|site| line(site).trim().to_string());
+    let own = site
+        .as_deref()
+        .filter(|site| !site.is_empty())
+        .and_then(|site| {
+            let at = title.len().checked_sub(site.len())?;
+            let (own, end) = title.split_at_checked(at)?;
+            end.eq_ignore_ascii_case(site).then(|| {
+                let own = own.trim_end();
+                let bare = own.trim_end_matches(['|', '-', '–', '—', '·', '•', ':', '»']);
+                (bare.len() < own.len() || own.is_empty()).then(|| bare.trim_end())
+            })?
+        })
+        .unwrap_or(title);
+    (!own.is_empty() && own.chars().count() <= 300).then(|| own.to_string())
+}
+
+/// Whether a page's name is its own, seen from its address: it has a word of
+/// that. Some sites are called the same on all pages.
+fn is_of(title: &str, link: &str) -> bool {
+    let address = url::Url::parse(link).ok();
+    let last = address.as_ref().and_then(|address| {
+        let mut parts = address.path_segments()?;
+        parts.rfind(|part| !part.is_empty()).map(str::to_string)
+    });
+    let last: String = last
+        .unwrap_or_default()
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    let words = |text: &str| -> Vec<String> {
+        text.split(|c: char| !c.is_ascii_alphabetic())
+            .filter(|word| word.len() >= 3)
+            .map(str::to_ascii_lowercase)
+            .collect()
+    };
+    let named = words(title);
+    // A number for an address, or a title in another script: nothing to
+    // compare.
+    words(&last).is_empty() || named.is_empty() || named.iter().any(|word| last.contains(word))
+}
+
+/// The preview image and the name of a page (fetched once per 6 hours).
+async fn lookup(link: &str, cancel: &CancellationToken) -> Head {
     if !(link.starts_with("https://") || link.starts_with("http://")) {
-        return None;
+        return Head::default();
     }
-    if let Some((image, at)) = PAGES
+    if let Some((head, at)) = PAGES
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get(link)
         .cloned()
         && at.elapsed() < TTL
     {
-        return image;
+        return head;
     }
     let response = http::public(http::get(http::Get {
         url: link,
@@ -120,24 +184,25 @@ pub async fn lookup(link: &str, cancel: &CancellationToken) -> Option<String> {
         first: Some(MAX_PAGE),
     }))
     .await;
-    let (image, remember) = match &response {
+    let (head, remember) = match &response {
         Ok(page) => {
             let html = page.header("content-type").is_none_or(|t| {
                 let t = t.trim_start().to_ascii_lowercase();
                 t.starts_with("text/html") || t.starts_with("application/xhtml")
             });
-            let image = ((200..300).contains(&page.status) && html)
-                .then(|| from_html(&page.body, page.address(link)))
-                .flatten();
-            (image, true)
+            let head = ((200..300).contains(&page.status) && html).then(|| Head {
+                image: from_html(&page.body, page.address(link)),
+                title: title(&page.body),
+            });
+            (head.unwrap_or_default(), true)
         }
         // A page that answers with an error has no image either; a network
         // failure is tried again next time.
-        Err(error) => (None, error.status().is_some()),
+        Err(error) => (Head::default(), error.status().is_some()),
     };
     crate::diag::expert(
         "delivery.ogimage",
-        serde_json::json!({ "url": link, "image": image }),
+        serde_json::json!({ "url": link, "image": head.image, "title": head.title }),
     );
     if remember {
         let mut pages = PAGES.lock().unwrap_or_else(|e| e.into_inner());
@@ -147,9 +212,31 @@ pub async fn lookup(link: &str, cancel: &CancellationToken) -> Option<String> {
                 pages.clear();
             }
         }
-        pages.insert(link.to_string(), (image.clone(), Instant::now()));
+        pages.insert(link.to_string(), (head.clone(), Instant::now()));
     }
-    image
+    head
+}
+
+/// An entry under the name of its page, when all there was to call it is its
+/// address (`"titleFrom": "address"`, a sitemap): "Partnernetworkannouncement"
+/// is "Introducing the SpaceX Super Intelligence Partner Network". Its identity
+/// is its link, so the name may change.
+pub async fn with_page_title(entry: &Value, cancel: &CancellationToken) -> Option<Value> {
+    if js::get(entry, "titleFrom") != "address" || !crate::text::tidy() {
+        return None;
+    }
+    let link = js::trimmed_str(js::get(entry, "link"))?;
+    if !crate::whole::may_ask(link) {
+        return None;
+    }
+    let title = lookup(link, cancel).await.title?;
+    if !is_of(&title, link) {
+        return None;
+    }
+    let mut entry = entry.clone();
+    entry["title"] = Value::String(title);
+    entry["titleFrom"] = Value::from("page");
+    Some(entry)
 }
 
 /// The entry with its image filled from the article page, when the channel
@@ -166,7 +253,7 @@ pub async fn with_page_image(
     if !crate::whole::may_ask(link) {
         return None;
     }
-    let image = lookup(link, cancel).await?;
+    let image = lookup(link, cancel).await.image?;
     let mut entry = entry.clone();
     entry["enclosure"] = Value::String(image);
     Some(entry)
@@ -230,6 +317,56 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn what_a_page_is_called() {
+        let page = |head: &str| title(&format!("<html><head>{head}</head><body></body></html>"));
+        // spacexsi.com, 25.12.2026.
+        let news = r#"<title>Introducing the SpaceX Super Intelligence Partner Network</title><meta property="og:title" content="Introducing the SpaceX Super Intelligence Partner Network"/><meta property="og:site_name" content="SpaceX Super Intelligence"/>"#;
+        let name = "Introducing the SpaceX Super Intelligence Partner Network";
+        assert_eq!(page(news).as_deref(), Some(name));
+        for (head, name) in [
+            (
+                "<title>\n  Grok 4.7 &amp; more | Example News </title><meta property='og:site_name' content='Example news'>",
+                Some("Grok 4.7 & more"),
+            ),
+            (
+                "<title>Grok 4.7</title><meta name=\"twitter:title\" content=\"Grok 4.7 is here\">",
+                Some("Grok 4.7 is here"),
+            ),
+            // The name belongs to the sentence.
+            (
+                "<title>What is new in Example</title><meta property='og:site_name' content='Example'>",
+                Some("What is new in Example"),
+            ),
+            (
+                "<title>Example</title><meta property='og:site_name' content='Example'>",
+                None,
+            ),
+            ("<title></title>", None),
+            ("<title>never closed", None),
+            ("", None),
+        ] {
+            assert_eq!(page(head).as_deref(), name, "{head}");
+        }
+        for (title, link, own) in [
+            (
+                name,
+                "https://a.example/news/partnernetworkannouncement",
+                true,
+            ),
+            ("Grok 4.7", "https://a.example/news/grok-4-7/", true),
+            (
+                "Welcome to our site",
+                "https://a.example/news/grok-4-7",
+                false,
+            ),
+            ("Żółw w wodzie", "https://a.example/a/123", true),
+            ("新しい記事", "https://a.example/news/new-article", true),
+        ] {
+            assert_eq!(is_of(title, link), own, "{title}");
+        }
     }
 
     #[tokio::test]

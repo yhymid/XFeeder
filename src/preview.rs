@@ -323,6 +323,9 @@ async fn read_pages(source: &str, items: &mut [Value], shown: usize, cancel: &Ca
     let channel = json!({ "OgImage": true, "FullText": true });
     let all = items.to_vec();
     for item in items.iter_mut().take(shown) {
+        if let Some(with) = crate::og_image::with_page_title(item, cancel).await {
+            *item = with;
+        }
         if let Some(with) = crate::og_image::with_page_image(&channel, item, cancel).await {
             *item = with;
         }

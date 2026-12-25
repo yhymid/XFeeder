@@ -48,6 +48,13 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   sites 101 are whole now, before only the 51 whose text was that short or cut off by the feed. (The
   pages of purepc.pl and kopalniawiedzy.pl need a browser.) One request for each new entry, as for
   others. `"short"` or `TidyPosts: false` = as before.
+- **Pages of a sitemap are called as they call themselves** (`src/og_image.rs`). A sitemap has only
+  addresses, so xAI's news were "Partnernetworkannouncement" and "Grok 4 7". For a post the name is now
+  taken from the page: "Introducing the SpaceX Super Intelligence Partner Network", "Introducing Grok
+  4.7". One request for each new entry of a sitemap without titles of its own; the same request gives
+  `OgImage` its picture. A name without a word of the address (a site that calls all pages the same) is
+  not taken; then "grok-4-7" is "Grok 4.7". The entry's identity is its address, as before.
+  `TidyPosts: false` = as before.
 - **Path of Exile 2: patch notes and news from its own forum** (`src/poe2.rs`). With the full release
   in December 2026 they moved from www.pathofexile.com to a site that is a program without a feed:
   the old address has had none since, while the new one had five hotfixes from 23 to 25 December.

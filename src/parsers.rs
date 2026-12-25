@@ -2429,9 +2429,10 @@ const SITEMAP_KEEP: usize = 50;
 
 /// A sitemap (`<urlset>`, sitemaps.org) as a feed: one entry per page,
 /// linked to `loc` and dated by `lastmod`, titled by a Google News sitemap's
-/// `news:title` or else the page's last path segment ("grok-4-7" → "Grok 4
-/// 7"). For sites without a feed that keep a sitemap (x.ai's news); a filter
-/// on `link` picks a section. A sitemap index (`<sitemapindex>`) is not read.
+/// `news:title` or else the page's last path segment ("grok-4-7" → "Grok
+/// 4.7") until its page is read for a post (`og_image::with_page_title`). For
+/// sites without a feed that keep a sitemap (x.ai's news); a filter on `link`
+/// picks a section. A sitemap index (`<sitemapindex>`) is not read.
 pub fn parse_sitemap(url: &str, body: &Body) -> Vec<Value> {
     if body.json.is_some() || !body.text.contains("<urlset") {
         return Vec::new();
@@ -2449,29 +2450,27 @@ pub fn parse_sitemap(url: &str, body: &Body) -> Vec<Value> {
                 Err(_) => resolve_url(url, &loc)?,
             };
             let news = get(page, "news:news");
-            let title = Some(
-                crate::text::node_text(get(news, "news:title"))
-                    .trim()
-                    .to_string(),
-            )
-            .filter(|t| !t.is_empty())
-            .or_else(|| sitemap_title(&link))?;
+            let title = crate::text::node_text(get(news, "news:title"));
+            let title = Some(title.trim().to_string()).filter(|t| !t.is_empty());
+            let named = title.is_some();
+            let title = title.or_else(|| sitemap_title(&link))?;
             let date = [get(news, "news:publication_date"), get(page, "lastmod")]
                 .into_iter()
                 .find_map(|v| crate::text::parse_date_str(crate::text::node_text(v).trim()))
                 .map(crate::text::iso);
             let image = crate::text::node_text(path(page, &["image:image", "image:loc"]));
             let image = image.trim();
-            Some((
-                date.clone(),
-                json!({
-                    "title": title,
-                    "link": link,
-                    "isoDate": date,
-                    "enclosure": (!image.is_empty()).then_some(image),
-                    "guid": link,
-                }),
-            ))
+            let mut entry = json!({
+                "title": title,
+                "link": link,
+                "isoDate": date,
+                "enclosure": (!image.is_empty()).then_some(image),
+                "guid": link,
+            });
+            if !named {
+                entry["titleFrom"] = json!("address");
+            }
+            Some((date, entry))
         })
         .collect();
     // Newest first; pages without a date last (sitemaps are not in order).
@@ -2480,7 +2479,28 @@ pub fn parse_sitemap(url: &str, body: &Body) -> Vec<Value> {
     pages.into_iter().map(|(_, page)| page).collect()
 }
 
-/// "https://x.ai/news/grok-4-7" → "Grok 4 7"; the host for the home page.
+/// The words of an address with its version: "grok 4 7" is "grok 4.7", and
+/// "top 10 of 2026" stays.
+fn with_versions(words: &str) -> String {
+    let words: Vec<&str> = words.split(' ').collect();
+    let digit = |at: usize| {
+        let word = words.get(at).map_or("", |word| *word);
+        word.len() == 1 && word.as_bytes()[0].is_ascii_digit()
+    };
+    let mut out = String::new();
+    for (at, word) in words.iter().enumerate() {
+        if at > 0 {
+            // Two single digits, not three.
+            let pair = crate::text::tidy() && digit(at - 1) && digit(at);
+            let more = digit(at + 1) || at > 1 && digit(at - 2);
+            out.push(if pair && !more { '.' } else { ' ' });
+        }
+        out.push_str(word);
+    }
+    out
+}
+
+/// "https://x.ai/news/grok-4-7" → "Grok 4.7"; the host for the home page.
 fn sitemap_title(link: &str) -> Option<String> {
     let parsed = url::Url::parse(link).ok()?;
     let segment = parsed
@@ -2494,7 +2514,7 @@ fn sitemap_title(link: &str) -> Option<String> {
                     s
                 }
             });
-            crate::text::percent_decode_lossy(s).replace(['-', '_'], " ")
+            with_versions(&crate::text::percent_decode_lossy(s).replace(['-', '_'], " "))
         });
     let text = match segment {
         Some(s) if !s.trim().is_empty() => s.trim().to_string(),
@@ -3929,7 +3949,8 @@ mod tests {
 </urlset>"#;
         let items = parse_sitemap("https://x.ai/sitemap.xml", &Body::new(xml.to_string()));
         let titles: Vec<&str> = items.iter().map(|i| i["title"].as_str().unwrap()).collect();
-        assert_eq!(titles, ["Partnernetworkannouncement", "Grok 4 7", "News"]);
+        assert_eq!(titles, ["Partnernetworkannouncement", "Grok 4.7", "News"]);
+        assert_eq!(items[0]["titleFrom"], "address");
         assert_eq!(items[1]["link"], "https://spacexsi.com/news/grok-4-7");
         assert_eq!(items[1]["isoDate"], "2026-09-21T00:00:00.000Z");
         assert_eq!(items[2]["isoDate"], Value::Null);
@@ -3942,6 +3963,16 @@ mod tests {
             &Body::new(news.to_string()),
         );
         assert_eq!(items[0]["title"], "Big news & more");
+        assert!(items[0].get("titleFrom").is_none());
+        for (words, named) in [
+            ("claude opus 5 6", "claude opus 5.6"),
+            ("grok 4 6 microsoft foundry", "grok 4.6 microsoft foundry"),
+            ("top 10 of 2026", "top 10 of 2026"),
+            ("patch 1 2 3 notes", "patch 1 2 3 notes"),
+            ("9 11", "9 11"),
+        ] {
+            assert_eq!(with_versions(words), named);
+        }
         assert_eq!(items[0]["isoDate"], "2026-12-18T08:00:00.000Z");
         assert_eq!(items[0]["enclosure"], "https://example.com/a.jpg");
         assert_eq!(

@@ -135,6 +135,11 @@ fn chars(element: &ElementRef) -> usize {
     element.text().map(|t| t.trim().chars().count()).sum()
 }
 
+/// Whether an entry gets the text of its page for that (`FullText`).
+pub fn has_little_text(entry: &Value) -> bool {
+    text_len(entry) < SHORT
+}
+
 /// What of a page is around an article, not in it.
 const CHROME: &str = "script, style, nav, aside, form, footer, header, figure, noscript, button, \
                       svg, template, audio, video, canvas, dialog";
@@ -1333,7 +1338,7 @@ pub async fn with_text(
     let excerpt = (wanted == Wanted::Yes)
         .then(|| crate::excerpt::of(entry))
         .flatten();
-    if wanted == Wanted::No || excerpt.is_none() && text_len(entry) >= SHORT {
+    if wanted == Wanted::No || excerpt.is_none() && !has_little_text(entry) {
         return None;
     }
     let link = js::trimmed_str(js::get(entry, "link"))

@@ -1753,6 +1753,27 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
                 &c[3]
             )
         }),
+        rule(
+            r"^only the beginning of the text: (\d+)/(\d+) entries \(FullText takes the articles\)$",
+            |c| {
+                format!(
+                    "tylko początek tekstu: {}/{} wpisów (FullText bierze całe artykuły)",
+                    &c[1], &c[2]
+                )
+            },
+        ),
+        rule(
+            r"^little text: (\d+)/(\d+) entries \(FullText takes the articles\)$",
+            |c| {
+                format!(
+                    "mało tekstu: {}/{} wpisów (FullText bierze artykuły)",
+                    &c[1], &c[2]
+                )
+            },
+        ),
+        rule(r"^few images \(OgImage takes those of the pages\)$", |_| {
+            "mało obrazków (OgImage bierze je ze stron)".to_string()
+        }),
         rule(r"^larger image used for (\d+)/(\d+) entries$", |c| {
             format!("większy obrazek użyty dla {}/{} wpisów", &c[1], &c[2])
         }),

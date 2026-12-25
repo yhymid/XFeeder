@@ -7,6 +7,11 @@ section below as its description.
 
 ### Added
 
+- **`xfeeder preview` says which switches help a feed**: "only the beginning of the text: 48/50
+  entries (FullText takes the articles)", "little text: 29/30 entries", "few images (OgImage takes
+  those of the pages)". `--pages` shows the entries as a channel with both posts them: the picture
+  and the text of their pages, with its length. "Test now" on a feed's page of the dashboard lists the
+  same hints.
 - **Podcasts can be listened to from the post**: an entry with a sound file has a button next to
   "Open", "Listen (52 min)", on Telegram a link. The file was nowhere in the post before. The length
   is the feed's (`itunes:duration`). Also for articles read aloud (Substack). 116 entries of 6 of

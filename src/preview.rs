@@ -2,8 +2,8 @@
 //! takes, without sending or saving anything.
 //!
 //! ```text
-//! xfeeder preview <URL>... [--profile NAME|FILE] [--items N] [--bench N]
-//!                 [--config PATH] [--json]
+//! xfeeder preview <URL>... [--profile NAME|FILE] [--items N] [--pages]
+//!                 [--bench N] [--config PATH] [--json]
 //! ```
 //!
 //! The feed goes through the same path as the worker (HTTP client, Scrapling
@@ -33,6 +33,8 @@ Options:
   --profile NAME   Feeds of a profile: profiles/NAME.json (news, games, dev)
                    or a path to a profile file.
   --items N        Entries shown per feed (default 3, 0 = timings only).
+  --pages          Read the pages of the entries shown, as a channel with
+                   FullText and OgImage does.
   --bench N        Fetch every feed N times and print min/median/p95/max.
   --config PATH    config.json for Scrapling, solver, proxy and network
                    settings (default ./config.json when it exists).
@@ -43,6 +45,7 @@ Options:
 struct Args {
     urls: Vec<String>,
     items: usize,
+    pages: bool,
     bench: usize,
     config: Option<PathBuf>,
     json: bool,
@@ -53,6 +56,7 @@ fn parse_args(args: Vec<String>) -> Result<Args, String> {
     let mut out = Args {
         urls: Vec::new(),
         items: 3,
+        pages: false,
         bench: 1,
         config: None,
         json: false,
@@ -71,6 +75,7 @@ fn parse_args(args: Vec<String>) -> Result<Args, String> {
             }
             "--config" => out.config = Some(PathBuf::from(value("--config")?)),
             "--profile" => out.urls.extend(profile_urls(&value("--profile")?)?),
+            "--pages" => out.pages = true,
             "--json" => out.json = true,
             "--payload" => out.payload = true,
             url if url.starts_with("http://")
@@ -276,6 +281,27 @@ fn hints(url: &str, items: &[Value]) -> Vec<String> {
             out.push(format!("{what}: {have}/{n} entries"));
         }
     }
+    // What a channel can switch on for this feed.
+    let cut = items
+        .iter()
+        .filter(|item| crate::excerpt::of(item).is_some())
+        .count();
+    let short = items
+        .iter()
+        .filter(|item| crate::full_text::has_little_text(item))
+        .count();
+    if cut * 2 > n {
+        out.push(format!(
+            "only the beginning of the text: {cut}/{n} entries (FullText takes the articles)"
+        ));
+    } else if short * 2 > n {
+        out.push(format!(
+            "little text: {short}/{n} entries (FullText takes the articles)"
+        ));
+    }
+    if count("enclosure") * 2 < n {
+        out.push("few images (OgImage takes those of the pages)".into());
+    }
     let upgraded = count("imageFallback");
     if upgraded > 0 {
         out.push(format!("larger image used for {upgraded}/{n} entries"));
@@ -289,7 +315,21 @@ fn hints(url: &str, items: &[Value]) -> Vec<String> {
     out
 }
 
-fn print_text(url: &str, runs: &[Run], items_shown: usize) {
+/// The entries as a channel with `OgImage` and `FullText` posts them.
+async fn read_pages(items: &mut [Value], cancel: &CancellationToken) {
+    let channel = json!({ "OgImage": true, "FullText": true });
+    for item in items {
+        if let Some(with) = crate::og_image::with_page_image(&channel, item, cancel).await {
+            *item = with;
+        }
+        if let Some(with) = crate::full_text::with_text(&channel, item, cancel).await {
+            *item = with;
+            item["fromPage"] = json!(true);
+        }
+    }
+}
+
+fn print_text(url: &str, runs: &[Run], items_shown: usize, hints: &[String]) {
     let first = &runs[0];
     let t = &first.timing;
     crate::out!("━━ {}", crate::diag::sanitize_url(url));
@@ -353,7 +393,7 @@ fn print_text(url: &str, runs: &[Run], items_shown: usize) {
         first.interval.0,
         first.interval.1
     );
-    for hint in hints(url, &first.items) {
+    for hint in hints {
         crate::out!("  · {hint}");
     }
     for (index, item) in first.items.iter().take(items_shown).enumerate() {
@@ -377,14 +417,26 @@ fn print_text(url: &str, runs: &[Run], items_shown: usize) {
         };
         crate::out!("{}", line("image", &image));
         crate::out!("{}", line("link", get(item, "link")));
-        let text = js::to_string(get(item, "contentSnippet"));
-        let text: String = text.replace('\n', " ⏎ ").chars().take(240).collect();
-        crate::out!("{}", line("text", &json!(text)));
+        let page = get(item, "fromPage") == &json!(true);
+        let text = js::to_string(get(
+            item,
+            if page {
+                "contentText"
+            } else {
+                "contentSnippet"
+            },
+        ));
+        let shown: String = text.replace('\n', " ⏎ ").chars().take(240).collect();
+        crate::out!("{}", line("text", &json!(shown)));
+        if page {
+            let length = text.chars().count();
+            crate::out!("             ({length} characters, from its page)");
+        }
     }
     crate::out!("");
 }
 
-fn print_json(url: &str, runs: &[Run], items_shown: usize, payload: bool) {
+fn print_json(url: &str, runs: &[Run], items_shown: usize, payload: bool, hints: &[String]) {
     let first = &runs[0];
     let items: Vec<Value> = first
         .items
@@ -416,7 +468,7 @@ fn print_json(url: &str, runs: &[Run], items_shown: usize, payload: bool) {
             "parse": col(|t| t.parse_ms.unwrap_or(0)),
             "imageCheck": col(|t| t.image_ms),
         },
-        "hints": hints(url, &first.items),
+        "hints": hints,
         "adaptiveMinutes": first.interval.0,
         "adaptiveReason": first.interval.1,
         "items": items,
@@ -490,10 +542,15 @@ pub async fn run(args: Vec<String>) -> ExitCode {
             continue;
         }
         failed |= runs[0].items.is_empty() || runs[0].failure.is_some();
+        let hints = hints(url, &runs[0].items);
+        if args.pages {
+            let shown = args.items.min(runs[0].items.len());
+            read_pages(&mut runs[0].items[..shown], &cancel).await;
+        }
         if args.json {
-            print_json(url, &runs, args.items, args.payload);
+            print_json(url, &runs, args.items, args.payload, &hints);
         } else {
-            print_text(url, &runs, args.items);
+            print_text(url, &runs, args.items, &hints);
         }
     }
     crate::http::net().begin_shutdown();
@@ -525,6 +582,20 @@ mod tests {
         assert!(h.contains(&"image: 1/2 entries".to_string()));
         assert!(h.contains(&"author: 0/2 entries".to_string()));
         assert!(h.contains(&"larger image used for 1/2 entries".to_string()));
+        assert!(h.contains(&"little text: 2/2 entries (FullText takes the articles)".to_string()));
+        assert!(
+            !h.iter().any(|hint| hint.starts_with("few images")),
+            "{h:?}"
+        );
+        let cut = json!({ "title": "a", "contentText": format!("{}[…]", "word ".repeat(60)) });
+        let h = hints("https://a/feed", &[cut.clone(), cut]);
+        assert!(
+            h.contains(
+                &"only the beginning of the text: 2/2 entries (FullText takes the articles)"
+                    .to_string()
+            )
+        );
+        assert!(h.contains(&"few images (OgImage takes those of the pages)".to_string()));
         assert_eq!(hints("https://a/feed", &[]), ["no entries"]);
         assert_eq!(
             hints("https://www.tiktok.com/@nasa", &[]),
@@ -542,7 +613,9 @@ mod tests {
             "0".into(),
         ])
         .unwrap();
-        assert_eq!((a.urls.len(), a.bench, a.items), (1, 5, 0));
+        assert_eq!((a.urls.len(), a.bench, a.items, a.pages), (1, 5, 0, false));
+        let a = parse_args(vec!["https://a/feed".into(), "--pages".into()]).unwrap();
+        assert!(a.pages);
         assert!(parse_args(vec![]).is_err());
         assert!(parse_args(vec!["https://a".into(), "--bench".into(), "0".into()]).is_err());
     }

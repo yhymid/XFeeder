@@ -1495,12 +1495,17 @@ fn rich_from(input: &str, tidy: bool) -> String {
         };
         let line = if quoted { format!("> {line}") } else { line };
         // A large first letter in a paragraph of its own (nfsec.pl).
+        let first = out.len() == 1;
         if tidy
-            && line.starts_with(char::is_lowercase)
+            && line.starts_with(char::is_alphabetic)
             && let Some(letter) = out.last_mut()
             && let capital = letter.trim_matches('*')
             && capital.chars().count() == 1
-            && capital.starts_with(char::is_uppercase)
+            // (Its "iMessage" has a small one.)
+            && match line.starts_with(char::is_lowercase) {
+                true => capital.starts_with(char::is_uppercase),
+                false => first && capital.starts_with(char::is_lowercase),
+            }
         {
             *letter = format!("{capital}{line}");
             continue;
@@ -4793,6 +4798,8 @@ pub(crate) mod tests {
             let html = format!("{cap}<p>ykryto <b>lukę</b></p>");
             assert_eq!(r(&html), "Wykryto lukę");
         }
+        assert_eq!(r("<p>i</p><p>Message pobiera</p>"), "iMessage pobiera");
+        assert_eq!(r("<p>Tak</p><p>i</p><p>Nie</p>"), "Tak\ni\nNie");
         assert_eq!(r("<p>A</p><p>B</p><p>x</p>"), "A\nBx");
         assert_eq!(r("<p>Plan A</p><p>x</p>"), "Plan A\nx");
         assert_eq!(

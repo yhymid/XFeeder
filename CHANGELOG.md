@@ -1320,6 +1320,9 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- A greeting that a site ran into its text has a line ("Ahoj Piraci,Marzą Wam się ferie"), and the large
+  first letter of an article may be a small one: "i" above "Message generuje podgląd" is "iMessage".
+  4 entries of 2 of the 526 saved feeds. `TidyPosts: false` = as before.
 - **A post does not begin with whose its picture is**: "Obrazek wyróżniający: [ESA](…)" was the first
   line of all posts of AstroNET, "Image Credit: …" of some of Space Engineers. Captions of pictures go
   as well. 12 entries of 2 of the 526 saved feeds. `TidyPosts: false` = as before.

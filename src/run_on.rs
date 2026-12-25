@@ -51,16 +51,26 @@ pub fn apart(items: &mut [Value]) {
         };
         let mut out = String::with_capacity(text.len() + 16);
         let mut last = 0;
-        for place in found(text) {
-            out.push_str(text[last..place.at].trim_end());
+        let places = found(text).into_iter().map(|place| place.at);
+        for at in after_greeting(text).into_iter().chain(places) {
+            out.push_str(text[last..at].trim_end());
             out.push('\n');
-            last = place.at;
+            last = at;
         }
         if last > 0 {
             out.push_str(&text[last..]);
             item["contentText"] = json!(out);
         }
     }
+}
+
+/// Where the text begins after "Ahoj Piraci,".
+fn after_greeting(text: &str) -> Option<usize> {
+    const LONGEST: usize = 40;
+    let (greeting, rest) = text.split_once(',')?;
+    let words = greeting.chars().all(|c| c.is_alphabetic() || c == ' ');
+    (words && greeting.len() <= LONGEST && rest.starts_with(char::is_uppercase))
+        .then_some(greeting.len() + 1)
 }
 
 fn ends_sentence(c: char) -> bool {
@@ -207,6 +217,7 @@ mod tests {
             "Plaże jak w raju!Loty z 1999 zł.Dodatkowo hotel (3 noce).W cenie śniadania.",
             "Miejsce pod Hollywood.Cabo San Lucas to raj…[Sprawdź ofertę](https://a.example/B.C)",
             "Bez zmian. Nic tu nie ma, np.Warszawa, ul.Długa 4, J.Kowalski, v2.X, ASP.NET.",
+            "Ahoj Piraci,Marzą Wam się ferie?",
         ]);
         assert_eq!(
             said,
@@ -216,6 +227,7 @@ mod tests {
                 "Plaże jak w raju!\nLoty z 1999 zł.\nDodatkowo hotel (3 noce).\nW cenie śniadania.",
                 "Miejsce pod Hollywood.\nCabo San Lucas to raj…\n[Sprawdź ofertę](https://a.example/B.C)",
                 "Bez zmian. Nic tu nie ma, np.Warszawa, ul.Długa 4, J.Kowalski, v2.X, ASP.NET.",
+                "Ahoj Piraci,\nMarzą Wam się ferie?",
             ]
         );
     }

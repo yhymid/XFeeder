@@ -2283,6 +2283,19 @@ fn telegram_time(value: &Value) -> String {
     }
 }
 
+/// The same for the date of an entry, which may be only a day.
+fn telegram_date(value: &Value) -> String {
+    let date = js::trimmed_str(value).and_then(crate::text::parse_date_str);
+    let day = date.and_then(|date| Some((crate::text::day_alone(date)?, date)));
+    day.map_or_else(
+        || telegram_time(value),
+        |(at, date)| {
+            let date = date.format("%Y-%m-%d");
+            format!(r#"<tg-time unix="{at}" format="D">{date}</tg-time>"#)
+        },
+    )
+}
+
 /// A piece of text as the target shows it literally.
 fn plain(text: &str, telegram: bool) -> String {
     match telegram {
@@ -2445,7 +2458,7 @@ fn telegram_template(entry: &Value) -> Option<String> {
             ),
             ("site", escape_html(&site)),
             ("subject", escape_limited(get(entry, "subject"), 100)),
-            ("date", telegram_time(get(entry, "isoDate"))),
+            ("date", telegram_date(get(entry, "isoDate"))),
             ("categories", escape_html(&categories)),
             ("offer", offer_line(entry, true).unwrap_or_default()),
         ],
@@ -2457,7 +2470,7 @@ fn telegram_template(entry: &Value) -> Option<String> {
 /// Who wrote it, what it is about and when.
 fn telegram_meta(author: String, entry: &Value) -> String {
     let about = escape_limited(&json!(crate::subject::about(entry)), 100);
-    let date = telegram_time(get(entry, "isoDate"));
+    let date = telegram_date(get(entry, "isoDate"));
     let parts = [author, about, date].into_iter();
     parts
         .filter(|part| !part.is_empty())
@@ -3369,8 +3382,27 @@ mod tests {
             text.contains(r#"Ann &amp; Bob · <tg-time unix="1795049820" format="Dt">2026-11-19 00:57 UTC</tg-time>"#),
             "{text}"
         );
-        assert_eq!(telegram_time(&json!("soon <b>")), "soon &lt;b&gt;");
-        assert_eq!(telegram_time(&Value::Null), "");
+        assert_eq!(telegram_date(&json!("soon <b>")), "soon &lt;b&gt;");
+        assert_eq!(telegram_date(&Value::Null), "");
+        // A feed that knows only the day, and an offer that ends at midnight.
+        let midnight = json!("2026-11-19T00:00:00.000Z");
+        assert_eq!(
+            telegram_date(&midnight),
+            r#"<tg-time unix="1795082400" format="D">2026-11-19</tg-time>"#
+        );
+        assert_eq!(
+            telegram_time(&midnight),
+            r#"<tg-time unix="1795046400" format="Dt">2026-11-19 00:00 UTC</tg-time>"#
+        );
+        let offer = json!({ "title": "T", "link": "https://a.example/1", "isoDate": midnight,
+            "offer": { "status": "Free now", "until": midnight } });
+        let line = who_and_when(&offer).unwrap();
+        assert_eq!(line, "🌐 a.example • 🕒 <t:1795082400:D>");
+        let line = offer_line(&offer, false).unwrap();
+        assert!(
+            line.contains("<t:1795046400:f> (<t:1795046400:R>)"),
+            "{line}"
+        );
     }
 
     #[test]

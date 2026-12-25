@@ -2074,6 +2074,11 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   read before waiting. With two channels sending at once, a newer send could drop out of
   `cache.json` until the next save, and a crash in between meant a repost. Each save now
   reads the history once it may write (`src/state.rs`).
+- **A day is shown as a day.** A feed that knows only the day of an entry says midnight, UTC: posts
+  had "19 December 2026 01:00" in Poland and "18 December 2026 19:00" in New York. Now "19 December
+  2026", the same day from Hawaii to New Zealand, on Telegram too. 3,134 of the 13,277 dates of the
+  saved feeds, in 50 of 526 (OpenAI, Claude, GNOME, Mesa, Bevy, Minecraft). The end of an offer keeps its hour.
+  `TidyPosts: false` = as before.
 
 ## 3.1 - Tracker Update (2026-11-28)
 

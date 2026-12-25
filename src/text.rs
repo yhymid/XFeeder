@@ -4160,12 +4160,26 @@ fn is_weekday(word: &str) -> bool {
         })
 }
 
-/// `new Date(iso).toLocaleString("en-US")` in the server time zone (UTC on the
-/// VPS), e.g. `1/2/2024, 3:04:05 PM`.
+/// A feed that knows only the day of an entry says midnight in UTC, a quarter
+/// of all dates. With an hour that would be "01:00" in Poland, and in America
+/// the evening before. This is an hour of that day at which it is the same day
+/// from Hawaii to New Zealand.
+pub fn day_alone(date: DateTime<Utc>) -> Option<i64> {
+    const HOUR: i64 = 3600;
+    let at = date.timestamp();
+    (tidy() && at % (24 * HOUR) == 0).then_some(at + 10 * HOUR)
+}
+
 /// Discord timestamp markup: every reader sees the date in their own time
 /// zone and language. Empty when the date cannot be read.
 pub fn discord_time(value: &str) -> String {
-    parse_date_str(value).map_or_else(String::new, |dt| format!("<t:{}:f>", dt.timestamp()))
+    let Some(date) = parse_date_str(value) else {
+        return String::new();
+    };
+    match day_alone(date) {
+        Some(at) => format!("<t:{at}:D>"),
+        None => format!("<t:{}:f>", date.timestamp()),
+    }
 }
 
 #[cfg(test)]
@@ -5988,6 +6002,16 @@ pub(crate) mod tests {
     fn discord_timestamps() {
         assert_eq!(discord_time("2026-11-19T12:58:18.000Z"), "<t:1795093098:f>");
         assert_eq!(discord_time("nonsense"), "");
+        // Only the day is known: 19 November from Honolulu to Auckland.
+        assert_eq!(discord_time("2026-11-19T00:00:00.000Z"), "<t:1795082400:D>");
+        for (zone, day) in [(-10, 19), (-5, 19), (1, 19), (9, 19), (13, 19)] {
+            let zone = chrono::FixedOffset::east_opt(zone * 3600).unwrap();
+            let date = DateTime::from_timestamp(1_795_082_400, 0).unwrap();
+            assert_eq!(
+                date.with_timezone(&zone).format("%d").to_string(),
+                day.to_string()
+            );
+        }
     }
 
     #[test]

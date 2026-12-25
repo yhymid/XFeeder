@@ -46,6 +46,29 @@ Where a feed worker's time goes, and how not to fool yourself while measuring it
   of kilobytes; a pattern that begins with plain letters is searched with SIMD; asking for capture
   groups searches a second time.
 
+## The texts of posts (25 December 2026)
+
+Reading 526 saved feeds and making the posts of their 13,322 entries took 43.3 billion instructions
+in the morning and 22.1 at noon, with the same posts:
+
+- **Read only what is shown** (40.9 → 27.1). A post shows 4,000 characters, a feed may have the whole
+  article. The HTML is read up to a place where the text before it is the same with or without the
+  rest: the end of a paragraph outside of links, tables and quotes
+  ([`beginning.rs`](../../src/beginning.rs)). 32 of 71 MB for the posts, 10 of 68 for the summaries.
+- **`<h2>(.*?)</h2>` reads what it finds twice** and starts again for each tag without an end. A loop
+  that goes from `<` to `<` and looks at the name does the same work once (27.1 → 22.1, with nine
+  more patterns that most lines have no sign of).
+- **Rules add up.** Twelve new ones, each of which looks at every text, cost 12.9 % in an afternoon.
+  Asked first whether the text has their sign at all, they cost 3.4 %. A loop over 64 bytes becomes
+  SIMD code only without early exits: `|` and `&` instead of `||` and `&&`, one `if` at the end.
+- **`str::find` with a character** looks at 16 bytes at a time and at the first and last ones one by
+  one. Between two tags there are some 50, so the ends are most of the work. The `memchr` crate,
+  which `regex` brings along, takes 32: 1.3 % of all the work saved in seven places.
+- **A copy to compare in small letters** (`text.to_lowercase()` of a whole post to find `[/list]`) was
+  1 % of the work: find the places first, then compare the few letters with `eq_ignore_ascii_case`.
+- **Side by side.** The old code stays in the tests as the measure for the new: 59 million calls on
+  random texts, made of the signs the code looks for, found what 13,322 real entries did not have.
+
 ## Tried and not taken
 
 - FxHash instead of SipHash for recognising answers: 5 % of a check without news. 293 feeds asked

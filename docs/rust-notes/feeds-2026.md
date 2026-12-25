@@ -58,6 +58,35 @@ What the sources themselves do, as far as it decides how XFeeder reads them. Mea
 - **Jekyll, Docusaurus, MkDocs** add a link to every heading: `¶`, `#` or an invisible character.
 - **Substack, beehiiv** put the video first, as a player or as a picture that leads to it.
 
+- **Steam** makes its RSS from BBCode: headings and tables are `<div class="bb_h2">`, a button is a
+  link whose address ends in `style=button`, every link goes through `linkfilter/?u=`. The JSON of
+  the store's events has the BBCode itself.
+- **Pepper** and its sister sites stop after 130 characters; the page has the whole deal, the price
+  and the code as JSON for its own scripts. Smileys come as `(y)`.
+- **Publishers** give a sentence. The text is on the page, or in a JSON file that the page loads.
+- Lists are often no lists: lines that begin with `·`, `・`, `●`, `*`, `+` or `–`, headings in brackets
+  (`[ MAPS ]`), sentences without a space between them where a line break was lost, `<sup>` that is
+  plain text elsewhere ("CO2", "10^6").
+- `utm_source` counts visits in a newsletter and pays the author in a link to a shop: not everything
+  behind `?` is noise.
+
+## One feed in several languages
+
+- Steam's news and most publishers' lists have the same entries in every language, with the same ids:
+  of 203 games on Steam all, with the same links and dates. What identifies an entry must not be its
+  title.
+- An `ETag` can be the same for all languages: asked for Polish with that of the English answer,
+  Steam says 304.
+- The day is written in the list's language ("17 gru 2026", "26. 12. 10. 오후 3:00"), also in answers
+  that are JSON.
+
+## Not all that a feed says is so
+
+- 77 of 526 feeds have summaries only, 23 cut every text off. Nothing in the feed says it; the
+  lengths of five entries do.
+- A cache on the way can answer with a copy of the feed from ten months ago, once, with HTTP 200. All
+  its entries look new. Compare with the last list before believing it.
+
 ## What a good feed does
 
 After [Kevin Cox's list](https://kevincox.ca/2022/05/06/rss-feed-best-practices/) and what broke

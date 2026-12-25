@@ -32,6 +32,8 @@ encoding_rs = "0.8.35"
 flate2 = "1.1.11"
 hex = "0.4.3"
 libc = "0.2.191"
+# Looks for one byte 32 at a time. In the build anyway: regex uses it.
+memchr = "2.8.4"
 quick-xml = "0.41.0"
 rand = "0.10.4"
 regex = "1.13.1"

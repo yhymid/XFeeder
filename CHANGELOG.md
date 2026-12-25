@@ -889,6 +889,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   links, elements, lists and the lines of a post by hand        22.08 G   2.39 s
   with this version's rules for tables, formulas, typed lists,
     captions and sentences without a space between them         22.83 G
+  with its rules for articles, lists, boxes and titles           23.24 G
+  tags looked for 32 bytes at a time (`memchr`, which `regex`
+    has in the build anyway), end tags of BBCode without a
+    copy of the text                                            22.69 G
   ```
 
   A summary shows 500 characters and a post 4,000, but feeds with whole articles have many times

@@ -158,12 +158,41 @@ pub fn leftover_bbcode(html: String) -> String {
         format!(r#"<img src="{src}">"#)
     });
     // A tag has an end, "[E] to open" and "[i] of the menu" have none.
-    let ends = text.to_lowercase();
+    let ended = end_tags(&text);
+    let ended = |tag: &str| {
+        let at = TAGS.iter().position(|known| *known == tag);
+        at.is_some_and(|at| ended[at])
+    };
     tags_to_html(&text, |tag| match tag {
-        "*" => ends.contains("[/list]") || ends.contains("[/olist]"),
-        "hr" => ends.contains("[/hr]"),
-        tag => ends.contains(&format!("[/{tag}]")),
+        "*" => ended("list") || ended("olist"),
+        tag => ended(tag),
     })
+}
+
+/// The tags that `tags_to_html` asks about.
+const TAGS: [&str; 30] = [
+    "p", "b", "i", "u", "strike", "spoiler", "h1", "h2", "h3", "h4", "h5", "list", "olist",
+    "quote", "code", "c", "hr", "table", "tr", "th", "td", "carousel", "noparse", "expand",
+    "color", "size", "align", "center", "left", "right",
+];
+
+/// Which of [`TAGS`] have an end ("[/b]", "[/URL]") in the text.
+fn end_tags(text: &str) -> [bool; TAGS.len()] {
+    let mut found = [false; TAGS.len()];
+    for (at, _) in text.match_indices("[/") {
+        let rest = &text.as_bytes()[at + 2..];
+        let end = rest.iter().take(16).position(|byte| *byte == b']');
+        let Some(name) = end.map(|end| &rest[..end]) else {
+            continue;
+        };
+        let known = TAGS
+            .iter()
+            .position(|tag| name.eq_ignore_ascii_case(tag.as_bytes()));
+        if let Some(known) = known {
+            found[known] = true;
+        }
+    }
+    found
 }
 
 /// Lists that a forum left in brackets in its HTML (`[LIST][*]One[*]Two`,
@@ -490,6 +519,35 @@ mod tests {
             crate::text::html_to_text(&html),
             "Watch:\nhttps://youtu.be/AX6OFBzjmlk\nhttps://store.steampowered.com/app/1/X/"
         );
+    }
+
+    /// A tag counts when it has an end, however it is written.
+    #[test]
+    fn tags_with_an_end() {
+        for tag in TAGS {
+            let upper = tag.to_uppercase();
+            for end in [tag, &upper] {
+                let found = end_tags(&format!("a [/ [/] [/zażółć] [/x{end}] [/{end}] b"));
+                let names: Vec<&str> = TAGS
+                    .iter()
+                    .zip(found)
+                    .filter(|(_, on)| *on)
+                    .map(|(tag, _)| *tag)
+                    .collect();
+                assert_eq!(names, [tag]);
+            }
+            // Read when it has one, left alone when it has none.
+            let whole = leftover_bbcode(format!("x [{tag}]y[/{tag}] z"));
+            assert!(!whole.contains('['), "{whole}");
+            let open = format!("x [{tag}]y [/] z");
+            assert_eq!(leftover_bbcode(open.clone()), open);
+        }
+        assert_eq!(
+            leftover_bbcode("[*]a[/LIST]".into()),
+            "<li>a[/LIST]".replace("[/LIST]", "</ul>")
+        );
+        assert_eq!(end_tags("[/b"), [false; TAGS.len()]);
+        assert_eq!(end_tags("[/"), [false; TAGS.len()]);
     }
 
     #[test]

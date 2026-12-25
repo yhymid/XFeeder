@@ -57,6 +57,36 @@ chyba że link mówi inaczej.
 - **Jekyll, Docusaurus, MkDocs** dokładają link do każdego nagłówka: `¶`, `#` albo niewidoczny znak.
 - **Substack, beehiiv** dają na początku film, jako odtwarzacz albo obrazek, który do niego prowadzi.
 
+- **Steam** robi swój RSS z BBCode: nagłówki i tabele to `<div class="bb_h2">`, przycisk to link, którego
+  adres kończy się na `style=button`, a każdy link prowadzi przez `linkfilter/?u=`. Samo BBCode ma
+  JSON wydarzeń sklepu.
+- **Pepper** i jego siostrzane serwisy kończą po 130 znakach; strona ma całą okazję, cenę i kod jako
+  JSON dla własnych skryptów. Emotki przychodzą jako `(y)`.
+- **Wydawcy** dają jedno zdanie. Tekst jest na stronie albo w pliku JSON, który ona wczytuje.
+- Listy często nie są listami: wiersze zaczynające się od `·`, `・`, `●`, `*`, `+` albo `–`, nagłówki w
+  nawiasach (`[ MAPS ]`), zdania bez spacji tam, gdzie zginął koniec wiersza, `<sup>`, który gdzie
+  indziej jest zwykłym tekstem („CO2”, „10^6”).
+- `utm_source` liczy wejścia w newsletterze, a w linku do sklepu płaci autorowi: nie wszystko za `?`
+  jest szumem.
+
+## Jeden feed w kilku językach
+
+- Newsy ze Steama i większość list wydawców mają w każdym języku te same wpisy z tymi samymi
+  identyfikatorami: z 203 gier na Steamie wszystkie, z tymi samymi linkami i datami. Wpisu nie może
+  więc identyfikować tytuł.
+- `ETag` bywa wspólny dla wszystkich języków: zapytany o polski z `ETag` angielskiej odpowiedzi Steam
+  mówi 304.
+- Dzień jest zapisany w języku listy („17 gru 2026”, „26. 12. 10. 오후 3:00”), także w odpowiedziach,
+  które są JSON-em.
+
+## Nie wszystko, co mówi feed, jest prawdą
+
+- 77 z 526 feedów ma same streszczenia, a 23 ucina każdy tekst. Nic w feedzie tego nie mówi; mówią to
+  długości pięciu wpisów.
+- Pamięć podręczna po drodze potrafi raz odpowiedzieć kopią feedu sprzed dziesięciu miesięcy, z HTTP
+  200. Wszystkie jej wpisy wyglądają na nowe. Zanim się jej uwierzy, trzeba ją porównać z ostatnią
+  listą.
+
 ## Co robi dobry feed
 
 Za [listą Kevina Coxa](https://kevincox.ca/2022/05/06/rss-feed-best-practices/) i tym, co psuło się

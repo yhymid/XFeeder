@@ -10,6 +10,7 @@
 //! of the HTML is read. A rule that compares two parts of a text (whether its
 //! captions are more than a small part of it) compares what is read.
 use crate::js;
+use crate::text::next_byte;
 
 /// What is made of the HTML.
 #[derive(Clone, Copy, PartialEq)]
@@ -116,7 +117,7 @@ fn of(html: &str, wanted: usize, what: For) -> Option<&str> {
     // The end of the last tag.
     let mut tag = 0;
     let mut from = 0;
-    while let Some(at) = html[from..].find('<').map(|at| from + at) {
+    while let Some(at) = next_byte(html, from, b'<') {
         from = at + 1;
         if at > text && !matches!(open.last(), Some(Kind::Script | Kind::Style)) {
             units += js::len16(&html[text..at]);
@@ -144,7 +145,7 @@ fn of(html: &str, wanted: usize, what: For) -> Option<&str> {
         }
         let word = |byte: &&u8| byte.is_ascii_alphanumeric() || **byte == b'_';
         let name_end = start + bytes[start..].iter().take_while(word).count();
-        tag = name_end + 1 + html[name_end..].find('>')?;
+        tag = next_byte(html, name_end, b'>')? + 1;
         text = text.max(tag);
         let attributes = &html[name_end..tag - 1];
         // An end with something in it (`</pre-wrap>`) is none for the rules.

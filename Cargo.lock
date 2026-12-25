@@ -2248,6 +2248,7 @@ dependencies = [
  "flate2",
  "hex",
  "libc",
+ "memchr",
  "quick-xml",
  "rand",
  "regex",

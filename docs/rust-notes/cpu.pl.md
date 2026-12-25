@@ -47,6 +47,32 @@ Na co schodzi czas workera feedów i jak nie oszukać samego siebie przy mierzen
   kilobajtów; wzorzec zaczynający się zwykłymi literami jest szukany przez SIMD; pytanie o grupy
   oznacza drugie szukanie.
 
+## Teksty postów (25 grudnia 2026)
+
+Przeczytanie 526 zapisanych feedów i zrobienie postów z ich 13 322 wpisów kosztowało rano 43,3 mld
+instrukcji, a w południe 22,1, przy tych samych postach:
+
+- **Czytaj tylko to, co widać** (40,9 → 27,1). Post pokazuje 4000 znaków, a feed miewa cały artykuł.
+  HTML jest czytany do miejsca, w którym tekst przed nim jest taki sam z resztą i bez niej: do końca
+  akapitu poza linkami, tabelami i cytatami ([`beginning.rs`](../../src/beginning.rs)). 32 z 71 MB na
+  posty, 10 z 68 na skróty.
+- **`<h2>(.*?)</h2>` czyta to, co znajdzie, dwa razy** i zaczyna od nowa przy każdym znaczniku bez
+  końca. Pętla od `<` do `<`, która patrzy na nazwę, robi to samo raz (27,1 → 22,1, razem z
+  dziewięcioma innymi wzorcami, których znaków większość wierszy nie ma).
+- **Reguły się sumują.** Dwanaście nowych, z których każda ogląda każdy tekst, kosztowało w jedno
+  popołudnie 12,9 %. Gdy najpierw pytają, czy tekst w ogóle ma ich znak: 3,4 %. Pętla po 64 bajtach
+  staje się kodem SIMD tylko bez wcześniejszych wyjść: `|` i `&` zamiast `||` i `&&`, jeden `if` na
+  końcu.
+- **`str::find` ze znakiem** ogląda po 16 bajtów naraz, a pierwsze i ostatnie pojedynczo. Między
+  dwoma znacznikami jest ich około 50, więc większość pracy to brzegi. Crate `memchr`, który i tak
+  przychodzi z `regex`, bierze po 32: 1,3 % całej pracy mniej w siedmiu miejscach.
+- **Kopia tekstu po to, by porównać małe litery** (`text.to_lowercase()` całego posta, żeby znaleźć
+  `[/list]`), to był 1 % pracy: najpierw znajdź miejsca, potem porównaj te kilka liter przez
+  `eq_ignore_ascii_case`.
+- **Obok siebie.** Stary kod zostaje w testach jako miara dla nowego: 59 milionów wywołań na losowych
+  tekstach, złożonych ze znaków, których kod szuka, znalazło to, czego nie miało 13 322 prawdziwych
+  wpisów.
+
 ## Sprawdzone i niewzięte
 
 - FxHash zamiast SipHash do rozpoznawania odpowiedzi: 5 % sprawdzenia bez nowości. 293 feedy pytane co

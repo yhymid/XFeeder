@@ -95,6 +95,14 @@ pub(crate) fn replace_matches<'h>(
 /// Finds tags by their names, one after the other. By hand: patterns like
 /// `(?is)<h[1-6]\b[^>]*>(.*?)</h[1-6]\s*>` go over what they find twice, and
 /// most of them were a third of the work on a post's text.
+/// Where a byte of ASCII is next in a text, from `from` on. (`str::find` takes
+/// 16 bytes at a time, and the first and the last ones one by one: four times
+/// the work between two tags.)
+pub(crate) fn next_byte(text: &str, from: usize, byte: u8) -> Option<usize> {
+    debug_assert!(byte.is_ascii());
+    memchr::memchr(byte, text.as_bytes().get(from..)?).map(|at| from + at)
+}
+
 pub(crate) struct TagFinder<'h> {
     html: &'h str,
     from: usize,
@@ -121,7 +129,7 @@ impl<'h> TagFinder<'h> {
     ) -> Option<std::ops::Range<usize>> {
         let bytes = self.html.as_bytes();
         loop {
-            let start = self.from + self.html[self.from..].find('<')?;
+            let start = next_byte(self.html, self.from, b'<')?;
             self.from = start + 1;
             let is_end = bytes.get(start + 1) == Some(&b'/');
             if ends.is_some_and(|ends| ends != is_end) {
@@ -143,7 +151,7 @@ impl<'h> TagFinder<'h> {
             }
             let after = name + length;
             if self.close < after {
-                self.close = after + self.html[after..].find('>')?;
+                self.close = next_byte(self.html, after, b'>')?;
             }
             if fitting(&self.html[after..self.close]) {
                 self.from = self.close + 1;
@@ -426,15 +434,12 @@ fn links_by_hand(html: &str, empty: bool) -> Option<Vec<Link>> {
     let word = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
     let mut found = Vec::new();
     let mut from = 0;
-    while let Some(at) = html[from..].find('<').map(|at| from + at) {
+    while let Some(at) = next_byte(html, from, b'<') {
         from = at + 1;
         if !matches!(bytes.get(at + 1), Some(b'a' | b'A')) || bytes.get(at + 2).is_some_and(word) {
             continue;
         }
-        let Some(tag) = html[at + 2..]
-            .find('>')
-            .map(|end| &html[at + 2..at + 2 + end])
-        else {
+        let Some(tag) = next_byte(html, at + 2, b'>').map(|end| &html[at + 2..end]) else {
             break;
         };
         if tag.contains('<') {
@@ -584,7 +589,7 @@ pub fn strip_html(input: &str) -> String {
 fn without_tags(text: &str, whole: bool) -> Option<String> {
     let mut stripped = String::with_capacity(text.len());
     let (mut last, mut from) = (0, 0);
-    while let Some(at) = text[from..].find('<').map(|i| from + i) {
+    while let Some(at) = next_byte(text, from, b'<') {
         // (Also one in a tag: `title="<!-- … -->"`.)
         if whole && may_be_dropped(&text.as_bytes()[at + 1..]) {
             return None;
@@ -702,7 +707,7 @@ fn newline_runs(text: &str) -> std::borrow::Cow<'_, str> {
     let mut out: Option<String> = None;
     let (mut last, mut from) = (0, 0);
     // From one line break to the next: most of a text is neither.
-    while let Some(at) = text[from..].find('\n').map(|at| from + at) {
+    while let Some(at) = next_byte(text, from, b'\n') {
         let mut start = at;
         while start > from {
             start -= match bytes[start - 1] {
@@ -960,7 +965,7 @@ fn list_markers(input: &str) -> std::borrow::Cow<'_, str> {
 fn next_list_tag(html: &str, mut from: usize) -> Option<(usize, bool, [u8; 2])> {
     let bytes = html.as_bytes();
     loop {
-        let at = from + html[from..].find('<')?;
+        let at = next_byte(html, from, b'<')?;
         from = at + 1;
         let close = bytes.get(from) == Some(&b'/');
         let name = from + usize::from(close);

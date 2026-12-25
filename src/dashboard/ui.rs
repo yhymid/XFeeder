@@ -47,10 +47,15 @@ const HANDLED: [&str; 11] = [
 const SENDER: [(&str, &str); 2] = [("Username", "username"), ("AvatarUrl", "avatar_url")];
 
 /// Channel switches the form shows: key, field, label.
-const SWITCHES: [(&str, &str, &str); 3] = [
+const SWITCHES: [(&str, &str, &str); 4] = [
     ("Silent", "silent", "Silent posts"),
     ("OgImage", "og_image", "Picture from the article page"),
     ("FullText", "full_text", "Text from the article page"),
+    (
+        "YouTubePlayer",
+        "youtube_player",
+        "YouTube videos play in Discord",
+    ),
 ];
 
 /// Switches of the whole installation the settings page shows: key, field,
@@ -3313,7 +3318,7 @@ struct ChannelForm {
     max_age: String,
     /// [`SWITCHES`]: "" (as in `ChannelDefaults`), "1" (on), "0" (off) or,
     /// for `FullText`, "short".
-    switches: [String; 3],
+    switches: [String; SWITCHES.len()],
     quiet: QuietForm,
     extra: String,
     accept: bool,
@@ -3838,6 +3843,7 @@ fn channel_form_html(form: &ChannelForm, rev: &str, groups: &[String], notice: &
         "No push and no sound on Discord and Telegram.",
         "For entries without a picture: the one the article names for link previews.",
         "For entries with little text of their own, or only its beginning.",
+        "With Discord's own player in the post, in place of a picture and a button.",
     ];
     let switches: String = SWITCHES
         .iter()
@@ -5676,7 +5682,7 @@ mod tests {
             "QuietHours": { "From": "23:00", "To": "07:00", "UtcOffset": "+01:00", "Silent": true },
         });
         let mut form = ChannelForm::from_value("channels", "0", &raw);
-        assert_eq!(form.switches, ["0", "1", ""]);
+        assert_eq!(form.switches, ["0", "1", "", ""]);
         assert_eq!(
             (form.quiet.from.as_str(), form.quiet.mode.as_str()),
             ("23:00", "silent")
@@ -5695,7 +5701,7 @@ mod tests {
         // The third way of `FullText`, and Polish for all that the form says.
         let short = json!({ "RSS": ["https://a.example/feed"], "FullText": "short" });
         let of_short = ChannelForm::from_value("channels", "0", &short);
-        assert_eq!(of_short.switches, ["", "", "short"]);
+        assert_eq!(of_short.switches, ["", "", "short", ""]);
         assert!(of_short.extra.is_empty());
         assert_eq!(of_short.build(Some(&short)).unwrap(), short);
         assert!(channel_form_html(&of_short, "r", &[], "").contains("\"short\" selected"));

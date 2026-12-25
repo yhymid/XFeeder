@@ -44,6 +44,12 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   address and the picture: with fifty channels in one place nothing told them apart. Now "👤 arhn.eu
   • 🕒 25 December 2026 16:00" is under the picture as in all other posts, and the title is bold and
   as it is written ("*" and "_" formatted it). `TidyPosts: false` = as before.
+- **YouTube videos that play in their Discord post** (channel `YouTubePlayer: true`, off by default,
+  also in `ChannelDefaults` and the dashboard's form). Discord makes a player only for a link in a
+  classic message, and none in the newer kind all other posts are; so such a post is title, channel,
+  time and link, and the player comes a second later. Tried on a real webhook with a video and a
+  Short: an embed of the type `video` each, 1280×720 and 405×720. `xfeeder rerender` keeps a message
+  in the layout it was sent in.
 - **All of Steam in one language** (`Settings.SteamLanguage`: `"polish"`, `"german"`, …; off by
   default). Studios translate their news on Steam, and the feed of a game gives them when it is asked
   for: of 203 games 49 had some of their ten newest in Polish, 25 at least half, among them all of

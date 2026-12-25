@@ -792,6 +792,28 @@ fn who_and_when(entry: &Value) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(" • "))
 }
 
+/// A video that plays in Discord (`YouTubePlayer`): it makes the player
+/// itself, a second or so after the post, for a link in a classic message. A
+/// message with components gets none.
+fn with_player(entry: &Value, title: &Value, link: &str) -> Value {
+    let mut lines = vec![format!("📺 **{}**", post_title(title))];
+    lines.extend(who_and_when(entry));
+    lines.push(link.trim().to_string());
+    json!({ "content": lines.join("\n") })
+}
+
+/// The post of a YouTube video in the other of its two layouts. A message
+/// stays of the kind it was sent as, whatever the channel wants now.
+fn other_layout(entry: &Value) -> Option<Value> {
+    let link = get(entry, "link").as_str()?;
+    if !crate::parsers::on_youtube(link) {
+        return None;
+    }
+    let mut entry = entry.clone();
+    entry[crate::template::PLAYER] = json!(!truthy(get(&entry, crate::template::PLAYER)));
+    Some(entry)
+}
+
 fn webhook_payload(entry: &Value) -> (Value, String) {
     if get(entry, "steamPics").is_object() && !truthy(get(entry, "merged")) {
         return steam_pics_embed(entry, get(entry, "steamPics"));
@@ -805,6 +827,10 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
     let label;
     if link_text.contains("youtu") && crate::parsers::on_youtube(link_text) {
         let name = js::or(&[title, &json!(pick("New video", "Nowy film"))]).clone();
+        label = format!("YouTube: {}", js::to_string(title));
+        if truthy(get(entry, crate::template::PLAYER)) {
+            return (with_player(entry, &name, link_text), label);
+        }
         // Literally, and whose video it is: a channel may follow fifty.
         let tidy = crate::text::tidy();
         c.text(match tidy {
@@ -828,7 +854,6 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
             c.text(line);
         }
         c.button(pick("Open on YouTube", "Otwórz na YouTube"), link);
-        label = format!("YouTube: {}", js::to_string(title));
     } else if truthy(get(entry, "discordData")) {
         let username = js::or(&[get(entry, "author"), &json!("User")]).clone();
         let timestamp = if truthy(get(entry, "isoDate")) {
@@ -1417,7 +1442,7 @@ async fn webhook_call(
                 }
                 let refused = error
                     .response()
-                    .is_some_and(|r| !edit && matches!(r.status, 400 | 413));
+                    .is_some_and(|r| matches!(r.status, 400 | 413));
                 return Err(match error.into() {
                     SendError::Unconfirmed(why) if edit => SendError::Failed(why),
                     SendError::Failed(why) if refused => SendError::Refused(why),
@@ -1439,6 +1464,8 @@ fn with_mention(mut payload: Value, mention: Option<&crate::ping::Mention>, noti
             components.insert(0, json!({ "type": 10, "content": mention.line }));
         } else if payload["embeds"].is_array() {
             payload["content"] = json!(mention.line);
+        } else if let Some(text) = payload["content"].as_str() {
+            payload["content"] = json!(format!("{}\n{text}", mention.line));
         }
     }
     payload["allowed_mentions"] = match mention {
@@ -1804,6 +1831,7 @@ pub async fn send_webhook(
     let name = if title.is_empty() { &label } else { &title };
     let empty_embeds = payload["embeds"].as_array().is_none_or(Vec::is_empty);
     if empty_embeds
+        && payload["content"].is_null()
         && payload["components"][0]["components"]
             .as_array()
             .is_none_or(Vec::is_empty)
@@ -1857,17 +1885,26 @@ pub async fn edit_webhook(
     cancel: &CancellationToken,
 ) -> Result<(), SendError> {
     let url = webhook_url(webhook, thread, Some(message_id))?;
-    let (payload, label) = webhook_payload(entry);
     // The message already has the Components V2 flag; an edit sends only
     // the new components. Edits never ping.
-    let body = if payload["embeds"].is_array() {
-        json!({ "embeds": payload["embeds"] })
-    } else {
-        json!({ "components": payload["components"] })
+    let edited = |entry: &Value| {
+        let (payload, label) = webhook_payload(entry);
+        let part = ["embeds", "content", "components"];
+        let part = part.into_iter().find(|part| !payload[*part].is_null());
+        let part = part.unwrap_or("components");
+        let body = json!({ part: payload[part] });
+        (with_mention(body, mention, false), label)
     };
-    let payload = with_mention(body, mention, false);
+    let (mut payload, label) = edited(entry);
     let started = std::time::Instant::now();
-    let response = webhook_call(&url, &payload, true, &label, cancel).await?;
+    let mut answer = webhook_call(&url, &payload, true, &label, cancel).await;
+    if matches!(answer, Err(SendError::Refused(_)))
+        && let Some(entry) = other_layout(entry)
+    {
+        (payload, _) = edited(&entry);
+        answer = webhook_call(&url, &payload, true, &label, cancel).await;
+    }
+    let response = answer?;
     crate::info!(
         "ComponentsV2",
         "Edited: {} (HTTP {}, {}ms, message={message_id})",
@@ -3664,6 +3701,49 @@ mod tests {
         );
     }
 
+    /// `YouTubePlayer`: a link in a classic message, which Discord makes the
+    /// player for.
+    #[test]
+    fn a_video_with_its_player() {
+        let video = |link: &str| json!({ "title": "Why *not*?", "author": "Ann", "link": link, "isoDate": "2026-12-25T16:00:00.000Z" });
+        let channel = json!({ "YouTubePlayer": true });
+        let attached = |entry: &Value| crate::template::attach(&channel, entry).unwrap();
+        let link = "https://www.youtube.com/watch?v=Z7BLIwA17jM";
+        let entry = attached(&video(link));
+        let (payload, label) = webhook_payload(&entry);
+        let text = format!("📺 **Why \\*not\\*?**\n👤 Ann • 🕒 <t:1798214400:f>\n{link}");
+        assert_eq!(payload, json!({ "content": text }));
+        assert_eq!(label, "YouTube: Why *not*?");
+        // As it goes out: a mention above it, without a sound.
+        let ping = crate::ping::Ping::parse(&json!({ "Roles": ["123456789012345678"] }))
+            .0
+            .unwrap();
+        let manner = Manner {
+            mention: ping.mention(&entry, "https://a.example/feed"),
+            silent: true,
+            ..Default::default()
+        };
+        let sent = manner.dress(payload, "Why");
+        assert_eq!(
+            sent["content"],
+            format!("<@&123456789012345678>\n{text}"),
+            "{sent}"
+        );
+        assert_eq!(sent["flags"], SUPPRESS_NOTIFICATIONS);
+        assert_eq!(
+            sent["allowed_mentions"]["roles"],
+            json!(["123456789012345678"])
+        );
+        // Only videos, and only where the channel wants it.
+        let (article, _) = webhook_payload(&attached(&video("https://a.example/1")));
+        assert_eq!(article["flags"], COMPONENTS_V2);
+        assert_eq!(webhook_payload(&video(link)).0["flags"], COMPONENTS_V2);
+        assert_eq!(
+            crate::template::attach(&json!({ "YouTubePlayer": false }), &video(link)),
+            None
+        );
+    }
+
     #[test]
     fn the_other_pictures_join_the_gallery() {
         let (payload, _) =
@@ -4606,6 +4686,38 @@ mod pacing_tests {
             matches!(result, Err(SendError::Unreachable(_))),
             "{result:?}"
         );
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    /// A message stays of the kind it was sent as.
+    #[tokio::test]
+    async fn a_video_is_edited_in_the_layout_it_was_sent_in() {
+        let cancel = CancellationToken::new();
+        let link = "https://www.youtube.com/watch?v=Z7BLIwA17jM";
+        let video = json!({ "title": "A", "link": link });
+        let player = crate::template::attach(&json!({ "YouTubePlayer": true }), &video).unwrap();
+        let why = r#"{"code":50035}"#;
+        let ok = r#"{"id":"7","channel_id":"8"}"#;
+        for (entry, kinds) in [
+            (&player, ["content", "components"]),
+            (&video, ["components", "content"]),
+        ] {
+            let (url, seen) = answering(vec![(400, why), (200, ok)]).await;
+            edit_webhook(&url, None, "7", entry, None, &cancel)
+                .await
+                .unwrap();
+            let seen = std::mem::take(&mut *seen.lock().unwrap());
+            for (payload, kind) in seen.iter().zip(kinds) {
+                let fields: Vec<&String> = payload.as_object().unwrap().keys().collect();
+                assert_eq!(fields, [kind, "allowed_mentions"]);
+            }
+            assert_eq!(seen.len(), 2);
+        }
+        // An article has one layout.
+        let (url, seen) = answering(vec![(400, why), (200, ok)]).await;
+        let article = json!({ "title": "A", "link": "https://a.example/1" });
+        let result = edit_webhook(&url, None, "7", &article, None, &cancel).await;
+        assert!(matches!(result, Err(SendError::Refused(_))), "{result:?}");
         assert_eq!(seen.lock().unwrap().len(), 1);
     }
 

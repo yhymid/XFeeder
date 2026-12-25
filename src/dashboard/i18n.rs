@@ -199,6 +199,14 @@ const EXACT: &[(&str, &str)] = &[
         "Dla wpisów, które same mają mało tekstu albo tylko jego początek.",
     ),
     (
+        "YouTube videos play in Discord",
+        "Filmy z YouTube odtwarzane na Discordzie",
+    ),
+    (
+        "With Discord's own player in the post, in place of a picture and a button.",
+        "Odtwarzacz Discorda w poście zamiast obrazka i przycisku.",
+    ),
+    (
         "Only for entries with little text",
         "Tylko dla wpisów z małą ilością tekstu",
     ),

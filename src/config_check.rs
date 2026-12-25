@@ -198,6 +198,7 @@ const CHANNEL: &[&str] = &[
     "Silent",
     "OgImage",
     "FullText",
+    "YouTubePlayer",
     "ImageProxy",
     "ImageProxyHosts",
     "AdaptivePolling",

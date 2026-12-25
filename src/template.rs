@@ -29,17 +29,28 @@ use crate::js::{self, get};
 /// The entry field that carries the channel's template to the layouts.
 pub const FIELD: &str = "xfeederTemplate";
 
-/// The entry with the channel's template attached, or `None` when the
-/// channel has none.
+/// The entry field that says its channel wants YouTube's player in the post
+/// (`YouTubePlayer`).
+pub const PLAYER: &str = "xfeederPlayer";
+
+/// The entry with how its channel wants posts to look (`Template`,
+/// `YouTubePlayer`), or `None` when the channel says nothing about it.
 pub fn attach(channel_raw: &Value, entry: &Value) -> Option<Value> {
     let template = get(channel_raw, "Template");
     let discord = js::trimmed_str(get(template, "Discord"));
     let telegram = js::trimmed_str(get(template, "Telegram"));
-    if discord.is_none() && telegram.is_none() {
+    let templated = discord.is_some() || telegram.is_some();
+    let player = get(channel_raw, "YouTubePlayer") == &json!(true);
+    if !templated && !player {
         return None;
     }
     let mut entry = entry.clone();
-    entry[FIELD] = json!({ "Discord": discord, "Telegram": telegram });
+    if templated {
+        entry[FIELD] = json!({ "Discord": discord, "Telegram": telegram });
+    }
+    if player {
+        entry[PLAYER] = json!(true);
+    }
     Some(entry)
 }
 

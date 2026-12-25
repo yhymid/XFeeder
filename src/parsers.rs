@@ -737,7 +737,23 @@ fn without_own_edges(text: &str, entry: &serde_json::Map<String, Value>) -> Stri
     };
     let text = untitled(text);
     let text = without_dateline(&without_cut_mark(&text, link), field("isoDate"));
-    untitled(without_byline(&text, entry))
+    without_signature(untitled(without_byline(&text, entry)), entry)
+}
+
+/// A text without a last line that is only the name of its author, which a
+/// post shows below (staff in the forum of Roblox).
+fn without_signature(mut text: String, entry: &serde_json::Map<String, Value>) -> String {
+    let Some((before, last)) = text.trim_end().rsplit_once('\n') else {
+        return text;
+    };
+    if last.len() > 80 || before.trim().is_empty() {
+        return text;
+    }
+    let author = crate::deliver::author_name(entry.get("author").unwrap_or(&Value::Null));
+    if !author.is_empty() && letters(last) == letters(&author) {
+        text.truncate(before.trim_end().len());
+    }
+    text
 }
 
 /// A text that begins with its title, as a line or a sentence of its own
@@ -3937,6 +3953,22 @@ mod tests {
         // A few, or mixed with other text: unchanged.
         let few = "[@a](https://github.com/a) and [@b](https://github.com/b) fixed it";
         assert_eq!(tidy_text(few, "x", false), few);
+    }
+
+    #[test]
+    fn a_signature_under_a_text() {
+        let shown = |text: &str, author: &str| {
+            let entry = json!({ "title": "Release Notes for 751", "link": "https://a.example/1",
+                "author": author, "contentText": text });
+            let done = finish("https://a.example/latest.rss", vec![entry]);
+            done[0]["contentText"].as_str().unwrap().to_string()
+        };
+        assert_eq!(shown("Hi all.\n\n– **IgnisRBX**", "IgnisRBX"), "Hi all.");
+        assert_eq!(shown("Hi all.\nJane Doe", "Jane Doe"), "Hi all.");
+        for text in ["Hi all.\nJane", "Hi all.\nThanks to Jane Doe", "Jane Doe"] {
+            assert_eq!(shown(text, "Jane Doe"), text);
+        }
+        assert_eq!(shown("Hi all.\nadmin", "admin"), "Hi all.\nadmin");
     }
 
     #[test]

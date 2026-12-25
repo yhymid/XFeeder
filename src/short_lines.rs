@@ -18,7 +18,7 @@ pub fn join(lines: &mut Vec<String>) {
     let mut at = 0;
     while at < lines.len() {
         let rest = &lines[at..];
-        if repeats(&rest[0], &out) {
+        if repeats(&rest[0], &out) || is_site_of_next(rest) {
             at += 1;
             continue;
         }
@@ -70,6 +70,19 @@ fn repeats(line: &str, before: &[String]) -> bool {
     };
     links.any(same)
         && (says_little(label) || crate::text::named_url(address).as_deref() == Some(line))
+}
+
+/// Whether a line is only the site of the page below it: a forum shows a
+/// link as a card, "[create.roblox.com](a)⏎⏎**[Version 751](a)**" (Discourse).
+fn is_site_of_next(lines: &[String]) -> bool {
+    let Some((label, address)) = link(&lines[0]) else {
+        return false;
+    };
+    let host = address.split("://").nth(1).unwrap_or("").split('/').next();
+    let site = |name: &str| name.trim_start_matches("www.").to_lowercase();
+    let next = lines[1..].iter().find(|line| !line.is_empty());
+    host.is_some_and(|host| site(host) == site(label))
+        && next.is_some_and(|next| next.contains(&format!("]({address})")))
 }
 
 /// Links that say the same, one under the other: `[Steam store page](a) ·
@@ -216,6 +229,14 @@ mod tests {
             ),
             "Watch the [trailer](https://youtu.be/abc) now.\n\nMore."
         );
+        assert_eq!(
+            joined(
+                "Hi all.\n[create.a.example](https://create.a.example/751)\n\n**[Version 751](https://create.a.example/751)**\nNotes."
+            ),
+            "Hi all.\n\n**[Version 751](https://create.a.example/751)**\nNotes."
+        );
+        let site = "[a.example](https://a.example/1)\n[Other](https://a.example/2)";
+        assert_eq!(joined(site), site);
         let two = "[YouTube video](https://youtu.be/abc?si=1)\n[Open on YouTube](https://www.youtube.com/watch?v=abc)";
         assert_eq!(joined(two), "[YouTube video](https://youtu.be/abc?si=1)");
         let other = "[One](https://a.example/1)\n[Two](https://a.example/2)";

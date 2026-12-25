@@ -1320,6 +1320,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **A post does not end with the name of its author**, which it shows below: "IgnisRBX" under Roblox's
+  release notes. And a link that a forum shows as a card is there once: "[create.roblox.com](a)" above
+  "[Introduced in version 751](a)". 14 entries of 2 of the 526 saved feeds. `TidyPosts: false` = as
+  before.
 - **Buttons and tools of a page are no part of a post** (`src/buttons.rs`): "[Subscribe now](…)" and
   "[Share](…)" between the paragraphs of newsletters at Substack, "[History](…) ⋅ [Edit](…) ⋅ [JSON
   (OSV)](…)" above every advisory of RustSec, the same notice in six other languages (Throne and

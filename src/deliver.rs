@@ -289,6 +289,11 @@ fn one_line_title(title: &Value) -> String {
     } else {
         text
     };
+    // Escaped twice: "September in Servo: &lt;progress>".
+    let text = match crate::text::tidy() && text.contains('&') && text.contains(';') {
+        true => crate::text::decode_entities(&text),
+        false => text,
+    };
     let text = crate::text::clean_invisible(&text);
     js::collapse_ws(&text).trim().replace('\n', " ")
 }
@@ -4798,6 +4803,16 @@ mod pacing_tests {
                 .unwrap()
                 .contains("Jane")
         );
+    }
+
+    #[test]
+    fn a_title_that_was_escaped_twice() {
+        let shown = |title: &str| post_title(&json!(title));
+        assert_eq!(
+            shown("September in Servo: &lt;progress>, and more!"),
+            shown("September in Servo: <progress>, and more!")
+        );
+        assert_eq!(shown("Q&A; or: B&W"), "Q&A; or: B&W");
     }
 
     #[test]

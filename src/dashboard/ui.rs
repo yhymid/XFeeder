@@ -3306,7 +3306,8 @@ struct ChannelForm {
     fields: String,
     case_sensitive: bool,
     max_age: String,
-    /// [`SWITCHES`]: "" (as in `ChannelDefaults`), "1" (on) or "0" (off).
+    /// [`SWITCHES`]: "" (as in `ChannelDefaults`), "1" (on), "0" (off) or,
+    /// for `FullText`, "short".
     switches: [String; 3],
     quiet: QuietForm,
     extra: String,
@@ -3421,6 +3422,10 @@ impl ChannelForm {
             Some(&Value::Bool(on)) => {
                 extra.shift_remove(key);
                 if on { "1" } else { "0" }.to_string()
+            }
+            Some(Value::String(only)) if key == "FullText" && only == "short" => {
+                extra.shift_remove(key);
+                "short".to_string()
             }
             _ => String::new(),
         });
@@ -3605,9 +3610,13 @@ impl ChannelForm {
             handled.insert("Filters".into(), Value::Object(filters));
         }
         for ((key, _, _), chosen) in SWITCHES.iter().zip(&self.switches) {
-            if matches!(chosen.as_str(), "1" | "0") {
-                handled.insert((*key).into(), json!(chosen == "1"));
-            }
+            let value = match chosen.as_str() {
+                "1" => json!(true),
+                "0" => json!(false),
+                "short" if *key == "FullText" => json!("short"),
+                _ => continue,
+            };
+            handled.insert((*key).into(), value);
         }
         if let Some(quiet) = self.quiet.build()? {
             handled.insert("QuietHours".into(), quiet);
@@ -3794,18 +3803,21 @@ fn channel_form_html(form: &ChannelForm, rev: &str, groups: &[String], notice: &
     let hints = [
         "No push and no sound on Discord and Telegram.",
         "For entries without a picture: the one the article names for link previews.",
-        "For entries with little text of their own.",
+        "For entries with little text of their own, or only its beginning.",
     ];
     let switches: String = SWITCHES
         .iter()
         .zip(&form.switches)
         .zip(hints)
         .map(|(((_, field, label), chosen), hint)| {
-            let options = [
+            let mut options = vec![
                 ("", "As in the channel defaults"),
                 ("1", "On"),
                 ("0", "Off"),
             ];
+            if *field == "full_text" {
+                options.insert(2, ("short", "Only for entries with little text"));
+            }
             select(label, field, &options, chosen, hint)
         })
         .collect();
@@ -5612,6 +5624,17 @@ mod tests {
             "{html}"
         );
         assert_eq!(form.build(Some(&raw)).unwrap(), raw);
+        // The third way of `FullText`, and Polish for all that the form says.
+        let short = json!({ "RSS": ["https://a.example/feed"], "FullText": "short" });
+        let of_short = ChannelForm::from_value("channels", "0", &short);
+        assert_eq!(of_short.switches, ["", "", "short"]);
+        assert!(of_short.extra.is_empty());
+        assert_eq!(of_short.build(Some(&short)).unwrap(), short);
+        assert!(channel_form_html(&of_short, "r", &[], "").contains("\"short\" selected"));
+        assert_eq!(
+            crate::dashboard::i18n::untranslated(&html),
+            ["a.example/feed", "JSON"]
+        );
         // Tags of a forum: as they were written, or as a list.
         form.forum_tags = "12, 34".into();
         let built = form.build(Some(&raw)).unwrap();

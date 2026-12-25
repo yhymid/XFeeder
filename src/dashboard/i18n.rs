@@ -195,8 +195,17 @@ const EXACT: &[(&str, &str)] = &[
         "Dla wpisów bez obrazka: ten, który artykuł podaje do podglądu linków.",
     ),
     (
-        "For entries with little text of their own.",
-        "Dla wpisów, które same mają mało tekstu.",
+        "For entries with little text of their own, or only its beginning.",
+        "Dla wpisów, które same mają mało tekstu albo tylko jego początek.",
+    ),
+    (
+        "Only for entries with little text",
+        "Tylko dla wpisów z małą ilością tekstu",
+    ),
+    ("One message from", "Jedna wiadomość od"),
+    (
+        "That many new entries of a feed at once are one message that lists them. Empty = a post for each.",
+        "Tyle nowych wpisów feedu naraz idzie jedną wiadomością z ich listą. Puste = osobny post na każdy wpis.",
     ),
     ("Quiet hours", "Godziny ciszy"),
     ("From", "Od"),
@@ -1958,6 +1967,30 @@ pub(super) fn to_polish(html: &str) -> String {
         }
     }
     out
+}
+
+/// The texts of a page that have no Polish, but for names and data.
+#[cfg(test)]
+pub(super) fn untranslated(html: &str) -> Vec<String> {
+    let polish = to_polish(html);
+    let texts = |page: &str| -> Vec<String> {
+        let (mut texts, mut rest) = (Vec::new(), page);
+        while let Some(open) = rest.find('<') {
+            texts.push(unescape(rest[..open].trim()));
+            let close = rest[open..].find('>').map_or(rest.len(), |i| open + i + 1);
+            let name = tag_name(&rest[open..close]);
+            rest = &rest[close..];
+            if VERBATIM.contains(&name.as_str()) {
+                rest = &rest[rest.find("</").unwrap_or(0)..];
+            }
+        }
+        texts
+    };
+    let same = texts(html).into_iter().zip(texts(&polish));
+    let same = same.filter(|(english, polish)| english == polish);
+    same.map(|(text, _)| text)
+        .filter(|text| lookup(text).is_none() && text.contains(char::is_alphabetic))
+        .collect()
 }
 
 #[cfg(test)]

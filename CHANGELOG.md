@@ -1226,6 +1226,9 @@ section below as its description.
 
 ### Fixed
 
+- The channel form of the dashboard offers the third way of `FullText` ("Only for entries with little
+  text"): `"short"` stood in "Other settings" only. "One message from" (`DigestFrom`) and its hint
+  were in English on the Polish page; a test now looks for such texts in the form.
 - **`MovedEntries`: a feed whose entries share one address could fall silent.** Entries of such a
   list (kernel.org's releases) are told by their guid. Once the shared address changed, the mark
   "this is the entry that was at …" went to every entry there, also to new ones at the next checks,

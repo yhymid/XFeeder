@@ -62,6 +62,27 @@ Adres: `https://catalog.gog.com/v1/catalog?limit=20&query=like:witcher&countryCo
 }
 ```
 
+## Gry z anti-cheatem na Linuksie i Steam Decku
+
+[Are We Anti-Cheat Yet?](https://areweanticheatyet.com/) prowadzi listę 1167 gier z anti-cheatem i tego,
+czy działają: Supported (wspierana), Running (działa), Planned (w planach), Broken (nie działa), Denied
+(odmowa). Post przychodzi, gdy gra dostanie inny stan, i na każdą nową grę na liście.
+
+Adres: `https://raw.githubusercontent.com/AreWeAntiCheatYet/AreWeAntiCheatYet/master/games.json`
+
+```json
+"https://raw.githubusercontent.com/AreWeAntiCheatYet/AreWeAntiCheatYet/": {
+  "title": "{name}: {status}",
+  "text": "**Anti-cheat:** {anticheats}<br>{updates.-1.name}<br>{notes.*.0}",
+  "image": ["logo", "https://cdn.cloudflare.steamstatic.com/steam/apps/{storeIds.steam}/header.jpg"],
+  "link": "https://areweanticheatyet.com/game/{slug}",
+  "date": "dateChanged",
+  "categories": "status",
+  "id": "slug",
+  "watch": "status"
+}
+```
+
 ## Słowa na Hacker News
 
 Każda nowa historia ze słowem w środku, z [wyszukiwarki](https://hn.algolia.com/api) tej strony.

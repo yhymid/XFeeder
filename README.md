@@ -133,7 +133,7 @@ its old entries, or only the newest `FirstRunSend`. Examples and limits:
 | | |
 |---|---|
 | [Configuration guide](docs/configuration.md) | Easy → medium → hard (Cloudflare) setup, and every setting explained |
-| [JSON lists](docs/json-lists.md) | Any API as a feed, with examples to copy: launches into space, prices on GOG, exchange rates, the air |
+| [JSON lists](docs/json-lists.md) | Any API as a feed, with examples to copy: launches into space, prices on GOG, anti-cheats on Linux, exchange rates, the air |
 | [Dashboard](docs/dashboard.md) | Every page of the web dashboard, access over SSH, security |
 | [Docker](docs/docker.md) | The three images, data folder, dashboard and Steam builds in Docker |
 | [Deployment](docs/deployment.md) | Building on a server and running under systemd ([unit files](deploy/systemd)) |

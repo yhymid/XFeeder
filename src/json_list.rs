@@ -17,7 +17,7 @@
 //! them something else, or puts them deeper. `HtmlLists` is the same for pages.
 //!
 //! A value is a path into an entry: names and numbers with dots between them
-//! (`mission.description`, `images.0.url`), `*` or a name on a list for each
+//! (`mission.description`, `images.0.url`, `-1` for the last), `*` or a name on a list for each
 //! of its members (`tags.name`), `|` for the first of several that is there
 //! (`url|story_url`). With `{…}` in it, it is a text with paths in it. A list
 //! of values is read until one says something. What stands in `items` is the
@@ -28,6 +28,8 @@
 //! something in it that changes, a price, a state: when it is not what it was
 //! at the last check, the entry comes again and says what it was (`since`).
 
+use std::collections::{HashMap, HashSet};
+
 use serde_json::{Map, Value, json};
 
 use crate::diag::{sanitize_text, sanitize_url};
@@ -35,8 +37,9 @@ use crate::js;
 use crate::text::entry_identity;
 use crate::words::pick;
 
-/// At most this many entries from one answer.
-const MAX_ITEMS: usize = 200;
+/// At most this many entries from one answer. (Lists of all there is, with a
+/// state for each that is watched: 1,167 games with an anti-cheat.)
+const MAX_ITEMS: usize = 2_000;
 /// So many entries that are watched are remembered when they are gone.
 const GONE: usize = 100;
 
@@ -133,8 +136,13 @@ fn at<'a>(value: &'a Value, path: &str) -> Vec<&'a Value> {
             match (value, step) {
                 (Value::Array(list), "*") => next.extend(list),
                 (Value::Object(map), "*") => next.extend(map.values()),
-                (Value::Array(list), step) => match step.parse::<usize>() {
-                    Ok(number) => next.extend(list.get(number)),
+                (Value::Array(list), step) => match step.parse::<isize>() {
+                    // (`-1` is the last one.)
+                    Ok(number) if number < 0 => {
+                        let from_end = list.len().checked_sub(number.unsigned_abs());
+                        next.extend(from_end.and_then(|at| list.get(at)));
+                    }
+                    Ok(number) => next.extend(list.get(number.unsigned_abs())),
                     Err(_) => next.extend(list.iter().filter_map(|member| member.get(step))),
                 },
                 (Value::Object(map), step) => next.extend(map.get(step)),
@@ -387,7 +395,7 @@ pub fn since(before: &[Value], mut items: Vec<Value>, now: &str) -> Vec<Value> {
     }
     // (Marked until it is gone: a channel may not have looked yet.)
     let old = before.iter().filter(|last| crate::moved::is_old(last));
-    let old: Vec<String> = old.map(|last| entry_identity(last, true)).collect();
+    let old: HashSet<String> = old.map(|last| entry_identity(last, true)).collect();
     for item in &mut items {
         if old.contains(&entry_identity(item, true)) {
             item["oldEntry"] = json!(true);
@@ -395,13 +403,13 @@ pub fn since(before: &[Value], mut items: Vec<Value>, now: &str) -> Vec<Value> {
     }
     // `watched`: the entry's own number and the value.
     let part = |entry: &Value, at: usize| js::to_string_or_empty(&entry["watched"][at]);
-    let known = |entry: &Value| {
-        let own = part(entry, 0);
-        let mut last = before.iter().filter(|last| last["watched"].is_array());
-        last.find(|last| part(last, 0) == own)
-    };
+    let watched = || before.iter().filter(|last| last["watched"].is_array());
+    let known: HashMap<String, &Value> = watched().map(|last| (part(last, 0), last)).collect();
     for item in &mut items {
-        let Some(last) = known(item) else {
+        let Some(last) = known
+            .get(&part(item, 0))
+            .filter(|_| item["watched"].is_array())
+        else {
             continue;
         };
         let (value, had) = (part(item, 1), part(last, 1));
@@ -426,10 +434,8 @@ pub fn since(before: &[Value], mut items: Vec<Value>, now: &str) -> Vec<Value> {
             });
         }
     }
-    let listed: std::collections::HashSet<String> =
-        items.iter().map(|item| part(item, 0)).collect();
-    let gone = before.iter().filter(|last| last["watched"].is_array());
-    let gone = gone.filter(|last| !listed.contains(&part(last, 0)));
+    let listed: HashSet<String> = items.iter().map(|item| part(item, 0)).collect();
+    let gone = watched().filter(|last| !listed.contains(&part(last, 0)));
     items.extend(gone.take(GONE).cloned());
     items
 }
@@ -550,6 +556,12 @@ mod tests {
                 "{items}"
             );
         }
+        // The last of a list.
+        let list = json!([{ "n": [1, 2, 3] }, { "n": [] }]);
+        assert_eq!(
+            titles(&list, json!({ "title": ["n.-1", "@key", "{none}"] })).unwrap(),
+            ["3"]
+        );
         let two = json!({ "title": "n", "maxItems": 1 });
         assert_eq!(titles(&json!([a, b]), two).unwrap(), ["A"]);
     }
@@ -697,7 +709,7 @@ mod tests {
                 "Settings.JsonLists[\"ftp://x/\"] is not an http(s) URL prefix.",
                 "Settings.JsonLists[\"ftp://x/\"].title must be a text.",
                 "Settings.JsonLists[\"ftp://x/\"]: \"Title\" is ignored.",
-                "Settings.JsonLists[\"ftp://x/\"].maxItems must be 1 to 200.",
+                "Settings.JsonLists[\"ftp://x/\"].maxItems must be 1 to 2000.",
                 "Settings.JsonLists[\"ftp://x/\"].id must be a text.",
                 "Settings.JsonLists[\"ftp://x/\"].items must be a text.",
                 "Settings.JsonLists[\"https://b.example/\"] needs a title.",

@@ -245,17 +245,26 @@ fn one_author(value: &Value) -> String {
                 let office = [
                     "admin",
                     "contact",
+                    "dev",
+                    "developers",
                     "editor",
                     "hello",
+                    "help",
+                    "hey",
                     "info",
                     "kontakt",
+                    "maintainers",
                     "mail",
                     "news",
                     "no-reply",
                     "noreply",
                     "office",
+                    "opensource",
+                    "packages",
                     "redakcja",
                     "rss",
+                    "support",
+                    "team",
                     "webmaster",
                 ];
                 if office.contains(&name.to_ascii_lowercase().as_str()) {
@@ -4777,6 +4786,9 @@ mod pacing_tests {
             ),
             ("jane.doe@site.example", "jane.doe"),
             ("redakcja@site.example", ""),
+            // uv, ruff and torch at PyPI.
+            ("hey@site.example", ""),
+            ("packages@site.example", ""),
             // Bevy's site, WordPress as it was installed.
             ("Unknown", ""),
             ("administrator administrator", ""),

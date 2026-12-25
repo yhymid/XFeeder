@@ -7,6 +7,7 @@
 mod about;
 mod achievements;
 mod adaptive;
+mod addresses;
 mod ahead;
 mod alive;
 mod amd;

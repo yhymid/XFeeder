@@ -2722,10 +2722,18 @@ fn marked_link(line: &str, from: usize) -> Option<Link> {
 /// A link in a post: its text with the address behind it, or only one of
 /// them. `alone`: there is nothing else on its line.
 fn masked_link(text: &str, address: &str, alone: bool, tidy: bool) -> String {
-    let raw = text.trim().replace(['[', ']'], "");
+    use crate::addresses::clean;
+    let mut raw = text.trim().replace(['[', ']'], "");
+    let mut address = std::borrow::Cow::Borrowed(address.trim());
+    if tidy {
+        if raw.contains("://") && !raw.contains(char::is_whitespace) {
+            raw = clean(&raw).into_owned();
+        }
+        address = clean(address.as_ref()).into_owned().into();
+    }
     let text = escape_markdown(&raw);
     // Junk like `https://(SWTOR.COM/…)` has no host and shows only its text.
-    let encoded = markdown_url(address.trim());
+    let encoded = markdown_url(&address);
     let url = encoded.as_ref();
     let web = (url.starts_with("https://") || url.starts_with("http://"))
         && Url::parse(url).is_ok_and(|u| {
@@ -2942,7 +2950,7 @@ fn short_page(part: &str) -> Option<String> {
 fn short_addresses(line: &str) -> Option<String> {
     const LONG: usize = 80;
     static ADDRESS: OnceLock<Regex> = OnceLock::new();
-    if line.len() <= LONG || !line.contains("://") {
+    if line.len() <= LONG && !line.contains("utm_") || !line.contains("://") {
         return None;
     }
     let mut out = String::with_capacity(line.len());
@@ -2953,9 +2961,20 @@ fn short_addresses(line: &str) -> Option<String> {
             .trim_end_matches(['.', ',', ';', ':', '!', '?', '\'', '"', '*']);
         // (Not the address of a masked link, nor one in quoted code.)
         let before = &line[..found.start()];
-        if url.len() <= LONG || before.ends_with("](") || before.ends_with(['"', '\'', '=', '`']) {
+        if before.ends_with("](") || before.ends_with(['"', '\'', '=', '`']) {
             continue;
         }
+        let end = found.start() + url.len();
+        let clean = crate::addresses::clean(url);
+        if clean.len() <= LONG {
+            if clean.len() < url.len() {
+                out.push_str(&line[last..found.start()]);
+                out.push_str(&clean);
+                last = end;
+            }
+            continue;
+        }
+        let url = clean.as_ref();
         let Ok(address) = Url::parse(url) else {
             continue;
         };
@@ -2976,7 +2995,7 @@ fn short_addresses(line: &str) -> Option<String> {
             host.trim_start_matches("www."),
             markdown_url(url)
         ));
-        last = found.start() + url.len();
+        last = end;
     }
     (last > 0).then(|| out + &line[last..])
 }
@@ -5093,6 +5112,18 @@ pub(crate) mod tests {
                 ),
                 "Tell us: https://drops.example.com/ now.",
             ),
+            // A button of a post, a link that counts its visits.
+            (
+                steam("https%3A%2F%2Fdiscord.gg%2Friskofrain2%20style%3Dpill", "Join"),
+                "Tell us: [Join](https://discord.gg/riskofrain2) now.",
+            ),
+            (
+                steam(
+                    "https%3A%2F%2Fa.example%2Fa%3Futm_source%3Dsteam",
+                    "https://a.example/a?utm_source=steam",
+                ),
+                "Tell us: https://a.example/a now.",
+            ),
             // A place in the page, to Steam.
             (
                 steam("http%3A%2F%2F%23v0.39", "v0.39"),
@@ -5160,6 +5191,10 @@ pub(crate) mod tests {
         ] {
             assert_eq!(short_addresses(&line), Some(expected));
         }
+        assert_eq!(
+            short_addresses("At https://a.example/a?utm_source=x&id=3, today").as_deref(),
+            Some("At https://a.example/a?id=3, today")
+        );
         for line in [
             "Short: https://code.example/a and a text that makes the line itself longer than eighty characters.".to_string(),
             format!("[named]({long})"),

@@ -153,6 +153,15 @@ fn rich_by(raw: &str, make: impl Fn(&str) -> String) -> String {
         let text: Vec<String> = make(html).lines().map(short_mentions).collect();
         text.join("\n")
     });
+    let text = match crate::text::tidy() && text.contains('\u{fffd}') {
+        // A letter that the feed cut in half with its text.
+        true => text
+            .replace("\u{fffd}...", "...")
+            .replace("\u{fffd}…", "…")
+            .trim_end_matches('\u{fffd}')
+            .to_string(),
+        false => text,
+    };
     crate::text::cut_text(&text, MOST)
 }
 
@@ -1757,9 +1766,11 @@ fn atom_body(node: &Value) -> String {
     }
 }
 
-/// A text that may be HTML or not, as HTML.
+/// A text that may be HTML or not, as HTML. One tag alone may be what the text
+/// is about, unless it stands between two sentences ("movie<p>Have fun").
 pub(crate) fn as_markup(text: String) -> String {
     static MARKUP: OnceLock<Regex> = OnceLock::new();
+    static BETWEEN: OnceLock<Regex> = OnceLock::new();
     let is_markup = text.contains('<')
         && re(
             &MARKUP,
@@ -1767,7 +1778,8 @@ pub(crate) fn as_markup(text: String) -> String {
         )
         .find_iter(&text)
         .nth(1)
-        .is_some();
+        .is_some()
+        || text.contains('<') && re(&BETWEEN, r"(?i)[^\s<>]<p>[^\s<>]").is_match(&text);
     match text.is_empty() || is_markup {
         true => text,
         false => escaped(&text),
@@ -3719,6 +3731,7 @@ mod tests {
             ("One.<br>Two.<br/>Three.", true),
             ("<p>One.</p>", true),
             ("Use <p> for a paragraph.", false),
+            ("A new movie<p>Have fun!", true),
             ("Vec<T> and Option<T> & <b>", false),
             ("", true),
         ] {

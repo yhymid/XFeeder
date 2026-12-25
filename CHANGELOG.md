@@ -1464,6 +1464,9 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- One `<p>` between two sentences makes a text of an API HTML ("new day, new movie<p>Have fun!" on
+  Hacker News showed the tag), and half a letter at the end of a text that the feed cut goes
+  ("dost�..." on ppe.pl).
 - **Pages in an old encoding that do not say so** (The Teletext Museum, written with FrontPage 4.0)
   are read as browsers do it: in the encoding of Windows for the language of the page (Polish: 1250).
   The article had "it�s" for "it’s". A text with other letters in UTF-8 stays UTF-8.

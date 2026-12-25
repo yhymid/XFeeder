@@ -117,6 +117,7 @@ Thousands of services use Atlassian's Statuspage, and each such page has the sam
 
 - `#incidents` at the end leaves planned maintenance out. Cloudflare works on one of its data centres nearly every day.
 - One part only: `"Filters": { "Include": ["Fortnite"], "Fields": ["title", "categories"] }`. The parts an incident is about are the categories of the post.
+- Made with incident.io, not with Statuspage: OpenAI, Docker, Notion, FACEIT, Plex, Perplexity, ElevenLabs, Supabase, Tailscale. Their `summary.json` has no `incidents` while there are none; `/api/v2/incidents.json` has the last 25, solved ones included. XFeeder reads both kinds and both files.
 - The Atom feed of such a page has one entry for an incident, posted when it appears; that it was solved is an edit of the same entry.
 
 ## Without a source

@@ -117,6 +117,7 @@ Tysiące usług używają Statuspage od Atlassiana, a każda taka strona ma to s
 
 - `#incidents` na końcu pomija zaplanowane prace. Cloudflare prawie codziennie pracuje przy którymś ze swoich centrów danych.
 - Tylko jedna część: `"Filters": { "Include": ["Fortnite"], "Fields": ["title", "categories"] }`. Części, których dotyczy awaria, są kategoriami posta.
+- Zrobione w incident.io, nie w Statuspage: OpenAI, Docker, Notion, FACEIT, Plex, Perplexity, ElevenLabs, Supabase, Tailscale. Ich `summary.json` nie ma `incidents`, dopóki nie ma żadnej awarii; `/api/v2/incidents.json` ma ostatnie 25, razem z rozwiązanymi. XFeeder czyta oba rodzaje i oba pliki.
 - Feed Atom takiej strony ma jeden wpis na awarię, wysyłany, gdy się pojawi; to, że ją naprawiono, jest edycją tego samego wpisu.
 
 ## Bez źródła

@@ -906,6 +906,24 @@ mod tests {
         assert_eq!(super::tests::read(url, &[list], &[]), None);
     }
 
+    /// twitch.tv: the last videos of a channel, next to whose they are.
+    #[test]
+    fn videos_of_a_channel() {
+        let video = |n: usize| {
+            json!({ "@type": "VideoObject", "name": format!("Show {n}"), "url": format!("https://www.twitch.tv/videos/{n}"),
+                "description": "Watch it.", "uploadDate": "2026-12-20T23:31:45Z",
+                "thumbnailUrl": [format!("https://i.example/{n}-80x45.jpg"), format!("https://i.example/{n}-640x360.jpg")] })
+        };
+        let data = json!({ "@graph": [
+            { "@type": "ProfilePage", "name": "Somebody", "mainEntity": { "@type": "Person", "name": "Somebody" } },
+            { "@type": "BreadcrumbList", "itemListElement": [{ "@type": "ListItem", "name": "Home", "item": "https://www.twitch.tv" }] },
+            { "@type": "ItemList", "itemListElement": [video(3), video(2), video(1)] }] });
+        let read = read("https://www.twitch.tv/somebody", &[data], &[]).unwrap();
+        assert_eq!(titles(&read), ["Show 3", "Show 2", "Show 1"]);
+        assert_eq!(read[0]["enclosure"], "https://i.example/3-640x360.jpg");
+        assert_eq!(read[0]["isoDate"], "2026-12-20T23:31:45.000Z");
+    }
+
     #[test]
     fn a_page_of_one_product() {
         let url = "https://www.morele.net/dysk-1284/";

@@ -1483,6 +1483,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- The page of a channel on Twitch gives its last videos with their stills (`Settings.PageLists`): the
+  data of a page name the picture of a video in a place of its own.
 - The name of an ad or a product loses its full stop when the price follows ("Like new.: 100 zł").
 - What the author of a deal wrote in the place of a code ("30% coupon", "€12.25 less at the till") is
   shown as it is, not as "Code: `…`": 8 of the 38 codes of Pepper and mydealz of one day.

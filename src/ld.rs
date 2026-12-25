@@ -118,7 +118,13 @@ pub fn picture(thing: &Value) -> Option<String> {
         Value::Object(_) => js::or(&[get(image, "contentUrl"), get(image, "url")]),
         image => image,
     };
-    js::trimmed_str(image).map(str::to_string)
+    // (Of a video, from the smallest to the largest.)
+    let still = match get(thing, "thumbnailUrl") {
+        Value::Array(stills) => stills.last().unwrap_or(&Value::Null),
+        still => still,
+    };
+    let image = js::trimmed_str(image).or_else(|| js::trimmed_str(still));
+    image.map(str::to_string)
 }
 
 /// Who wrote, sells or holds it.

@@ -1320,6 +1320,9 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **A post does not begin with whose its picture is**: "Obrazek wyróżniający: [ESA](…)" was the first
+  line of all posts of AstroNET, "Image Credit: …" of some of Space Engineers. Captions of pictures go
+  as well. 12 entries of 2 of the 526 saved feeds. `TidyPosts: false` = as before.
 - `FullText`: the notes of AMD's RAID driver begin with 1,900 characters on what a warranty does not
   cover, and a post had room for nothing else. They go. `TidyPosts: false` = as before.
 - **Links in OpenAI's release notes** that its help center writes without the site

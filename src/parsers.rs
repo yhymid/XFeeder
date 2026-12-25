@@ -695,6 +695,38 @@ fn without_page_end(text: &str) -> &str {
     }
 }
 
+/// A text without a first line that only says whose the picture above it is:
+/// "Obrazek wyróżniający: [ESA](…)" in all posts of AstroNET. (Captions go as
+/// well.)
+fn without_picture_credit(text: &str) -> &str {
+    const NAMES: [&str; 14] = [
+        "obrazek wyróżniający:",
+        "obraz wyróżniający:",
+        "zdjęcie wyróżniające:",
+        "zdjęcie otwierające:",
+        "zdjęcie tytułowe:",
+        "zdjęcie główne:",
+        "grafika tytułowa:",
+        "featured image:",
+        "header image:",
+        "cover image:",
+        "lead image:",
+        "title image:",
+        "image credit:",
+        "photo credit:",
+    ];
+    let Some((line, rest)) = text.split_once('\n') else {
+        return text;
+    };
+    let line = line.trim_start_matches(['*', '\\']);
+    let colon = line.bytes().take(40).position(|b| b == b':');
+    let name = colon.map(|at| line[..=at].to_lowercase());
+    match name.is_some_and(|name| NAMES.contains(&name.as_str())) && line.len() < 500 {
+        true => rest.trim_start(),
+        false => text,
+    }
+}
+
 /// Where a text ends before "23 posts - 16 participants", which a Discourse
 /// forum writes below every topic in its feeds; of a new one it says "1 post -
 /// 1 participant".
@@ -717,7 +749,7 @@ fn without_attendance(text: &str) -> Option<usize> {
 fn without_own_edges(text: &str, entry: &serde_json::Map<String, Value>) -> String {
     let field = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or("").trim();
     let link = field("link");
-    let text = without_page_end(text);
+    let text = without_picture_credit(without_page_end(text));
     let mut text = without_home_lines(text, link, field("guid"), field("title"));
     while let Some((before, last)) = text.trim_end().rsplit_once('\n')
         && is_tag_line(last, link)
@@ -3953,6 +3985,30 @@ mod tests {
         // A few, or mixed with other text: unchanged.
         let few = "[@a](https://github.com/a) and [@b](https://github.com/b) fixed it";
         assert_eq!(tidy_text(few, "x", false), few);
+    }
+
+    #[test]
+    fn whose_the_picture_is_is_no_first_line() {
+        for (text, expected) in [
+            (
+                "Obrazek wyróżniający: [ESA](https://www.esa.int/a)\nDnia 25 listopada…",
+                "Dnia 25 listopada…",
+            ),
+            (
+                "**Image Credit:** NASA/JPL\n\nThe rover drives.",
+                "The rover drives.",
+            ),
+        ] {
+            assert_eq!(without_picture_credit(text), expected);
+        }
+        for text in [
+            "Obrazek wyróżniający: ESA",
+            "Image formats: a comparison\nText.",
+            "żżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżż: ż\nText.",
+            "",
+        ] {
+            assert_eq!(without_picture_credit(text), text);
+        }
     }
 
     #[test]

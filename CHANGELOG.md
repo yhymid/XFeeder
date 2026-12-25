@@ -1338,6 +1338,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 - An office is no author: uv, ruff and torch at PyPI showed "👤 hey" and "👤 packages" (from
   hey@astral.sh). "help", "support", "team", "dev", "maintainers" and others go as well, as "info" and
   "contact" did. Filters still read what the feed says.
+- The feed of dealabs.com has "[Image]" where somebody copied a picture into a deal. It goes.
+  `TidyPosts: false` = as before.
 - A greeting that a site ran into its text has a line ("Ahoj Piraci,Marzą Wam się ferie"), and the large
   first letter of an article may be a small one: "i" above "Message generuje podgląd" is "iMessage".
   4 entries of 2 of the 526 saved feeds. `TidyPosts: false` = as before.

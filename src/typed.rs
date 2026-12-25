@@ -240,9 +240,17 @@ pub fn stars(line: &str) -> Option<String> {
     (even != line).then(|| even.into_owned())
 }
 
-/// Smileys of the Pepper sites, which their feeds have as they are typed.
-/// Those that have no emoji ("(nutella)", "(cryflame)") stay.
+/// A text of the Pepper sites with emoji for their smileys, and without the
+/// "[Image]" that stands for a copied picture.
 pub fn smileys(text: &str) -> Option<String> {
+    const PICTURE: &str = "[Image]";
+    let plain = text.contains(PICTURE).then(|| text.replace(PICTURE, ""));
+    emoji(plain.as_deref().unwrap_or(text)).or(plain)
+}
+
+/// The feeds have the smileys as they are typed. Those that have no emoji
+/// ("(nutella)", "(cryflame)") stay.
+fn emoji(text: &str) -> Option<String> {
     const KNOWN: [(&str, &str); 25] = [
         ("angel", "😇"),
         ("angry", "😠"),
@@ -445,6 +453,11 @@ mod tests {
                 "Hallo MyDealzer. (highfive)\n(party)",
                 Some("Hallo MyDealzer. 🙌\n🥳"),
             ),
+            (
+                "• [Image]Aspiration de 20 000 Pa",
+                Some("• Aspiration de 20 000 Pa"),
+            ),
+            ("[Image] (y)", Some(" 👍")),
             ("Den lap... (nutella) Fand ich", None),
             ("deal(y) [a](y) (prime) (yes", None),
         ] {

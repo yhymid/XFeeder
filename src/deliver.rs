@@ -2513,8 +2513,9 @@ pub fn telegram_text(entry: &Value) -> Result<String, String> {
     for (index, url) in attachments.iter().enumerate() {
         append(
             format!(
-                "<a href=\"{}\">Attachment {}</a>",
+                "<a href=\"{}\">{} {}</a>",
                 escape_html(url),
+                pick("Attachment", "Załącznik"),
                 index + 1
             ),
             &mut parts,
@@ -3620,6 +3621,11 @@ mod tests {
             assert!(post.contains(r#""label":"Posłuchaj (11 min)""#), "{post}");
             let telegram = telegram_text(&sale).unwrap();
             assert!(telegram.contains(">Otwórz artykuł</a>"), "{telegram}");
+            let mut pictured = sale.clone();
+            pictured["enclosure"] = json!("https://a.example/1.jpg");
+            let telegram = telegram_text(&pictured).unwrap();
+            assert!(telegram.contains(">Załącznik 1</a>"), "{telegram}");
+            let telegram = telegram_text(&sale).unwrap();
             assert!(
                 telegram.contains("<b>Promocja −35%</b> · do "),
                 "{telegram}"

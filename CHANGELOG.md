@@ -1422,6 +1422,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- On Telegram "Attachment 1" is "Załącznik 1" with `Settings.Language: "pl"`: the last of XFeeder's own
+  words in posts that stayed English.
 - A text with `<p>` between its paragraphs and no `</p>` (Hacker News writes them so) is read as HTML
   where an API does not say what it is; the post showed the tags. Nothing changed in 13,322 saved
   entries of 526 feeds.

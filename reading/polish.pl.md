@@ -83,10 +83,10 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 69 feedów, po dwa wpisy z każd
 
 | | Źródło | Feed | Wpisy | Kanał | O czym |
 |---|---|---|---|---|---|
-| ⭐ | Pepper: gorące | https://www.pepper.pl/rss/gor%C4%85ce | 180 dziennie | — | Okazje wybrane głosami społeczności, wszystko |
-| ⭐ | Pepper: gry | https://www.pepper.pl/rss/grupa/gry | 70 dziennie | — | Gry, klucze, konsole |
-| ⭐ | Pepper: Steam | https://www.pepper.pl/rss/grupa/steam | 18 dziennie | — | Tylko to, co na Steam |
-|  | Pepper: elektronika | https://www.pepper.pl/rss/grupa/elektronika | 60 dziennie | — | Sprzęt, słuchawki, ładowarki |
+| ⭐ | Pepper: gorące | https://www.pepper.pl/rss/gor%C4%85ce | 180 dziennie | `FullText` | Okazje wybrane głosami społeczności, wszystko |
+| ⭐ | Pepper: gry | https://www.pepper.pl/rss/grupa/gry | 70 dziennie | `FullText` | Gry, klucze, konsole |
+| ⭐ | Pepper: Steam | https://www.pepper.pl/rss/grupa/steam | 18 dziennie | `FullText` | Tylko to, co na Steam |
+|  | Pepper: elektronika | https://www.pepper.pl/rss/grupa/elektronika | 60 dziennie | `FullText` | Sprzęt, słuchawki, ładowarki |
 | ⭐ | Świat Czytników | https://swiatczytnikow.pl/feed/ | 9 w tygodniu | — | E-booki: promocje dnia, czytniki, co dalej |
 | ⭐ | Fly4free.pl | https://www.fly4free.pl/feed/ | 30 dziennie | `OgImage` | Tanie loty i wyjazdy z Polski |
 |  | Mleczne Podróże | https://feeds.feedburner.com/MlecznePodroze | 3 dziennie | `FullText` | Loty, hotele, programy lojalnościowe |
@@ -128,8 +128,11 @@ Pepper wrzuca okazję do `/rss/hot`, gdy ma około 100°, mniej więcej 180 dzie
 
 ```json
 { "RSS": ["https://www.pepper.pl/rss/gor%C4%85ce"], "TimeChecker": 10,
-  "Filters": { "Include": ["/^(?:[4-9]\\d\\d|\\d{4,})°/"], "Fields": ["title"] } }
+  "Filters": { "Include": ["/^(?:[4-9]\\d\\d|\\d{4,})°/"], "Fields": ["title"] },
+  "FullText": true }
 ```
+
+**Cała okazja w poście** (Beta od 25.12.2026): z `FullText` XFeeder czyta stronę każdej okazji. Feed urywa się po 130 znakach; post ma wtedy cały tekst, kod, cenę z następną najlepszą i rabatem względem niej, termin i koszt dostawy. Jedna strona na każdą okazję, która trafia do posta.
 
 Od 400° były 22.12.2026 dwie okazje na 2,5 godziny, od 300° jedenaście. `[4-9]` to pierwsza cyfra najniższej setki. Każda grupa ma swój feed: `https://www.pepper.pl/rss/grupa/<nazwa z adresu grupy>`; te są bez temperatury.
 
@@ -203,7 +206,8 @@ Adresy webhooków idą do `.env`; kanał, którego nie chcesz, po prostu usuń.
         "Fields": [
           "title"
         ]
-      }
+      },
+      "FullText": true
     },
     "przeceny": {
       "Webhook": "${DISCORD_WEBHOOK_PRZECENY}",
@@ -213,7 +217,8 @@ Adresy webhooków idą do `.env`; kanał, którego nie chcesz, po prostu usuń.
         "https://swiatczytnikow.pl/feed/",
         "https://www.fly4free.pl/feed/"
       ],
-      "OgImage": true
+      "OgImage": true,
+      "FullText": true
     },
     "nauka": {
       "Webhook": "${DISCORD_WEBHOOK_NAUKA}",

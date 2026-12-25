@@ -32,18 +32,18 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 19 feedów, po dwa wpisy z każd
 |---|---|---|---|---|---|
 | ⭐ | Indie Game Bundles | https://www.indiegamebundles.com/feed/ | 2 dziennie | `FullText`, `OgImage` | Każdy nowy pakiet i większość rozdawnictw |
 | ⭐ | GG.deals: newsy | https://gg.deals/news/feed/ | 19 dziennie | — | Darmowe gry, pakiety, promocje; historia cen na stronie |
-|  | HotUKDeals: gry | https://www.hotukdeals.com/rss/tag/gaming | 250 dziennie | — | Gry i sprzęt w brytyjskich sklepach |
-|  | Pepper: gry | https://www.pepper.pl/rss/grupa/gry | 70 dziennie | — | Ta sama społeczność w Polsce |
-|  | Pepper: Steam | https://www.pepper.pl/rss/grupa/steam | 18 dziennie | — | Tylko to, co na Steam |
+|  | HotUKDeals: gry | https://www.hotukdeals.com/rss/tag/gaming | 250 dziennie | `FullText` | Gry i sprzęt w brytyjskich sklepach |
+|  | Pepper: gry | https://www.pepper.pl/rss/grupa/gry | 70 dziennie | `FullText` | Ta sama społeczność w Polsce |
+|  | Pepper: Steam | https://www.pepper.pl/rss/grupa/steam | 18 dziennie | `FullText` | Tylko to, co na Steam |
 
 ## Okazje na wszystko
 
 | | Źródło | Feed | Wpisy | Kanał | O czym |
 |---|---|---|---|---|---|
-| ⭐ | Pepper: gorące (PL) | https://www.pepper.pl/rss/gor%C4%85ce | 180 dziennie | — | Polska |
-|  | mydealz: gorące (DE) | https://www.mydealz.de/rss/trending | 220 dziennie | — | Niemcy |
-|  | HotUKDeals: gorące (UK) | https://www.hotukdeals.com/rss/trending | 210 dziennie | — | Wielka Brytania |
-|  | Dealabs: gorące (FR) | https://www.dealabs.com/rss/tendance | 190 dziennie | — | Francja |
+| ⭐ | Pepper: gorące (PL) | https://www.pepper.pl/rss/gor%C4%85ce | 180 dziennie | `FullText` | Polska |
+|  | mydealz: gorące (DE) | https://www.mydealz.de/rss/trending | 220 dziennie | `FullText` | Niemcy |
+|  | HotUKDeals: gorące (UK) | https://www.hotukdeals.com/rss/trending | 210 dziennie | `FullText` | Wielka Brytania |
+|  | Dealabs: gorące (FR) | https://www.dealabs.com/rss/tendance | 190 dziennie | `FullText` | Francja |
 |  | Slickdeals: strona główna (US) | https://slickdeals.net/newsearch.php?mode=frontpage&searcharea=deals&searchin=first&rss=1 | 140 dziennie | — | Stany Zjednoczone |
 |  | 9to5Toys (US) | https://9to5toys.com/feed/ | 30 dziennie | — | Elektronika i Apple, dużo wpisów |
 
@@ -53,8 +53,11 @@ Pepper, mydealz, HotUKDeals i Dealabs działają na tym samym oprogramowaniu: `/
 
 ```json
 { "RSS": ["https://www.pepper.pl/rss/gor%C4%85ce"], "TimeChecker": 10,
-  "Filters": { "Include": ["/^(?:[4-9]\\d\\d|\\d{4,})°/"], "Fields": ["title"] } }
+  "Filters": { "Include": ["/^(?:[4-9]\\d\\d|\\d{4,})°/"], "Fields": ["title"] },
+  "FullText": true }
 ```
+
+**Cała okazja w poście** (Beta od 25.12.2026): z `FullText` XFeeder czyta stronę każdej okazji. Feed urywa się po 130 znakach; post ma wtedy cały tekst, kod, cenę z następną najlepszą i rabatem względem niej, termin i koszt dostawy. Jedna strona na każdą okazję, która trafia do posta.
 
 Najwyższe temperatury w jednej chwili 22.12.2026: Pepper 489°, mydealz 385°, Dealabs 363°, HotUKDeals 195°, więc każdy potrzebuje własnego progu.
 
@@ -102,7 +105,8 @@ Adresy webhooków idą do `.env`; kanał, którego nie chcesz, po prostu usuń.
         "Fields": [
           "title"
         ]
-      }
+      },
+      "FullText": true
     }
   }
 }

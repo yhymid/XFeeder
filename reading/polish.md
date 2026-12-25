@@ -83,10 +83,10 @@ Checked **2026-12-23** with Beta 9dd0a9d: 69 feeds, two entries of each went all
 
 | | Source | Feed | Posts | Channel | About |
 |---|---|---|---|---|---|
-| ⭐ | Pepper: hot | https://www.pepper.pl/rss/gor%C4%85ce | 180 a day | — | Deals voted up by the community, all kinds |
-| ⭐ | Pepper: games | https://www.pepper.pl/rss/grupa/gry | 70 a day | — | Games, keys, consoles |
-| ⭐ | Pepper: Steam | https://www.pepper.pl/rss/grupa/steam | 18 a day | — | Only what is for Steam |
-|  | Pepper: electronics | https://www.pepper.pl/rss/grupa/elektronika | 60 a day | — | Hardware, headphones, chargers |
+| ⭐ | Pepper: hot | https://www.pepper.pl/rss/gor%C4%85ce | 180 a day | `FullText` | Deals voted up by the community, all kinds |
+| ⭐ | Pepper: games | https://www.pepper.pl/rss/grupa/gry | 70 a day | `FullText` | Games, keys, consoles |
+| ⭐ | Pepper: Steam | https://www.pepper.pl/rss/grupa/steam | 18 a day | `FullText` | Only what is for Steam |
+|  | Pepper: electronics | https://www.pepper.pl/rss/grupa/elektronika | 60 a day | `FullText` | Hardware, headphones, chargers |
 | ⭐ | Świat Czytników | https://swiatczytnikow.pl/feed/ | 9 a week | — | E-books: deals of the day, readers, their future |
 | ⭐ | Fly4free.pl | https://www.fly4free.pl/feed/ | 30 a day | `OgImage` | Cheap flights and trips from Poland |
 |  | Mleczne Podróże | https://feeds.feedburner.com/MlecznePodroze | 3 a day | `FullText` | Flights, hotels, loyalty programmes |
@@ -128,8 +128,11 @@ Pepper puts a deal into `/rss/hot` when it reaches 100° or so, about 180 a day.
 
 ```json
 { "RSS": ["https://www.pepper.pl/rss/gor%C4%85ce"], "TimeChecker": 10,
-  "Filters": { "Include": ["/^(?:[4-9]\\d\\d|\\d{4,})°/"], "Fields": ["title"] } }
+  "Filters": { "Include": ["/^(?:[4-9]\\d\\d|\\d{4,})°/"], "Fields": ["title"] },
+  "FullText": true }
 ```
+
+**The whole deal in the post** (Beta since 2026-12-25): with `FullText` XFeeder reads the page of each deal. The feed stops after 130 characters; the post then has the whole text, the code, the price with the next best one and the discount against it, until when, and what the delivery costs. One page for each deal that is posted.
 
 400° and more was 2 deals in 2.5 hours on 22.12.2026, 300° was 11. `[4-9]` is the first digit of the lowest hundred. Any group has its feed: `https://www.pepper.pl/rss/grupa/<name from the group's address>`; those have no temperature.
 
@@ -203,7 +206,8 @@ The webhook addresses go into `.env`; leave out a channel you do not want.
         "Fields": [
           "title"
         ]
-      }
+      },
+      "FullText": true
     },
     "przeceny": {
       "Webhook": "${DISCORD_WEBHOOK_PRZECENY}",
@@ -213,7 +217,8 @@ The webhook addresses go into `.env`; leave out a channel you do not want.
         "https://swiatczytnikow.pl/feed/",
         "https://www.fly4free.pl/feed/"
       ],
-      "OgImage": true
+      "OgImage": true,
+      "FullText": true
     },
     "nauka": {
       "Webhook": "${DISCORD_WEBHOOK_NAUKA}",

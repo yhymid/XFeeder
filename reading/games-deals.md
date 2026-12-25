@@ -32,18 +32,18 @@ Checked **2026-12-23** with Beta 9dd0a9d: 19 feeds, two entries of each went all
 |---|---|---|---|---|---|
 | ⭐ | Indie Game Bundles | https://www.indiegamebundles.com/feed/ | 2 a day | `FullText`, `OgImage` | Every new bundle and most giveaways |
 | ⭐ | GG.deals: news | https://gg.deals/news/feed/ | 19 a day | — | Free games, bundles, sales, with the price history on the site |
-|  | HotUKDeals: gaming | https://www.hotukdeals.com/rss/tag/gaming | 250 a day | — | Games and hardware in British shops |
-|  | Pepper: games | https://www.pepper.pl/rss/grupa/gry | 70 a day | — | The same community in Poland |
-|  | Pepper: Steam | https://www.pepper.pl/rss/grupa/steam | 18 a day | — | Only what is for Steam (in Polish) |
+|  | HotUKDeals: gaming | https://www.hotukdeals.com/rss/tag/gaming | 250 a day | `FullText` | Games and hardware in British shops |
+|  | Pepper: games | https://www.pepper.pl/rss/grupa/gry | 70 a day | `FullText` | The same community in Poland |
+|  | Pepper: Steam | https://www.pepper.pl/rss/grupa/steam | 18 a day | `FullText` | Only what is for Steam (in Polish) |
 
 ## Deals on everything
 
 | | Source | Feed | Posts | Channel | About |
 |---|---|---|---|---|---|
-| ⭐ | Pepper: hot (PL) | https://www.pepper.pl/rss/gor%C4%85ce | 180 a day | — | Poland |
-|  | mydealz: hot (DE) | https://www.mydealz.de/rss/trending | 220 a day | — | Germany |
-|  | HotUKDeals: hot (UK) | https://www.hotukdeals.com/rss/trending | 210 a day | — | Great Britain |
-|  | Dealabs: hot (FR) | https://www.dealabs.com/rss/tendance | 190 a day | — | France |
+| ⭐ | Pepper: hot (PL) | https://www.pepper.pl/rss/gor%C4%85ce | 180 a day | `FullText` | Poland |
+|  | mydealz: hot (DE) | https://www.mydealz.de/rss/trending | 220 a day | `FullText` | Germany |
+|  | HotUKDeals: hot (UK) | https://www.hotukdeals.com/rss/trending | 210 a day | `FullText` | Great Britain |
+|  | Dealabs: hot (FR) | https://www.dealabs.com/rss/tendance | 190 a day | `FullText` | France |
 |  | Slickdeals: front page (US) | https://slickdeals.net/newsearch.php?mode=frontpage&searcharea=deals&searchin=first&rss=1 | 140 a day | — | The United States |
 |  | 9to5Toys (US) | https://9to5toys.com/feed/ | 30 a day | — | Electronics and Apple, many posts |
 
@@ -53,8 +53,11 @@ Pepper, mydealz, HotUKDeals and Dealabs run on the same software: `/rss/hot` has
 
 ```json
 { "RSS": ["https://www.pepper.pl/rss/gor%C4%85ce"], "TimeChecker": 10,
-  "Filters": { "Include": ["/^(?:[4-9]\\d\\d|\\d{4,})°/"], "Fields": ["title"] } }
+  "Filters": { "Include": ["/^(?:[4-9]\\d\\d|\\d{4,})°/"], "Fields": ["title"] },
+  "FullText": true }
 ```
+
+**The whole deal in the post** (Beta since 2026-12-25): with `FullText` XFeeder reads the page of each deal. The feed stops after 130 characters; the post then has the whole text, the code, the price with the next best one and the discount against it, until when, and what the delivery costs. One page for each deal that is posted.
 
 Highest temperatures at one moment of 22.12.2026: Pepper 489°, mydealz 385°, Dealabs 363°, HotUKDeals 195°, so each needs its own number.
 
@@ -102,7 +105,8 @@ The webhook addresses go into `.env`; leave out a channel you do not want.
         "Fields": [
           "title"
         ]
-      }
+      },
+      "FullText": true
     }
   }
 }

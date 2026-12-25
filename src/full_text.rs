@@ -55,7 +55,16 @@ pub const INLINE: [&str; 17] = [
     "sub", "sup", "time", "u",
 ];
 
-type Remembered = (Option<(String, String)>, Instant);
+/// What a page gave: its text, the beginning of it, and whether that is an
+/// article or only what the page says about itself (`about.rs`).
+#[derive(Clone)]
+struct Found {
+    text: String,
+    snippet: String,
+    article: bool,
+}
+
+type Remembered = (Option<Found>, Instant);
 static PAGES: LazyLock<Mutex<HashMap<String, Remembered>>> = LazyLock::new(Default::default);
 
 /// The last pages of a site and what their paragraphs say, all as hashes.
@@ -821,6 +830,11 @@ pub fn article(
         base: crate::find_feed::base_of(page_url, html)?,
     };
     let tidy = crate::text::tidy();
+    // An item of the Internet Archive: buttons around its files.
+    let host = place.page.host_str();
+    if tidy && host == Some("archive.org") && place.page.path().starts_with("/details/") {
+        return None;
+    }
     if tidy && let Some(mail) = crate::mail::of_archive(html) {
         return Some(crate::text::absolute_hrefs(&mail, &place.base).into_owned());
     }
@@ -1247,11 +1261,7 @@ fn chars_of(html: &str) -> usize {
     crate::text::strip_html(html).chars().count()
 }
 
-async fn lookup(
-    link: &str,
-    excerpt: Option<&str>,
-    cancel: &CancellationToken,
-) -> Option<(String, String)> {
+async fn lookup(link: &str, excerpt: Option<&str>, cancel: &CancellationToken) -> Option<Found> {
     if let Some((text, at)) = PAGES
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -1275,23 +1285,29 @@ async fn lookup(
                 let t = t.trim_start().to_ascii_lowercase();
                 t.starts_with("text/html") || t.starts_with("application/xhtml")
             });
-            let text = ((200..300).contains(&page.status) && html)
-                .then(|| read(&page.body, page.address(link), excerpt))
-                .flatten()
-                .map(|article| {
-                    (
-                        crate::parsers::rich(&article),
-                        crate::parsers::snippet(&article, 500),
-                    )
-                });
-            (text, true)
+            let address = page.address(link);
+            let text = ((200..300).contains(&page.status) && html).then(|| {
+                let article = read(&page.body, address, excerpt);
+                let is_article = article.is_some();
+                let text = article.or_else(|| crate::about::page(&page.body, address))?;
+                Some(Found {
+                    snippet: crate::parsers::snippet(&text, 500),
+                    text: crate::parsers::rich(&text),
+                    article: is_article,
+                })
+            });
+            (text.flatten(), true)
         }
         // A network failure is tried again next time.
         Err(error) => (None, error.status().is_some()),
     };
     crate::diag::expert(
         "delivery.fulltext",
-        serde_json::json!({ "url": link, "found": text.is_some() }),
+        serde_json::json!({
+            "url": link,
+            "found": text.as_ref().is_some_and(|found| found.article),
+            "about": text.as_ref().is_some_and(|found| !found.article),
+        }),
     );
     if remember {
         let mut pages = PAGES.lock().unwrap_or_else(|e| e.into_inner());
@@ -1322,7 +1338,15 @@ pub async fn with_text(
     }
     let link = js::trimmed_str(js::get(entry, "link"))
         .filter(|l| l.starts_with("https://") || l.starts_with("http://"))?;
-    let (text, snippet) = lookup(link, excerpt, cancel).await?;
+    let found = lookup(link, excerpt, cancel).await?;
+    let (text, snippet) = (found.text, found.snippet);
+    if !found.article {
+        let title = js::get(entry, "title").as_str().unwrap_or("");
+        let bare = wanted == Wanted::Yes && text_len(entry) < crate::about::LEAST;
+        if !bare || !crate::about::fits(title, &text, link) {
+            return None;
+        }
+    }
     let Some(excerpt) = excerpt else {
         return Some(filled(entry, text, snippet));
     };

@@ -97,9 +97,9 @@ section below as its description.
   `full` image. Now XFeeder asks Steam itself, over the connection live mode has, as SteamDB
   does. Tried on Steam with 60 games: the first check of all of them took 1.9 s, sign-in included,
   the next question 0.7 s; 400 games took 2.3 s. In live mode the same connection reads the info
-  of a game that changed and its channel is checked at once: the first builds that came while 400
-  busy games were followed were posted 7 and 8 s after Steam had set them live. What did not change
-  is not asked for. SteamCMD stays in use where it is
+  of a game that changed and its channel is checked at once: 15 builds that came on 23 December,
+  while 400 busy games were followed, were posted 7 to 17 s after Steam had set them live. What did
+  not change is not asked for. SteamCMD stays in use where it is
   installed until `Direct` is `true`; when it fails, Steam is asked directly. Both give the same
   names and values, so switching posts nothing. `false` = only SteamCMD, as before.
 - **Steam's live mode is in every build** (`Settings.SteamPics.Live`, still off by default). It asks
@@ -736,6 +736,13 @@ section below as its description.
   keeps elsewhere is found (chip.pl and focus.pl have it in the header; it was missing). A page
   without the excerpt in it (a wall, another article) or with no more than that is not taken. Tried
   on 46 articles of 23 sites. One request for each new entry of such feeds.
+  `"FullText": "short"` = as before.
+- **A link to a page without an article has some words, too** (`FullText: true`, `src/about.rs`).
+  Hacker News links to games, programs and maps; 25 of 81 such posts of the live run were a title
+  only. An entry without text of its own now gets what the page says about itself (`description`,
+  `og:description`): "Walk along 5.3 km of the Berlin Wall as it was in June 1984 …". Only when it has
+  a word of the title that is not the site's name, since many sites have one text for all of their
+  pages. Items of the Internet Archive have theirs instead of the buttons around their files.
   `"FullText": "short"` = as before.
 - **Half the memory with many feeds** (`Settings.CompactFeeds`, on by default; `false` = the entries as
   text, as before). The feeds' saved entries (`cache.feeds.json`) were in memory as text, twice while

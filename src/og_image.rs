@@ -39,9 +39,9 @@ pub fn wanted(channel_raw: &Value) -> bool {
     js::get(channel_raw, "OgImage") == &Value::Bool(true)
 }
 
-/// The preview image a page names in its `<meta>` tags, as an absolute
-/// http(s) URL.
-pub fn from_html(html: &str, page: &str) -> Option<String> {
+/// What the `<meta>` tags of a page's head say under these names, in the
+/// order of the names.
+pub fn metas(html: &str, keys: &[&str]) -> Vec<String> {
     static META: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?is)<meta\b[^>]*>").expect("static regex"));
     static ATTR: LazyLock<Regex> = LazyLock::new(|| {
@@ -51,7 +51,7 @@ pub fn from_html(html: &str, page: &str) -> Option<String> {
     // Only the head: an article's own <meta> in the body is not the page's.
     let end = find_ignore_case(html, "</head>").unwrap_or(html.len());
     let head = &html[..end];
-    let mut found: [Option<String>; KEYS.len()] = Default::default();
+    let mut found = vec![None; keys.len()];
     for tag in META.find_iter(head) {
         let (mut name, mut content) = (None, None);
         for attr in ATTR.captures_iter(tag.as_str()) {
@@ -69,15 +69,21 @@ pub fn from_html(html: &str, page: &str) -> Option<String> {
         let (Some(name), Some(content)) = (name, content) else {
             continue;
         };
-        if let Some(at) = KEYS.iter().position(|k| *k == name)
+        if let Some(at) = keys.iter().position(|k| *k == name)
             && found[at].is_none()
             && !content.is_empty()
         {
             found[at] = Some(content);
         }
     }
+    found.into_iter().flatten().collect()
+}
+
+/// The preview image a page names in its `<meta>` tags, as an absolute
+/// http(s) URL.
+pub fn from_html(html: &str, page: &str) -> Option<String> {
     let base = url::Url::parse(page).ok()?;
-    found.into_iter().flatten().find_map(|content| {
+    metas(html, &KEYS).into_iter().find_map(|content| {
         let decoded = crate::text::decode_entities(&content);
         let url = base.join(&decoded).ok()?;
         (matches!(url.scheme(), "http" | "https") && crate::text::is_shown_format(url.path()))

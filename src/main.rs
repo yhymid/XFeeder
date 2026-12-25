@@ -4,6 +4,7 @@
 // `println!` panics when the output is gone: `out!` and `err!` (diag.rs).
 #![warn(clippy::print_stdout, clippy::print_stderr)]
 
+mod about;
 mod achievements;
 mod adaptive;
 mod ahead;

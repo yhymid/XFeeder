@@ -51,9 +51,45 @@ pub fn leave_out(lines: &mut Vec<String>) {
     }
 }
 
+/// The last words of [`LABELS`] and [`PERHAPS`].
+const LAST: [&str; 24] = [
+    "contents",
+    "table",
+    "article",
+    "post",
+    "issue",
+    "page",
+    "treści",
+    "tresci",
+    "artykule",
+    "wpisie",
+    "się",
+    "inhaltsverzeichnis",
+    "inhaltsübersicht",
+    "artikel",
+    "matières",
+    "sommaire",
+    "contenidos",
+    "índice",
+    "contenuti",
+    "inhoudsopgave",
+    "toc",
+    "to",
+    "inhalt",
+    "spis",
+];
+
+/// Whether a line ends like a label: a quick look, for every line of every
+/// text.
+fn ends_like_a_label(line: &str) -> bool {
+    let mark = |c: char| !c.is_alphanumeric();
+    let last = line.trim_end_matches(mark).rsplit(mark).next();
+    last.is_some_and(|last| last.len() <= 20 && LAST.contains(&last.to_lowercase().as_str()))
+}
+
 /// Where the contents that begin in this line end.
 fn end(lines: &[String], at: usize) -> Option<usize> {
-    if lines[at].len() > 160 {
+    if lines[at].len() > 160 || !ends_like_a_label(&lines[at]) {
         return None;
     }
     let label = plain(&lines[at]).to_lowercase();
@@ -122,6 +158,16 @@ fn plain(line: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn labels_end_with_their_last_words() {
+        for label in super::LABELS.iter().chain(&super::PERHAPS) {
+            let line = format!("**{}:**", label.to_uppercase());
+            assert!(super::ends_like_a_label(&line), "{line}");
+        }
+        assert!(!super::ends_like_a_label("**The end**"));
+        assert!(!super::ends_like_a_label("—"));
+    }
+
     fn without(text: &str) -> String {
         let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
         super::leave_out(&mut lines);

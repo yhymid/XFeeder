@@ -24,7 +24,15 @@ const LONG: usize = 40;
 pub fn flowing(text: &str) -> Option<String> {
     // Two breaks at least.
     text.split('\n').nth(2)?;
-    let lines = lines(text.split('\n'));
+    // (Most texts have a longer paragraph soon: no need to look at the rest.)
+    let mut whole = Vec::new();
+    for line in lines(text.split('\n')) {
+        if line.is_whole(WIDEST) {
+            return None;
+        }
+        whole.push(line);
+    }
+    let lines = whole;
     let width = width(&lines, WIDEST)?;
     let (mut all, mut goes_on) = (0, false);
     for pair in lines.windows(2) {
@@ -58,7 +66,7 @@ pub fn prose(html: &str) -> Option<String> {
         let text = TAG.replace_all(line, "");
         shown.push(crate::text::decode_entities(&text).replace('\n', " "));
     }
-    let lines = lines(shown.iter().map(String::as_str));
+    let lines: Vec<Line> = lines(shown.iter().map(String::as_str)).collect();
     let mut paragraphs = Vec::new();
     let mut start = 0;
     for end in 0..=lines.len() {
@@ -106,26 +114,18 @@ fn join<'a>(mut lines: impl Iterator<Item = &'a str>, joins: Vec<bool>) -> Strin
     out
 }
 
-fn lines<'a>(texts: impl Iterator<Item = &'a str>) -> Vec<Line<'a>> {
+fn lines<'a>(texts: impl Iterator<Item = &'a str>) -> impl Iterator<Item = Line<'a>> {
     let mut code = false;
-    texts
-        .map(|text| {
-            let fence = text.starts_with("```");
-            code ^= fence;
-            Line::new(text, code || fence)
-        })
-        .collect()
+    texts.map(move |text| {
+        let fence = text.starts_with("```");
+        code ^= fence;
+        Line::new(text, code || fence)
+    })
 }
 
 /// The longest line of a text that may be wrapped.
 fn width(lines: &[Line], widest: usize) -> Option<usize> {
-    // Most texts: their paragraphs are longer than that. (A break inside a
-    // link's tag, `<a⏎href="…">` at LWN, makes one line of two.)
-    let whole = |line: &Line| {
-        let widest = if line.link { 2 * widest } else { widest };
-        !line.fixed && !line.address && line.length > widest
-    };
-    if lines.iter().any(whole) {
+    if lines.iter().any(|line| line.is_whole(widest)) {
         return None;
     }
     let words = |line: &&Line| !line.fixed && !line.address && line.length <= widest;
@@ -137,6 +137,21 @@ fn width(lines: &[Line], widest: usize) -> Option<usize> {
 fn code(lines: &[Line]) -> bool {
     let ends = |line: &&Line| line.text.ends_with([';', '{', '}']);
     lines.iter().filter(ends).count() > 1 || lines.iter().any(|line| line.text.starts_with("@@ "))
+}
+
+fn is_long(word: &str) -> bool {
+    word.chars().count() > LONG
+}
+
+fn has_long_word(text: &str) -> bool {
+    // As many bytes without a space are not there in most lines, and then no
+    // word has as many letters.
+    let mut run = 0;
+    let long = text.bytes().any(|byte| {
+        run = if byte == b' ' { 0 } else { run + 1 };
+        run > LONG
+    });
+    long && text.split_whitespace().any(is_long)
 }
 
 struct Line<'a> {
@@ -154,6 +169,13 @@ struct Line<'a> {
 }
 
 impl<'a> Line<'a> {
+    /// A paragraph that nobody wrapped. (A break inside a link's tag,
+    /// `<a⏎href="…">` at LWN, makes one line of two.)
+    fn is_whole(&self, widest: usize) -> bool {
+        let widest = if self.link { 2 * widest } else { widest };
+        !self.fixed && !self.address && self.length > widest
+    }
+
     /// Whether it starts something new: a list item, a quote, "Name: value".
     fn starts(&self) -> bool {
         static STARTS: LazyLock<Regex> = LazyLock::new(|| {
@@ -201,7 +223,6 @@ impl<'a> Line<'a> {
             let plain = LINK.replace_all(text, "$1").replace('\\', "");
             shown = plain.replace("**", "").into();
         }
-        let long = |word: &str| word.chars().count() > LONG;
         let mut words = shown.split_whitespace();
         let first = words.next().unwrap_or("");
         let alone = words.next().is_none();
@@ -214,11 +235,11 @@ impl<'a> Line<'a> {
             first: first.chars().count(),
             small: first.starts_with(char::is_lowercase) && !first.contains("://"),
             link,
-            address: shown.split_whitespace().any(long),
+            address: has_long_word(&shown),
             fixed: code
                 || bold
                 || only_links
-                || alone && (first.contains("://") || long(first))
+                || alone && (first.contains("://") || is_long(first))
                 || !text.contains(char::is_alphanumeric),
         }
     }

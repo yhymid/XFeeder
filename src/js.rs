@@ -160,12 +160,28 @@ pub fn number(value: f64) -> Value {
 
 /// `string.length` (UTF-16 code units).
 pub fn len16(text: &str) -> usize {
-    text.encode_utf16().count()
+    // Every byte that begins a character is one unit, and one of four bytes
+    // (`F0` and above) a second one. A byte counts them, which the compiler
+    // does many at a time: 254 bytes have 255 at most (a part can end after
+    // the first byte of a character of two units).
+    let units = |b: &u8| u8::from((*b as i8) >= -0x40) + u8::from(*b >= 0xF0);
+    let count = |part: &[u8]| usize::from(part.iter().map(units).sum::<u8>());
+    text.as_bytes().chunks(254).map(count).sum()
+}
+
+/// `len16(text) <= max`, mostly without counting: a unit takes one byte at
+/// least and three at most.
+pub fn fits16(text: &str, max: usize) -> bool {
+    text.len() <= max || text.len() <= max.saturating_mul(3) && len16(text) <= max
 }
 
 /// `string.slice(0, max)` measured in UTF-16 code units. A surrogate pair is
 /// never split, so the result is always valid UTF-8.
 pub fn prefix16(text: &str, max: usize) -> &str {
+    // No text has more units than bytes.
+    if text.len() <= max {
+        return text;
+    }
     let mut units = 0;
     for (index, ch) in text.char_indices() {
         let width = ch.len_utf16();
@@ -269,6 +285,43 @@ mod tests {
         assert_eq!(parse_js_number("0x10"), Some(16.0));
         assert_eq!(parse_js_number("12abc"), None);
         assert_eq!(parse_js_number(""), Some(0.0));
+    }
+
+    #[test]
+    fn units_are_counted_as_utf16_has_them() {
+        for at in 0..=600 {
+            let text = format!("{}😀{}😀", "a".repeat(at), "b".repeat(300));
+            assert_eq!(len16(&text), at + 304, "{at}");
+        }
+        for text in [
+            "",
+            "a",
+            "zażółć – “x”\u{feff}",
+            "a😀b",
+            "\u{10ffff}\u{ffff}\u{7ff}\u{800}",
+            "漢字かな",
+        ] {
+            let length = text.encode_utf16().count();
+            assert_eq!(len16(text), length, "{text}");
+            let long = text.repeat(200);
+            assert_eq!(len16(&long), 200 * length, "{text}");
+            for max in [
+                0,
+                1,
+                length,
+                length + 1,
+                200 * length - usize::from(length > 0),
+                200 * length,
+            ] {
+                assert_eq!(fits16(&long, max), 200 * length <= max, "{text} {max}");
+            }
+            for max in 0..=text.len() + 1 {
+                let prefix = prefix16(text, max);
+                let units: Vec<u16> = text.encode_utf16().take(max).collect();
+                let whole = String::from_utf16_lossy(&units);
+                assert_eq!(prefix, whole.trim_end_matches('\u{fffd}'), "{text} {max}");
+            }
+        }
     }
 
     #[test]

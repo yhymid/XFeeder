@@ -292,10 +292,17 @@ fn has_invisible(text: &str) -> bool {
     if !bytes.contains(&0xE2) && !bytes.contains(&0xEF) {
         return false;
     }
-    bytes.windows(3).any(|w| {
+    // (Quotes and dashes begin with the same byte: every few hundred.)
+    let mut leads = bytes
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| matches!(b, 0xE2 | 0xEF));
+    leads.any(|(at, _)| {
         matches!(
-            w,
-            [0xE2, 0x80, 0x8B..=0x8F | 0xAA..=0xAE] | [0xE2, 0x81, 0xA0 | 0xA6..=0xA9] | [0xEF, 0xBB, 0xBF]
+            bytes[at..],
+            [0xE2, 0x80, 0x8B..=0x8F | 0xAA..=0xAE, ..]
+                | [0xE2, 0x81, 0xA0 | 0xA6..=0xA9, ..]
+                | [0xEF, 0xBB, 0xBF, ..]
         )
     })
 }
@@ -430,6 +437,11 @@ pub(crate) fn collapse_ws(text: &str) -> std::borrow::Cow<'_, str> {
         if i >= bytes.len() {
             break;
         }
+        // One space between two words, as nearly always.
+        if bytes[i] == b' ' && bytes.get(i + 1).is_some_and(|b| !STARTS[usize::from(*b)]) {
+            i += 2;
+            continue;
+        }
         let Some(len) = space_at(i) else {
             i += 1;
             continue;
@@ -464,34 +476,33 @@ pub(crate) fn collapse_ws(text: &str) -> std::borrow::Cow<'_, str> {
 /// holds a line break becomes one line break (a lone `\n` is already one).
 fn newline_runs(text: &str) -> std::borrow::Cow<'_, str> {
     let bytes = text.as_bytes();
-    let blank_at = |i: usize| -> Option<usize> {
-        match bytes[i] {
-            b' ' | b'\t' | b'\n' => Some(1),
-            0xC2 if bytes.get(i + 1) == Some(&0xA0) => Some(2),
-            _ => None,
-        }
-    };
     let mut out: Option<String> = None;
-    let (mut last, mut i) = (0, 0);
-    while i < bytes.len() {
-        let Some(len) = blank_at(i) else {
-            i += 1;
-            continue;
-        };
-        let (start, mut end, mut breaks) = (i, i + len, usize::from(bytes[i] == b'\n'));
-        while end < bytes.len()
-            && let Some(len) = blank_at(end)
-        {
-            breaks += usize::from(bytes[end] == b'\n');
-            end += len;
+    let (mut last, mut from) = (0, 0);
+    // From one line break to the next: most of a text is neither.
+    while let Some(at) = text[from..].find('\n').map(|at| from + at) {
+        let mut start = at;
+        while start > from {
+            start -= match bytes[start - 1] {
+                b' ' | b'\t' => 1,
+                0xA0 if start > from + 1 && bytes[start - 2] == 0xC2 => 2,
+                _ => break,
+            };
         }
-        if breaks > 0 && end - start > 1 {
+        let mut end = at + 1;
+        while end < bytes.len() {
+            end += match bytes[end] {
+                b' ' | b'\t' | b'\n' => 1,
+                0xC2 if bytes.get(end + 1) == Some(&0xA0) => 2,
+                _ => break,
+            };
+        }
+        if end - start > 1 {
             let out = out.get_or_insert_with(|| String::with_capacity(text.len()));
             out.push_str(&text[last..start]);
             out.push('\n');
             last = end;
         }
-        i = end;
+        from = end;
     }
     match out {
         None => std::borrow::Cow::Borrowed(text),
@@ -2735,7 +2746,7 @@ fn named_url(line: &str) -> Option<String> {
 /// units and show that it goes on.
 pub fn cut_text(text: &str, max: usize) -> String {
     const FENCE: &str = "```";
-    if js::len16(text) <= max {
+    if js::fits16(text, max) {
         return text.to_string();
     }
     let in_code = |cut: &str| {
@@ -5728,8 +5739,17 @@ pub(crate) mod tests {
             "\u{1680}",
             "\u{2003}",
             "\u{200b}",
+            "\u{200a}",
+            "\u{2010}",
             "\u{2028}",
+            "\u{202e}",
             "\u{202f}",
+            "\u{205f}",
+            "\u{2060}",
+            "\u{2061}",
+            "\u{2069}",
+            "\u{feff}",
+            "\u{fefe}",
             "\u{3000}",
             "\u{1c}",
             "x",
@@ -5775,6 +5795,8 @@ pub(crate) mod tests {
                 newline_runs(&text),
                 "breaks {text:?}"
             );
+            let shown = |c: char| !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}' | '\u{2066}'..='\u{2069}' | '\u{feff}');
+            assert_eq!(!text.chars().all(shown), has_invisible(&text), "{text:?}");
             let old: Vec<(usize, usize)> = tags
                 .find_iter(&text)
                 .map(|m| (m.start(), m.end()))

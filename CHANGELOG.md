@@ -759,6 +759,16 @@ section below as its description.
 
 ### Changed
 
+- **Less work for the texts of feeds, same output.** Reading all 526 saved feeds and making the posts
+  of their 13,322 entries, instructions counted by callgrind; every text is the same byte for byte:
+
+  ```text
+  before                                                        43.31 G
+  a wrapped text and a table of contents are given up at the
+    first line that shows there is none; spaces, line breaks
+    and lengths are looked for many bytes at a time             40.88 G   (-5.6 %)
+  ```
+
 - **`FullText: true` also reads the articles of feeds that give excerpts** (`src/excerpt.rs`). Until
   now only entries with under 200 characters got the text of their page. The usual excerpt of
   WordPress has 55 words and "[…]", which is more, so the switch did nothing for the feeds that need

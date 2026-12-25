@@ -539,6 +539,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   hotukdeals and mydealz 150 -> 1024 px, WP.pl's dobreprogramy and benchmark.pl 308 -> 1280,
   ITHardware 195 -> 925, Wikimedia 120 -> 960, Slickdeals 300 -> 600, Google 528 -> 1440, and
   thumbnails `name-150x150.jpg` in any `/uploads/` or `/images/`. Checked in a real Discord post.
+  Pictures that sites made with Next.js send through themselves (`/_next/image?url=…`, Humble
+  Bundle) are taken from where they are.
 - Steam's pictures of games are twice as large (920×430 instead of 460×215) in posts of builds,
   sales, free games and new games: 73 of 90 popular games have one, and 460 pixels are few on a
   phone. The others keep theirs.

@@ -3676,6 +3676,13 @@ pub fn upgrade_image(input: &str) -> Option<String> {
     static WP: OnceLock<Regex> = OnceLock::new();
     let mut url = Url::parse(input).ok()?;
     let host = url.host_str()?.to_ascii_lowercase();
+    // Sites made with Next.js send their pictures through themselves, smaller:
+    // the whole one is in the address.
+    if url.path() == "/_next/image" {
+        let whole = url.query_pairs().find(|(key, _)| key == "url")?.1;
+        let whole = url.join(&whole).ok()?;
+        return (whole.scheme() == "https").then(|| whole.to_string());
+    }
     if is_avatar(&Value::String(input.to_string())) {
         let pairs: Vec<(String, String)> = url
             .query_pairs()
@@ -5897,6 +5904,14 @@ pub(crate) mod tests {
                 "https://github.com/someone.png?size=460",
             ),
             (
+                "https://www.humblebundle.com/_next/image?url=https%3A%2F%2Fhb-prd.imgix.net%2Fproduct-media%2Ff5a1.jpg&w=640&q=75",
+                "https://hb-prd.imgix.net/product-media/f5a1.jpg",
+            ),
+            (
+                "https://a.example/_next/image?url=%2Fimages%2Fcover.png&w=256&q=75",
+                "https://a.example/images/cover.png",
+            ),
+            (
                 "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/730/162664aa5da85f418105350c5d67ca565f6c3713/header.jpg?t=1",
                 "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/730/162664aa5da85f418105350c5d67ca565f6c3713/header_2x.jpg?t=1",
             ),
@@ -5905,6 +5920,8 @@ pub(crate) mod tests {
             assert_eq!(upgrade_image(large), None, "{large}");
         }
         for as_it_is in [
+            "https://a.example/_next/image?w=256&q=75",
+            "https://a.example/_next/image?url=javascript%3Aalert(1)&w=256",
             "https://i.wpimg.pl/1280x/x",
             "https://site.example/images/card-1200x630.png",
             "https://blog.example/assets/avatar.jpeg",

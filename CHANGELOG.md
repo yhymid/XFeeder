@@ -1320,6 +1320,11 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **Buttons and tools of a page are no part of a post** (`src/buttons.rs`): "[Subscribe now](…)" and
+  "[Share](…)" between the paragraphs of newsletters at Substack, "[History](…) ⋅ [Edit](…) ⋅ [JSON
+  (OSV)](…)" above every advisory of RustSec, the same notice in six other languages (Throne and
+  Liberty). Only lines with nothing else in them; one tool or one language alone stays. 71 entries of
+  6 of the 526 saved feeds. `TidyPosts: false` = as before.
 - **Links to Steam in a row are links, not one broken address.** The store shows a card for every
   address in a post, and its feeds have nothing between them: five add-ons of Civilization VII were one
   link to `…/Crossroads_of_the_World_Collection/https://store.steampowered.com/app/3087430/…`, and

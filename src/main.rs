@@ -17,6 +17,7 @@ mod blizzard;
 mod bluesky;
 #[cfg(test)]
 mod broken_tests;
+mod buttons;
 mod byline;
 mod clearance;
 mod config;

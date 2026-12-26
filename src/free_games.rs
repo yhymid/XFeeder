@@ -834,11 +834,25 @@ fn gog(json: &Value, least: Option<i64>) -> Vec<Value> {
 
 // --- GamerPower -----------------------------------------------------------
 
-/// GamerPower dates (`2026-11-27 18:24:43`, or `N/A`), read as UTC.
-fn gp_date(v: &Value) -> Value {
-    js::trimmed_str(v)
-        .and_then(|s| chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").ok())
-        .map_or(Value::Null, |d| iso(d.and_utc().timestamp()))
+/// GamerPower's times (`2026-11-27 18:24:43`, or `N/A`) are those of New York:
+/// what Epic gave away from 16:00 UTC on 2026-12-25 stands there as 11:01.
+fn gp_date(v: &Value) -> Option<chrono::NaiveDateTime> {
+    chrono::NaiveDateTime::parse_from_str(js::trimmed_str(v)?, "%Y-%m-%d %H:%M:%S").ok()
+}
+
+/// When an offer ends, and whether that is a day alone: nearly all end at
+/// 23:59 there, also those of Epic, which end at 16:00 UTC.
+fn gp_end(v: &Value) -> (Value, bool) {
+    use chrono::Timelike;
+    let Some(end) = gp_date(v) else {
+        return (Value::Null, false);
+    };
+    if (end.hour(), end.minute()) != (23, 59) {
+        return (iso(crate::dates::of_new_york(end).timestamp()), false);
+    }
+    // (A time at which it is that day from America to Poland.)
+    let day = end.date().and_time(chrono::NaiveTime::MIN).and_utc();
+    (iso(day.timestamp() + 22 * 3600 - 60), true)
 }
 
 fn gamerpower(json: &Value) -> Vec<Value> {
@@ -886,6 +900,13 @@ fn gamerpower(json: &Value) -> Vec<Value> {
             if !steps.is_empty() {
                 description.push_str(&format!("<ol>{}</ol>", steps.concat()));
             }
+            let published = gp_date(get(g, "published_date")).map(crate::dates::of_new_york);
+            let (until, day) = gp_end(get(g, "end_date"));
+            let mut offer = json!({ "status": "Free now", "starts": Value::Null,
+                        "until": until, "price": worth });
+            if day {
+                offer["day"] = json!(true);
+            }
             Some(entry(
                 format!("gamerpower:{id}"),
                 title,
@@ -894,9 +915,8 @@ fn gamerpower(json: &Value) -> Vec<Value> {
                 js::trimmed_str(get(g, "image"))
                     .or_else(|| js::trimmed_str(get(g, "thumbnail")))
                     .map(str::to_string),
-                gp_date(get(g, "published_date")),
-                json!({ "status": "Free now", "starts": Value::Null,
-                        "until": gp_date(get(g, "end_date")), "price": worth }),
+                published.map_or(Value::Null, |at| iso(at.timestamp())),
+                offer,
                 categories,
             ))
         })
@@ -1571,12 +1591,20 @@ mod tests {
             items[0]["categories"],
             json!(["Free now", "PC", "Itch.io", "DRM-Free"])
         );
-        assert_eq!(items[0]["isoDate"], json!("2026-11-27T18:24:43.000Z"));
+        assert_eq!(items[0]["isoDate"], json!("2026-11-27T23:24:43.000Z"));
+        // A day alone: neither the next one in Poland nor an hour that is none.
         assert_eq!(
-            items[0]["offer"]["until"],
-            json!("2026-12-06T23:59:00.000Z")
+            items[0]["offer"],
+            json!({ "status": "Free now", "starts": null, "price": "$2.99",
+                "until": "2026-12-06T21:59:00.000Z", "day": true })
         );
-        assert_eq!(items[0]["offer"]["price"], json!("$2.99"));
+        assert_eq!(items[1]["offer"]["until"], Value::Null);
+        let end = |end: &str| gp_end(&json!(end));
+        assert_eq!(
+            end("2027-07-01 11:00:00"),
+            (json!("2027-07-01T15:00:00.000Z"), false)
+        );
+        assert_eq!(end("N/A"), (Value::Null, false));
         assert_eq!(
             items[0]["contentText"],
             json!("Claim it.\n1\\. Click.\n2\\. Claim.")

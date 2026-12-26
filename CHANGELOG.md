@@ -1544,6 +1544,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- GamerPower writes the time of New York, which was read as UTC: a post on a giveaway said that it
+  was five hours old (four in summer) when it was new, and `MaxAgeHours` counted so. Its offers end
+  "at 23:59", which only means the day, and a reader in Poland saw the next one: the day stands there
+  alone now ("until 26 December 2026").
 - What the head of a page says in values without quotes is read whole: the pictures of bevy.org,
   pcsx2.net and shkspr.mobi were "https:". A `>` within quotes no longer ends a tag there (NVIDIA's
   driver pages), and `:href="rss"`, an address that a script fills in, is not taken for a feed's

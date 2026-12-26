@@ -15,7 +15,26 @@
 //! Nothing is guessed: `05/06/2026` (May or June?), a day or a year that is
 //! missing, or any word that is no part of a date gives no date. So a wrong
 //! reading cannot send an old entry as new, only leave it undated.
-use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc, Weekday};
+
+/// Whether the clocks in the United States are ahead on a day: from the
+/// second Sunday of March to the first one of November.
+pub fn is_american_summer(day: NaiveDate) -> bool {
+    let sunday = |month: u32, nth: u8| {
+        NaiveDate::from_weekday_of_month_opt(day.year(), month, Weekday::Sun, nth)
+    };
+    sunday(3, 2).is_some_and(|from| day >= from) && sunday(11, 1).is_some_and(|to| day < to)
+}
+
+/// What the clocks in New York show, as a time.
+pub fn of_new_york(clock: NaiveDateTime) -> DateTime<Utc> {
+    let behind = if is_american_summer(clock.date()) {
+        4
+    } else {
+        5
+    };
+    clock.and_utc() + Duration::hours(behind)
+}
 
 /// Names and usual short forms of each month: English, Polish, German,
 /// French, Spanish, Italian, Portuguese.
@@ -620,6 +639,19 @@ pub fn loose(text: &str) -> Option<DateTime<Utc>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_clocks_of_new_york() {
+        for (clock, utc) in [
+            ("2026-12-25T11:01:00", "2026-12-25T16:01:00.000Z"),
+            ("2027-03-13T12:00:00", "2027-03-13T17:00:00.000Z"),
+            ("2027-03-14T12:00:00", "2027-03-14T16:00:00.000Z"),
+            ("2027-11-06T12:00:00", "2027-11-06T16:00:00.000Z"),
+            ("2027-11-07T12:00:00", "2027-11-07T17:00:00.000Z"),
+        ] {
+            assert_eq!(crate::text::iso(of_new_york(clock.parse().unwrap())), utc);
+        }
+    }
 
     #[test]
     fn dates_as_feeds_and_pages_write_them() {

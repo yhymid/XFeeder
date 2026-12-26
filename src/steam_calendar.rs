@@ -16,7 +16,7 @@
 
 use std::sync::LazyLock;
 
-use chrono::{DateTime, Datelike, NaiveDate, TimeDelta, Utc, Weekday};
+use chrono::{DateTime, Datelike, NaiveDate, TimeDelta, Utc};
 use regex::Regex;
 use scraper::{ElementRef, Html, Selector};
 use serde_json::{Value, json};
@@ -56,13 +56,11 @@ struct Event {
 
 /// Ten in the morning in Seattle, summer time or not.
 fn at_ten(day: NaiveDate) -> DateTime<Utc> {
-    // From the second Sunday of March to the first one of November.
-    let sunday = |month: u32, nth: u8| {
-        NaiveDate::from_weekday_of_month_opt(day.year(), month, Weekday::Sun, nth)
+    let hour = if crate::dates::is_american_summer(day) {
+        17
+    } else {
+        18
     };
-    let summer =
-        sunday(3, 2).is_some_and(|from| day >= from) && sunday(11, 1).is_some_and(|to| day < to);
-    let hour = if summer { 17 } else { 18 };
     day.and_time(chrono::NaiveTime::MIN).and_utc() + TimeDelta::hours(hour)
 }
 

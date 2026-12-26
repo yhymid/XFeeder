@@ -46,8 +46,9 @@ i zapisuje je na dysku, więc po restarcie nic nie przychodzi drugi raz. Zmiany 
   (Scrapling) albo przez FlareSolverr, i tylko wtedy, gdy faktycznie blokują.
 - **Dobrze wygląda na Discordzie.** Karty z obrazkiem, autorem i datą (Components V2),
   na kanale, w wątku albo każda jako osobny post na forum; na Telegramie też ze zdjęciami.
-- **Ty decydujesz, co idzie.** Filtry na kanał (słowa albo regex, maksymalny wiek wpisu)
-  i interwały sprawdzania.
+- **Ty decydujesz, co idzie i kiedy.** Filtry na kanał (słowa albo regex, maksymalny wiek
+  wpisu) i odstępy sprawdzania; osobny post na każdy wpis od razu, w nocy bez dźwięku albo
+  jedna wiadomość dziennie ze wszystkim, co nowe.
 - **Bez restartów.** Zmiany w `config.json` i `.env` działają same.
 - **Pokazuje, co jest wolne.** Diagnostyka 24/7 mierzy czas od publikacji do Discorda
   i podpowiada, co zmienić.
@@ -58,8 +59,9 @@ i zapisuje je na dysku, więc po restarcie nic nie przychodzi drugi raz. Zmiany 
 albo tag, kanał YouTube lub Telegrama, gra na Steamie. Czyta RSS, Atom, JSON Feed, YouTube, GitHub
 (commity, issue, pull requesty, wydania, gałęzie), Steam (newsy, buildy, przeceny, przedmioty
 z Warsztatu), newsy i patch notes około pięćdziesięciu gier, sterowniki, darmowe gry (Epic, Steam,
-GOG, Game Pass), nowe wersje z Arch Linuksa, AUR, Flathuba, npm, PyPI, crates.io i innych, nowe
-modele na Hugging Face, awarie gier i usług, ostrzeżenia pogodowe i kanały Discorda. Pełna lista jest w
+GOG, Game Pass), wyprzedaże Steama, kto nadaje na Twitchu, nowe wersje z Arch Linuksa, AUR, Flathuba,
+npm, PyPI, crates.io, Google Play i innych, nowe modele na Hugging Face, awarie gier i usług,
+ostrzeżenia pogodowe, ceny i ogłoszenia oraz kanały Discorda. Pełna lista jest w
 [docs/configuration.pl.md](docs/configuration.pl.md#jakie-adresy-działają-jako-feed).
 **Cele:** webhooki Discorda (kanały, wątki i fora), Telegram (czaty, kanały, tematy), Slack,
 Mattermost i każdy adres, który przyjmuje JSON.

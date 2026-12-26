@@ -46,8 +46,9 @@ restart; the web dashboard shows and edits the same settings.
   (Scrapling) or FlareSolverr, and only when they actually block.
 - **Looks good in Discord.** Cards with image, author and date (Components V2), in a channel,
   in a thread or each as a post of its own in a forum; Telegram with photos as well.
-- **You decide what is posted.** Per-channel filters (words or regex, maximum age) and
-  check intervals.
+- **You decide what is posted, and when.** Per-channel filters (words or regex, maximum age)
+  and check intervals; a post for each entry at once, silent ones at night, or one message a
+  day with everything new.
 - **No restarts.** Changes to `config.json` and `.env` apply on their own.
 - **Shows what is slow.** 24/7 diagnostics measure the delay from publication to Discord and
   suggest what to change.
@@ -58,8 +59,9 @@ restart; the web dashboard shows and edits the same settings.
 category or tag, a YouTube or Telegram channel, a game on Steam. Read are RSS, Atom, JSON Feed,
 YouTube, GitHub (commits, issues, pull requests, releases, branches), Steam (news, builds, sales,
 Workshop items), the news and patch notes of some fifty games, drivers, free games (Epic, Steam,
-GOG, Game Pass), new versions from Arch Linux, the AUR, Flathub, npm, PyPI, crates.io and others,
-new models on Hugging Face, outages of games and services, weather warnings, and Discord channels. The whole list is in
+GOG, Game Pass), Steam's sales, who is live on Twitch, new versions from Arch Linux, the AUR, Flathub,
+npm, PyPI, crates.io, Google Play and others, new models on Hugging Face, outages of games and
+services, weather warnings, prices and ads, and Discord channels. The whole list is in
 [docs/configuration.md](docs/configuration.md#which-addresses-work-as-a-feed).
 **Destinations:** Discord webhooks (channels, threads and forums), Telegram (chats, channels,
 topics), Slack, Mattermost, and any address that takes JSON.

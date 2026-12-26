@@ -47,7 +47,10 @@ A post must not come twice and should not get lost. Nobody can promise both; thi
   shows JPEG, PNG, WebP, GIF, AVIF, MP4 and WebM, not SVG, ICO, TIFF, BMP, HEIC, JPEG 2000 or PSD.
 - A thread that does not exist: 400 with code 10003. A message that does not exist: 404 with 10008.
 - `x-ratelimit-remaining` and `x-ratelimit-reset-after` come with every answer: twelve posts in a
-  row paced by them met no 429.
+  row paced by them met no 429. That is enough for one sender. Several with the same webhook have to
+  count the posts on their way, too: the answer that says how many are left comes a quarter of a
+  second after the next one has looked. Of 150 posts from five channels at once 76 were refused, and
+  none once each post took its place before it went.
 - A second limit belongs to the channel (or thread), for all webhooks together, and no header
   announces it: 30 posts at once and one more every 2 s. Measured with 1,200 posts on
   23 December 2026: 44 taken in the first 30 s, then 15 in every 30 s. A refusal says

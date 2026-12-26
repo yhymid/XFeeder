@@ -49,6 +49,22 @@ Co psuje się między dwoma `.await` i jakich zasad trzyma się przez to XFeeder
   błędem „implementation of `FnOnce` is not general enough”. To ograniczenie kompilatora
   ([#110338](https://github.com/rust-lang/rust/issues/110338)); wystarczy iść po indeksach.
 
+## Jeden za drugim
+
+- Kolejka z jednym miejscem jest tak szybka jak najwolniejszy w niej. XFeeder sprawdza jeden kanał
+  naraz; gdy w jednym było 20 feedów strony, która przyjmuje zapytania i nigdy nie odpowiada (trzy
+  próby po 15 sekund każda), kanał za nim nie został sprawdzony ani razu przez dziesięć minut. Drugie
+  miejsce zapełni drugi taki kanał.
+- Pomogło to: kto czeka już dziesięć sekund, nie liczy się do limitu, a drugi, mały limit dla takich
+  pilnuje pamięci. Wpisy zza wolnego kanału przychodziły po 35 sekundach (mediana), jak bez kłopotów.
+- Ponawianie od razu jest na przypadkowe wpadki. Gdy strona zawiodła dwa razy z rzędu we wszystkich
+  próbach, kolejne adresy dostają po jednej, dopóki znów nie odpowie: 154 zapytania zamiast 450 przy
+  50 feedach z HTTP 503. Zupełny brak pytań zgubiłby te odpowiedzi, które jednak były: jedną na sześć
+  z YouTube'a 26 grudnia 2026.
+- Więcej naraz pokazuje, co było dobre tylko po kolei. Dwa zadania widziały to samo ostatnie miejsce w
+  limicie webhooka, a solver, który na każdą stronę otwiera przeglądarkę, dostał dwie. Zanim podniesie
+  się taką liczbę, warto spisać, co dotąd rozdzielała sama kolejność.
+
 ## Drobniejsze rzeczy
 
 - `Notify::notify_one` zostawia pozwolenie, gdy nikt jeszcze nie czeka; `notify_waiters` nie, ale

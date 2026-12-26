@@ -49,6 +49,23 @@ What goes wrong between two `.await`s, and the rules XFeeder follows because of 
   of `FnOnce` is not general enough". That is a limit of the compiler
   ([#110338](https://github.com/rust-lang/rust/issues/110338)); going over the indices avoids it.
 
+## One behind the other
+
+- A queue with one place is as slow as its slowest member. XFeeder checks one channel at a time; with
+  20 feeds of a site that takes requests and never answers in one channel (three attempts of 15
+  seconds each), the channel behind it was not checked once in ten minutes. A second place only
+  needs a second channel of that kind.
+- What helped: whoever has been waiting for ten seconds no longer counts for the limit, and a second,
+  small limit for those keeps the memory in bounds. The entries behind the slow channel came after 35
+  seconds (median), as without the trouble.
+- Trying again at once is for accidents. When a site has failed twice in a row through all attempts,
+  the next addresses get one attempt until it answers again: 154 requests instead of 450 for 50
+  feeds with HTTP 503. Not asking at all would have missed the few answers there were: one in six
+  from YouTube on 26 December 2026.
+- More at once shows what was right only one at a time. Two tasks saw the same last place in the
+  limit of a webhook, and a solver that opens a browser for each page got two of them. Before raising
+  such a number, list what the old order kept apart by itself.
+
 ## Smaller things
 
 - `Notify::notify_one` leaves a permit when nobody waits yet; `notify_waiters` does not, but wakes

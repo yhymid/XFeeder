@@ -29,11 +29,29 @@ chyba że link mówi inaczej.
   Nie została żadna droga zgodna z jego zasadami.
 - **YouTube**: feedy kanałów, które istnieją, odpowiadają nocą godzinami 404 albo 500
   ([Open RSS](https://openrss.org/blog/youtube-your-feeds-are-broken)). Samo 404 nie jest więc
-  powodem, żeby od razu porzucić feed.
+  powodem, żeby od razu porzucić feed. 25 i 26 grudnia było to 503, na 1665 z 1998 zapytań między
+  czwartą a dziewiątą rano. Przerwy, które rosną z każdą porażką, tylko pogarszają sprawę:
+  [MonitoRSS](https://github.com/synzen/MonitoRSS/blob/main/docs/adr/011-feed-retry-backoff.md)
+  znalazł film dziesięć godzin po czasie, choć feed dawno wrócił. XFeeder czeka najwyżej ćwierć tego,
+  jak długo feed już zawodzi, a jeden, który wrócił, budzi pozostałe z tej samej strony.
 - **Fandom** usunął feedy swoich wiki.
 - **GitHub**: feedy Atom działają dalej; API bez tokenu daje 60 zapytań na godzinę.
 - Duzi wydawcy budują strony z nowościami jako aplikacje JavaScript bez feedu. Prawie wszyscy mają tę
   listę jako JSON w stronie (`__NEXT_DATA__`) albo pod adresem, o który pyta sama strona.
+
+## Kiedy publikują
+
+- 24% z 7695 wpisów 438 feedów ma datę dokładnie o pełnej godzinie albo o połówce, a 28% o pełnych
+  pięciu minutach: program publikuje to, co napisano wcześniej. Sprawdzanie co 30 minut od
+  przypadkowej chwili znajduje je po 17 minutach (mediana). Tuż po połówce znajduje je po 4 minutach,
+  przy tej samej liczbie sprawdzeń (`Settings.RoundTimes`).
+- Nie równo o godzinie: feed powstaje chwilę później i ćwierci tych wpisów nadal brakowało, gdy
+  sprawdzenie przyszło 45 sekund po ich czasie albo później. Licząc wszystkie razem, najlepsze jest
+  45 do 65 sekund; chwila wyuczona osobno dla każdego feedu wypadła gorzej.
+- Niektóre feedy powstają tylko co jakiś czas, cokolwiek mówią ich daty: ten z joemonster.org raz na
+  godzinę, gsmManiaK do 68 minut po czasie, wszystko za FeedBurnerem jakieś pół godziny.
+- Data może być z innej strefy, niż mówi: strony główne focus.pl i chip.pl nazywają czas w Warszawie
+  UTC, więc artykuł przychodzi z przyszłości o godzinę.
 
 ## Obrazki
 

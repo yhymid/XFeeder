@@ -13,7 +13,7 @@ what was measured here. Numbers without a source are XFeeder's own (see also the
 | --- | --- | --- |
 | [Memory and allocators](memory.md) | Why the process is bigger than its heap, what musl's allocator does, "leaks" that are none, compact forms for data that is rarely read | change how entries or history are kept, or try another allocator |
 | [CPU time](cpu.md) | Finding the work that need not be done, profiles that can be trusted, hashing, regular expressions, HTML parsing | optimise anything |
-| [Async Rust with tokio](async.md) | Cancellation, `select!`, futurelock, several futures in one task, `Notify`, long computations, stopping a worker | write a `select!`, a timeout or a lock that is held over an `.await` |
+| [Async Rust with tokio](async.md) | Cancellation, `select!`, futurelock, several futures in one task, a queue behind a slow one, `Notify`, long computations, stopping a worker | write a `select!`, a timeout or a lock that is held over an `.await` |
 | [Delivering messages](delivery.md) | Twice or never: what to do when nobody answers; atomic files, disk errors, limits | touch sending, history or the shutdown |
 | [Running as a service](services.md) | systemd's protocol without a library, a heartbeat that means something, Docker without a shell, locks after a kill | touch the start, the stop or the deployment files |
 | [HTTP and TLS](http-and-tls.md) | Timeouts, sessions, validators, limits, manners | change the HTTP client or update hyper, reqwest or rustls |
@@ -23,4 +23,4 @@ what was measured here. Numbers without a source are XFeeder's own (see also the
 | [Dependencies](dependencies.md) | The `arrayref` incident, waiting a week, advisories, judging a crate, compiler point releases | run `cargo update` or add a crate |
 | [Testing and measuring](testing.md) | Two versions side by side on real data, damaged copies of real feeds, a replayed internet, disk errors on demand | claim that nothing changed |
 | [What new Rust brought](rust-releases.md) | 1.89 to 1.100: what is worth having, and what XFeeder's minimum version (1.88) keeps out | raise the minimum version |
-| [Feeds in 2026](feeds-2026.md) | What changes in a feed without news, what became of Reddit, YouTube and others, what a good feed does | add a source |
+| [Feeds in 2026](feeds-2026.md) | What changes in a feed without news, when feeds publish, what became of Reddit, YouTube and others, what a good feed does | add a source |

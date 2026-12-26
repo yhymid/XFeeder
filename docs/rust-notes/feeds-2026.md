@@ -29,11 +29,29 @@ What the sources themselves do, as far as it decides how XFeeder reads them. Mea
   There is no way left that respects its rules.
 - **YouTube's** channel feeds answer 404 or 500 for hours at night, for channels that exist
   ([Open RSS](https://openrss.org/blog/youtube-your-feeds-are-broken)). A 404 is therefore no
-  reason to give a feed up at once.
+  reason to give a feed up at once. On 25 and 26 December it was 503, for 1,665 of 1,998 requests
+  between four and nine in the morning (CET). Pauses that grow with every failure make it worse:
+  [MonitoRSS](https://github.com/synzen/MonitoRSS/blob/main/docs/adr/011-feed-retry-backoff.md) found
+  a video ten hours late, long after the feed was back. XFeeder waits for at most a quarter of the
+  time a feed has been failing, and one feed that is back wakes the others of its site.
 - **Fandom** removed the feeds of its wikis.
 - **GitHub's** Atom feeds go on working; its API without a token allows 60 requests an hour.
 - Large publishers build their news pages as JavaScript apps without a feed. Nearly all of them
   have the list as JSON in the page (`__NEXT_DATA__`) or behind an address the page itself asks.
+
+## When they publish
+
+- 24% of 7,695 entries of 438 feeds are dated exactly on a full or half hour, 28% on a mark of five
+  minutes: a program publishes what was written before. A check every 30 minutes that begins
+  somewhere finds them after 17 minutes (median). One that comes right behind the half hour finds
+  them after 4, with as many checks (`Settings.RoundTimes`).
+- Not at the hour itself: feeds are made a moment later, and a quarter of these entries was still
+  missing from a check 45 seconds or more behind their time. Counted over all of them, 45 to 65
+  seconds is best; a moment learned for each feed was worse.
+- Some feeds are made anew only now and then, whatever their dates say: joemonster.org's once an hour,
+  gsmManiaK's up to 68 minutes late, everything behind FeedBurner about half an hour.
+- A date can be of another zone than it says: the front pages of focus.pl and chip.pl call the time
+  in Warsaw UTC, so an article comes from an hour ahead.
 
 ## Pictures
 

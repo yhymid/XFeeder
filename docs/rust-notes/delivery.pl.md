@@ -48,7 +48,10 @@ zostaje.
   WebP, GIF, AVIF, MP4 i WebM, a nie SVG, ICO, TIFF, BMP, HEIC, JPEG 2000 ani PSD.
 - Wątek, którego nie ma: 400 z kodem 10003. Wiadomość, której nie ma: 404 z kodem 10008.
 - `x-ratelimit-remaining` i `x-ratelimit-reset-after` przychodzą z każdą odpowiedzią: dwanaście
-  postów pod rząd w ich tempie nie dostało ani jednego 429.
+  postów pod rząd w ich tempie nie dostało ani jednego 429. Jednemu nadawcy to wystarcza. Kilku na
+  tym samym webhooku musi liczyć też posty w drodze: odpowiedź, która mówi, ile zostało, przychodzi
+  ćwierć sekundy po tym, jak następny już sprawdził. Ze 150 postów z pięciu kanałów naraz odrzuconych
+  zostało 76, a żaden, odkąd każdy zajmuje swoje miejsce przed wysłaniem.
 - Drugi limit należy do kanału (albo wątku), wspólnie dla wszystkich webhooków, i żaden nagłówek go
   nie zapowiada: 30 postów naraz, a potem jeden na 2 s. Zmierzone na 1200 postach 23 grudnia 2026:
   44 przyjęte w pierwszych 30 s, potem po 15 na każde 30 s. Odmowa ma

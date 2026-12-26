@@ -3017,13 +3017,36 @@ fn digest_who(entry: &Value) -> String {
     if !author.is_empty() {
         return js::prefix16(&author, 60).to_string();
     }
-    http_url(get(entry, "link"))
-        .and_then(|l| url::Url::parse(&l).ok())
-        .and_then(|u| {
-            let host = u.host_str()?.trim_start_matches("www.");
-            Some(js::prefix16(host, 60).to_string())
-        })
-        .unwrap_or_default()
+    let site = crate::things::site(&[entry]).unwrap_or_default();
+    js::prefix16(&site, 60).to_string()
+}
+
+/// Where an entry is from, for a list of many sites: what it is about, whose
+/// it is on a site of everybody's, else the site. (The name of an author says
+/// little there: "Michael Larabel" is Phoronix.)
+fn digest_from(entry: &Value) -> String {
+    const EVERYBODYS: [&str; 9] = [
+        "youtube.com",
+        "x.com",
+        "twitter.com",
+        "bsky.app",
+        "t.me",
+        "reddit.com",
+        "medium.com",
+        "tiktok.com",
+        "facebook.com",
+    ];
+    if crate::subject::about(entry).is_some() {
+        return digest_who(entry);
+    }
+    let link = http_url(get(entry, "link")).unwrap_or_default();
+    match crate::things::site(&[entry]) {
+        // (`/@name`: Mastodon.)
+        Some(site) if !EVERYBODYS.contains(&site.as_str()) && !link.contains("/@") => {
+            js::prefix16(&site, 60).to_string()
+        }
+        _ => digest_who(entry),
+    }
 }
 
 /// The plain one-line title of a digest line, at most 150 characters.
@@ -3060,6 +3083,14 @@ pub enum Heading {
 }
 
 impl Heading {
+    /// What a line says behind the title.
+    fn from(self) -> fn(&Value) -> String {
+        match self {
+            Heading::Quiet | Heading::Day => digest_from,
+            Heading::Many => digest_who,
+        }
+    }
+
     /// The words of the first line, and who all entries are from when the
     /// lines need not say it: a feed's are mostly of one site or game.
     fn words(self, entries: &[&Value]) -> (String, Option<String>) {
@@ -3090,14 +3121,11 @@ impl Heading {
 
 /// Digest lines as Discord markdown: the title linked to the entry, then
 /// who it is from.
-fn digest_line_discord(entry: &Value, named: bool) -> String {
+fn digest_line_discord(entry: &Value, who: &str) -> String {
     // A bracket in the link text would end the link early.
     let title = digest_title(entry).replace('[', "(").replace(']', ")");
     let title = crate::text::escape_markdown(&title);
-    let who = match named {
-        true => String::new(),
-        false => crate::text::escape_markdown(&digest_who(entry)),
-    };
+    let who = crate::text::escape_markdown(who);
     let item = match digest_link(entry) {
         Some(link) => format!("[{title}]({})", crate::text::markdown_url(&link)),
         None => title,
@@ -3110,12 +3138,9 @@ fn digest_line_discord(entry: &Value, named: bool) -> String {
 }
 
 /// Digest lines as Telegram HTML.
-fn digest_line_telegram(entry: &Value, named: bool) -> String {
+fn digest_line_telegram(entry: &Value, who: &str) -> String {
     let title = escape_html(&digest_title(entry));
-    let who = match named {
-        true => String::new(),
-        false => escape_html(&digest_who(entry)),
-    };
+    let who = escape_html(who);
     // (Each `&` takes five characters here.)
     let link = digest_link(entry).map(|link| escape_html(&link));
     let item = match link.filter(|link| len16(link) <= 2000) {
@@ -3165,39 +3190,53 @@ fn digest_messages(
         .collect()
 }
 
-/// The name above the entries of one feed in a digest: what they are all
-/// about, or by; else their site.
-fn digest_group(entries: &[&Value]) -> String {
-    let who = entries.first().map(|entry| digest_who(entry));
-    let who = who.unwrap_or_default();
-    if !who.is_empty() && entries.iter().all(|entry| digest_who(entry) == who) {
-        return who;
+/// The name above the entries of one feed in a digest: where they are all
+/// from. A feed of links to many sites (Hacker News) is named after the one
+/// where they are discussed, else its own.
+fn digest_group(entries: &[&Value], feed: &str) -> String {
+    let from = entries.first().map(|entry| digest_from(entry));
+    let from = from.unwrap_or_default();
+    if !from.is_empty() && entries.iter().all(|entry| digest_from(entry) == from) {
+        return from;
     }
-    let site = |entry: &Value| {
-        let link = url::Url::parse(&http_url(get(entry, "link"))?).ok()?;
-        Some(link.host_str()?.trim_start_matches("www.").to_string())
+    let host = |address: &str| crate::things::site(&[&json!({ "link": address })]);
+    let talk = |entry: &Value| {
+        let text = js::to_string_or_empty(get(entry, "contentText"));
+        host(crate::discussion::button(&text)?.page)
     };
-    let site = entries.iter().find_map(|entry| site(entry));
-    site.unwrap_or(who)
+    crate::things::site(entries)
+        .or_else(|| {
+            let talk = |entry: &&Value| talk(entry);
+            let mut sites = entries.iter().map(talk);
+            let first = sites.next()??;
+            sites
+                .all(|site| site.as_ref() == Some(&first))
+                .then_some(first)
+        })
+        .or_else(|| host(feed))
+        .unwrap_or(from)
 }
 
-/// The lines of a digest. `groups`: how many entries of one feed follow each
-/// other, from the first on; each such group stands under its name, which its
-/// lines need not say.
+/// How many entries of a feed follow each other in a digest, and its address.
+pub type Group = (usize, String);
+
+/// The lines of a digest. `groups`: the feeds that have several, from the
+/// first entry on; each such group stands under its name, which its lines
+/// need not say. `from`: what the others say behind the title.
 fn digest_lines(
     entries: &[&Value],
-    named: bool,
-    groups: &[usize],
-    line: impl Fn(&Value, bool) -> String,
+    groups: &[Group],
+    from: impl Fn(&Value) -> String,
+    line: impl Fn(&Value, &str) -> String,
     name: impl Fn(&str) -> String,
 ) -> Vec<String> {
     let mut lines = Vec::new();
     let mut rest = entries;
-    for count in groups {
+    for (count, feed) in groups {
         let (group, after) = rest.split_at((*count).min(rest.len()));
-        let above = name(&digest_group(group));
+        let above = name(&digest_group(group, feed));
         for (index, entry) in group.iter().enumerate() {
-            let line = line(entry, true);
+            let line = line(entry, "");
             lines.push(match index {
                 0 if lines.is_empty() => format!("{above}\n{line}"),
                 0 => format!("\n{above}\n{line}"),
@@ -3207,7 +3246,7 @@ fn digest_lines(
         rest = after;
     }
     for (index, entry) in rest.iter().enumerate() {
-        let line = line(entry, named);
+        let line = line(entry, &from(entry));
         lines.push(match index == 0 && !groups.is_empty() {
             true => format!("\n{line}"),
             false => line,
@@ -3220,11 +3259,15 @@ fn digest_lines(
 pub fn digest_discord(
     entries: &[&Value],
     heading: Heading,
-    groups: &[usize],
+    groups: &[Group],
 ) -> Vec<(String, Vec<usize>)> {
     let (words, who) = heading.words(entries);
     let name = |name: &str| format!("**{}**", crate::text::escape_markdown(name));
-    let lines = digest_lines(entries, who.is_some(), groups, digest_line_discord, name);
+    let from = |entry: &Value| match who {
+        Some(_) => String::new(),
+        None => heading.from()(entry),
+    };
+    let lines = digest_lines(entries, groups, from, digest_line_discord, name);
     let words = crate::text::escape_markdown(&words);
     let size = |line: &str| len16(line).max(line.len() * (TOTAL_TEXT - 200) / (TOTAL_BYTES - 200));
     digest_messages(&lines, TOTAL_TEXT - 200, size, |part, parts| {
@@ -3241,11 +3284,15 @@ pub fn digest_discord(
 pub fn digest_telegram(
     entries: &[&Value],
     heading: Heading,
-    groups: &[usize],
+    groups: &[Group],
 ) -> Vec<(String, Vec<usize>)> {
     let (words, who) = heading.words(entries);
     let name = |name: &str| format!("<b>{}</b>", escape_html(name));
-    let lines = digest_lines(entries, who.is_some(), groups, digest_line_telegram, name);
+    let from = |entry: &Value| match who {
+        Some(_) => String::new(),
+        None => heading.from()(entry),
+    };
+    let lines = digest_lines(entries, groups, from, digest_line_telegram, name);
     let words = escape_html(&words);
     digest_messages(&lines, TELEGRAM_TEXT_MAX, len16, |part, parts| {
         let heading = format!("{} <b>{words}</b>", heading.sign());
@@ -4076,12 +4123,12 @@ mod tests {
         assert_eq!(discord[0].1, [0, 1, 2]);
         assert_eq!(
             discord[0].0,
-            "🌙 **Quiet hours: 3 new posts**\n\n• [Patch \\*1.2\\* (beta)](https://example.com/a) · Dev Team\n• [News & more](https://www.site.example/n?a=1&b=2) · site.example\n• No link"
+            "🌙 **Quiet hours: 3 new posts**\n\n• [Patch \\*1.2\\* (beta)](https://example.com/a) · example.com\n• [News & more](https://www.site.example/n?a=1&b=2) · site.example\n• No link"
         );
         let telegram = digest_telegram(&refs, Heading::Quiet, &[]);
         assert_eq!(
             telegram[0].0,
-            "🌙 <b>Quiet hours: 3 new posts</b>\n\n• <a href=\"https://example.com/a\">Patch *1.2* [beta]</a> · Dev Team\n• <a href=\"https://www.site.example/n?a=1&amp;b=2\">News &amp; more</a> · site.example\n• No link"
+            "🌙 <b>Quiet hours: 3 new posts</b>\n\n• <a href=\"https://example.com/a\">Patch *1.2* [beta]</a> · example.com\n• <a href=\"https://www.site.example/n?a=1&amp;b=2\">News &amp; more</a> · site.example\n• No link"
         );
         // Of one feed: what they are all from is said once.
         let game = |title: &str| json!({ "title": title, "link": "https://store.example/1", "subject": "Half-Life *3*" });
@@ -4167,27 +4214,96 @@ mod tests {
     }
 
     #[test]
+    fn a_digest_of_many_sites_says_where_each_entry_is_from() {
+        let entry =
+            |link: &str, author: &str| json!({ "title": "T", "link": link, "author": author });
+        for (entry, from) in [
+            (
+                entry("https://www.phoronix.com/news/1", "Michael Larabel"),
+                "phoronix.com",
+            ),
+            (entry("https://youtu.be/x", ""), "youtu.be"),
+            (entry("https://www.youtube.com/watch?v=x", "NASA"), "NASA"),
+            (
+                entry("https://mastodon.social/@Arch/1", "Arch Linux"),
+                "Arch Linux",
+            ),
+            (entry("https://x.com/a/status/1", ""), "x.com"),
+            (entry("", "Somebody"), "Somebody"),
+        ] {
+            assert_eq!(digest_from(&entry), from, "{entry}");
+        }
+        let mut game = entry("https://store.steampowered.com/news/app/1", "Valve");
+        game["subject"] = json!("Steam Deck");
+        assert_eq!(digest_from(&game), "Steam Deck");
+
+        // The name above several of one feed.
+        let hacker = |link: &str, id: u32| {
+            json!({ "title": "T", "link": link, "author": "pg",
+                "contentText": format!("Text\n[Comments (3)](https://news.ycombinator.com/item?id={id})") })
+        };
+        let links = [
+            hacker("https://a.example/1", 1),
+            hacker("https://b.example/2", 2),
+        ];
+        let plain = [
+            entry("https://a.example/1", "A"),
+            entry("https://b.example/2", "B"),
+        ];
+        let same = [
+            entry("https://a.example/1", "A"),
+            entry("https://a.example/2", "B"),
+        ];
+        for (entries, name) in [
+            (&links, "news.ycombinator.com"),
+            (&plain, "planet.example"),
+            (&same, "a.example"),
+        ] {
+            let entries: Vec<&Value> = entries.iter().collect();
+            assert_eq!(
+                digest_group(&entries, "https://planet.example/atom.xml"),
+                name
+            );
+        }
+        let entries: Vec<&Value> = plain.iter().chain(&same).collect();
+        let groups = [(2, "https://planet.example/atom.xml".to_string())];
+        let text = "**planet.example**\n• [T](https://a.example/1)\n• [T](https://b.example/2)\n\n\
+                    • [T](https://a.example/1) · a.example\n• [T](https://a.example/2) · a.example";
+        let digest = digest_discord(&entries, Heading::Day, &groups);
+        assert_eq!(digest[0].0, format!("🗂️ **4 new posts**\n\n{text}"));
+    }
+
+    #[test]
     fn digest_links_survive_brackets_and_very_long_ones_are_left_out() {
         let wiki =
             json!({ "title": "Foo", "link": "https://en.wikipedia.org/wiki/Foo_(bar)?a=1&b=2" });
         assert_eq!(
-            digest_line_discord(&wiki, false),
+            digest_line_discord(&wiki, &digest_who(&wiki)),
             "• [Foo](https://en.wikipedia.org/wiki/Foo_%28bar%29?a=1&b=2) · en.wikipedia.org"
         );
         assert_eq!(
-            digest_line_telegram(&wiki, false),
+            digest_line_telegram(&wiki, &digest_who(&wiki)),
             "• <a href=\"https://en.wikipedia.org/wiki/Foo_(bar)?a=1&amp;b=2\">Foo</a> · en.wikipedia.org"
         );
         let long =
             json!({ "title": "T", "link": format!("https://a.example/{}", "x".repeat(5000)) });
-        assert_eq!(digest_line_discord(&long, false), "• T · a.example");
-        assert_eq!(digest_line_telegram(&long, false), "• T · a.example");
+        assert_eq!(
+            digest_line_discord(&long, &digest_who(&long)),
+            "• T · a.example"
+        );
+        assert_eq!(
+            digest_line_telegram(&long, &digest_who(&long)),
+            "• T · a.example"
+        );
         let many = format!("https://a.example/?{}", "&".repeat(900));
         let many = json!({ "title": "T", "link": many });
-        assert_eq!(digest_line_telegram(&many, false), "• T · a.example");
+        assert_eq!(
+            digest_line_telegram(&many, &digest_who(&many)),
+            "• T · a.example"
+        );
         let host = json!({ "title": "T", "link": format!("https://{}/", "a&".repeat(2000)) });
         assert_eq!(
-            digest_line_telegram(&host, false),
+            digest_line_telegram(&host, &digest_who(&host)),
             format!("• T · {}", "a&amp;".repeat(30))
         );
         // `[{title}]({link})` in a template keeps its link too.

@@ -311,7 +311,7 @@ fn digest_order(entries: &mut [Digested]) {
 /// Puts the entries of a feed that has several next to each other, the feeds
 /// as the channel lists them, and what is left behind them. Returns how many
 /// each of those feeds has.
-fn by_feed(wanted: &mut Vec<Vec<&Digested>>, feeds: &[String]) -> Vec<usize> {
+fn by_feed(wanted: &mut Vec<Vec<&Digested>>, feeds: &[String]) -> Vec<deliver::Group> {
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for listed in wanted.iter() {
         *counts.entry(&listed[0].source).or_default() += 1;
@@ -328,7 +328,8 @@ fn by_feed(wanted: &mut Vec<Vec<&Digested>>, feeds: &[String]) -> Vec<usize> {
         group.unwrap_or(groups.len())
     };
     wanted.sort_by_key(group);
-    groups.into_iter().map(|(_, count)| count).collect()
+    let named = groups.into_iter().map(|(feed, count)| (count, feed.into()));
+    named.collect()
 }
 
 /// A digest to send (`App::digest_due`).

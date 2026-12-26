@@ -21,6 +21,7 @@ use crate::feed_store::Keep;
 use crate::histories;
 use crate::http::net;
 use crate::in_flight::{Journal, Note, Post};
+use crate::shared::News;
 use crate::state::{META_KEY, StateStore, UnsafeState, push_cache};
 use crate::text::entry_identity;
 
@@ -232,6 +233,7 @@ pub struct App {
     round_times: Mutex<HashMap<String, crate::adaptive::Round>>,
     /// When the feeds of several channels were read last, by any of them.
     reads: crate::shared::Reads,
+    started_ms: u64,
     /// Channels in whose feeds the check of another one found something new.
     sooner: Mutex<std::collections::HashSet<String>>,
     /// The places for a solver's browser, as many of them in use as
@@ -483,6 +485,7 @@ impl App {
             feed_due: Mutex::new(HashMap::new()),
             round_times: Mutex::new(HashMap::new()),
             reads: Default::default(),
+            started_ms: now_ms(),
             sooner: Mutex::default(),
             browsers: Default::default(),
             runs: AtomicUsize::new(0),
@@ -616,7 +619,7 @@ impl App {
                 );
                 self.report_problems(&next);
                 self.settled.lock().expect("lock").clear();
-                self.reads.clear();
+                self.reads.keep(&next.in_several);
                 expert(
                     "config.loaded",
                     json!({ "channelCount": next.channels.len() }),
@@ -906,20 +909,22 @@ impl App {
             return;
         }
         // Only what is saved can be read again.
-        let saved = self.state.saved_body(url);
-        let body = outcome.body.filter(|body| saved == Some(*body));
-        let Some(body) = body.filter(|_| outcome.failure.is_none()) else {
+        if !outcome.saved || outcome.failure.is_some() {
             return self.reads.forget(url);
+        }
+        let read = crate::shared::Read {
+            at,
+            body: outcome.body,
+            source: outcome.source.clone(),
         };
-        let source = outcome.source.clone();
-        if !self
-            .reads
-            .note(url, crate::shared::Read { at, body, source })
-        {
+        let news = self.reads.note(url, read, outcome.same);
+        if news == News::Same {
             return;
         }
         let others = config.channels.iter().filter(|other| {
             let looks = other.adaptive.is_some() && other.digest_at.is_none();
+            // (One that only follows others waits for the first read, too.)
+            let looks = looks && news == News::New;
             other.enabled
                 && other.cache_key != channel.cache_key
                 && (other.borrowed.contains_key(url)
@@ -2879,9 +2884,17 @@ impl App {
             if !posts && !crate::held::is_log(url) {
                 return None;
             }
+            let several = config.in_several.contains(url);
+            let follows = channel.borrowed.get(url).copied().filter(|_| several);
             if channel.adaptive.is_some() || !channel.borrowed.is_empty() {
                 let due_key = format!("{}|{url}", channel.cache_key);
                 let due = self.feed_due.lock().expect("lock").get(&due_key).copied();
+                // After a start the channel that has the feed reads it first.
+                let first = || {
+                    let good_for = follows.filter(|_| !self.reads.has(url))?;
+                    Some(self.started_ms + good_for)
+                };
+                let due = due.or_else(first);
                 if let Some(due) = due.filter(|d| *d > now_ms()) {
                     wake_at(due);
                     // (Most of what others read, each time one has news.)
@@ -2902,13 +2915,11 @@ impl App {
                 .filter(|s| may_skip && s.config == config.fingerprint && s.bucket == bucket_key)
                 .cloned();
             let (sites, pipeline, label) = (&sites, &pipeline, &label);
-            let read = config.in_several.contains(url).then(|| {
-                let by_others = channel.borrowed.get(url).copied();
-                let fresh = || crate::shared::fresh_for(max_ms, !posts);
-                self.reads
-                    .fresh(url, now_ms(), by_others.unwrap_or_else(fresh))
-            });
             let settled = known.as_ref().map(|s| s.body);
+            let read = several.then(|| {
+                let fresh = follows.unwrap_or_else(|| crate::shared::fresh_for(max_ms, !posts));
+                self.reads.fresh(url, now_ms(), fresh)
+            });
             let read = read.flatten();
             let read = read.and_then(|read| pipeline.read_before(url, read, settled));
             Some(async move {
@@ -2949,9 +2960,8 @@ impl App {
                         None => known.remove(url),
                     };
                 }
-                let follows = (config.in_several.contains(url))
-                    .then(|| channel.borrowed.get(url).copied())
-                    .flatten();
+                let several = config.in_several.contains(url);
+                let follows = channel.borrowed.get(url).copied().filter(|_| several);
                 let steady = (!channel.borrowed.is_empty()).then_some((max_ms, "TimeChecker"));
                 let interval = if let Some(good_for) = follows {
                     // Another channel asks, and says when it has something new.
@@ -3860,7 +3870,9 @@ async fn apply_requests(
                         schedule.next_run_at = 0;
                         schedule.forced = true;
                         app.clear_feed_due(&channel);
-                        for feed in &found.feeds {
+                        // (What it only follows, it takes from the others.)
+                        let own = |feed: &&String| !found.borrowed.contains_key(*feed);
+                        for feed in found.feeds.iter().filter(own) {
                             app.reads.forget(feed);
                         }
                         crate::info!("Requests", "Checking {} now (dashboard)", found.label());
@@ -4825,13 +4837,17 @@ mod tests {
             let body = app.state.saved_body(&url).unwrap();
             let long_ago = crate::shared::Read {
                 at: 1,
-                body,
+                body: Some(body),
                 source: None,
             };
-            app.reads.note(&url, long_ago);
+            app.reads.note(&url, long_ago, false);
         };
         let woken = || std::mem::take(&mut *app.sooner.lock().unwrap());
+        // The one that only follows waits for the first read of the others.
+        check(2, &[]);
+        assert!(!app.state.has_feed_items(&url));
         check(0, &[]);
+        assert_eq!(woken(), ["channels:alerts".to_string()].into());
         check(1, &[]);
         check(2, &[]);
         later();

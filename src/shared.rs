@@ -7,7 +7,7 @@
 //! one check has read and saved now does for the next channel too, as after an
 //! answer "not modified", and a channel whose feed has something new by the
 //! check of another is checked at once (`AdaptivePolling`).
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use serde_json::{Value, json};
@@ -22,10 +22,19 @@ const FRESH: u64 = 120_000;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Read {
     pub at: u64,
-    /// The body that its saved entries are from.
-    pub body: BodyKey,
+    /// The body that its saved entries are from, when that is known.
+    pub body: Option<BodyKey>,
     /// The feed that the page led to.
     pub source: Option<String>,
+}
+
+/// What a read says about the one before it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum News {
+    /// There was none since the worker runs.
+    First,
+    Same,
+    New,
 }
 
 #[derive(Default)]
@@ -62,11 +71,21 @@ impl Reads {
         })
     }
 
-    /// Notes what was read just now. `true`: it is not what it was before.
-    pub fn note(&self, url: &str, read: Read) -> bool {
+    /// Whether a feed was read since the worker runs.
+    pub fn has(&self, url: &str) -> bool {
+        self.of().contains_key(url)
+    }
+
+    /// Notes what was read just now. `same`: the site says that it is what it
+    /// was before.
+    pub fn note(&self, url: &str, read: Read, same: bool) -> News {
         let body = read.body;
-        let before = self.of().insert(url.to_string(), read);
-        before.is_some_and(|before| before.body != body)
+        match self.of().insert(url.to_string(), read) {
+            None => News::First,
+            // (An answer whose entries depend on the time has no known body.)
+            Some(before) if !same && (body.is_none() || before.body != body) => News::New,
+            Some(_) => News::Same,
+        }
     }
 
     /// The feed is asked again (it failed, or somebody wants to know).
@@ -74,8 +93,9 @@ impl Reads {
         self.of().remove(url);
     }
 
-    pub fn clear(&self) {
-        self.of().clear();
+    /// Feeds that are no longer in several channels go.
+    pub fn keep(&self, feeds: &HashSet<String>) {
+        self.of().retain(|url, _| feeds.contains(url));
     }
 }
 
@@ -88,17 +108,26 @@ mod tests {
         let reads = Reads::default();
         let read = |at: u64, body: BodyKey| Read {
             at,
-            body,
+            body: Some(body),
             source: None,
         };
         let url = "https://a.example/feed";
         assert_eq!(reads.fresh(url, 1_000, FRESH), None);
-        assert!(!reads.note(url, read(1_000, 1)), "nothing to compare with");
+        assert_eq!(reads.note(url, read(1_000, 1), true), News::First);
         assert_eq!(reads.fresh(url, 1_000 + FRESH, FRESH), Some(read(1_000, 1)));
         assert_eq!(reads.fresh(url, 1_001 + FRESH, FRESH), None);
         assert_eq!(reads.fresh(url, 999, FRESH), None);
-        assert!(!reads.note(url, read(200_000, 1)));
-        assert!(reads.note(url, read(300_000, 2)));
+        assert_eq!(reads.note(url, read(200_000, 1), false), News::Same);
+        assert_eq!(reads.note(url, read(300_000, 2), false), News::New);
+        let unknown = |at: u64| Read {
+            at,
+            body: None,
+            source: None,
+        };
+        assert_eq!(reads.note(url, unknown(300_000), true), News::Same);
+        assert_eq!(reads.note(url, unknown(300_000), false), News::New);
+        reads.keep(&HashSet::from([url.to_string()]));
+        assert!(reads.fresh(url, 300_000, FRESH).is_some());
         reads.forget(url);
         assert_eq!(reads.fresh(url, 300_000, FRESH), None);
     }

@@ -51,6 +51,10 @@ pub struct Outcome {
     pub empty: bool,
     /// Nobody asked: another channel had just read it (`shared`).
     pub shared: bool,
+    /// What the feed lists now is what is saved.
+    pub saved: bool,
+    /// And that is what it had before: "not modified", or the same body.
+    pub same: bool,
 }
 
 #[derive(Debug, Default)]
@@ -1421,28 +1425,26 @@ impl Pipeline<'_> {
     }
 
     /// What another channel's check has just read and saved (`shared`), as
-    /// after an answer "not modified". `None`: that is no longer what is saved.
+    /// after an answer "not modified". `None`: nothing is saved.
     pub fn read_before(
         &self,
         url: &str,
         read: crate::shared::Read,
         settled: Option<BodyKey>,
     ) -> Option<Outcome> {
-        if self.state.saved_body(url) != Some(read.body) {
-            return None;
-        }
-        let settled = settled == Some(read.body);
+        let body = self.state.saved_body(url);
+        let settled = body.is_some() && body == settled;
         let mut source = read.source;
         let items = match settled {
             true => Vec::new(),
-            false => self.state.feed_items(url),
+            false => self.saved_entries(url, &mut source),
         };
-        if source.is_none() && !settled {
-            source = self.state.found_feed(url).map(|found| found.url);
+        if items.is_empty() && !settled {
+            return None;
         }
         Some(Outcome {
             items,
-            body: Some(read.body),
+            body,
             settled,
             source,
             shared: true,
@@ -2135,6 +2137,8 @@ impl Pipeline<'_> {
                     items,
                     body,
                     settled,
+                    saved: true,
+                    same: true,
                     ..Default::default()
                 },
                 None,
@@ -2171,6 +2175,8 @@ impl Pipeline<'_> {
                         items,
                         body: dl.body_key,
                         settled,
+                        saved: true,
+                        same: true,
                         ..Default::default()
                     },
                     None,
@@ -2244,6 +2250,7 @@ impl Pipeline<'_> {
                     Outcome {
                         items,
                         body: dl.body_key,
+                        saved: true,
                         ..Default::default()
                     },
                     None,
@@ -2272,6 +2279,7 @@ impl Pipeline<'_> {
                     Outcome {
                         items,
                         body: dl.body_key,
+                        saved: true,
                         ..Default::default()
                     },
                     None,
@@ -2310,6 +2318,7 @@ impl Pipeline<'_> {
                         items,
                         empty,
                         body: dl.body_key,
+                        saved: true,
                         ..Default::default()
                     },
                     None,
@@ -2524,6 +2533,7 @@ impl Pipeline<'_> {
                     Outcome {
                         items,
                         body: dl.body_key,
+                        saved: true,
                         ..Default::default()
                     },
                     None,
@@ -2549,6 +2559,7 @@ impl Pipeline<'_> {
                 Outcome {
                     items,
                     body: dl.body_key,
+                    saved: true,
                     ..Default::default()
                 },
                 None,
@@ -2665,6 +2676,7 @@ impl Pipeline<'_> {
                         items,
                         empty,
                         body: dl.body_key,
+                        saved: true,
                         ..Default::default()
                     },
                     None,

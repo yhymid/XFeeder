@@ -34,6 +34,10 @@ Asking hundreds of servers the same question all day, quickly and politely.
   minutes for a channel that posts at once, half its interval for one that makes a daily list. And who
   finds something new tells the others. Twelve feeds in three channels: 61 requests instead of 183,
   the posts as early as before.
+- Several who ask at the same moment are another case: the first one asks and the others wait for it
+  ([request coalescing](https://fasterthanli.me/articles/request-coalescing-in-async-rust)). The part
+  to get right is the first one being cancelled: the others must not wait for ever. `tokio`'s
+  `OnceCell` lets the next one begin then.
 - A user agent that says who is asking and where to complain. Feeds are fetched as any reader
   does; a page that wants to be sure of a human is left alone.
 

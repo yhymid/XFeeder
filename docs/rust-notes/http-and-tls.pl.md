@@ -36,6 +36,10 @@ Jak przez cały dzień zadawać setkom serwerów to samo pytanie, szybko i grzec
   pamięć podręczna: dwie minuty dla kanału, który wysyła od razu, połowa odstępu dla tego, który robi
   listę z dnia. A kto znajdzie coś nowego, mówi o tym reszcie. Dwanaście feedów w trzech kanałach: 61
   zapytań zamiast 183, a posty tak samo wcześnie.
+- Kilku pytających w tej samej chwili to inny przypadek: pierwszy pyta, a reszta czeka na niego
+  ([request coalescing](https://fasterthanli.me/articles/request-coalescing-in-async-rust)). Trudność
+  jest wtedy, gdy ten pierwszy zostanie anulowany: reszta nie może czekać bez końca. `OnceCell`
+  z `tokio` pozwala wtedy zacząć następnemu.
 - User-Agent, który mówi, kto pyta i komu się poskarżyć. Feedy są pobierane tak, jak robi to każdy
   czytnik; strona, która chce mieć pewność, że to człowiek, zostaje w spokoju.
 

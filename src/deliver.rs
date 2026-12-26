@@ -2442,15 +2442,19 @@ pub fn on_sale(status: &str) -> bool {
     status.starts_with("Sale") || status.ends_with("deal") || status == "On sale now"
 }
 
+/// When a post is written, for the start and the end of what it offers.
+fn now_ms() -> i64 {
+    // (The offers in the tests end some day: there it is 2001.)
+    match cfg!(test) {
+        true => 1_000_000_000_000,
+        false => chrono::Utc::now().timestamp_millis(),
+    }
+}
+
 /// Whether an offer ended before its post, which waited for the end of quiet
 /// hours or for a stopped worker.
 fn is_over(entry: &Value) -> bool {
-    // (The offers in the tests end some day: there it is 2001.)
-    let now = match cfg!(test) {
-        true => 1_000_000_000_000,
-        false => chrono::Utc::now().timestamp_millis(),
-    };
-    crate::text::tidy() && crate::bargain::is_over(entry, now)
+    crate::text::tidy() && crate::bargain::is_over(entry, now_ms())
 }
 
 /// The "Free until …" line of a free game (`offer`, see `free_games.rs`):
@@ -2467,9 +2471,11 @@ fn offer_said(entry: &Value, telegram: bool, brief: bool) -> Option<String> {
     let short = |key: &str| js::trimmed_str(get(offer, key)).map(|text| js::prefix16(text, 60));
     let status = short("status")?;
     let over = is_over(entry);
+    let later = crate::text::tidy() && crate::bargain::is_later(entry, now_ms());
     let status = match status {
         "When" | "Upcoming" => status,
         _ if over => crate::bargain::ENDED,
+        "On sale now" if later => "Sale",
         _ => status,
     };
     // (An event of which only the day is known.)
@@ -2557,10 +2563,11 @@ fn offer_said(entry: &Value, telegram: bool, brief: bool) -> Option<String> {
                 "Free now" | "Free weekend" => "🎁",
                 _ => "📣",
             };
-            (
-                icon,
-                time("until").map(|t| format!("{} {t}", pick("until", "do"))),
-            )
+            let starts = time("starts").filter(|_| later);
+            let starts = starts.map(|t| format!("{} {t}", pick("from", "od")));
+            let until = time("until").map(|t| format!("{} {t}", pick("until", "do")));
+            let when: Vec<String> = [starts, until].into_iter().flatten().collect();
+            (icon, (!when.is_empty()).then(|| when.join(" ")))
         }
     };
     let costs = short("now").map(|costs| plain(&crate::words::status(costs), telegram));
@@ -5027,7 +5034,7 @@ mod tests {
         );
         // A free weekend: played for free until it ends, never claimed.
         let weekend = json!({ "title": "X", "link": "https://store.steampowered.com/app/1/X/",
-            "offer": { "status": "Free weekend", "starts": "2026-12-03T16:00:00.000Z", "until": "2026-12-07T18:00:00.000Z" } });
+            "offer": { "status": "Free weekend", "starts": "2001-09-03T16:00:00.000Z", "until": "2026-12-07T18:00:00.000Z" } });
         let text = webhook_payload(&weekend).0.to_string();
         assert!(
             text.contains("🎁 **Free weekend** · until <t:1796666400:f> (<t:1796666400:R>)"),
@@ -5037,6 +5044,22 @@ mod tests {
             !text.contains(r#""label":"Claim""#) && text.contains(r#""label":"Open""#),
             "{text}"
         );
+        // Deals are shared days before they begin. (The page of one, 26 December 2026.)
+        let mut deal = json!({ "title": "X", "link": "https://a.example/x", "offer":
+            { "status": "On sale now", "starts": "2027-01-11T07:00:00.000Z",
+              "until": "2027-01-16T19:00:00.000Z", "now": "1,29€" } });
+        let post = webhook_payload(&deal).0.to_string();
+        let said = "🏷️ **Sale** · from <t:1799650800:f> (<t:1799650800:R>) \
+                    until <t:1800126000:f> (<t:1800126000:R>) · 1,29€";
+        assert!(post.contains(said), "{post}");
+        assert_eq!(
+            offer_said(&deal, false, true).unwrap(),
+            "Sale · from <t:1799650800:f> until <t:1800126000:f> · 1,29€"
+        );
+        deal["offer"]["starts"] = json!("2001-09-08T07:00:00.000Z");
+        let post = webhook_payload(&deal).0.to_string();
+        let said = "🏷️ **On sale now** · until <t:1800126000:f> (<t:1800126000:R>) · 1,29€";
+        assert!(post.contains(said), "{post}");
         // A discount: still to be paid for.
         let sale = json!({ "title": "X −35%: 161,85 zł", "link": "https://store.steampowered.com/app/1/X/",
             "offer": { "status": "Sale −35%", "until": "2026-12-07T18:00:00.000Z", "price": "249,00 zł" } });

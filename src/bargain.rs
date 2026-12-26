@@ -224,6 +224,13 @@ pub fn is_over(entry: &Value, now_ms: i64) -> bool {
         || until.is_some_and(|until| until.timestamp_millis() + day <= now_ms)
 }
 
+/// Whether it has yet to begin: many deals are shared days before.
+pub fn is_later(entry: &Value, now_ms: i64) -> bool {
+    let starts = js::trimmed_str(get(get(entry, "offer"), "starts"));
+    let starts = starts.and_then(crate::text::parse_date_str);
+    starts.is_some_and(|starts| starts.timestamp_millis() > now_ms)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

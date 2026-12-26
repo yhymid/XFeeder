@@ -87,6 +87,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   until" with a time that has passed, and a button "Open" instead of "Claim" (`TidyPosts: false` =
   as before). It happens after quiet hours, a stop of the worker, or when the page of a deal says
   that it has expired. `Filters.SkipExpired: true` leaves such entries out.
+- **A deal that has not begun says when it does.** Many are shared days before ("ab dem 11.01.2027",
+  "Tylko w poniedziałek 4.01"), and their posts said "On sale now · until 16 January". Now it is
+  "🏷️ **Sale** · from 11 January 2027 08:00 until 16 January 2027 20:00 · 1,29€", from the page of
+  the deal (`FullText`; `TidyPosts: false` = as before). Eight such posts in one day of the live run.
 - **Your own corrections of what posts show** (channel `Replace`, also in `ChannelDefaults`): what a
   site writes into every entry goes, or gets other words, in the title, the text or both:
   `"Replace": ["czytaj całość w gsmManiaK.pl", { "Find": "/^Thumb Score: .*$/", "In": "text" }]`. A

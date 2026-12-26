@@ -52,25 +52,34 @@ pub fn of(html: &str, address: &str) -> Option<Deal> {
     let money = |sum: f64| money(sum, site);
     let price = amount("price");
     let next = amount("nextBestPrice").filter(|next| price.is_some_and(|price| price < *next));
-    let end = get(get(&deal, "endDate"), "timestamp").as_i64();
-    let end = end.filter(|end| *end > 0);
-    let until = end.and_then(|end| chrono::DateTime::from_timestamp(end, 0));
+    let time = |key: &str| {
+        let at = get(get(&deal, key), "timestamp").as_i64()?;
+        chrono::DateTime::from_timestamp(at, 0).filter(|_| at > 0)
+    };
+    let (starts, until) = (time("startDate"), time("endDate"));
+    // (Shared days before: "Nur am Montag, 11.01.")
+    let shared = get(&deal, "publishedAt").as_i64();
+    let later = starts.is_some_and(|at| shared.is_some_and(|shared| shared < at.timestamp()));
     let less = price
         .zip(next)
         .map(|(price, next)| crate::price::percent_off(price, next));
     let over = get(&deal, "isExpired").as_bool() == Some(true);
-    let offer = (less.is_some() || until.is_some() || over).then(|| {
+    let offer = (less.is_some() || until.is_some() || over || later).then(|| {
         let status = match less {
             _ if over => crate::bargain::ENDED.to_string(),
             Some(percent) if percent >= 1.0 => format!("Sale −{percent}%"),
             _ => "On sale now".to_string(),
         };
-        json!({
+        let mut offer = json!({
             "status": status,
             "until": until.filter(|_| !over).map(crate::text::iso),
             "now": price.map(money),
             "price": next.map(money),
-        })
+        });
+        if let Some(starts) = starts.filter(|_| later && !over) {
+            offer["starts"] = json!(crate::text::iso(starts));
+        }
+        offer
     });
     // Its first line: the price and the shop as in the feed, the code, what
     // the delivery costs.
@@ -360,6 +369,20 @@ mod tests {
                 "A watch.",
                 json!({ "status": "On sale now", "until": "2026-12-27T22:59:00.000Z", "now": "£9",
                         "price": null }),
+            ),
+            // Shared on 26 December, for a week in January, and one that had begun before.
+            (
+                json!({ "price": 9, "publishedAt": 1798276896, "threadDetails": about,
+                        "startDate": { "timestamp": 1799650800 } }),
+                "A watch.",
+                json!({ "status": "On sale now", "until": null, "now": "£9", "price": null,
+                        "starts": "2027-01-11T07:00:00.000Z" }),
+            ),
+            (
+                json!({ "price": 9, "publishedAt": 1798276896, "threadDetails": about,
+                        "startDate": { "timestamp": 1798153260 } }),
+                "**£9**\nA watch.",
+                Value::Null,
             ),
         ] {
             assert_eq!(text(uk, deal), (shown.to_string(), offer));

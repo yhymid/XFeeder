@@ -2,8 +2,8 @@
 
 **English** · [Polski](roadmap.pl.md)
 
-Forty-three related projects (two rounds) were reviewed for features worth bringing into
-XFeeder. This page records what was taken, what is a candidate and what was
+Forty-four related projects (two rounds, and MonitoRSS in December) were reviewed for features
+worth bringing into XFeeder. This page records what was taken, what is a candidate and what was
 rejected, so the review does not have to be repeated.
 
 ## Implemented in 3.0
@@ -35,6 +35,8 @@ rejected, so the review does not have to be repeated.
 | WordPress REST API as a source (`/wp-json/wp/v2/posts`) | TheLovinator1/discord-rss-bot | Featured image, author, categories, article text; the link stays the identity. |
 | Posts in forum and media channels (`Settings.ForumPosts`, channel `ForumTags`) | – | Each entry opens a post of its own, named after its title; a webhook could only write into a thread that was there. Checked against Discord's documentation and a local stand-in, not on a real forum. |
 | Per-channel message templates (channel `Template`, Discord and Telegram) | TheLovinator1/discord-rss-bot | The post text with `{title}`, `{text}`, `{link}`, `{author}`, `{site}`, `{subject}`, `{date}`, `{categories}`, `{offer}`; the image and buttons stay. Whole custom layouts (other components) are not done. |
+| Alerts and lists over other channels' feeds (`xfeeder://channels`, `xfeeder://channel/News`) | – | A channel names others in place of their feeds. With `Filters` it posts what names a word in any feed, with `DigestAt` it lists the day. Nobody is asked twice (`ShareFeeds`). |
+| Filters by price and discount (`MaxPrice`, `MinDiscount`), for offers that are over (`SkipExpired`), for several fields at once, for single feeds (`Filters.Feeds`) | MonitoRSS (expressions over several fields) | Prices are read from the offer, the first line of a deal or the title. |
 | Corrections of what posts show (channel `Replace`) | MonitoRSS (steps of its custom placeholders) | A text or a regular expression goes, or gets other words, in titles, texts or both. Filters and the history see what the site wrote. `preview --channel` names what the rules found. |
 | YouTube: channel, tab and playlist pages as feeds; the `Shorts` category | TheLovinator1/discord-rss-bot | `/videos` reads videos without Shorts (`UULF…`), `/shorts` and `/streams` their own feeds; an `@name` page is fetched once. |
 | A site's address instead of its feed's: the feed is found and remembered (`Settings.FindFeeds`) | Easy-to-RSS, morss | On by default. Links on the page, the site's blog, the usual addresses; 237 of 252 front pages lead to a feed (175 by `<link rel="alternate">` alone). |
@@ -83,6 +85,8 @@ in `RSS`.
 | Telegraph pages for long posts on Telegram | RSS-to-Telegram-Bot, flowerss-bot | Long posts (`Telegram.LongPosts`) and albums (`Telegram.MediaGroups`) are done. Needs a Telegraph account and its token. Medium. |
 | TLS-impersonating HTTP client | curl-impersonate-rs, warpsock, cuimp | Only if `Solver`/Scrapling are not enough; adds native dependencies. |
 | Mastodon/Misskey timelines | cf-fedi-timeline-rss-worker | Public Mastodon accounts already have `/@user.rss`; only home timelines need the API. Low priority. |
+| Parts of an article's page in a template (`{price}` by a CSS selector) | MonitoRSS | A request for every entry. `FullText`, `HtmlLists` and the sources with a price of their own cover most of it. Medium. |
+| A new post when a field of an entry changes | MonitoRSS (comparisons) | Against "no entry twice", so only for chosen feeds. Price steps, new builds and the end of a giveaway have sources of their own. |
 
 ### Second review (26 more projects)
 

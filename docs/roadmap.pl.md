@@ -2,8 +2,8 @@
 
 [English](roadmap.md) · **Polski**
 
-Przejrzano czterdzieści trzy podobne projekty (w dwóch rundach) pod kątem funkcji wartych
-przeniesienia do XFeedera. Ta strona zapisuje, co zostało wzięte, co jest kandydatem, a co
+Przejrzano czterdzieści cztery podobne projekty (w dwóch rundach, a MonitoRSS w grudniu) pod kątem
+funkcji wartych przeniesienia do XFeedera. Ta strona zapisuje, co zostało wzięte, co jest kandydatem, a co
 odrzucone, żeby nie trzeba było powtarzać przeglądu.
 
 ## Zrobione w 3.0
@@ -35,6 +35,8 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 | API REST WordPressa jako źródło (`/wp-json/wp/v2/posts`) | TheLovinator1/discord-rss-bot | Obrazek wyróżniający, autor, kategorie, tekst artykułu; link zostaje tożsamością. |
 | Posty na kanałach-forach i kanałach multimediów (`Settings.ForumPosts`, kanał `ForumTags`) | – | Każdy wpis otwiera własny post nazwany swoim tytułem; webhook mógł pisać tylko do istniejącego wątku. Sprawdzone z dokumentacją Discorda i na lokalnej atrapie, nie na prawdziwym forum. |
 | Szablony wiadomości na kanał (kanał `Template`, Discord i Telegram) | TheLovinator1/discord-rss-bot | Tekst posta z `{title}`, `{text}`, `{link}`, `{author}`, `{site}`, `{subject}`, `{date}`, `{categories}`, `{offer}`; obrazek i przyciski zostają. Całkiem własne układy (inne komponenty) nie są zrobione. |
+| Powiadomienia i listy z feedów innych kanałów (`xfeeder://channels`, `xfeeder://channel/Wiadomości`) | – | Kanał wymienia inne zamiast ich feedów. Z `Filters` wysyła to, co wymienia dane słowo w dowolnym feedzie, z `DigestAt` daje listę z dnia. Nikt nie jest pytany dwa razy (`ShareFeeds`). |
+| Filtry według ceny i zniżki (`MaxPrice`, `MinDiscount`), na oferty, które się skończyły (`SkipExpired`), na kilka pól naraz i na pojedyncze feedy (`Filters.Feeds`) | MonitoRSS (wyrażenia na kilku polach) | Cena jest czytana z oferty, z pierwszej linii okazji albo z tytułu. |
 | Poprawki tego, co pokazują posty (kanał `Replace`) | MonitoRSS (kroki własnych pól) | Tekst albo wyrażenie regularne znika lub dostaje inne słowa, w tytułach, tekstach albo w obu. Filtry i historia widzą to, co napisała strona. `preview --channel` mówi, co reguły znalazły. |
 | YouTube: strony kanału, zakładek i playlist jako feedy; kategoria `Shorts` | TheLovinator1/discord-rss-bot | `/videos` czyta filmy bez Shortów (`UULF…`), `/shorts` i `/streams` własne feedy; strona `@nazwa` jest pobierana raz. |
 | Adres strony zamiast adresu feedu: feed jest znajdowany i zapamiętywany (`Settings.FindFeeds`) | Easy-to-RSS, morss | Domyślnie włączone. Linki na stronie, blog serwisu, typowe adresy; do feedu prowadzi 237 z 252 stron głównych (175 przez samo `<link rel="alternate">`). |
@@ -83,6 +85,8 @@ w `RSS`.
 | Strony Telegraph dla długich postów na Telegramie | RSS-to-Telegram-Bot, flowerss-bot | Długie posty (`Telegram.LongPosts`) i albumy (`Telegram.MediaGroups`) są zrobione. Wymaga konta Telegraph i jego tokenu. Średni. |
 | Klient HTTP podszywający się pod TLS przeglądarki | curl-impersonate-rs, warpsock, cuimp | Tylko jeśli `Solver`/Scrapling nie wystarczą; dodaje natywne zależności. |
 | Osie czasu Mastodona/Misskey | cf-fedi-timeline-rss-worker | Publiczne konta Mastodona mają już `/@user.rss`; API potrzebne tylko dla osi domowych. Niski priorytet. |
+| Fragmenty strony artykułu w szablonie (`{price}` z selektora CSS) | MonitoRSS | Jedno zapytanie na każdy wpis. Większość pokrywają `FullText`, `HtmlLists` i źródła, które same podają cenę. Średnie. |
+| Nowy post, gdy zmieni się pole wpisu | MonitoRSS (porównania) | Wbrew zasadzie „żaden wpis dwa razy”, więc tylko dla wybranych feedów. Kroki cen, nowe buildy i koniec rozdawnictwa mają własne źródła. |
 
 ### Druga runda (26 kolejnych projektów)
 

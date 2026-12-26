@@ -910,11 +910,11 @@ impl App {
             return;
         }
         let others = config.channels.iter().filter(|other| {
+            let looks = other.adaptive.is_some() && other.digest_at.is_none();
             other.enabled
                 && other.cache_key != channel.cache_key
-                && other.adaptive.is_some()
-                && other.digest_at.is_none()
-                && other.feeds.iter().any(|feed| feed == url)
+                && (other.borrowed.contains_key(url)
+                    || looks && other.feeds.iter().any(|feed| feed == url))
         });
         for other in others {
             let due_key = format!("{}|{url}", other.cache_key);
@@ -2839,15 +2839,18 @@ impl App {
             if !posts && !crate::held::is_log(url) {
                 return None;
             }
-            if channel.adaptive.is_some() {
+            if channel.adaptive.is_some() || !channel.borrowed.is_empty() {
                 let due_key = format!("{}|{url}", channel.cache_key);
                 let due = self.feed_due.lock().expect("lock").get(&due_key).copied();
                 if let Some(due) = due.filter(|d| *d > now_ms()) {
                     wake_at(due);
-                    expert(
-                        "channel.feed.not_due",
-                        json!({ "channel": label, "url": url, "dueInSec": (due - now_ms()) / 1000 }),
-                    );
+                    // (Most of what others read, each time one has news.)
+                    if !channel.borrowed.contains_key(url) {
+                        expert(
+                            "channel.feed.not_due",
+                            json!({ "channel": label, "url": url, "dueInSec": (due - now_ms()) / 1000 }),
+                        );
+                    }
                     return None;
                 }
             }
@@ -2860,8 +2863,10 @@ impl App {
                 .cloned();
             let (sites, pipeline, label) = (&sites, &pipeline, &label);
             let read = config.in_several.contains(url).then(|| {
-                let fresh = crate::shared::fresh_for(max_ms, !posts);
-                self.reads.fresh(url, now_ms(), fresh)
+                let by_others = channel.borrowed.get(url).copied();
+                let fresh = || crate::shared::fresh_for(max_ms, !posts);
+                self.reads
+                    .fresh(url, now_ms(), by_others.unwrap_or_else(fresh))
             });
             let settled = known.as_ref().map(|s| s.body);
             let read = read.flatten();
@@ -2904,8 +2909,15 @@ impl App {
                         None => known.remove(url),
                     };
                 }
-                if let Some(adaptive) = &channel.adaptive {
-                    let (interval, reason) = if outcome.failure.is_some() {
+                let follows = (config.in_several.contains(url))
+                    .then(|| channel.borrowed.get(url).copied())
+                    .flatten();
+                let steady = (!channel.borrowed.is_empty()).then_some((max_ms, "TimeChecker"));
+                let interval = if let Some(good_for) = follows {
+                    // Another channel asks, and says when it has something new.
+                    Some((good_for, "another channel's"))
+                } else if let Some(adaptive) = &channel.adaptive {
+                    Some(if outcome.failure.is_some() {
                         (max_ms, "failed")
                     } else if let Some(known) = known.as_ref().filter(|_| outcome.settled) {
                         crate::adaptive::interval_from(
@@ -2921,9 +2933,13 @@ impl App {
                             max_ms,
                             adaptive,
                         )
-                    };
+                    })
+                } else {
+                    steady
+                };
+                if let Some((interval, reason)) = interval {
                     let round = self.round_times.lock().expect("lock").get(url).copied();
-                    let round = round.filter(|_| outcome.failure.is_none());
+                    let round = round.filter(|_| outcome.failure.is_none() && follows.is_none());
                     let whose = &channel.cache_key;
                     let due = crate::adaptive::due(fetched_at, interval, round, whose);
                     let due = due.min(until.unwrap_or(u64::MAX));
@@ -3601,7 +3617,9 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
         sooner.extend(app.sooner.lock().expect("lock").drain());
         sooner.retain(|key| {
             let runs = active.contains(key);
-            if let Some(schedule) = schedules.get_mut(key).filter(|_| !runs) {
+            let schedule = schedules.get_mut(key).filter(|_| !runs);
+            // (Not one that waits because its posts were refused.)
+            if let Some(schedule) = schedule.filter(|schedule| schedule.failures == 0) {
                 schedule.next_run_at = schedule.next_run_at.min(now_ms());
             }
             runs
@@ -4666,7 +4684,9 @@ mod tests {
                     "Webhook": format!("{site}/api/webhooks/9/shared-{name}") })
             };
             let raw = json!({ "Settings": { "ShareFeeds": shares },
-                "channels": { "one": channel("one"), "two": channel("two") } });
+                "channels": { "one": channel("one"), "two": channel("two"),
+                    "alerts": { "RSS": ["xfeeder://channel/one"], "Filters": { "Include": ["c", "e"] },
+                        "Webhook": format!("{site}/api/webhooks/9/shared-alerts") } } });
             std::fs::write(&config, raw.to_string()).unwrap();
         };
         write(true);
@@ -4696,23 +4716,33 @@ mod tests {
         let woken = || std::mem::take(&mut *app.sooner.lock().unwrap());
         check(0, &[]);
         check(1, &[]);
+        check(2, &[]);
         later();
         check(1, &[]);
         assert!(woken().is_empty(), "nothing was new");
         *feeds.lock().unwrap() = vec![feed(&["b", "a"])];
         later();
         check(0, &["b"]);
-        assert_eq!(woken(), ["channels:two".to_string()].into());
+        let keys = |names: [&str; 2]| names.map(|name| format!("channels:{name}")).into();
+        assert_eq!(woken(), keys(["two", "alerts"]));
         *feeds.lock().unwrap() = vec![feed(&["c", "b", "a"])];
         // The second channel gets what the first one saw, and nobody asks.
         check(1, &["b"]);
         later();
         check(1, &["c"]);
-        assert_eq!(woken(), ["channels:one".to_string()].into());
+        assert_eq!(woken(), keys(["one", "alerts"]));
         check(0, &["c"]);
+        // It has no feeds of its own: what the others have read does for longer
+        // than two minutes.
+        let good_for = app.config().channels[2].borrowed[&url];
+        assert_eq!(good_for, 45 * 60_000);
+        check(2, &["c"]);
+        *feeds.lock().unwrap() = vec![feed(&["e", "d", "c", "b", "a"])];
+        check(2, &[]);
         // Switched off, each asks for itself.
         write(false);
         assert!(app.refresh());
+        check(2, &["e"]);
         *feeds.lock().unwrap() = vec![feed(&["d", "c", "b", "a"])];
         check(0, &["d"]);
         *feeds.lock().unwrap() = vec![feed(&["e", "d", "c", "b", "a"])];

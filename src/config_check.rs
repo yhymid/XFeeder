@@ -496,7 +496,9 @@ fn addresses(root: &Value, channel: &Channel, out: &mut Vec<String>) {
             out.push(format!("{label}: {name} is not an address (https…)."));
         }
     }
-    for feed in &channel.feeds {
+    // (What is wrong with the feeds of another channel is said there.)
+    let feeds = channel.feeds.iter();
+    for feed in feeds.filter(|feed| !channel.borrowed.contains_key(*feed)) {
         let own = feed.starts_with("steampics://")
             || crate::rsshub::is_url(feed)
             || crate::trouble::is_url(feed);

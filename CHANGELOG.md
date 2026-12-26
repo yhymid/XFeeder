@@ -40,6 +40,14 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **An alert when any of your feeds names a word, and lists over other channels.** The `RSS` of a
+  channel can name channels: `xfeeder://channel/News` is what the channel `News` follows (by its name
+  or `Label`), `xfeeder://channels` what all others do. With `Filters` such a channel posts whatever
+  names a game or a person, wherever it is published; with `DigestAt` it lists the day; it can have
+  the same feeds for another server. A feed added to `News` is in it too. Its feeds are not asked
+  again: it looks at what the other channel has read, within seconds of something new. Its history is
+  its own and does not depend on what the others follow. `xfeeder --check-config` names a channel
+  that is not there.
 - **A feed of several channels is asked once** (`Settings.ShareFeeds`, on; `false` = as before). Each
   channel checked its feeds on its own, so one that stands in the channel of its articles and in the
   one with the daily list was asked twice, often within two minutes. What the check of one channel has

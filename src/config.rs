@@ -888,6 +888,12 @@ pub struct Channel {
     pub webhook: String,
     pub thread: Option<String>,
     pub feeds: Vec<String>,
+    /// Those of `feeds` that other channels have and this one only names by
+    /// them (`xfeeder://channel/News`), with how long (ms) what they have read
+    /// does here.
+    pub borrowed: HashMap<String, u64>,
+    /// Its list as it is written, when it names channels.
+    pub written: Option<Vec<String>>,
     pub time_checker: u64,
     pub request_send: usize,
     /// Newest entries delivered when a feed is seen for the first time; the
@@ -935,6 +941,16 @@ impl Channel {
             .or_else(|| self.name.clone())
             .unwrap_or_else(|| format!("{}#{}", self.source_key, self.index + 1))
     }
+    /// What it reads as the config says it: this is what the channel is, also
+    /// when the channels that it names get other feeds.
+    fn written(&self) -> &[String] {
+        self.written.as_deref().unwrap_or(&self.feeds)
+    }
+    fn is_called(&self, name: &str) -> bool {
+        [&self.name, &self.display]
+            .into_iter()
+            .any(|own| own.as_deref() == Some(name))
+    }
     pub fn has_webhook(&self) -> bool {
         !self.webhook.trim().is_empty()
     }
@@ -964,7 +980,7 @@ impl Channel {
             js::get(source, "Webhook"),
             js::get(source, "Thread"),
         ]);
-        let mut feeds: Vec<&str> = self.feeds.iter().map(String::as_str).collect();
+        let mut feeds: Vec<&str> = self.written().iter().map(String::as_str).collect();
         feeds.sort_unstable();
         let reads = json!([
             feeds,
@@ -1200,7 +1216,7 @@ fn fingerprint_key(channel: &Channel, legacy: bool) -> String {
     let mut fingerprint = json!({
         "sourceKey": channel.source_key,
         "name": channel.name.clone().unwrap_or_default(),
-        "feeds": channel.feeds,
+        "feeds": channel.written(),
         "webhook": channel.webhook,
         "thread": channel.thread.clone().filter(|t| !t.is_empty()),
         "discord": discord,
@@ -1267,7 +1283,7 @@ pub fn collect_channels(root: &Value) -> Vec<Channel> {
             _ => {}
         }
     }
-    built
+    let mut channels: Vec<Channel> = built
         .into_iter()
         .enumerate()
         .map(|(index, (source_key, position, name, object))| {
@@ -1285,6 +1301,8 @@ pub fn collect_channels(root: &Value) -> Vec<Channel> {
                     .unwrap_or_default(),
                 thread: normalize_thread(js::get(&raw, "Thread")),
                 feeds: feed_list(&raw),
+                borrowed: HashMap::new(),
+                written: None,
                 time_checker: positive_floor(js::get(&raw, "TimeChecker"), 30),
                 request_send: positive_floor(js::get(&raw, "RequestSend"), 5) as usize,
                 first_run_send: first_run_send(&raw, root),
@@ -1324,7 +1342,90 @@ pub fn collect_channels(root: &Value) -> Vec<Channel> {
             }
             channel
         })
-        .collect()
+        .collect();
+    borrow_feeds(&mut channels);
+    channels
+}
+
+/// The channels that an address in a channel's list stands for.
+#[derive(Debug, PartialEq)]
+enum Lists<'a> {
+    /// `xfeeder://channel/News`
+    One(&'a str),
+    /// `xfeeder://channels`: all others.
+    All,
+}
+
+fn lists(feed: &str) -> Option<Lists<'_>> {
+    let rest = feed.strip_prefix("xfeeder://channel")?;
+    match rest.strip_prefix('/') {
+        Some(name) => Some(Lists::One(name.trim())),
+        None => (rest.trim_end_matches('/') == "s").then_some(Lists::All),
+    }
+}
+
+/// Puts the feeds of the channels that a list names in their place. Each is
+/// there once, and is the channel's own when its list has the address too.
+fn borrow_feeds(channels: &mut [Channel]) {
+    let names = |channel: &Channel| channel.feeds.iter().any(|feed| lists(feed).is_some());
+    for at in 0..channels.len() {
+        if !names(&channels[at]) {
+            continue;
+        }
+        let (mut feeds, mut borrowed) = (Vec::new(), HashMap::new());
+        let mut seen = vec![at];
+        gather(channels, at, None, &mut seen, &mut feeds, &mut borrowed);
+        borrowed.retain(|feed, _| feeds.contains(feed));
+        let channel = &mut channels[at];
+        let written = std::mem::replace(&mut channel.feeds, feeds);
+        borrowed.retain(|feed, _| !written.contains(feed));
+        channel.borrowed = borrowed;
+        channel.written = Some(written);
+    }
+}
+
+/// `good_for`: how long what somebody else reads of these feeds does, `None`
+/// when nobody else reads them.
+fn gather(
+    channels: &[Channel],
+    at: usize,
+    good_for: Option<u64>,
+    seen: &mut Vec<usize>,
+    feeds: &mut Vec<String>,
+    borrowed: &mut HashMap<String, u64>,
+) {
+    let from = &channels[at];
+    for feed in from.written() {
+        let Some(list) = lists(feed) else {
+            if let Some(good_for) = good_for {
+                let known = borrowed.entry(feed.clone()).or_insert(good_for);
+                *known = good_for.min(*known);
+            }
+            if !feeds.contains(feed) {
+                feeds.push(feed.clone());
+            }
+            continue;
+        };
+        for (other, channel) in channels.iter().enumerate() {
+            let named = match list {
+                Lists::One(name) => channel.is_called(name),
+                Lists::All => channel.enabled,
+            };
+            if named && !seen.contains(&other) {
+                seen.push(other);
+                // What a paused channel has is read by the one that names it.
+                // Half as much again as the interval: a check waits its turn.
+                let good_for = match channel.enabled {
+                    true => Some(channel.time_checker * 90_000),
+                    false => good_for,
+                };
+                gather(channels, other, good_for, seen, feeds, borrowed);
+            }
+        }
+        if list == Lists::All {
+            feeds.retain(|feed| !crate::trouble::is_url(feed) || from.feeds.contains(feed));
+        }
+    }
 }
 
 pub fn validate_channels(channels: &[Channel]) -> Vec<String> {
@@ -1397,6 +1498,16 @@ pub fn validate_channels(channels: &[Channel]) -> Vec<String> {
         }
         for problem in crate::filter::Filter::parse(js::get(&channel.raw, "Filters")).1 {
             warnings.push(format!("{label}: {problem}"));
+        }
+        for feed in channel.written() {
+            if let Some(Lists::One(name)) = lists(feed) {
+                let others = channels.iter().filter(|c| c.cache_key != channel.cache_key);
+                if !others.into_iter().any(|other| other.is_called(name)) {
+                    warnings.push(format!(
+                        "{label}: there is no other channel called \"{name}\" ({feed})."
+                    ));
+                }
+            }
         }
         // (Of any channel: those of `ChannelDefaults` are for all.)
         let feeds = || channels.iter().flat_map(|channel| &channel.feeds);
@@ -1710,6 +1821,93 @@ mod tests {
         );
         assert!(check_text(&json!({ "channels": { "news": channel } })).is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_list_that_names_channels() {
+        let channel = |feeds: &[&str], more: Value| {
+            let mut raw = json!({ "RSS": feeds, "Webhook": "https://a.example/hook" });
+            let raw_map = raw.as_object_mut().unwrap();
+            raw_map.extend(more.as_object().unwrap().clone());
+            raw
+        };
+        let root = |news: &[&str]| {
+            json!({ "channels": {
+                "News": channel(news, json!({ "TimeChecker": 10 })),
+                "Games": channel(&["https://c.example", "https://b.example", "xfeeder://problems"],
+                    json!({ "TimeChecker": 20, "Label": "All games" })),
+                "Paused": channel(&["https://p.example"], json!({ "Enabled": false })),
+                "Alerts": channel(&["xfeeder://channels"], json!({})),
+                "Day": channel(&["https://own.example", "xfeeder://channel/News",
+                    "xfeeder://channel/All games", "https://c.example", "xfeeder://channel/Paused"],
+                    json!({})),
+                "Round": channel(&["xfeeder://channel/Day", "xfeeder://channel/Round"], json!({})),
+            } })
+        };
+        let first = root(&["https://a.example", "https://b.example"]);
+        let channels = collect_channels(&first);
+        let of = |channels: &[Channel], name: &str| {
+            let channel = channels.iter().find(|c| c.is_called(name)).unwrap().clone();
+            let host = |feed: &String| feed.split("://").last().unwrap().replace(".example", "");
+            let feeds: Vec<String> = channel.feeds.iter().map(host).collect();
+            let mut borrowed: Vec<String> = channel
+                .borrowed
+                .iter()
+                .map(|(feed, ms)| format!("{} {}", host(feed), ms / 60_000))
+                .collect();
+            borrowed.sort();
+            (feeds.join(" "), borrowed.join(", "), channel.cache_key)
+        };
+        let expect = |name: &str, feeds: &str, borrowed: &str| {
+            let (has, by_others, _) = of(&channels, name);
+            assert_eq!(
+                (has.as_str(), by_others.as_str()),
+                (feeds, borrowed),
+                "{name}"
+            );
+        };
+        expect("News", "a b", "");
+        // Half as much again as the interval of the channel that reads it.
+        expect("Alerts", "a b c own p", "a 15, b 15, c 30, own 45, p 45");
+        // Its own is its own, and nobody reads for a paused channel.
+        expect("Day", "own a b c problems p", "a 15, b 15, problems 30");
+        expect(
+            "Round",
+            "own a b c problems p",
+            "a 15, b 15, c 30, own 45, p 45, problems 30",
+        );
+        assert_eq!(of(&channels, "Alerts").2, "channels:Alerts");
+        // Its history stays its own when the other channel gets more feeds.
+        let unnamed = |news: &[&str]| {
+            let mut root = root(news);
+            root["channels"] = json!([
+                root["channels"]["News"],
+                channel(&["xfeeder://channels"], json!({}))
+            ]);
+            let channels = collect_channels(&root);
+            (
+                channels[1].cache_key.clone(),
+                channels[1].nature(),
+                channels[1].feeds.len(),
+            )
+        };
+        let (key, nature, _) = unnamed(&["https://a.example"]);
+        assert_eq!(
+            unnamed(&["https://a.example", "https://b.example"]),
+            (key, nature, 2)
+        );
+        assert!(validate_channels(&channels).iter().any(|said| said
+            == "Round: there is no other channel called \"Round\" (xfeeder://channel/Round)."));
+        for (feed, stands_for) in [
+            ("xfeeder://channel/Po polsku", Some(Lists::One("Po polsku"))),
+            ("xfeeder://channels", Some(Lists::All)),
+            ("xfeeder://channels/", Some(Lists::All)),
+            ("xfeeder://channel", None),
+            ("xfeeder://problems", None),
+            ("https://a.example/xfeeder://channels", None),
+        ] {
+            assert_eq!(lists(feed), stands_for, "{feed}");
+        }
     }
 
     #[test]

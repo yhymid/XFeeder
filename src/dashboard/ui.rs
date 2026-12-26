@@ -3279,7 +3279,8 @@ async fn channels(server: &Server, req: &Req<'_>) -> Response {
             None => ("–".into(), "–".into(), "–".into()),
         };
         let data = channel_data(raw);
-        let feeds = feed_list(&data);
+        // (With those of the channels that its list names.)
+        let feeds = runtime.map_or_else(|| feed_list(&data), |c| c.feeds.clone());
         let object_group = config.get(group).is_some_and(Value::is_object);
         let mut hosts: Vec<String> = feeds.iter().map(|f| host(f)).collect();
         hosts.dedup();

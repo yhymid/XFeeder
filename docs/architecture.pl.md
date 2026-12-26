@@ -61,7 +61,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `steam_calendar.rs` | Wyprzedaże i festiwale Steama z kalendarza, który Valve prowadzi dla twórców: wpis, gdy któryś się zaczyna, i gdy duży zostaje zapowiedziany albo odwołany. |
 | `twitch.rs` | Kto nadaje na Twitchu, z tego, co strona kanału mówi wyszukiwarkom: wpis na każdą transmisję. |
 | `essence.rs` | Które części odpowiedzi decydują o jej wpisach (`Settings.SkipUnchangedBody`): czas wygenerowania, liczniki i host obrazków Steama nie wchodzą do klucza, po którym poznaje się odpowiedź bez nowości. |
-| `http.rs` | Wspólne klienty `reqwest`, ponawianie GET z `Retry-After`, ograniczanie pasma i liczby połączeń, opcjonalna polityka tylko adresów publicznych, liczniki bajtów i zapytań. |
+| `http.rs` | Wspólne klienty `reqwest`, ponawianie GET z `Retry-After` (bez ponawiania, gdy strona ma kłopoty), ograniczanie pasma i liczby połączeń, opcjonalna polityka tylko adresów publicznych, liczniki bajtów i zapytań. |
 | `parsers.rs`, `xmltree.rs` | Parsery feedów (YouTube, Atom, XML/RSS, JSON, API, RSS przez regex, zapasowy HTML) i drzewo XML zgodne z xml2js; wykrywanie stron blokady i wyzwań. |
 | `solver.rs` | Opcjonalny klient `/v1` zgodny z FlareSolverr; zdejmuje opakowanie przeglądarkowego podglądu XML/JSON. |
 | `filter.rs` | `Filters` kanału (include/exclude, regex, pola, maksymalny wiek). |
@@ -165,7 +165,8 @@ Układ `cache.json` (bez zmian od 2.x):
   teraz* od razu oznacza kanał do sprawdzenia, *Zapomnij* usuwa jeden
   identyfikator z kubełka (odkładane, gdy kanał akurat pracuje) i zapisuje
   `cache.json`.
-- `MaxConcurrentChannels > 1` uruchamia różne kanały równolegle. W kanale naraz czytanych jest
+- `MaxConcurrentChannels > 1` uruchamia różne kanały równolegle. Kanał, który trwa ponad 10 s, nie
+  jest liczony (`Settings.OvertakeSlow`), najwyżej trzy takie. W kanale naraz czytanych jest
   `MaxConcurrentFeeds` feedów (`ahead.rs`), po jednym z każdej strony, a posty wychodzą w kolejności
   z configu.
 - Po SIGTERM/SIGINT żaden nowy kanał nie startuje; trwające dostają

@@ -60,7 +60,7 @@ const SWITCHES: [(&str, &str, &str); 4] = [
 
 /// Switches of the whole installation the settings page shows: key, field,
 /// default, label.
-const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 15] = [
+const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 16] = [
     (
         "TidyPosts",
         "tidy_posts",
@@ -102,6 +102,12 @@ const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 15] = [
         "round_times",
         true,
         "Check right after the full and half hours at which a feed publishes",
+    ),
+    (
+        "OvertakeSlow",
+        "overtake_slow",
+        true,
+        "Go on with the other channels while one waits for a slow site",
     ),
     (
         "HonestUserAgent",

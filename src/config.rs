@@ -709,6 +709,11 @@ impl Config {
             .as_u64()
             .map_or(1, |n| n as usize)
     }
+    /// `Settings.OvertakeSlow`: a channel that takes long does not hold up the
+    /// others; `false` = `MaxConcurrentChannels` and no more, as before.
+    pub fn overtakes_slow(&self) -> bool {
+        js::get(self.settings(), "OvertakeSlow") != &Value::Bool(false)
+    }
     /// `Settings.MaxConcurrentFeeds`: how many feeds of a channel are read at
     /// once (`ahead`); `1` = one after another.
     pub fn max_concurrent_feeds(&self) -> usize {

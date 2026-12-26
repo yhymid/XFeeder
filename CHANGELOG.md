@@ -29,9 +29,9 @@ fifth to the disk.
 **What changes without a setting.** Each of these is on, and `false` in `Settings` is as in 3.1:
 `TidyPosts`, `FindFeeds`, `OncePerChannel`, `MovedEntries`, `SkipOldEntries`, `SendJournal`,
 `SkipCrashingFeeds`, `QuickRecovery`, `HonestUserAgent`, `DropBrokenImages`, `PostVideos`,
-`PostSubject`, `ForumPosts`, `CompactFeeds`, `PageLists`, `RoundTimes`. Four feeds of a channel are read at once
-(`MaxConcurrentFeeds: 1` as before), and a post that nobody confirmed counts as sent
-(`RetryUnconfirmed: true` as before).
+`PostSubject`, `ForumPosts`, `CompactFeeds`, `PageLists`, `RoundTimes`, `OvertakeSlow`. Four feeds of
+a channel are read at once (`MaxConcurrentFeeds: 1` as before), and a post that nobody confirmed
+counts as sent (`RetryUnconfirmed: true` as before).
 
 **Updating from 3.1.** Replace the binary and restart; `config.json`, `.env`, `cache.json` and the
 feed state are read as they are. Tried with 445 RSS and Atom feeds on the same files: nothing was
@@ -40,6 +40,16 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **A site that does not answer holds up its own channel and no other** (`Settings.OvertakeSlow`, on;
+  `false` = as before). One channel is checked at a time (`MaxConcurrentChannels: 1`), so a channel
+  with 20 feeds of a site that takes requests and never answers kept all others waiting: in ten
+  minutes the one after it was not checked once, and none of its 30 new entries was posted. Now a
+  channel that takes longer than ten seconds no longer counts, up to three of them, and those entries
+  are posted after 35 seconds (median, with `TimeChecker: 1`), as if nothing was wrong. And a site
+  that failed twice in a row through all three attempts gets one for each further address until it
+  answers again: 154 requests instead of 450 for 50 feeds that get HTTP 503. Seen in the live run on
+  26 December 2026: YouTube refused its feeds for hours, and channels were checked up to 81 seconds
+  late.
 - **A reminder before a giveaway ends** (`Settings.GiveawayEnds`, not set by default): `3` posts a
   free game once more three hours before its end, as "⏰ Last hours · until …". Once for each game,
   also when two sources of the channel have it, and not for one that is found in its last hours.

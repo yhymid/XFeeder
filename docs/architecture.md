@@ -61,7 +61,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `steam_calendar.rs` | The sales and fests of Steam from Valve's calendar for developers: an entry when one begins, and when a large one is announced or called off. |
 | `twitch.rs` | Who is live on Twitch, from what the page of a channel says for search engines: an entry for each broadcast. |
 | `essence.rs` | Which parts of an answer decide its entries (`Settings.SkipUnchangedBody`): generation times, counters and Steam's image host are left out of the key that recognises an answer without news. |
-| `http.rs` | Shared `reqwest` client(s), GET retries with `Retry-After`, bandwidth shaping and concurrency permits, optional public-only outbound policy, byte/rate accounting. |
+| `http.rs` | Shared `reqwest` client(s), GET retries with `Retry-After` (none for a site in trouble), bandwidth shaping and concurrency permits, optional public-only outbound policy, byte/rate accounting. |
 | `parsers.rs`, `xmltree.rs` | Feed parsers (YouTube, Atom, XML/RSS, JSON, API, regex RSS, HTML fallback) and an xml2js-compatible XML tree; blocked/challenge page detection. |
 | `solver.rs` | Optional FlareSolverr-compatible `/v1` client; unwraps browser XML/JSON viewer markup. |
 | `filter.rs` | Channel `Filters` (include/exclude, regex, fields, max age). |
@@ -167,7 +167,8 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 - On each tick the worker applies waiting dashboard requests: *Check now*
   makes a channel due at once, *Forget* removes one id from a bucket (deferred
   while that channel is running) and saves `cache.json`.
-- `MaxConcurrentChannels > 1` runs different channels in parallel. Within a channel
+- `MaxConcurrentChannels > 1` runs different channels in parallel. A channel that takes longer than
+  10 s is not counted (`Settings.OvertakeSlow`), up to three of them. Within a channel
   `MaxConcurrentFeeds` feeds are read at once (`ahead.rs`), one per site, and posted in the order
   of the config.
 - On SIGTERM/SIGINT no new channel starts; running ones get

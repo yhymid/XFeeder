@@ -68,6 +68,53 @@ fn site(url: &url::Url) -> String {
     )
 }
 
+/// Sites that failed through all attempts of so many requests in a row: they
+/// are down, do not answer, or refuse everybody for a while (YouTube's feeds
+/// early on 25 and 26 December 2026: HTTP 503 for 1,665 of 1,998
+/// requests). With fifty feeds of one such site a check took the time of
+/// 150 requests and of the waits between them.
+static IN_TROUBLE: Mutex<std::collections::BTreeMap<String, u32>> =
+    Mutex::new(std::collections::BTreeMap::new());
+/// From here on each request to them gets one attempt, until one is answered.
+const TROUBLE: u32 = 2;
+static ONE_ATTEMPT_ON: AtomicBool = AtomicBool::new(true);
+
+/// `Settings.OvertakeSlow`: `false` = three attempts always, as before.
+pub fn set_one_attempt(root: &Value) {
+    let on =
+        crate::js::get(crate::js::get(root, "Settings"), "OvertakeSlow") != &Value::Bool(false);
+    ONE_ATTEMPT_ON.store(on, Ordering::Relaxed);
+}
+
+fn attempts(site: &str) -> u32 {
+    let failed = IN_TROUBLE.lock().expect("lock").get(site).copied();
+    match failed {
+        Some(TROUBLE..) if ONE_ATTEMPT_ON.load(Ordering::Relaxed) => 1,
+        _ => 3,
+    }
+}
+
+/// How a request to a site ended, after its last attempt.
+fn note_end(site: &str, result: &Result<Response, HttpError>) {
+    let failed = match result {
+        Ok(_) | Err(HttpError::TooLarge(_)) => false,
+        Err(HttpError::Status(said)) => matches!(said.status, 500 | 502..=504),
+        Err(HttpError::Timeout(_) | HttpError::Network { .. }) => true,
+        // It was not asked.
+        Err(_) => return,
+    };
+    let mut sites = IN_TROUBLE.lock().expect("lock");
+    if !failed {
+        sites.remove(site);
+        return;
+    }
+    if sites.len() >= 2_000 {
+        sites.clear();
+    }
+    let times = sites.entry(site.to_string()).or_default();
+    *times = times.saturating_add(1);
+}
+
 /// Statuses that may be about who asks: 403, 405 (the captcha of Amazon's
 /// firewall), 406 (ModSecurity), 418 and 520 (Cloudflare: the server hung
 /// up). Not 429: a limit is kept under any name.
@@ -1351,8 +1398,8 @@ fn jitter() -> u64 {
 /// Longest `Retry-After` waited out inside one request.
 const MAX_RETRY_AFTER_MS: u64 = 30_000;
 
-/// GET with up to three attempts for transient failures (`getWithFallback`),
-/// and one more under XFeeder's own name where the browser's is refused
+/// GET with up to three attempts for transient failures (`getWithFallback`;
+/// one for a site in trouble, [`IN_TROUBLE`]), and one more under XFeeder's own name where the browser's is refused
 /// ([`OwnName`]).
 pub async fn get(get: Get<'_>) -> Result<Response, HttpError> {
     get_named(get, OWN_NAME_ON.load(Ordering::Relaxed)).await
@@ -1360,9 +1407,9 @@ pub async fn get(get: Get<'_>) -> Result<Response, HttpError> {
 
 async fn get_named(mut get: Get<'_>, own_name: bool) -> Result<Response, HttpError> {
     let url = parse_url(get.url)?;
-    let max_attempts = 3;
     let deadline = net().config().request_deadline_ms;
     let site = site(&url);
+    let max_attempts = attempts(&site);
     // A request that brings a User-Agent (a request profile, a saved
     // clearance, GitHub's API) keeps it.
     let own_name = own_name
@@ -1513,7 +1560,7 @@ async fn get_named(mut get: Get<'_>, own_name: bool) -> Result<Response, HttpErr
             }
         }
     };
-    match deadline {
+    let result = match deadline {
         Some(ms) => tokio::time::timeout(Duration::from_millis(ms), run)
             .await
             .unwrap_or_else(|_| {
@@ -1522,7 +1569,9 @@ async fn get_named(mut get: Get<'_>, own_name: bool) -> Result<Response, HttpErr
                 )))
             }),
         None => run.await,
-    }
+    };
+    note_end(&site, &result);
+    result
 }
 
 /// POST JSON without automatic retries (a possibly accepted delivery must
@@ -1826,6 +1875,26 @@ pub(crate) mod tests {
         match get_named(get, own_name).await {
             Ok(response) => Some(response.status),
             Err(error) => error.status(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_site_in_trouble_gets_one_attempt() {
+        use std::sync::atomic::AtomicU16;
+        static ANSWER: AtomicU16 = AtomicU16::new(503);
+        let (url, asked) = asks_the_name(|_| ANSWER.load(Ordering::Relaxed)).await;
+        for (answer, attempts) in [
+            (503, 3),
+            (503, 3),
+            (503, 1),
+            (500, 1),
+            // It answers, though not with a feed: all as usual.
+            (404, 1),
+            (503, 3),
+        ] {
+            ANSWER.store(answer, Ordering::Relaxed);
+            assert_eq!(ask(&url, false, Vec::new()).await, Some(answer));
+            assert_eq!(std::mem::take(&mut *asked.lock().unwrap()).len(), attempts);
         }
     }
 

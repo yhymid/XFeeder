@@ -382,6 +382,7 @@ pub struct ChannelResult {
 pub fn apply_settings(config: &Config) {
     net().configure(&config.network, config.proxy(), config.proxy_content());
     crate::http::set_own_name(&config.root);
+    crate::http::set_one_attempt(&config.root);
     crate::deliver::set_post_text(&config.root);
     crate::free_games::set_starts(&config.root);
     crate::free_games::set_ends(&config.root);
@@ -3303,6 +3304,34 @@ fn until_next_due<'a>(
         .map_or(delay, |due| due.clamp(Duration::from_millis(10), delay))
 }
 
+/// A channel that takes longer than this no longer holds up the others
+/// (`Settings.OvertakeSlow`): it waits for a site that does not answer, or
+/// posts a long list.
+const SLOW_CHANNEL: Duration = Duration::from_secs(10);
+/// So many of them go on next to `MaxConcurrentChannels`.
+const SLOW_CHANNELS: usize = 3;
+
+/// `None` when one more channel may start. Else how long until it may although
+/// none is done by then. `running`: for how long the channels run now;
+/// `limit`: `MaxConcurrentChannels`.
+fn no_place(running: &[Duration], limit: usize, overtakes: bool) -> Option<Duration> {
+    if running.len() < limit {
+        return None;
+    }
+    if !overtakes || running.len() >= limit + SLOW_CHANNELS {
+        return Some(Duration::MAX);
+    }
+    let mut quick: Vec<Duration> = running.to_vec();
+    quick.retain(|time| *time < SLOW_CHANNEL);
+    if quick.len() < limit {
+        return None;
+    }
+    // (Of more than `limit`, which a smaller number in config.json leaves,
+    // all but `limit - 1` have to be.)
+    quick.sort_unstable();
+    Some(SLOW_CHANNEL.saturating_sub(quick[limit - 1]))
+}
+
 /// A shorter `TimeChecker` (config reload) applies to runs that are
 /// already planned: next run = last run + new interval, if that is sooner.
 fn apply_interval(schedule: &mut Schedule, minutes: u64) {
@@ -3364,6 +3393,7 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
     let mut next_key: Option<String> = None;
     let mut running: JoinSet<(String, String, u64, Result<ChannelResult, Stop>)> = JoinSet::new();
     let mut active: Vec<String> = Vec::new();
+    let mut started: HashMap<String, Instant> = HashMap::new();
     // Channels live mode woke while they were running: checked again as soon
     // as that run ends (its reschedule would otherwise push the wake back).
     let mut rewake: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -3487,7 +3517,11 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
             continue;
         }
         let limit = config.max_concurrent_channels().clamp(1, 8);
-        if active.len() >= limit {
+        let overtakes = config.overtakes_slow();
+        let times = active.iter().filter_map(|key| started.get(key));
+        let times: Vec<Duration> = times.map(Instant::elapsed).collect();
+        if let Some(wait) = no_place(&times, limit, overtakes) {
+            idle = idle.min(wait);
             continue;
         }
         // Next due channel in round-robin order, starting at the cursor.
@@ -3541,6 +3575,8 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
             }),
         );
         active.push(key.clone());
+        started.retain(|key, _| active.contains(key));
+        started.insert(key.clone(), Instant::now());
         let worker = app.clone();
         // ("Check now" posts, too.)
         let send_at = schedules.get(&key).map_or(0, |s| s.send_at);
@@ -3563,9 +3599,11 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
             (channel.cache_key.clone(), channel.label(), minutes, result)
         });
         if limit == 1 {
-            // Sequential mode: finish this channel before the next one.
+            // Sequential mode: finish this channel before the next one,
+            // unless it takes long.
             tokio::select! {
                 Some(done) = running.join_next() => handle_done(&app, done, &mut schedules, &mut active),
+                () = tokio::time::sleep(SLOW_CHANNEL), if overtakes => {}
                 () = app.stop.cancelled() => break,
                 () = app.cancel.cancelled() => break,
             }
@@ -6832,6 +6870,29 @@ mod tests {
             App::pending(&mut cache, "https://f", "c", &[Target::Webhook]),
             vec![Target::Webhook]
         );
+    }
+
+    #[test]
+    fn a_slow_channel_holds_up_nobody() {
+        let secs = |all: &[u64]| -> Vec<Duration> {
+            all.iter().map(|&secs| Duration::from_secs(secs)).collect()
+        };
+        let wait = |running: &[u64], limit: usize| no_place(&secs(running), limit, true);
+        let after = |secs: u64| Some(Duration::from_secs(secs));
+        assert_eq!(wait(&[], 1), None);
+        assert_eq!(wait(&[3], 1), after(7));
+        assert_eq!(wait(&[10], 1), None);
+        assert_eq!(wait(&[300, 2, 100], 1), after(8));
+        assert_eq!(wait(&[300, 200, 100], 1), None);
+        // Three slow ones and no more.
+        assert_eq!(wait(&[300, 200, 100, 50], 1), Some(Duration::MAX));
+        assert_eq!(wait(&[4, 9], 2), after(1));
+        assert_eq!(wait(&[4, 90], 2), None);
+        // `MaxConcurrentChannels` was 3 a moment ago.
+        assert_eq!(wait(&[1, 5, 9], 1), after(9));
+        // As before.
+        assert_eq!(no_place(&secs(&[300]), 1, false), Some(Duration::MAX));
+        assert_eq!(no_place(&secs(&[300]), 2, false), None);
     }
 
     #[test]

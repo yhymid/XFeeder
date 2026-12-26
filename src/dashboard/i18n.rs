@@ -352,6 +352,10 @@ const EXACT: &[(&str, &str)] = &[
         "Sprawdzaj zaraz po pełnych godzinach i połówkach, o których feed publikuje",
     ),
     (
+        "Go on with the other channels while one waits for a slow site",
+        "Sprawdzaj inne kanały, gdy jeden czeka na powolną stronę",
+    ),
+    (
         "Post again when no answer came (it can then be there twice)",
         "Wysyłaj ponownie, gdy nie przyszła odpowiedź (post może wtedy być dwa razy)",
     ),

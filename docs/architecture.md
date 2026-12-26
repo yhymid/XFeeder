@@ -54,7 +54,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `youtube.rs`, `telegram_channel.rs`, `bluesky.rs`, `wordpress.rs`, `rsshub.rs` | Sources with a way of their own: channels and playlists of YouTube, public Telegram channels, Bluesky, WordPress by its API, routes of an RSSHub. |
 | `riot.rs`, `runeterra.rs`, `blizzard.rs`, `overwatch.rs`, `hoyoverse.rs`, `kuro.rs`, `plaync.rs`, `poe2.rs`, `osu.rs`, `epic_news.rs`, `rockstar.rs`, `ea_news.rs`, `ubisoft_news.rs` | News and patch notes of games whose makers have no feed, from the data that their own pages load. |
 | `nvidia.rs`, `amd.rs`, `unity.rs`, `md_changelog.rs`, `helpcenter.rs` | Drivers, versions of Unity, changelogs that are Markdown files (OpenAI, Gemini, xAI) or one long help article (ChatGPT). |
-| `free_games.rs`, `gamepass.rs` | What stores give away (Epic, Steam, GOG, GamerPower), and what comes to and leaves Xbox Game Pass. |
+| `free_games.rs`, `gog.rs`, `gamepass.rs` | What stores give away (Epic, Steam, GOG's catalog and front page, GamerPower), and what comes to and leaves Xbox Game Pass. |
 | `workshop.rs` | Updates of a Steam Workshop item from its page of change notes. |
 | `steam_calendar.rs` | The sales and fests of Steam from Valve's calendar for developers: an entry when one begins, and when a large one is announced or called off. |
 | `essence.rs` | Which parts of an answer decide its entries (`Settings.SkipUnchangedBody`): generation times, counters and Steam's image host are left out of the key that recognises an answer without news. |

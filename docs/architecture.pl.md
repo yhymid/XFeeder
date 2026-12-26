@@ -54,7 +54,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `youtube.rs`, `telegram_channel.rs`, `bluesky.rs`, `wordpress.rs`, `rsshub.rs` | Źródła czytane po swojemu: kanały i playlisty YouTube, publiczne kanały Telegrama, Bluesky, WordPress przez swoje API, trasy RSSHuba. |
 | `riot.rs`, `runeterra.rs`, `blizzard.rs`, `overwatch.rs`, `hoyoverse.rs`, `kuro.rs`, `plaync.rs`, `poe2.rs`, `osu.rs`, `epic_news.rs`, `rockstar.rs`, `ea_news.rs`, `ubisoft_news.rs` | Newsy i patch notes gier, których producenci nie mają feedu, z danych, które wczytują ich własne strony. |
 | `nvidia.rs`, `amd.rs`, `unity.rs`, `md_changelog.rs`, `helpcenter.rs` | Sterowniki, wersje Unity, changelogi w plikach Markdown (OpenAI, Gemini, xAI) albo w jednym długim artykule pomocy (ChatGPT). |
-| `free_games.rs`, `gamepass.rs` | Co sklepy dają za darmo (Epic, Steam, GOG, GamerPower) i co przychodzi do Xbox Game Pass i z niego znika. |
+| `free_games.rs`, `gog.rs`, `gamepass.rs` | Co sklepy dają za darmo (Epic, Steam, katalog i strona główna GOG-a, GamerPower) i co przychodzi do Xbox Game Pass i z niego znika. |
 | `workshop.rs` | Aktualizacje przedmiotu z Warsztatu Steam ze strony z informacjami o zmianach. |
 | `steam_calendar.rs` | Wyprzedaże i festiwale Steama z kalendarza, który Valve prowadzi dla twórców: wpis, gdy któryś się zaczyna, i gdy duży zostaje zapowiedziany albo odwołany. |
 | `essence.rs` | Które części odpowiedzi decydują o jej wpisach (`Settings.SkipUnchangedBody`): czas wygenerowania, liczniki i host obrazków Steama nie wchodzą do klucza, po którym poznaje się odpowiedź bez nowości. |

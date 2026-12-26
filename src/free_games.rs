@@ -72,6 +72,7 @@ fn store(url: &str) -> Option<Store> {
             Some(Store::Steam)
         }
         ("catalog.gog.com", "/v1/catalog") => Some(Store::Gog),
+        ("www.gog.com" | "gog.com", _) => crate::gog::ask(url).map(|_| Store::Gog),
         ("www.gamerpower.com" | "gamerpower.com", "/api/giveaways" | "/api/filter") => {
             Some(Store::GamerPower)
         }
@@ -149,13 +150,20 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
     match store(url) {
         Some(Store::Epic) => epic(json, now),
         Some(Store::Steam) => steam(json, now, sales(url)),
-        Some(Store::Gog) => gog(json, sales(url)),
+        Some(Store::Gog) => {
+            // (The front page's, `gog.rs`; the catalog may have it, too.)
+            let given = crate::gog::giveaway(json, now);
+            let mut all = gog(json, sales(url));
+            let key = given.as_ref().map(|given| &given["identityKey"]);
+            all.retain(|game| Some(&game["link"]) != key);
+            given.into_iter().chain(all).collect()
+        }
         Some(Store::GamerPower) => gamerpower(json),
         None => Vec::new(),
     }
 }
 
-fn iso(seconds: i64) -> Value {
+pub(crate) fn iso(seconds: i64) -> Value {
     chrono::DateTime::from_timestamp(seconds, 0).map_or(Value::Null, |d| {
         json!(d.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
     })
@@ -166,7 +174,7 @@ fn text(v: &Value) -> String {
 }
 
 /// Adds the category `DLC` for add-ons, so `Filters` can keep or drop them.
-fn with_dlc(mut categories: Vec<String>, dlc: bool) -> Vec<String> {
+pub(crate) fn with_dlc(mut categories: Vec<String>, dlc: bool) -> Vec<String> {
     if dlc {
         categories.push("DLC".into());
     }
@@ -216,13 +224,17 @@ pub fn given_again(entries: &mut [Value], known: &[&str], starts: bool) {
             continue;
         }
         let free = matches!(status.as_str(), "Free now" | "Upcoming");
-        if !free || js::truthy(get(entry, "identityKey")) {
+        // (GOG's giveaway is known by the game's page, not by its link.)
+        let known_by = js::trimmed_str(get(entry, "identityKey")).map(str::to_string);
+        if !free || known_by.is_some() && !guid.starts_with("gog:") {
             continue;
         }
         let offer = |id: &str| {
             let id = id.strip_suffix(SOON).unwrap_or(id);
             let (game, day) = id.rsplit_once(':')?;
-            let of_store = game.starts_with("epic:") || game.starts_with("steam:");
+            let of_store = ["epic:", "steam:", "gog:"]
+                .iter()
+                .any(|store| game.starts_with(store));
             let day = day.parse::<i64>().ok().filter(|&day| day > 0 && of_store)?;
             Some((game.to_string(), day))
         };
@@ -244,7 +256,7 @@ pub fn given_again(entries: &mut [Value], known: &[&str], starts: bool) {
             first = then;
             before.pop();
         }
-        let link = text(get(entry, "link"));
+        let link = known_by.unwrap_or_else(|| text(get(entry, "link")));
         if !before.is_empty() {
             entry["identityKey"] = json!(format!("{link}#offer:{first}"));
         }
@@ -308,7 +320,7 @@ pub fn giveaway(entry: &Value) -> Option<(String, String)> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn entry(
+pub(crate) fn entry(
     id: String,
     title: String,
     link: String,
@@ -989,6 +1001,23 @@ mod tests {
         assert_eq!(identity(&steam(90), &["guid:steam:7:0"]), None, "no end");
         assert_eq!(identity("steam:7:0", &["guid:steam:7:0"]), None);
         assert_eq!(identity("gog:7", &["guid:gog:7", "guid:gog:7:1"]), None);
+        // GOG's front page: known by the game, not by the page.
+        let game = "https://www.gog.com/en/game/memoria";
+        let gog = |day: i64, known: &[&str]| {
+            let mut entries = [
+                json!({ "guid": format!("gog:7:{}", then + day * DAY), "identityKey": game,
+                "link": "https://www.gog.com/#giveaway", "offer": { "status": "Free now" } }),
+            ];
+            given_again(&mut entries, known, true);
+            text(&entries[0]["identityKey"])
+        };
+        let known = [game, &format!("guid:gog:7:{then}")];
+        assert_eq!(gog(0, &[]), game);
+        assert_eq!(gog(1, &known), game, "a day longer");
+        assert_eq!(
+            gog(200, &known),
+            format!("{game}#offer:{}", then + 200 * DAY)
+        );
         let sale = "guid:steam:7:sale:35:1798000000";
         assert_eq!(identity(&steam(90), &[sale]), None, "a sale before");
     }

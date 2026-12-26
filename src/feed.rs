@@ -393,6 +393,48 @@ impl Ctx<'_> {
         Ok(dl)
     }
 
+    /// GOG's catalog of free games and what its front page gives away, as one
+    /// answer. Without the front page the catalog is one, too.
+    async fn download_gog(&self, ask: &crate::gog::Ask) -> Result<Download, Stop> {
+        let mut catalog = None;
+        if let Some(url) = &ask.catalog {
+            let answer = self.download_direct(url, None, false).await?;
+            if !answer.ok {
+                return Ok(answer);
+            }
+            catalog = Some(answer);
+        }
+        let mut page = self.download_direct(&ask.sections, None, false).await?;
+        let mut given = None;
+        if let Some(url) = ask.giveaway(&page.data).filter(|_| page.ok) {
+            let section = self.download_direct(&url, None, false).await?;
+            match section.ok {
+                true => given = Some(section.data),
+                false => page = section,
+            }
+        }
+        if !page.ok {
+            if catalog.is_none() {
+                return Ok(page);
+            }
+            crate::info!(
+                "Feed pipeline",
+                "GOG's front page did not say what it gives away (HTTP {}); its catalog answered",
+                page.status.unwrap_or(0)
+            );
+        }
+        let (mut dl, of_catalog) = match catalog {
+            Some(catalog) => (catalog, true),
+            None => (page, false),
+        };
+        let products = of_catalog.then_some(dl.data.as_str());
+        if let Some(all) = crate::gog::joined(products, given.as_deref()) {
+            dl.data = all;
+            (dl.body_key, dl.unchanged) = self.recognise(&dl.data);
+        }
+        Ok(dl)
+    }
+
     async fn download(
         &self,
         url: &str,
@@ -404,6 +446,9 @@ impl Ctx<'_> {
         let forced = solver.as_ref().is_some_and(|s| s.forced(url));
         if let Some(halves) = crate::steam_new::halves(url) {
             return self.download_halves(&halves).await;
+        }
+        if let Some(ask) = crate::gog::ask(url) {
+            return self.download_gog(&ask).await;
         }
         if !forced {
             let dl = self.download_direct(url, validator, allow_browser).await?;

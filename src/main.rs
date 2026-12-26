@@ -47,6 +47,7 @@ mod free_games;
 mod full_text;
 mod gamepass;
 mod github_api;
+mod gog;
 mod helpcenter;
 mod histories;
 mod hooks;

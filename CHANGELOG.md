@@ -40,6 +40,12 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **What GOG gives away on its front page** (`src/gog.rs`). The address of GOG's free games asked its
+  catalog, where such a game keeps its price: Memoria was free from 25 December 2026 on and the list
+  was empty, as it has been for every giveaway. It comes from the front page now (two small requests
+  more, 3 KB), with its end, the normal price, a picture, the systems it runs on and the rating.
+  `https://www.gog.com/#giveaway` asks for it alone. A game that is given away again after 30 days
+  is posted again. `#catalog` behind the old address = the catalog alone, as before.
 - **A free game that was announced is posted again when it is free** (`Settings.GiveawayStarts`, on by
   default). Epic says days before what comes next, and the post on that (`Upcoming`, "⏳
   Upcoming · from …") was the only one: nothing came when the game could be claimed. DEATHLOOP was

@@ -64,7 +64,7 @@ npm, PyPI, crates.io, Google Play i innych, nowe modele na Hugging Face, awarie 
 ostrzeżenia pogodowe, ceny i ogłoszenia oraz kanały Discorda. Pełna lista jest w
 [docs/configuration.pl.md](docs/configuration.pl.md#jakie-adresy-działają-jako-feed).
 **Cele:** webhooki Discorda (kanały, wątki i fora), Telegram (czaty, kanały, tematy), Slack,
-Mattermost i każdy adres, który przyjmuje JSON.
+Mattermost, powiadomienia na telefonie (ntfy, Gotify) i każdy adres, który przyjmuje JSON.
 
 ## Szybka instalacja
 

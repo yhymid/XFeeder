@@ -2239,9 +2239,9 @@ fn talk_of(entry: &Value) -> Option<crate::discussion::Button<'_>> {
     crate::discussion::button(text).filter(|_| crate::text::tidy())
 }
 
-/// The short text of an entry; the link to its discussion is among those at
-/// the end of the message.
-fn telegram_snippet(entry: &Value) -> String {
+/// The short text of an entry, without the link to its discussion (in a
+/// Telegram message that is among those at the end).
+pub fn telegram_snippet(entry: &Value) -> String {
     let text = with_summary(entry);
     match talk_of(entry) {
         Some(talk) => talk.out_of(&text).to_string(),

@@ -895,8 +895,8 @@ pub struct Channel {
     pub slack: Option<crate::hooks::ChatHook>,
     /// `Mattermost`: a Mattermost incoming webhook.
     pub mattermost: Option<crate::hooks::ChatHook>,
-    /// `JsonWebhook`: entries POSTed as plain JSON.
-    pub json_webhook: Option<String>,
+    /// `JsonWebhook`: entries POSTed as JSON.
+    pub json_webhook: Option<crate::hooks::JsonHook>,
     /// `QuietHours`: not checked automatically in this window.
     pub quiet: Option<crate::quiet::QuietHours>,
     /// `Enabled: false`: paused, not checked until that is taken back (but by
@@ -942,7 +942,7 @@ impl Channel {
             telegram.map(|t| json!([t.chat_id, t.message_thread_id])),
             hook(&self.slack),
             hook(&self.mattermost),
-            self.json_webhook,
+            self.json_webhook.as_ref().map(|hook| &hook.webhook),
             js::get(source, "Webhook"),
             js::get(source, "Thread"),
         ]);
@@ -1346,6 +1346,9 @@ pub fn validate_channels(channels: &[Channel]) -> Vec<String> {
             warnings.push(format!("{label}: {problem}"));
         }
         if let Some(problem) = crate::template::problem(&channel.raw) {
+            warnings.push(format!("{label}: {problem}"));
+        }
+        if let Some(problem) = crate::hooks::json_problem(&channel.raw) {
             warnings.push(format!("{label}: {problem}"));
         }
         if let Some(discord) = &channel.discord {

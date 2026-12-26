@@ -186,27 +186,14 @@ fn loose_tags(line: &str) -> (String, String) {
     (closers, openers)
 }
 
-const NAMES: [&str; 9] = [
-    "title",
-    "text",
-    "link",
-    "author",
-    "site",
-    "subject",
-    "date",
-    "categories",
-    "offer",
-];
-
 /// Fill `template` with `values` (already escaped for the destination). A
 /// line whose placeholders are all empty is left out; with `html`, a tag it
-/// closes or opens for the other lines stays.
+/// closes or opens for the other lines stays. A `{word}` that `values` does
+/// not have is no placeholder.
 pub fn fill(template: &str, values: &[(&str, String)], html: bool) -> String {
     let value = |name: &str| {
-        values
-            .iter()
-            .find(|(key, _)| *key == name)
-            .map_or("", |(_, value)| value.as_str())
+        let value = values.iter().find(|(key, _)| *key == name);
+        value.map(|(_, value)| value.as_str())
     };
     let mut lines: Vec<String> = Vec::new();
     // Tags opened on a left-out line, for the next line that stays.
@@ -220,8 +207,8 @@ pub fn fill(template: &str, values: &[(&str, String)], html: bool) -> String {
             out.push_str(&rest[..start]);
             let after = &rest[start + 1..];
             match after.find('}') {
-                Some(end) if NAMES.contains(&&after[..end]) => {
-                    let text = value(&after[..end]);
+                Some(end) if value(&after[..end]).is_some() => {
+                    let text = value(&after[..end]).unwrap_or("");
                     found += 1;
                     if !text.is_empty() {
                         filled += 1;

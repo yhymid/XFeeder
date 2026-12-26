@@ -291,6 +291,8 @@ const PING: &[&str] = &[
 
 const QUIET: &[&str] = &["From", "To", "UtcOffset", "Digest", "Collect", "Silent"];
 
+const JSON_HOOK: &[&str] = &["Webhook", "Body", "Headers"];
+
 const PROXY: &[&str] = &["Enabled", "Url", "Content"];
 
 const SOLVER: &[&str] = &[
@@ -570,6 +572,7 @@ pub fn problems(shape: &Value, channels: &[Channel], env: &Env) -> Vec<String> {
             ("Filters", FILTERS),
             ("Ping", PING),
             ("QuietHours", QUIET),
+            ("JsonWebhook", JSON_HOOK),
         ] {
             names(
                 js::get(raw, name),

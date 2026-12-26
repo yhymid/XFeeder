@@ -403,7 +403,7 @@ other settings (e.g. `Webhook`) must come from [`ChannelDefaults`](#3-channeldef
 | `ForumTags`    | list of IDs (or one, or text with commas) | – | For a webhook of a forum or media channel without a `Thread`: each entry opens a post of its own there, named after the entry's title (`Settings.ForumPosts`), and it gets these tags, at most five. A forum that demands a tag takes no posts without them. Discord's app does not show the ID of a tag; a bot sees it in the channel's `available_tags` (`GET /channels/<channel id>`). |
 | `Username`, `AvatarUrl` | text, URL | the webhook's own | The name and the picture over the channel's posts on Discord, so channels that write through one webhook can be told apart: `"Username": "Okazje"`. `{site}` is the host of the entry's article, `{author}` and `{subject}` (the game or the repository) are the entry's too: with `"Username": "{site}"` and `"AvatarUrl": "https://www.google.com/s2/favicons?domain={site}&sz=128"` each post comes from its site, with the site's icon (Google's service, which Discord asks for the picture). At most 80 characters; Discord takes no name with "discord" or "clyde" in it: such a post has the webhook's name. A digest has what its entries have in common. An edit does not change them. Slack and Mattermost have [their own](#25-slack-mattermost-and-a-json-webhook). Also in `ChannelDefaults`. |
 | `Slack` / `Mattermost` | URL or object | – | A Slack or Mattermost incoming webhook the entries also go to, see [2.5](#25-slack-mattermost-and-a-json-webhook). |
-| `JsonWebhook`  | URL                    | –         | Every entry is also POSTed as plain JSON to this address, see [2.5](#25-slack-mattermost-and-a-json-webhook). |
+| `JsonWebhook`  | URL, or `{ "Webhook", "Body", "Headers" }` | –         | Every entry is also POSTed as JSON to this address, plain or in the form that ntfy, Gotify, Teams and others want, see [2.5](#25-slack-mattermost-and-a-json-webhook). |
 | `TimeChecker`  | number (minutes)       | `30`      | How often to check the channel. A value ≤ 0 or an invalid one = 30. |
 | `RequestSend`  | number                 | `5`       | At most how many entries to send per check and per feed. The rest waits for the next check. |
 | `FirstRunSend` | number ≥ 0             | from `Settings.FirstRunSend`, else `0` | How many of the newest entries to send when a feed is seen for the first time. The rest are only marked as seen. A feed that has no entries yet (a new blog, a repository without releases) gets its first ones posted. |
@@ -616,7 +616,7 @@ passed on to them.
 |---|---|---|
 | `Slack` | `"https://hooks.slack.com/services/…"` or `{ "Webhook", "Username", "IconUrl" }` | One attachment per entry: the title linked to the article, the summary, the image, the author, the feed and the time. |
 | `Mattermost` | `"https://chat.example.com/hooks/…"` or `{ "Webhook", "Username", "IconUrl" }` | The same message; Mattermost reads Slack's attachment format. |
-| `JsonWebhook` | `"https://…"` | The entry as JSON, for n8n, Home Assistant or your own script. Any 2xx answer is a delivery. |
+| `JsonWebhook` | `"https://…"` or `{ "Webhook", "Body", "Headers" }` | The entry as JSON, for n8n, Home Assistant or your own script. Any 2xx answer is a delivery. With a `Body` that JSON goes out instead, for services that want one of their own kind (below). |
 
 ```json
 "games": {
@@ -634,6 +634,32 @@ What `JsonWebhook` sends:
   "subject": "…", "summary": "…", "image": "https://…", "categories": ["…"],
   "feed": "https://example.com/feed", "channel": "games" }
 ```
+
+**A `Body` of your own** reaches services that take JSON of their own kind: a notification on your
+phone, a chat at work. Its texts may hold `{title}`, `{text}` (the summary), `{link}`, `{author}`,
+`{site}`, `{subject}`, `{date}`, `{image}`, `{categories}`, `{feed}` and `{channel}`. What an entry
+does not have is left out with its key; `"{categories}"` alone is a list. `Headers` go along, for
+example a token, whole from `.env` (`NTFY_AUTH=Bearer tk_…`).
+
+```json
+"games": {
+  "RSS": ["https://example.com/feed"],
+  "JsonWebhook": {
+    "Webhook": "https://ntfy.sh/",
+    "Body": { "topic": "my-games-8f3k", "title": "{title}", "message": "{text}", "click": "{link}", "attach": "{image}" }
+  }
+}
+```
+
+| Service | `Webhook` | `Body` |
+|---|---|---|
+| [ntfy](https://docs.ntfy.sh/publish/), notifications on a phone or computer | `https://ntfy.sh/` or your own server, without the topic; `"Headers": { "Authorization": "${NTFY_AUTH}" }` when it needs one | above; `"priority": 1` to `5` |
+| [Gotify](https://gotify.net/docs/pushmsg), the same on your own server | `https://gotify.example/message` with `"Headers": { "X-Gotify-Key": "${GOTIFY_TOKEN}" }` | `{ "title": "{title}", "message": "{text}", "priority": 5, "extras": { "client::notification": { "click": { "url": "{link}" }, "bigImageUrl": "{image}" } } }` |
+| Microsoft Teams, a workflow that posts what a webhook gets | the workflow's address | `{ "type": "message", "attachments": [{ "contentType": "application/vnd.microsoft.card.adaptive", "content": { "type": "AdaptiveCard", "version": "1.4", "body": [{ "type": "TextBlock", "weight": "Bolder", "wrap": true, "text": "[{title}]({link})" }, { "type": "TextBlock", "wrap": true, "text": "{text}" }] } }] }` |
+| Google Chat, Rocket.Chat and others that take a `text` | the webhook's address | `{ "text": "{title}\n{text}\n{link}" }` |
+
+(ntfy, Gotify and Teams as their documentation has them in December 2026; tried with a server that
+shows what comes, not with the services.)
 
 - Keep the webhook addresses in `.env`: the address is the password. Logs and diagnostics hide
   the secret part (Slack's path, Mattermost's `/hooks/<id>`, `/webhook/…` of n8n and Home

@@ -2719,7 +2719,7 @@ fn destination(channel: &config::Channel) -> String {
         ));
     }
     if let Some(hook) = &channel.json_webhook {
-        out.push(format!("JSON ({})", crate::hooks::display(hook)));
+        out.push(format!("JSON ({})", crate::hooks::display(&hook.webhook)));
     }
     if out.is_empty() {
         "none".into()

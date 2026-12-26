@@ -1533,7 +1533,17 @@ pub async fn post_json(
     timeout_ms: Option<u64>,
     cancel: &CancellationToken,
 ) -> Result<Response, HttpError> {
-    send_json(reqwest::Method::POST, url, payload, timeout_ms, cancel).await
+    send_json(reqwest::Method::POST, url, payload, &[], timeout_ms, cancel).await
+}
+
+/// The same with headers of the config (`JsonWebhook.Headers`).
+pub async fn post_json_with(
+    url: &str,
+    payload: &Value,
+    headers: &[(String, String)],
+    cancel: &CancellationToken,
+) -> Result<Response, HttpError> {
+    send_json(reqwest::Method::POST, url, payload, headers, None, cancel).await
 }
 
 /// How long a post waits for its answer when nothing else is set. Long: a
@@ -1547,13 +1557,22 @@ pub async fn patch_json(
     timeout_ms: Option<u64>,
     cancel: &CancellationToken,
 ) -> Result<Response, HttpError> {
-    send_json(reqwest::Method::PATCH, url, payload, timeout_ms, cancel).await
+    send_json(
+        reqwest::Method::PATCH,
+        url,
+        payload,
+        &[],
+        timeout_ms,
+        cancel,
+    )
+    .await
 }
 
 async fn send_json(
     method: reqwest::Method,
     url: &str,
     payload: &Value,
+    headers: &[(String, String)],
     timeout_ms: Option<u64>,
     cancel: &CancellationToken,
 ) -> Result<Response, HttpError> {
@@ -1569,6 +1588,7 @@ async fn send_json(
         method,
         url: &parsed,
         payload,
+        headers,
         timeout_ms,
         note: note.as_deref(),
     };
@@ -1594,6 +1614,7 @@ struct Call<'a> {
     method: reqwest::Method,
     url: &'a url::Url,
     payload: &'a Value,
+    headers: &'a [(String, String)],
     timeout_ms: Option<u64>,
     note: Option<&'a crate::in_flight::Note>,
 }
@@ -1614,6 +1635,9 @@ async fn post_inner(
         .request(call.method, call.url.clone())
         .header("content-type", "application/json")
         .body(body);
+    for (name, value) in call.headers {
+        request = request.header(name, value);
+    }
     let wait = call
         .timeout_ms
         .filter(|ms| *ms > 0)

@@ -40,6 +40,12 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **Notifications on a phone, and other services** (`JsonWebhook` as `{ "Webhook", "Body",
+  "Headers" }`): the JSON that ntfy, Gotify, Microsoft Teams, Google Chat, Rocket.Chat and others want,
+  with `{title}`, `{text}`, `{link}`, `{image}` and more in it. What an entry does not have is left out
+  with its key. The address alone sends the plain entry as before, and a channel that gets a `Body`
+  keeps its history. Examples to copy are in the configuration guide (2.5); tried with a server that
+  shows what comes, not with the services themselves.
 - **One message a day, or a week, with everything new** (`DigestAt`, not set by default;
   `src/digest_at.rs`): `"DigestAt": "18:00"`, `["08:00", "18:00"]` or `"Fri 18:00"` for a channel or
   in `ChannelDefaults`. The feeds are checked as always, nothing is posted in between, and at that

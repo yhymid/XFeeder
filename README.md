@@ -64,7 +64,7 @@ npm, PyPI, crates.io, Google Play and others, new models on Hugging Face, outage
 services, weather warnings, prices and ads, and Discord channels. The whole list is in
 [docs/configuration.md](docs/configuration.md#which-addresses-work-as-a-feed).
 **Destinations:** Discord webhooks (channels, threads and forums), Telegram (chats, channels,
-topics), Slack, Mattermost, and any address that takes JSON.
+topics), Slack, Mattermost, notifications on a phone (ntfy, Gotify), and any address that takes JSON.
 
 ## Quick Install
 

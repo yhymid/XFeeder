@@ -25,7 +25,9 @@
 //!
 //! `JsonWebhook` POSTs the entry as JSON (`title`, `link`, `date`, `author`,
 //! `subject`, `summary`, `image`, `categories`, `feed`, `channel`) for
-//! anything else (n8n, Home Assistant, a script); any 2xx is a delivery.
+//! anything else (n8n, Home Assistant, a script); any 2xx is a delivery. With
+//! a `Body` it sends that JSON, with the entry's values in it: what ntfy,
+//! Gotify, Google Chat, Teams and others take ([`filled`]).
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
@@ -103,9 +105,37 @@ impl ChatHook {
     }
 }
 
-/// `"JsonWebhook": "<URL>"`.
-pub fn json_webhook(raw: &Value) -> Option<String> {
-    hook_url(get(raw, "JsonWebhook"))
+/// `"JsonWebhook"`: an address, or `{ "Webhook", "Body", "Headers" }`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct JsonHook {
+    pub webhook: String,
+    /// What to send instead of [`json_payload`].
+    body: Option<Value>,
+    headers: Vec<(String, String)>,
+}
+
+pub fn json_webhook(raw: &Value) -> Option<JsonHook> {
+    let value = get(raw, "JsonWebhook");
+    let headers = get(value, "Headers").as_object().into_iter().flatten();
+    Some(JsonHook {
+        webhook: hook_url(value).or_else(|| hook_url(get(value, "Webhook")))?,
+        body: Some(get(value, "Body"))
+            .filter(|body| !body.is_null())
+            .cloned(),
+        headers: headers
+            .filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_string())))
+            .collect(),
+    })
+}
+
+/// A config problem to report: headers that cannot be sent.
+pub fn json_problem(raw: &Value) -> Option<String> {
+    let headers = json_webhook(raw)?.headers;
+    let wrong = headers.iter().find(|(name, value)| {
+        let name = reqwest::header::HeaderName::from_bytes(name.as_bytes());
+        name.is_err() || reqwest::header::HeaderValue::from_str(value).is_err()
+    });
+    wrong.map(|(name, _)| format!("JsonWebhook.Headers: {name} is no header that can be sent."))
 }
 
 /// Text that looks the same and notifies nobody (see the module notes).
@@ -206,6 +236,55 @@ pub fn json_payload(entry: &Value, source: &str, channel: &str) -> Value {
     })
 }
 
+/// `Body` with the values of an entry (`whole`: its [`json_payload`]) and its
+/// short text. A text without a value for any of its names is left out, with
+/// its key; `{categories}` alone is a list.
+fn filled(body: &Value, whole: &Value, short: &str) -> Option<Value> {
+    fn fill(body: &Value, values: &[(&str, String)], categories: &Value) -> Option<Value> {
+        match body {
+            Value::String(text) if text.trim() == "{categories}" => {
+                let any = categories.as_array().is_some_and(|list| !list.is_empty());
+                any.then(|| categories.clone())
+            }
+            Value::String(text) => {
+                let filled = crate::template::fill(text, values, false);
+                (!filled.is_empty() || text.is_empty()).then_some(Value::String(filled))
+            }
+            Value::Array(list) => {
+                let list = list
+                    .iter()
+                    .filter_map(|value| fill(value, values, categories));
+                Some(Value::Array(list.collect()))
+            }
+            Value::Object(fields) => {
+                let fields = fields.iter().filter_map(|(name, value)| {
+                    Some((name.clone(), fill(value, values, categories)?))
+                });
+                Some(Value::Object(fields.collect()))
+            }
+            other => Some(other.clone()),
+        }
+    }
+    let categories = get(whole, "categories");
+    let names = categories.as_array().into_iter().flatten();
+    let names: Vec<&str> = names.filter_map(Value::as_str).collect();
+    let text = |name: &str| js::to_string_or_empty(get(whole, name));
+    let values = [
+        ("title", text("title")),
+        ("text", short.trim().to_string()),
+        ("link", text("link")),
+        ("site", crate::sender::site(whole)),
+        ("author", text("author")),
+        ("subject", text("subject")),
+        ("date", text("date")),
+        ("image", text("image")),
+        ("feed", text("feed")),
+        ("channel", text("channel")),
+        ("categories", names.join(", ")),
+    ];
+    fill(body, &values, categories)
+}
+
 /// Answers that mean this webhook will not take anything now.
 fn gone(status: u16, body: &str) -> bool {
     matches!(status, 403 | 404 | 410)
@@ -236,11 +315,12 @@ const WAIT_MAX: u64 = 30;
 async fn post(
     url: &str,
     payload: &Value,
+    headers: &[(String, String)],
     what: &str,
     cancel: &CancellationToken,
 ) -> Result<(), SendError> {
     for attempt in 0..=MAX_RETRIES {
-        match http::post_json(url, payload, None, cancel).await {
+        match http::post_json_with(url, payload, headers, cancel).await {
             Ok(response) if (200..300).contains(&response.status) => return Ok(()),
             Ok(response) => {
                 return Err(SendError::Failed(format!(
@@ -294,6 +374,7 @@ pub async fn send_chat(
     post(
         &hook.webhook,
         &chat_payload(hook, entry, source),
+        &[],
         what,
         cancel,
     )
@@ -301,19 +382,19 @@ pub async fn send_chat(
 }
 
 pub async fn send_json(
-    url: &str,
+    hook: &JsonHook,
     entry: &Value,
     source: &str,
     channel: &str,
     cancel: &CancellationToken,
 ) -> Result<(), SendError> {
-    post(
-        url,
-        &json_payload(entry, source, channel),
-        "JSON webhook",
-        cancel,
-    )
-    .await
+    let mut payload = json_payload(entry, source, channel);
+    if let Some(body) = &hook.body {
+        let short = crate::deliver::telegram_snippet(entry);
+        payload = filled(body, &payload, &short).unwrap_or(Value::Null);
+    }
+    let (url, headers) = (&hook.webhook, &hook.headers);
+    post(url, &payload, headers, "JSON webhook", cancel).await
 }
 
 #[cfg(test)]
@@ -358,10 +439,10 @@ mod tests {
             ChatHook::from_channel(&json!({ "Slack": "https://x.io/h" }), Chat::Mattermost)
                 .is_none()
         );
-        assert_eq!(
-            json_webhook(&json!({ "JsonWebhook": "https://n8n.example.com/webhook/x" })).as_deref(),
-            Some("https://n8n.example.com/webhook/x")
-        );
+        let plain = json!({ "JsonWebhook": "https://n8n.example.com/webhook/x" });
+        let plain = json_webhook(&plain).unwrap();
+        assert_eq!(plain.webhook, "https://n8n.example.com/webhook/x");
+        assert!(plain.body.is_none() && plain.headers.is_empty());
         assert!(json_webhook(&json!({ "JsonWebhook": "ftp://x" })).is_none());
         let env =
             ChatHook::from_channel(&json!({ "Slack": "${SLACK_WEBHOOK}" }), Chat::Slack).unwrap();
@@ -453,6 +534,78 @@ mod tests {
         assert_eq!(payload["channel"], "Games");
     }
 
+    #[test]
+    fn a_body_of_ones_own() {
+        let whole = json_payload(&entry(), "https://example.com/feed.xml", "Games");
+        let text = "Fixes <script> & crashes, ping @all and <!channel>";
+        let ntfy = json!({ "topic": "games", "title": "{title}", "message": "{text}\n{author}",
+            "click": "{link}", "attach": "{image}", "tags": "{categories}", "priority": 3 });
+        assert_eq!(
+            filled(&ntfy, &whole, text).unwrap(),
+            json!({ "topic": "games", "title": "Patch 1.2 <beta> & more",
+                "message": "Fixes <script> & crashes, ping @all and <!channel>\nDev Team",
+                "click": "https://example.com/p/1.2", "attach": "https://example.com/i.png",
+                "tags": ["Patch notes"], "priority": 3 })
+        );
+        // What an entry does not have is left out, with its key.
+        let bare = json!({ "title": "One", "link": "https://example.com/1" });
+        let bare = json_payload(&bare, "https://example.com/feed.xml", "Games");
+        assert_eq!(
+            filled(&ntfy, &bare, "").unwrap(),
+            json!({ "topic": "games", "title": "One", "click": "https://example.com/1", "priority": 3 })
+        );
+        // Within lists and other texts; a `{word}` that is none stays.
+        let card = json!({ "blocks": [{ "text": "**{title}** ({site}, {channel})" }, "{image}", "{nope}", ""],
+            "one": "{categories}: {title}" });
+        assert_eq!(
+            filled(&card, &whole, text).unwrap(),
+            json!({ "blocks": [{ "text": "**Patch 1.2 <beta> & more** (example.com, Games)" },
+                "https://example.com/i.png", "{nope}", ""],
+                "one": "Patch notes: Patch 1.2 <beta> & more" })
+        );
+        let raw = |headers: Value| json!({ "JsonWebhook": { "Webhook": "https://a.example/", "Headers": headers } });
+        assert_eq!(
+            json_problem(&raw(json!({ "Authorization": "Bearer x" }))),
+            None
+        );
+        assert!(
+            json_problem(&raw(json!({ "a b": "x" })))
+                .unwrap()
+                .contains("a b")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_body_goes_out_with_its_headers() {
+        let (url, mut rx) = server(vec![
+            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+        ])
+        .await;
+        let hook = json_webhook(&json!({ "JsonWebhook": { "Webhook": url,
+            "Body": { "topic": "games", "title": "{title}" }, "Headers": { "Authorization": "Bearer x" } } }));
+        let cancel = CancellationToken::new();
+        send_json(
+            &hook.unwrap(),
+            &entry(),
+            "https://a.example/feed",
+            "Games",
+            &cancel,
+        )
+        .await
+        .unwrap();
+        let sent = rx.recv().await.unwrap();
+        let (head, body) = sent.split_once("\r\n\r\n").unwrap();
+        assert!(
+            head.to_ascii_lowercase()
+                .contains("authorization: bearer x"),
+            "{head}"
+        );
+        assert_eq!(
+            body,
+            r#"{"topic":"games","title":"Patch 1.2 <beta> & more"}"#
+        );
+    }
+
     /// A local hook answering each call in turn; requests come back on `rx`.
     async fn server(
         answers: Vec<&'static str>,
@@ -531,9 +684,10 @@ mod tests {
             "HTTP/1.1 400 Bad Request\r\nContent-Length: 15\r\nConnection: close\r\n\r\ninvalid_payload",
         ])
         .await;
+        let hook = json_webhook(&json!({ "JsonWebhook": url })).unwrap();
         let cancel = CancellationToken::new();
         let gone = send_json(
-            &url,
+            &hook,
             &entry(),
             "https://example.com/feed.xml",
             "Games",
@@ -542,7 +696,7 @@ mod tests {
         .await;
         assert!(matches!(gone, Err(SendError::Unreachable(m)) if m.contains("no_service")));
         let bad = send_json(
-            &url,
+            &hook,
             &entry(),
             "https://example.com/feed.xml",
             "Games",

@@ -64,7 +64,7 @@ struct Targets {
     telegram: Option<config::Telegram>,
     slack: Option<crate::hooks::ChatHook>,
     mattermost: Option<crate::hooks::ChatHook>,
-    json_webhook: Option<String>,
+    json_webhook: Option<crate::hooks::JsonHook>,
     /// Channel `Ping` (Discord posts only).
     ping: Option<crate::ping::Ping>,
     /// The channel's settings, for `quiet::silent`.
@@ -1198,7 +1198,9 @@ impl App {
                 }
             }
             Target::Json => match &targets.json_webhook {
-                Some(url) => crate::hooks::send_json(url, entry, source, label, &self.cancel).await,
+                Some(hook) => {
+                    crate::hooks::send_json(hook, entry, source, label, &self.cancel).await
+                }
                 None => Ok(()),
             },
         };

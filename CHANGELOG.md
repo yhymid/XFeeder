@@ -1592,6 +1592,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- Slickdeals' feed cuts a text off where it wants, now and then right behind the mark of a list:
+  "Details:[LIST]" stood at the end of 4 posts of the live run. The mark is left out.
 - "−100%" stood under a deal that cost a cent instead of 20 € (dealabs, 26 December 2026): it is 99%
   unless the thing is free. And a watched price that was 0 and rose said "Before: 0 zł
   (+9223372036854775807%)": it says no percent now.

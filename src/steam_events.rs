@@ -205,6 +205,7 @@ pub fn bracket_lists(html: &str) -> std::borrow::Cow<'_, str> {
     static START: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)\[list(?:=[^\]\s]{1,8})?\](?:\s|<br\s*/?>)*\[\*\]").unwrap()
     });
+    let html = before_a_cut_list(html);
     if !html.contains("[*]") || !START.is_match(html) {
         return html.into();
     }
@@ -218,6 +219,27 @@ pub fn bracket_lists(html: &str) -> std::borrow::Cow<'_, str> {
         Some(_) => "</ul>",
         None => "<li>",
     })
+}
+
+/// A text that the feed cut off right behind the mark of a list, without it
+/// ("Details:[LIST]", Slickdeals).
+fn before_a_cut_list(html: &str) -> &str {
+    let Some((text, after)) = html.rsplit_once(']') else {
+        return html;
+    };
+    let words = |part: &str| !part.rsplit('>').next().unwrap_or(part).trim().is_empty();
+    match text.rsplit_once('[') {
+        Some((before, mark))
+            if !after.split('<').any(words)
+                && mark
+                    .split('=')
+                    .next()
+                    .is_some_and(|name| name.eq_ignore_ascii_case("list")) =>
+        {
+            before.trim_end()
+        }
+        _ => html,
+    }
 }
 
 /// Steam writes a bracket that is no tag as `\[`, `\]` and a backslash as
@@ -430,7 +452,25 @@ mod tests {
             ),
             "Follow the steps below:\n1\\. Add it to cart\n2\\. Clip the coupon:\n\u{2003}◦ once\n3\\. Pay\nDone"
         );
-        for plain in ["[*] a star", "[list] of things", "the [LIST] and [*] marks"] {
+        // Cut off right behind the mark.
+        for (html, text) in [
+            ("brings it to $30.<br />[LIST]", "brings it to $30."),
+            (
+                "<p>Deal Instructions: [LIST=1]<br /> </p>",
+                "Deal Instructions:",
+            ),
+            ("Follow:[list][*]One[*]Two:[LIST]", "Follow:\n• One\n• Two:"),
+        ] {
+            assert_eq!(rich(html), text);
+        }
+        for plain in [
+            "[*] a star",
+            "[list] of things",
+            "the [LIST] and [*] marks",
+            "a [list] <b>of</b>",
+            "arr[list[0]]",
+            "[listed]",
+        ] {
             assert_eq!(bracket_lists(plain), plain);
         }
     }

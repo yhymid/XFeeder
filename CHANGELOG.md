@@ -371,8 +371,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   page and three lists of the store's search with `#new` at the end: what players put on their
   wishlist now (The Witcher 4, BioShock and Persona 6 on 24.12.2026), what they want most, and which new
   games sell best. One post when the page appears, one when the game gets a day or another one, one
-  when it is out, with day, price, studio and the rating for the Steam Deck. Lists can be narrowed
-  to a tag or to what is verified on the Deck. Steam's own query answers without a key, 1–10 KB a
+  when it is out, with day, price, studio and the rating for the Steam Deck. Of the new games that
+  sell best, a list of twenty, the lower half counts only for three days after a release: older ones
+  come in there because another one left (10 of 12 posts of the live run on 25 December). Lists can
+  be narrowed to a tag or to what is verified on the Deck. Steam's own query answers without a key, 1–10 KB a
   check; its filters and orders were found in the store's scripts and definitions that SteamDB
   collects. Tried on Steam: six studios, two games, three lists.
 - **The week's most played games on Steam** as a source, the store's page

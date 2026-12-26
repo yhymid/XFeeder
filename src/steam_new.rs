@@ -31,6 +31,11 @@ const DAY: i64 = 86_400;
 pub const RECENT: i64 = 60 * DAY;
 /// How long a game counts among the new ones that sell best.
 const FRESH: i64 = 14 * DAY;
+/// One that has been out for longer than this is news only among the first
+/// `TOP` of that list: it comes in at the end because another one left. At
+/// Christmas 2026 those were 10 of the 12 posts of a day, 5 to 12 days old.
+const LATE: i64 = 3 * DAY;
+const TOP: usize = 10;
 /// Orders of the store's lists, seen in its scripts and by asking.
 const BY_SALES: u32 = 10;
 const BY_NEW_WISHES: u32 = 20;
@@ -253,16 +258,35 @@ pub fn parse(url: &str, body: &Body) -> Vec<Value> {
     let Some(json) = body.json.as_ref().filter(|_| is_api(url)) else {
         return Vec::new();
     };
-    entries(json, chrono::Utc::now().timestamp())
+    entries(json, chrono::Utc::now().timestamp(), is_by_sales(url))
 }
 
-fn entries(json: &Value, now: i64) -> Vec<Value> {
+/// Whether a list is that of the new games that sell best.
+fn is_by_sales(url: &str) -> bool {
+    let Some(page) = page(url) else {
+        return false;
+    };
+    let input: Value = asked(&page, "input_json")
+        .and_then(|input| serde_json::from_str(&input).ok())
+        .unwrap_or_default();
+    asked(&page, "filter").as_deref() == Some("popularnew")
+        || path(&input, &["query", "sort"]) == BY_SALES
+            && path(&input, &["query", "filters", "released_only"]) == true
+}
+
+fn entries(json: &Value, now: i64, by_sales: bool) -> Vec<Value> {
     let mut seen = std::collections::HashSet::new();
     let items = path(json, &["response", "store_items"]).as_array();
+    let late = |item: &Value| {
+        let out = path(item, &["release", "steam_release_date"]).as_i64();
+        out.is_some_and(|out| now - out > LATE)
+    };
     items
         .into_iter()
         .flatten()
-        .filter_map(|item| of_item(item, now))
+        .enumerate()
+        .filter(|(place, item)| !by_sales || *place < TOP || !late(item))
+        .filter_map(|(_, item)| of_item(item, now))
         .filter(|entry| seen.insert(get(entry, "guid").to_string()))
         .collect()
 }
@@ -596,8 +620,36 @@ mod tests {
     }
 
     #[test]
+    fn the_end_of_the_list_of_new_games_that_sell() {
+        let items: Vec<Value> = (0..20)
+            .map(|n| {
+                let days = if n % 2 == 0 { 9 } else { 1 };
+                json!({ "appid": 100 + n, "name": format!("Game {n}"), "type": 0,
+                    "release": { "steam_release_date": NOW - days * DAY } })
+            })
+            .collect();
+        let list = json!({ "response": { "store_items": items } });
+        let places = |by_sales: bool| -> Vec<i64> {
+            let entries = entries(&list, NOW, by_sales);
+            let id = |entry: &Value| text(&entry["guid"]).split(':').nth(1)?.parse::<i64>().ok();
+            entries.iter().filter_map(|e| Some(id(e)? - 100)).collect()
+        };
+        assert_eq!(places(false), (0..20).collect::<Vec<_>>());
+        assert_eq!(
+            places(true),
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 15, 17, 19]
+        );
+        let list = "https://store.steampowered.com/search/?filter=popularnew&cc=pl#new";
+        assert!(is_by_sales(list) && is_by_sales(&address_at(list, NOW).unwrap()));
+        for other in ["popularcomingsoon", "popularwishlist"] {
+            let other = list.replace("popularnew", other);
+            assert!(!is_by_sales(&other) && !is_by_sales(&address_at(&other, NOW).unwrap()));
+        }
+    }
+
+    #[test]
     fn what_happens_to_a_game() {
-        let entries = entries(&games(), NOW);
+        let entries = entries(&games(), NOW, false);
         let said: Vec<(&str, &str, &str, &str)> = entries
             .iter()
             .map(|e| {
@@ -646,7 +698,7 @@ mod tests {
         assert_eq!(entries[9]["isoDate"], "2026-12-16T14:59:00.000Z");
         // Two months later nothing that is out by now is new; the add-on of
         // the 30th of December is.
-        let later = super::entries(&games(), NOW + RECENT);
+        let later = super::entries(&games(), NOW + RECENT, false);
         let out = later
             .iter()
             .filter(|e| e["offer"]["status"] != "Coming soon");
@@ -657,7 +709,7 @@ mod tests {
     #[test]
     fn a_game_that_was_posted_before() {
         let status = |known: &[&str], guid: &str| {
-            let mut entries = entries(&games(), NOW);
+            let mut entries = entries(&games(), NOW, false);
             since_then(&mut entries, known);
             let entry = entries.iter().find(|e| e["guid"] == guid).unwrap();
             assert_eq!(entry["categories"][0], entry["offer"]["status"]);
@@ -686,7 +738,7 @@ mod tests {
             status(&["steam:2694490:soon"], "steam:2694490:out"),
             "Out now"
         );
-        assert!(entries(&games(), NOW).iter().all(is_entry));
+        assert!(entries(&games(), NOW, false).iter().all(is_entry));
         assert!(!is_entry(&json!({ "guid": "steam:1:sale:50:1" })));
     }
 
@@ -701,7 +753,10 @@ mod tests {
         );
         // What both list is one entry.
         let both = games().to_string();
-        assert_eq!(entries(&all(&both, &both), NOW), entries(&games(), NOW));
+        assert_eq!(
+            entries(&all(&both, &both), NOW, false),
+            entries(&games(), NOW, false)
+        );
         assert_eq!(joined(one, "<html>"), None);
         assert!(answered(&Body::new(two.into())) && !answered(&Body::new("{}".into())));
     }

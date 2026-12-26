@@ -260,7 +260,8 @@ fn lines(text: &str) -> String {
 /// notes of older ones below are left out.
 fn store_notes(html: &str, version: &str) -> String {
     static NUMBER: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)^(?:v|ver\.?|version)?\s*:?\s*(\d+(?:\.\d+)+)$").expect("static regex")
+        Regex::new(r"(?i)^(?:v|ver\.?|version)?\s*:?\s*([0-9]+(?:\.[0-9]+)+)$")
+            .expect("static regex")
     });
     let mut kept: Vec<String> = Vec::new();
     for line in html.split("<br>") {
@@ -591,11 +592,11 @@ fn galaxy_store(id: &str, app: &Value) -> Version {
 /// "Pre-release", and which kind, when a version or a name says so.
 fn kind(text: &str) -> Vec<&'static str> {
     static ALPHA: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)(?:^|[^a-z])(?:alpha|canary|nightly)(?:[^a-z]|$)|\d\.\d+a\d{1,2}(?:\D|$)")
+        Regex::new(r"(?i)(?:^|[^a-z])(?:alpha|canary|nightly)(?:[^a-z]|$)|[0-9]\.[0-9]+a[0-9]{1,2}(?:\D|$)")
             .expect("static regex")
     });
     static BETA: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)beta(?:[^a-z]|$)|\d\.\d+b\d{1,2}(?:\D|$)").expect("static regex")
+        Regex::new(r"(?i)beta(?:[^a-z]|$)|[0-9]\.[0-9]+b[0-9]{1,2}(?:\D|$)").expect("static regex")
     });
     match (ALPHA.is_match(text), BETA.is_match(text)) {
         (true, _) => vec!["Pre-release", "Alpha"],

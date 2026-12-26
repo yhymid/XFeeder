@@ -20,7 +20,7 @@ pub struct Score<'a> {
 pub fn score(text: &str) -> Option<Score<'_>> {
     static LINES: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r"(?:^|\n)\s*(?:Article URL: [^\n]*\n\s*)?Comments URL: [^\n]*?(https://news\.ycombinator\.com/item\?id=\d+)[^\n]*\n\s*Points: (\d+)\n\s*\\?# Comments: (\d+)\s*$",
+            r"(?:^|\n)\s*(?:Article URL: [^\n]*\n\s*)?Comments URL: [^\n]*?(https://news\.ycombinator\.com/item\?id=[0-9]+)[^\n]*\n\s*Points: ([0-9]+)\n\s*\\?# Comments: ([0-9]+)\s*$",
         )
         .expect("static")
     });
@@ -66,7 +66,7 @@ pub fn plain(line: &str) -> String {
 /// the text after it.
 pub fn lead(text: &str) -> Option<(&str, &str)> {
     static SCORE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^▲ \d+ · (?:💬 \d+|\[💬 \d+\]\([^()\s]+\))(?:\n+|$)").expect("static")
+        Regex::new(r"^▲ [0-9]+ · (?:💬 [0-9]+|\[💬 [0-9]+\]\([^()\s]+\))(?:\n+|$)").expect("static")
     });
     static WORD: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^\[(?:Comments?|Discuss(?:ion)?|Komentarze|Dyskusja)\]\(https?://[^()\s]+\)$")

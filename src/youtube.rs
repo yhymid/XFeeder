@@ -133,7 +133,7 @@ pub fn feed_url(url: &str) -> Option<String> {
 /// the page itself: its feed link names the channel's id.
 pub fn feed_in_page(url: &str, html: &str) -> Option<String> {
     static ID: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(r"feeds/videos\.xml\?channel_id=(UC[A-Za-z0-9_-]{22})\b")
+        regex::Regex::new(r"feeds/videos\.xml\?channel_id=(UC[A-Za-z0-9_-]{22})(?-u:\b)")
             .expect("static regex")
     });
     let tab = named_page(url)?;

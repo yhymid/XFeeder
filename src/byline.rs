@@ -25,7 +25,7 @@ pub fn is_byline(line: &str) -> bool {
 pub fn read(line: &str) -> Option<Byline> {
     static LENGTH: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r"(?i)[,·•|]?\s*\b\d{1,3}(?:[., ]?\d{3})*\s?(?:words|słów|min(?:utes?|\.)?(?:\s(?:to\s)?(?:read|listen))?|min(?:ut[ay]?|\.)?(?:\sczytania)?)\b\.?",
+            r"(?i)[,·•|]?\s*\b[0-9]{1,3}(?:[., ]?[0-9]{3})*\s?(?:words|słów|min(?:utes?|\.)?(?:\s(?:to\s)?(?:read|listen))?|min(?:ut[ay]?|\.)?(?:\sczytania)?)\b\.?",
         )
         .expect("static")
     });

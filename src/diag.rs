@@ -111,7 +111,7 @@ pub fn sanitize_url(input: &str) -> String {
         }
         let path = parsed.path().to_string();
         let path = re(&BOT, r"(?i)/bot[^/]+/").replace(&path, "/bot[REDACTED]/");
-        let path = re(&HOOK, r"(?i)(/webhooks/\d+/)[^/]+").replace(&path, "${1}[REDACTED]");
+        let path = re(&HOOK, r"(?i)(/webhooks/[0-9]+/)[^/]+").replace(&path, "${1}[REDACTED]");
         // Slack keeps the secret in the path, Mattermost in a 26-character
         // id, n8n and Home Assistant after /webhook/.
         static SLACK: OnceLock<Regex> = OnceLock::new();
@@ -126,7 +126,7 @@ pub fn sanitize_url(input: &str) -> String {
         };
         let path = re(
             &HOOKS,
-            r"(?i)(/hooks/)[a-z0-9]{26}\b|(/webhook(?:-test)?/)[^/]+",
+            r"(?i)(/hooks/)[a-z0-9]{26}(?-u:\b)|(/webhook(?:-test)?/)[^/]+",
         )
         .replace_all(&path, |caps: &regex::Captures| {
             format!(
@@ -140,8 +140,8 @@ pub fn sanitize_url(input: &str) -> String {
         return format!("{parsed}{trailing}");
     }
     let value =
-        re(&BOT_RAW, r"(?i)(bot\d+:)[A-Za-z0-9_-]{20,}").replace_all(input, "${1}[REDACTED]");
-    re(&HOOK_RAW, r"(?i)(/webhooks/\d+/)[^/?\s]+")
+        re(&BOT_RAW, r"(?i)(bot[0-9]+:)[A-Za-z0-9_-]{20,}").replace_all(input, "${1}[REDACTED]");
+    re(&HOOK_RAW, r"(?i)(/webhooks/[0-9]+/)[^/?\s]+")
         .replace_all(&value, "${1}[REDACTED]")
         .into_owned()
 }
@@ -154,14 +154,18 @@ pub fn sanitize_text(value: &str) -> String {
     static KV: OnceLock<Regex> = OnceLock::new();
     let text = re(&URLS, r#"(?i)https?://[^\s<>"'`]+"#)
         .replace_all(value, |caps: &regex::Captures| sanitize_url(&caps[0]));
-    let text =
-        re(&BEARER, r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+").replace_all(&text, "Bearer [REDACTED]");
-    let text = re(&BOT, r"(?i)\b(bot\d+:)[A-Za-z0-9_-]{20,}").replace_all(&text, "${1}[REDACTED]");
+    let text = re(&BEARER, r"(?i)(?-u:\b)Bearer\s+[A-Za-z0-9._~+/=-]+")
+        .replace_all(&text, "Bearer [REDACTED]");
+    let text = re(&BOT, r"(?i)(?-u:\b)(bot[0-9]+:)[A-Za-z0-9_-]{20,}")
+        .replace_all(&text, "${1}[REDACTED]");
     static GITHUB: OnceLock<Regex> = OnceLock::new();
-    let text = re(&GITHUB, r"\b(?:github_pat_|gh[pousr]_)[A-Za-z0-9_]{20,}")
-        .replace_all(&text, "[REDACTED GITHUB TOKEN]");
-    let text =
-        re(&TG, r"\b\d{6,}:[A-Za-z0-9_-]{20,}\b").replace_all(&text, "[REDACTED TELEGRAM TOKEN]");
+    let text = re(
+        &GITHUB,
+        r"(?-u:\b)(?:github_pat_|gh[pousr]_)[A-Za-z0-9_]{20,}",
+    )
+    .replace_all(&text, "[REDACTED GITHUB TOKEN]");
+    let text = re(&TG, r"(?-u:\b)[0-9]{6,}:[A-Za-z0-9_-]{20,}(?-u:\b)")
+        .replace_all(&text, "[REDACTED TELEGRAM TOKEN]");
     re(
         &KV,
         r"(?i)((?:token|secret|password|cookie|authorization|api[_-]?key)\s*[:=]\s*)[^\s,;]+",

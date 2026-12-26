@@ -64,13 +64,13 @@ pub fn from_config(root: &Value) -> Option<Merge> {
 }
 
 static STORE_FEED: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"store\.steampowered\.com/feeds/news/app/(\d+)").unwrap());
+    LazyLock::new(|| Regex::new(r"store\.steampowered\.com/feeds/news/app/([0-9]+)").unwrap());
 static STEAMDB_FEED: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"steamdb\.info/api/PatchnotesRSS/?\?(?:.*&)?appid=(\d+)").unwrap()
+    Regex::new(r"steamdb\.info/api/PatchnotesRSS/?\?(?:.*&)?appid=([0-9]+)").unwrap()
 });
 static UPDATE_WORDS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)\b(update|updated|patch|patches|hotfix|hot-fix|release notes|patch notes|changelog|change log|fixes|bug ?fix(es)?|version|aktualizacj[ai]|poprawk[ai]|poprawiono|naprawiono|łatka|lista zmian)\b|\bv?\d+\.\d+(\.\d+)?\b",
+        r"(?i)\b(update|updated|patch|patches|hotfix|hot-fix|release notes|patch notes|changelog|change log|fixes|bug ?fix(es)?|version|aktualizacj[ai]|poprawk[ai]|poprawiono|naprawiono|łatka|lista zmian)\b|\bv?[0-9]+\.[0-9]+(\.[0-9]+)?\b",
     )
     .unwrap()
 });

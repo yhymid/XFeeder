@@ -62,7 +62,7 @@ pub fn answered(url: &str, body: &Body) -> bool {
 
 static PATCH_TITLE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)\b(patch(\s*notes)?|hotfix|(update|aktualizacja)\s*v?\d+(\.\d+)*|release notes|changelog|poprawk[ai]|łatka|lista zmian)\b|\bv?\d+\.\d+(\.\d+)?\b.*\b(released|stable|unstable)\b",
+        r"(?i)\b(patch(\s*notes)?|hotfix|(update|aktualizacja)\s*v?[0-9]+(\.[0-9]+)*|release notes|changelog|poprawk[ai]|łatka|lista zmian)\b|\bv?[0-9]+\.[0-9]+(\.[0-9]+)?\b.*\b(released|stable|unstable)\b",
     )
     .unwrap()
 });
@@ -144,7 +144,7 @@ pub fn leftover_bbcode(html: String) -> String {
     // The store made links of the addresses inside of tags as well.
     static ADDRESS: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r"(?i)(\[(?:url|img|dynamiclink|previewyoutube)\b[^\]<>]*\]?)<a\s[^>]*>([^<]*)</a>",
+            r"(?i)(\[(?:url|img|dynamiclink|previewyoutube)(?-u:\b)[^\]<>]*\]?)<a\s[^>]*>([^<]*)</a>",
         )
         .unwrap()
     });

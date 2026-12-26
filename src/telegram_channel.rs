@@ -322,7 +322,7 @@ fn entry(message: ElementRef) -> Option<Value> {
 /// What changes in the page without a new post: views, reactions,
 /// subscribers, tokens of links and the time it took to make.
 pub const VOLATILE: &str = concat!(
-    r#"(?s) data-view="[^"]*"|\?tme=\w+|<!-- page generated [^>]*-->"#,
+    r#"(?s) data-view="[^"]*"|\?tme=[0-9A-Za-z_]+|<!-- page generated [^>]*-->"#,
     r#"|<span class="(?:tgme_widget_message_views|counter_value)">[^<]*</span>"#,
     r#"|<div class="tgme_widget_message_reactions.*?</div>"#,
     r#"|<div class="tgme_header_counter">[^<]*</div>"#,

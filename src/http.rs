@@ -1233,8 +1233,10 @@ fn declared_charset(bytes: &[u8]) -> Option<&'static encoding_rs::Encoding> {
 fn old_encoding(bytes: &[u8]) -> &'static encoding_rs::Encoding {
     static LANGUAGE: std::sync::OnceLock<regex::bytes::Regex> = std::sync::OnceLock::new();
     let language = LANGUAGE.get_or_init(|| {
-        regex::bytes::Regex::new(r#"(?i)(?:\blang\s*=\s*["']?|<language>\s*)([a-z]{2})\b"#)
-            .expect("language regex")
+        regex::bytes::Regex::new(
+            r#"(?i)(?:(?-u:\b)lang\s*=\s*["']?|<language>\s*)([a-z]{2})(?-u:\b)"#,
+        )
+        .expect("language regex")
     });
     let head = &bytes[..bytes.len().min(2048)];
     let language = language.captures(head).and_then(|found| found.get(1));

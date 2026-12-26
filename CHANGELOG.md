@@ -986,6 +986,22 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Changed
 
+- **A quarter less memory, same output.** What a worker keeps for good is, beside the feeds' entries,
+  mostly its patterns: about 200 are compiled once and then hold tables of their own for each of the
+  two threads that use them. Those that only looked for the tags of a page, the numbers in a line or
+  one of a few words are code now (`src/tag.rs`), and four that looked for the same beginnings of a
+  challenge page are one. Static build, 278 of the saved feeds and pages in 14 channels checked every
+  minute for seven minutes, a tenth of them with news each time:
+
+  ```text
+                                     before    after
+  memory at the end (RSS)             49 MB    37 MB
+  peak                                57 MB    45 MB
+  kept by patterns, one thread      14.3 MB   6.7 MB   (526 feeds and 106 articles read once)
+  heads of 717 pages                  4.2 s    1.1 s   (feeds they name, pictures, own address)
+  ```
+
+  The texts of 26,476 entries of the saved feeds and of 453 articles are the same byte for byte.
 - **10 MB less memory with `Settings.Diagnostics`.** The queue of its writer had all of its 50,000
   places from the start (5.9 MB of memory for a handful of records); it grows with what waits now.
   And when each entry was seen first is remembered by a number instead of its feed and its address:
@@ -1494,6 +1510,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- What the head of a page says in values without quotes is read whole: the pictures of bevy.org,
+  pcsx2.net and shkspr.mobi were "https:". A `>` within quotes no longer ends a tag there (NVIDIA's
+  driver pages), and `:href="rss"`, an address that a script fills in, is not taken for a feed's
+  (sites made with Ghost).
 - The page of a channel on Twitch gives its last videos with their stills (`Settings.PageLists`): the
   data of a page name the picture of a video in a place of its own.
 - The name of an ad or a product loses its full stop when the price follows ("Like new.: 100 zł").

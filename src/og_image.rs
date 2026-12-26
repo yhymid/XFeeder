@@ -13,12 +13,12 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use regex::Regex;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use crate::http;
 use crate::js;
+use crate::tag::{find_ignore_case, tags};
 
 const TTL: Duration = Duration::from_secs(6 * 3600);
 const MAX_REMEMBERED: usize = 5_000;
@@ -52,27 +52,14 @@ pub fn wanted(channel_raw: &Value) -> bool {
 /// What the `<meta>` tags of a page's head say under these names, in the
 /// order of the names.
 pub fn metas(html: &str, keys: &[&str]) -> Vec<String> {
-    static META: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?is)<meta\b[^>]*>").expect("static regex"));
-    static ATTR: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?is)([a-z:_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>/]+))"#)
-            .expect("static regex")
-    });
     // Only the head: an article's own <meta> in the body is not the page's.
-    let end = find_ignore_case(html, "</head>").unwrap_or(html.len());
-    let head = &html[..end];
     let mut found = vec![None; keys.len()];
-    for tag in META.find_iter(head) {
+    for tag in tags(head_of(html), &["meta"]) {
         let (mut name, mut content) = (None, None);
-        for attr in ATTR.captures_iter(tag.as_str()) {
-            let value = attr
-                .get(2)
-                .or_else(|| attr.get(3))
-                .or_else(|| attr.get(4))
-                .map_or("", |m| m.as_str());
-            match attr[1].to_ascii_lowercase().as_str() {
+        for (key, value) in tag.attributes() {
+            match key.to_ascii_lowercase().as_str() {
                 "property" | "name" => name = Some(value.trim().to_ascii_lowercase()),
-                "content" => content = Some(value.trim().to_string()),
+                "content" => content = Some(value.trim()),
                 _ => {}
             }
         }
@@ -83,25 +70,21 @@ pub fn metas(html: &str, keys: &[&str]) -> Vec<String> {
             && found[at].is_none()
             && !content.is_empty()
         {
-            found[at] = Some(content);
+            found[at] = Some(content.to_string());
         }
     }
     found.into_iter().flatten().collect()
 }
 
+fn head_of(html: &str) -> &str {
+    &html[..find_ignore_case(html, "</head>").unwrap_or(html.len())]
+}
+
 /// The address that a page gives for itself (`<link rel="canonical">`).
 pub fn canonical(html: &str) -> Option<String> {
-    static LINK: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?is)<link\b[^>]*\brel=["']?canonical\b[^>]*>"#).expect("static regex")
-    });
-    static HREF: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?is)\bhref=(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))"#).expect("static regex")
-    });
-    let end = find_ignore_case(html, "</head>").unwrap_or(html.len());
-    let link = LINK.find(&html[..end])?;
-    let href = HREF.captures(link.as_str())?;
-    let href = href.iter().skip(1).flatten().next()?.as_str().trim();
-    (!href.is_empty()).then(|| crate::text::decode_entities(href))
+    let mut links = tags(head_of(html), &["link"]);
+    let link = links.find(|link| link.get("rel").eq_ignore_ascii_case("canonical"))?;
+    Some(link.get("href")).filter(|href| !href.is_empty())
 }
 
 /// The preview image a page names in its `<meta>` tags, as an absolute
@@ -114,13 +97,6 @@ pub fn from_html(html: &str, page: &str) -> Option<String> {
         (matches!(url.scheme(), "http" | "https") && crate::text::is_shown_format(url.path()))
             .then(|| url.to_string())
     })
-}
-
-fn find_ignore_case(text: &str, needle: &str) -> Option<usize> {
-    let needle = needle.as_bytes();
-    text.as_bytes()
-        .windows(needle.len())
-        .position(|w| w.eq_ignore_ascii_case(needle))
 }
 
 /// What a page is called, without the name of its site after it.
@@ -278,6 +254,19 @@ pub async fn with_page_image(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// bevy.org, pcsx2.net and shkspr.mobi write them without quotes, NVIDIA
+    /// has a `>` in one: "https:" was read, and what follows was lost.
+    #[test]
+    fn values_without_quotes_and_with_a_sign_of_an_end() {
+        let page = r#"<head><meta property=og:image content=https://a.example/x.png><meta name=description content="a > b"><meta property=og:title content='A name'>
+            <link rel=canonical href=https://a.example/x/ /></head>"#;
+        assert_eq!(
+            metas(page, &["og:image", "description", "og:title"]),
+            ["https://a.example/x.png", "a > b", "A name"]
+        );
+        assert_eq!(canonical(page).as_deref(), Some("https://a.example/x/"));
+    }
 
     #[test]
     fn reads_the_preview_image_from_the_head() {

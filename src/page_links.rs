@@ -203,8 +203,10 @@ fn selector(css: &str) -> Selector {
 
 /// "4 min read", "19 min.", "3 godz.": how long it takes, or ago.
 static LASTS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^[<~]?\s*\d+\s*(?:min|sek|sec|godz|h\b|hours?|days?|dni|tyg|m\b)")
-        .expect("static")
+    Regex::new(
+        r"(?i)^[<~]?\s*[0-9]+\s*(?:min|sek|sec|godz|h(?-u:\b)|hours?|days?|dni|tyg|m(?-u:\b))",
+    )
+    .expect("static")
 });
 
 /// What a link calls the page it leads to, whether that is a heading, and
@@ -495,7 +497,7 @@ fn list(links: &[Link], at: &Url) -> Vec<usize> {
 /// The day in an address: `/2026/12/25/…`, `/20261225/…`.
 fn day_of(link: &str) -> Option<DateTime<Utc>> {
     static DAY: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"/(20\d\d)(?:([/-])(\d\d?)([/-])(\d\d?)|(\d\d)(\d\d))(?:[/-]|$)")
+        Regex::new(r"/(20[0-9][0-9])(?:([/-])([0-9][0-9]?)([/-])([0-9][0-9]?)|([0-9][0-9])([0-9][0-9]))(?:[/-]|$)")
             .expect("static")
     });
     let day = DAY.captures(link)?;
@@ -509,7 +511,7 @@ fn day_of(link: &str) -> Option<DateTime<Utc>> {
 fn ago(text: &str, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
     static AGO: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r"(?xi)^(?:vor\s+|il\s+y\s+a\s+|hace\s+)?(\d{1,3}|an?|ein(?:e[rmn]?)?|une?)?\s*
+            r"(?xi)^(?:vor\s+|il\s+y\s+a\s+|hace\s+)?([0-9]{1,3}|an?|ein(?:e[rmn]?)?|une?)?\s*
               (?:(m|min|mins|minutes?|minut[ęay]?|minuten?|minutos?)
                |(h|hrs?|hours?|godz\.?|godzin[ęay]?|stunden?|heures?|horas?)
                |(d|days?|dni|dzień|tage?n?|jours?|días?)
@@ -521,7 +523,7 @@ fn ago(text: &str, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
     static DAY: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
             r"(?xi)^(?:(today|dziś|dzisiaj|heute|aujourd['’]hui|hoy)|yesterday|wczoraj|gestern|hier|ayer)
-              (?:[\s,|]*(?:at|o|um|à)?\s*(\d\d?):(\d\d)(?::\d\d)?\s*(am|pm)?)?$",
+              (?:[\s,|]*(?:at|o|um|à)?\s*([0-9][0-9]?):([0-9][0-9])(?::[0-9][0-9])?\s*(am|pm)?)?$",
         )
         .expect("static")
     });
@@ -598,10 +600,19 @@ impl Days {
 
     /// `11 / 12 / 2026` and "Dec 21", which are half of a date.
     fn half(self, text: &str) -> Option<DateTime<Utc>> {
-        static NO_YEAR: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r"^(?:\p{L}{3,12}\.?\s+\d{1,2}|\d{1,2}\.?\s+\p{L}{3,12}\.?)$")
-                .expect("static")
-        });
+        // By hand: 24 letters of any language as a pattern take 2.3 MB.
+        let no_year = || {
+            let mut parts = text.split_whitespace();
+            let (first, second) = (parts.next()?, parts.next()?);
+            let bare = |part: &str| part.strip_suffix('.').unwrap_or(part).to_string();
+            let month = |part: &str| {
+                let part = bare(part);
+                (3..=12).contains(&part.chars().count()) && part.chars().all(char::is_alphabetic)
+            };
+            let day = |part: &str| part.len() <= 2 && part.bytes().all(|b| b.is_ascii_digit());
+            let fits = month(first) && day(second) || day(&bare(first)) && month(second);
+            (fits && parts.next().is_none()).then_some(())
+        };
         if let (Some((first, second, year)), Some(day_first)) = (numbers(text), self.day_first) {
             let (day, month) = if day_first {
                 (first, second)
@@ -610,9 +621,7 @@ impl Days {
             };
             return crate::text::parse_date_str(&format!("{year}-{month:0>2}-{day:0>2}"));
         }
-        if !NO_YEAR.is_match(text) {
-            return None;
-        }
+        no_year()?;
         // The last one that has been: sites leave out the year of these days.
         let years = [self.now.year(), self.now.year() - 1];
         let mut days = years
@@ -631,7 +640,7 @@ impl Days {
             .expect("static")
         });
         static AT: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r"(?i),?\s+(?:at|o(?:\s+godz\.?)?|um|à|-|–|\|)\s+(\d\d?:\d\d)")
+            Regex::new(r"(?i),?\s+(?:at|o(?:\s+godz\.?)?|um|à|-|–|\|)\s+([0-9][0-9]?:[0-9][0-9])")
                 .expect("static")
         });
         if text.len() > 120 || !text.bytes().any(|b| b.is_ascii_digit()) && text.len() > 12 {
@@ -653,8 +662,9 @@ impl Days {
 
 /// `11 / 12 / 2026` as its three numbers.
 fn numbers(text: &str) -> Option<(u32, u32, u32)> {
-    static NUMBERS: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^(\d\d?)\s*/\s*(\d\d?)\s*/\s*(20\d\d)$").expect("static"));
+    static NUMBERS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^([0-9][0-9]?)\s*/\s*([0-9][0-9]?)\s*/\s*(20[0-9][0-9])$").expect("static")
+    });
     if !text.contains('/') {
         return None;
     }

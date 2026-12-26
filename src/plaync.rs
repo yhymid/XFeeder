@@ -88,15 +88,29 @@ fn http_url(value: &Value) -> Option<&str> {
     matches!(url.scheme(), "http" | "https").then_some(text)
 }
 
+/// "team.Here are", "[1][2]": a space between them.
+fn unglued(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 16);
+    let (mut before, mut last) = (' ', ' ');
+    for c in text.chars() {
+        let ends = last == ']'
+            || matches!(last, '.' | '!' | '?' | ',')
+                && (before.is_lowercase() || before.is_ascii_digit());
+        if ends && (c.is_uppercase() || c == '[') {
+            out.push(' ');
+        }
+        out.push(c);
+        (before, last) = (last, c);
+    }
+    out
+}
+
 /// The summary as plain text: entities decoded, zero-width spaces out.
 /// The list cuts summaries (at 200 characters), sometimes inside an
 /// entity, and runs paragraphs together ("team.Here are"): a cut entity
 /// is dropped and a sentence end followed by a capital gets its space
 /// (not after a capital: "U.S.").
 fn summary(value: &Value) -> String {
-    static GLUED: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"([\p{Ll}\d][.!?,]|\])(\p{Lu}|\[)").expect("static regex")
-    });
     const CUT: usize = 200;
     let raw = js::to_string_or_empty(value);
     let cut = raw.chars().count() >= CUT;
@@ -105,8 +119,7 @@ fn summary(value: &Value) -> String {
         _ => raw.as_str(),
     };
     let text = crate::text::html_to_text(raw).replace('\u{200b}', "");
-    let text = GLUED.replace_all(&text, "$1 $2");
-    let text = js::collapse_ws(&text).trim().to_string();
+    let text = js::collapse_ws(&unglued(&text)).trim().to_string();
     if cut && !text.is_empty() {
         format!("{text}…")
     } else {

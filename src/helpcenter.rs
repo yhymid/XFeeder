@@ -25,7 +25,7 @@ use crate::parsers::Body;
 const KEEP: usize = 30;
 
 static ARTICLE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^/[a-z-]+/articles/(\d+)-[^/]*release-notes").unwrap());
+    LazyLock::new(|| Regex::new(r"^/[a-z-]+/articles/([0-9]+)-[^/]*release-notes").unwrap());
 
 /// The article id of a release-notes article on help.openai.com.
 fn article(url: &str) -> Option<String> {

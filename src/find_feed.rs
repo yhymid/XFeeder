@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use url::Url;
 
 use crate::js;
-use crate::text::decode_entities;
+use crate::tag::tags;
 
 /// `Settings.FindFeeds`: on unless `false`. With `false` a page is read at
 /// every check and only a feed named in its head is followed.
@@ -50,27 +50,10 @@ const LINKS_MAX: usize = 4;
 
 static HIDDEN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?is)<!--.*?-->|<(?:script|style|template|svg)\b.*?</(?:script|style|template|svg)\s*>",
+        r"(?is)<!--.*?-->|<(?:script|style|template|svg)(?-u:\b).*?</(?:script|style|template|svg)\s*>",
     )
     .expect("static regex")
 });
-static TAG: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?is)<(link|a|base)\s((?:[^>"']|"[^"]*"|'[^']*')*)>"#).expect("static regex")
-});
-static ATTRIBUTE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?is)([a-z][a-z0-9:_-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))"#)
-        .expect("static regex")
-});
-
-fn attribute(attributes: &str, name: &str) -> String {
-    ATTRIBUTE
-        .captures_iter(attributes)
-        .find(|c| c[1].eq_ignore_ascii_case(name))
-        .and_then(|c| c.get(2).or(c.get(3)).or(c.get(4)))
-        .map(|value| decode_entities(value.as_str()).trim().to_string())
-        .unwrap_or_default()
-}
-
 /// The address relative links of the page start from: `<base href>`, or
 /// the page's own (after its redirects).
 pub fn base_of(page: &str, html: &str) -> Option<Url> {
@@ -80,10 +63,9 @@ pub fn base_of(page: &str, html: &str) -> Option<Url> {
     while !html.is_char_boundary(end) {
         end -= 1;
     }
-    let named = TAG
-        .captures_iter(&html[..end])
-        .find(|c| c[1].eq_ignore_ascii_case("base"))
-        .map(|c| attribute(&c[2], "href"))
+    let named = tags(&html[..end], &["base"])
+        .next()
+        .map(|base| base.get("href"))
         .filter(|href| !href.is_empty())
         .and_then(|href| page.join(&href).ok())
         .filter(|base| matches!(base.scheme(), "http" | "https"));
@@ -160,13 +142,17 @@ pub fn is_feed_of(page: &Url, feed: &Url) -> bool {
 /// Whether the page is one post of a WordPress site: it names the feed of the
 /// post's comments as a category names its own.
 pub fn is_single_post(head: &str) -> bool {
-    static MARK: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
-            r#"(?i)rel=["']?shortlink["'\s][^>]*\?p(?:age_id)?=\d|\?p(?:age_id)?=\d+["'\s][^>]*rel=["']?shortlink|/wp/v2/(?:posts|pages)/\d"#,
-        )
-        .expect("static regex")
+    let number = |text: &str, before: &str| {
+        let mut places = text.match_indices(before).map(|(at, _)| at + before.len());
+        places.any(|at| text.as_bytes().get(at).is_some_and(u8::is_ascii_digit))
+    };
+    let short = tags(head, &["link"]).any(|link| {
+        link.get("rel").eq_ignore_ascii_case("shortlink") && {
+            let address = link.get("href");
+            number(&address, "?p=") || number(&address, "?page_id=")
+        }
     });
-    MARK.is_match(head)
+    short || number(head, "/wp/v2/posts/") || number(head, "/wp/v2/pages/")
 }
 
 /// Whether a feed's title says that it is of comments.
@@ -387,27 +373,23 @@ pub fn plan(page: &str, html: &str) -> Plan {
     };
     let mut linked: Vec<(u8, Url)> = Vec::new();
     let mut blogs: Vec<(usize, Url)> = Vec::new();
-    for tag in TAG.captures_iter(&html) {
-        let attributes = &tag[2];
-        if tag[1].eq_ignore_ascii_case("link") {
-            let relation = attribute(attributes, "rel").to_ascii_lowercase();
-            let kind = attribute(attributes, "type").to_ascii_lowercase();
+    for tag in tags(&html, &["link", "a"]) {
+        if tag.name.eq_ignore_ascii_case("link") {
+            let relation = tag.get("rel").to_ascii_lowercase();
+            let kind = tag.get("type").to_ascii_lowercase();
             if relation.split_whitespace().any(|r| r == "alternate")
                 && matches!(
                     kind.as_str(),
                     "application/rss+xml" | "application/atom+xml" | "application/feed+json"
                 )
-                && let Some(found) = address(&attribute(attributes, "href"))
+                && let Some(found) = address(&tag.get("href"))
                 && !found.path().contains("comments")
             {
                 push(&mut plan.named, &found);
             }
             continue;
         }
-        if !tag[1].eq_ignore_ascii_case("a") {
-            continue;
-        }
-        let Some(found) = address(&attribute(attributes, "href")) else {
+        let Some(found) = address(&tag.get("href")) else {
             continue;
         };
         let near = same_site(&found, &own);
@@ -428,7 +410,7 @@ pub fn plan(page: &str, html: &str) -> Plan {
         if !near && !feed_host(&found) {
             continue;
         }
-        let end = tag.get(0).map_or(0, |m| m.end());
+        let end = tag.end;
         let mut stop = html[end..].find("</a").map_or(end, |at| end + at.min(300));
         while !html.is_char_boundary(stop) {
             stop -= 1;
@@ -436,9 +418,9 @@ pub fn plan(page: &str, html: &str) -> Plan {
         let label = format!(
             "{} {} {} {}",
             &html[end..stop],
-            attribute(attributes, "title"),
-            attribute(attributes, "aria-label"),
-            attribute(attributes, "class"),
+            tag.get("title"),
+            tag.get("aria-label"),
+            tag.get("class"),
         );
         if let Some(rank) = looks_like_feed(&found, &label) {
             if is_own(&found) {
@@ -525,6 +507,14 @@ pub fn holds_entries(address: &str, body: &crate::parsers::Body) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A theme of Ghost: the address is filled in by a script (selfh.st).
+    #[test]
+    fn an_address_for_a_script_is_none() {
+        let page = r#"<a :href="socials.rss" aria-label="RSS">RSS</a><a href="/feed.xml">RSS</a>"#;
+        let plan = plan("https://a.example/", page);
+        assert_eq!(plan.linked, ["https://a.example/feed.xml"]);
+    }
 
     #[test]
     fn links_start_from_the_page_or_its_own_base() {

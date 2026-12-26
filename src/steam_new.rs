@@ -163,7 +163,7 @@ pub fn is_studio(url: &str) -> bool {
 /// kept under it, so it has nothing that may change one day.
 pub fn of_creator(url: &str, html: &str) -> Option<String> {
     static NUMBER: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r#"(?:Curator(?:Un)?FollowBtn_|FollowCurator\( ?|(?i:clanAccountID)(?:&quot;|")\s*:\s*)(\d{1,10})"#)
+        regex::Regex::new(r#"(?:Curator(?:Un)?FollowBtn_|FollowCurator\( ?|(?i:clanAccountID)(?:&quot;|")\s*:\s*)([0-9]{1,10})"#)
             .expect("static regex")
     });
     let mut page = page(url).filter(is_creator)?;

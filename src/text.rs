@@ -11,6 +11,7 @@ use sha1::{Digest, Sha1};
 use url::Url;
 
 use crate::js;
+use crate::tag::{Attributes, find_ignore_case, tags};
 use crate::words::pick;
 
 fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
@@ -103,6 +104,7 @@ pub(crate) fn next_byte(text: &str, from: usize, byte: u8) -> Option<usize> {
     memchr::memchr(byte, text.as_bytes().get(from..)?).map(|at| from + at)
 }
 
+#[derive(Clone)]
 pub(crate) struct TagFinder<'h> {
     html: &'h str,
     from: usize,
@@ -201,6 +203,71 @@ pub(crate) fn replace_elements<'h>(
     let mut last = 0;
     while let Some(element) = found.element(named, opens) {
         if let Some(new) = replace(&element) {
+            if last == 0 {
+                out.reserve(html.len() + 16);
+            }
+            out.push_str(&html[last..element.whole.start]);
+            out.push_str(&new);
+            last = element.whole.end;
+        }
+    }
+    if last == 0 {
+        return html.into();
+    }
+    out.push_str(&html[last..]);
+    out.into()
+}
+
+/// The elements of these names (in small letters) that are `wanted` by name
+/// and tag, replaced, each from its tag to the first end of such a one; `None`
+/// keeps one as it is. One in `alone` and one that ends itself (`/>`) are only
+/// their tag, and one that never ends is left.
+pub(crate) fn replace_named<'h>(
+    html: &'h str,
+    names: &[&str],
+    alone: &[&str],
+    wanted: impl Fn(&str, &str) -> bool,
+    mut replace: impl FnMut(&str, &Element) -> Option<String>,
+) -> std::borrow::Cow<'h, str> {
+    let mut found = TagFinder::new(html);
+    let mut out = String::new();
+    let mut last = 0;
+    // Nothing ends one of these any more: looked for once.
+    let mut endless: Vec<&str> = Vec::new();
+    let is_named = |letters: &[u8]| names.iter().any(|name| name.as_bytes() == letters);
+    while let Some(open) = found.next(Some(false), is_named, |_| true) {
+        let tag = &html[open.clone()];
+        let is = |name: &&&str| {
+            let (letters, behind) = tag.as_bytes()[1..].split_at(name.len().min(tag.len() - 1));
+            letters.eq_ignore_ascii_case(name.as_bytes())
+                && !behind
+                    .first()
+                    .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+        };
+        let Some(&name) = names.iter().find(is).filter(|name| wanted(name, tag)) else {
+            continue;
+        };
+        let mut element = Element {
+            whole: open.clone(),
+            tag,
+            inner: "",
+        };
+        if !(alone.contains(&name) || tag.ends_with("/>")) {
+            if endless.contains(&name) {
+                continue;
+            }
+            let here = found.clone();
+            let is_own = |letters: &[u8]| letters == name.as_bytes();
+            let end = found.next(Some(true), is_own, |rest| rest.trim_start().is_empty());
+            let Some(end) = end else {
+                found = here;
+                endless.push(name);
+                continue;
+            };
+            element.inner = &html[open.end..end.start];
+            element.whole.end = end.end;
+        }
+        if let Some(new) = replace(name, &element) {
             if last == 0 {
                 out.reserve(html.len() + 16);
             }
@@ -917,7 +984,7 @@ fn list_markers(input: &str) -> std::borrow::Cow<'_, str> {
         match (close, &name) {
             (false, b"ul") => stack.push(None),
             (false, b"ol") => {
-                let start = re(&START, r#"(?i)(?-u:\b)start\s*=\s*["']?(\d{1,6})"#)
+                let start = re(&START, r#"(?i)(?-u:\b)start\s*=\s*["']?([0-9]{1,6})"#)
                     .captures(attributes)
                     .and_then(|s| s[1].parse::<u64>().ok())
                     .unwrap_or(1);
@@ -1076,18 +1143,26 @@ pub(crate) fn without_shortcodes(text: &str) -> std::borrow::Cow<'_, str> {
 /// Text escaped twice has "Killzone&apos;a" (gry-online.pl). Between two
 /// letters it is an apostrophe; other entities may be what a text is about.
 fn with_apostrophes(line: &str) -> Option<String> {
-    static APOSTROPHE: OnceLock<Regex> = OnceLock::new();
-    if !line.contains('&') {
-        return None;
+    const NAMES: [&str; 6] = ["apos;", "#39;", "#039;", "#x27;", "rsquo;", "#8217;"];
+    let mut out = String::new();
+    let mut last = 0;
+    for (at, _) in line.match_indices('&') {
+        let rest = &line[at + 1..];
+        let Some(name) = NAMES.iter().find(|name| rest.starts_with(**name)) else {
+            continue;
+        };
+        let before = line[..at].chars().next_back();
+        let after = rest[name.len()..].chars().next();
+        if [before, after]
+            .iter()
+            .all(|c| c.is_some_and(char::is_alphabetic))
+        {
+            out.push_str(&line[last..at]);
+            out.push('\'');
+            last = at + 1 + name.len();
+        }
     }
-    let found = re(
-        &APOSTROPHE,
-        r"(\p{L})&(?:apos|#0?39|#x27|rsquo|#8217);(\p{L})",
-    );
-    match found.replace_all(line, "$1'$2") {
-        std::borrow::Cow::Borrowed(_) => None,
-        std::borrow::Cow::Owned(line) => Some(line),
-    }
+    (last > 0).then(|| out + &line[last..])
 }
 
 /// Menus, buttons and drawings are no text: a button says "Copy to
@@ -1818,11 +1893,7 @@ fn is_break(tag: &str) -> bool {
 /// without them ("Your browser does not support the video tag.") or the name
 /// of an icon.
 fn players(html: &str) -> std::borrow::Cow<'_, str> {
-    static PLAYER: OnceLock<Regex> = OnceLock::new();
-    let player = re(
-        &PLAYER,
-        r"(?is)<(?:iframe|lite-youtube)\s[^>]*>|<(?:video|audio)\s[^>]*/>|<video(?-u:\b)[^>]*>.*?</video\s*>|<audio(?-u:\b)[^>]*>.*?</audio\s*>|<canvas(?-u:\b)[^>]*>.*?</canvas\s*>|<svg(?-u:\b)[^>]*>.*?</svg\s*>",
-    );
+    const NAMES: [&str; 6] = ["iframe", "lite", "video", "audio", "canvas", "svg"];
     // The clock of Ghost's own player: "0:00 / 1:08", under each video.
     static CLOCK: OnceLock<Regex> = OnceLock::new();
     let clock = re(
@@ -1832,30 +1903,32 @@ fn players(html: &str) -> std::borrow::Cow<'_, str> {
     let html = replace_if(html.contains("kg-"), clock, html, |_| Some(" ".into()));
     // One for the phone and one for the computer are one.
     let mut files = std::collections::HashSet::new();
-    let shown = replace_matches(player, &html, |whole| {
-        let (open, inner) = tag_parts(whole);
-        let name = &open[1..open[1..]
-            .find(|c: char| !c.is_ascii_alphabetic())
-            .map_or(open.len(), |i| i + 1)];
-        let name = name.to_ascii_lowercase();
-        if matches!(name.as_str(), "iframe" | "lite") {
-            return embedded_video(open).map(|url| format!("<p>{url}</p>"));
-        }
-        // One that is not closed before the next: what follows is the text.
-        if inner.to_ascii_lowercase().contains(&format!("<{name}")) {
-            return None;
-        }
-        let label = match name.as_str() {
-            "video" => pick("Video", "Film"),
-            "audio" => pick("Audio", "Dźwięk"),
-            _ => return Some(" ".to_string()),
-        };
-        let file = media_file(whole, None).filter(|file| files.insert(file.clone()));
-        Some(file.map_or(" ".to_string(), |file| {
-            let href = file.replace('&', "&amp;").replace(['"', '\''], "%22");
-            format!("<p><a href=\"{href}\">{label}</a></p>")
-        }))
-    });
+    let shown = replace_named(
+        &html,
+        &NAMES,
+        &NAMES[..2],
+        |_, _| true,
+        |name, element| {
+            if matches!(name, "iframe" | "lite") {
+                return embedded_video(element.tag).map(|url| format!("<p>{url}</p>"));
+            }
+            // One that is not closed before the next: what follows is the text.
+            if find_ignore_case(element.inner, &format!("<{name}")).is_some() {
+                return None;
+            }
+            let label = match name {
+                "video" => pick("Video", "Film"),
+                "audio" => pick("Audio", "Dźwięk"),
+                _ => return Some(" ".to_string()),
+            };
+            let file = media_file(&html[element.whole.clone()], None);
+            let file = file.filter(|file| files.insert(file.clone()));
+            Some(file.map_or(" ".to_string(), |file| {
+                let href = file.replace('&', "&amp;").replace(['"', '\''], "%22");
+                format!("<p><a href=\"{href}\">{label}</a></p>")
+            }))
+        },
+    );
     match shown {
         std::borrow::Cow::Borrowed(_) => html,
         std::borrow::Cow::Owned(shown) => shown.into(),
@@ -1866,16 +1939,10 @@ fn players(html: &str) -> std::borrow::Cow<'_, str> {
 /// page at `base`, if that is known): its own, else that of a `<source>`, an
 /// MP4 before the others.
 pub(crate) fn media_file(element: &str, base: Option<&Url>) -> Option<String> {
-    static SRC: OnceLock<Regex> = OnceLock::new();
-    let src = re(
-        &SRC,
-        r#"(?i)<(?:video|audio|source)(?-u:\b)[^>]*?\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))"#,
-    );
-    let mut files = src.captures_iter(element).filter_map(|found| {
-        let value = found.iter().skip(1).flatten().next()?;
-        let url = decode_entities(value.as_str());
-        let url = Url::options().base_url(base).parse(url.trim()).ok()?;
-        let own = !found[0][..2].eq_ignore_ascii_case("<s");
+    let mut files = tags(element, &["video", "audio", "source"]).filter_map(|tag| {
+        let file = Some(tag.get("src")).filter(|file| !file.is_empty())?;
+        let url = Url::options().base_url(base).parse(&file).ok()?;
+        let own = !tag.name.eq_ignore_ascii_case("source");
         matches!(url.scheme(), "http" | "https").then_some((own, url))
     });
     let (own, first) = files.next()?;
@@ -1903,42 +1970,48 @@ pub fn media_escaped_twice(html: &str) -> std::borrow::Cow<'_, str> {
 
 /// The addresses of players made absolute against `base`.
 pub fn absolute_media<'a>(html: &'a str, base: &Url) -> std::borrow::Cow<'a, str> {
-    static TAG: OnceLock<Regex> = OnceLock::new();
-    static ADDRESS: OnceLock<Regex> = OnceLock::new();
     if !["<video", "<audio"].iter().any(|tag| html.contains(tag)) {
         return html.into();
     }
-    let tag = re(&TAG, r"(?i)<(?:video|audio|source)\s[^>]*>");
-    let address = re(&ADDRESS, r#"(?i)(\s(?:src|poster)\s*=\s*)(["'])([^"']*)"#);
-    replace_matches(tag, html, |tag| {
-        let whole = address.replace_all(tag, |found: &regex::Captures| {
-            let url = is_relative(&found[3])
-                .then(|| base.join(decode_entities(&found[3]).trim()).ok())
-                .flatten()
-                .filter(|url| matches!(url.scheme(), "http" | "https"));
-            url.map_or(found[0].to_string(), |url| {
-                let url = url.as_str().replace('&', "&amp;").replace('\'', "%27");
-                format!("{}{}{url}", &found[1], &found[2])
-            })
-        });
-        (whole != tag).then(|| whole.into_owned())
-    })
+    let mut out = String::new();
+    let mut last = 0;
+    let players = tags(html, &["video", "audio", "source"]);
+    for (name, value) in players.flat_map(|tag| tag.attributes()) {
+        let is_address = ["src", "poster"]
+            .iter()
+            .any(|own| name.eq_ignore_ascii_case(own));
+        if !is_address || !is_relative(value) {
+            continue;
+        }
+        let url = base.join(decode_entities(value).trim()).ok();
+        let Some(url) = url.filter(|url| matches!(url.scheme(), "http" | "https")) else {
+            continue;
+        };
+        let at = value.as_ptr() as usize - html.as_ptr() as usize;
+        out.push_str(&html[last..at]);
+        out.push_str(&url.as_str().replace('&', "&amp;").replace('\'', "%27"));
+        last = at + value.len();
+    }
+    if last == 0 {
+        return html.into();
+    }
+    out.push_str(&html[last..]);
+    out.into()
 }
 
 /// A picture's caption is a sentence out of place where the picture is not
 /// ("Booster 23 during its catch. (Credit: …)"). `None`: there is none, or
 /// little else to read. A caption under a quote, a table or a video stays.
 fn without_captions(html: &str) -> Option<String> {
-    static CAPTION: OnceLock<Regex> = OnceLock::new();
     /// Less text than this besides the captions: they are the post.
     const LITTLE: usize = 100;
     if !html.contains("caption") {
         return None;
     }
-    let caption = re(
-        &CAPTION,
-        r#"(?is)<figure(?-u:\b)[^>]*>.*?</figure\s*>|<figcaption(?-u:\b)[^>]*>.*?</figcaption\s*>|<(?:p|dd)\s[^>]*wp-caption-(?:text|dd)[^>]*>.*?</(?:p|dd)\s*>"#,
-    );
+    const NAMES: [&str; 4] = ["figure", "figcaption", "p", "dd"];
+    let is_caption = |name: &str, tag: &str| {
+        name.starts_with("fig") || tag.contains("wp-caption-text") || tag.contains("wp-caption-dd")
+    };
     let shown = |html: &str| -> usize {
         let text = strip_html(html);
         text.chars().filter(|c| !c.is_whitespace()).count()
@@ -1949,13 +2022,14 @@ fn without_captions(html: &str) -> Option<String> {
         bold && caption.contains("<a ")
     };
     let mut captions = 0;
-    let rest = replace_matches(caption, html, |whole| {
+    let rest = replace_named(html, &NAMES, &[], is_caption, |name, element| {
+        let whole = &html[element.whole.clone()];
         let lower = whole.to_ascii_lowercase();
         // (chip.pl has it after the `</figure>`.)
-        if !lower.starts_with("<figure") {
-            let at = whole.as_ptr() as usize - html.as_ptr() as usize;
-            let of_a_quote = || html[..at].trim_end().ends_with("</blockquote>");
-            if lower.starts_with("<figcaption") && (is_deal(&lower) || of_a_quote()) {
+        if name != "figure" {
+            let before = html[..element.whole.start].trim_end();
+            let of_a_quote = before.ends_with("</blockquote>");
+            if name == "figcaption" && (is_deal(&lower) || of_a_quote) {
                 return None;
             }
             captions += shown(whole);
@@ -1986,19 +2060,9 @@ fn without_captions(html: &str) -> Option<String> {
 /// What the author of a page wrote for the mouse over its only picture, for
 /// a post that has nothing else to read (xkcd's second joke).
 pub(crate) fn picture_title(html: &str) -> Option<String> {
-    static IMG: OnceLock<Regex> = OnceLock::new();
-    static TITLE: OnceLock<Regex> = OnceLock::new();
-    let mut pictures = re(&IMG, r"(?i)<img\s[^>]*>").find_iter(html);
+    let mut pictures = tags(html, &["img"]);
     let picture = pictures.next().filter(|_| pictures.next().is_none())?;
-    let title = re(&TITLE, r#"(?is)\stitle\s*=\s*(?:"([^"]+)"|'([^']+)')"#)
-        .captures(picture.as_str())?
-        .iter()
-        .skip(1)
-        .flatten()
-        .next()?;
-    let text = collapse_ws(&decode_entities(title.as_str()))
-        .trim()
-        .to_string();
+    let text = collapse_ws(&picture.get("title")).trim().to_string();
     // A sentence, not a file name.
     (text.chars().count() >= 20 && text.contains(' ')).then(|| escape_markdown(&text))
 }
@@ -2007,23 +2071,48 @@ pub(crate) fn picture_title(html: &str) -> Option<String> {
 /// cookies) and Vimeo. Some sites load it when the reader gets there
 /// (`data-src`, `<lite-youtube videoid="…">`).
 pub(crate) fn embedded_video(player: &str) -> Option<String> {
-    static VIDEO: OnceLock<Regex> = OnceLock::new();
-    let video = VIDEO.get_or_init(|| {
-        let src = r#"(?:data-(?:[a-z]+-)?)?src\s*=\s*["']?(?:https?:)?//"#;
-        let id = "([A-Za-z0-9_-]{11})(?:[^A-Za-z0-9_-]|$)";
-        Regex::new(&format!(
-            r#"(?i)\s(?:{src}(?:www\.)?youtube(?:-nocookie)?\.com/embed/{id}|videoid\s*=\s*["']?{id}|{src}player\.vimeo\.com/video/([0-9]{{5,12}})(?-u:\b))"#
-        ))
-        .expect("static regex")
-    });
-    let found = video.captures(player)?;
-    if let Some(id) = found.get(3) {
-        return Some(format!("https://vimeo.com/{}", id.as_str()));
-    }
-    let id = found.get(1).or(found.get(2))?.as_str();
-    // A list or a channel's live player has no video of its own.
-    let is_video = id != "videoseries" && id != "live_stream";
-    is_video.then(|| format!("https://youtu.be/{id}"))
+    // Eleven signs and no more. A list or a channel's live player has no
+    // video of its own.
+    let video = |text: &str| {
+        let is_sign = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-');
+        let end = text.bytes().position(|b| !is_sign(b)).unwrap_or(text.len());
+        let id = Some(&text[..end])
+            .filter(|id| id.len() == 11 && !matches!(*id, "videoseries" | "live_stream"));
+        id.map(|id| format!("https://youtu.be/{id}"))
+    };
+    let page = |address: &str| {
+        let address = address.trim_start();
+        let (scheme, rest) = address.split_once("//")?;
+        if !["", "https:", "http:"]
+            .iter()
+            .any(|web| scheme.eq_ignore_ascii_case(web))
+        {
+            return None;
+        }
+        let (host, path) = rest.split_once('/')?;
+        let host = host.to_ascii_lowercase();
+        match host.strip_prefix("www.").unwrap_or(&host) {
+            "youtube.com" | "youtube-nocookie.com" => video(path.strip_prefix("embed/")?),
+            "player.vimeo.com" => {
+                let id = path.strip_prefix("video/")?;
+                let end = id.bytes().position(|b| !b.is_ascii_digit());
+                let id = &id[..end.unwrap_or(id.len())];
+                (5..=12)
+                    .contains(&id.len())
+                    .then(|| format!("https://vimeo.com/{id}"))
+            }
+            _ => None,
+        }
+    };
+    Attributes::of(player).find_map(|(name, value)| {
+        let name = name.to_ascii_lowercase();
+        if name == "videoid" {
+            return video(value);
+        }
+        // `src`, `data-src`, `data-lazy-src`.
+        let is_address = name == "src" || name.starts_with("data-") && name.ends_with("-src");
+        is_address.then(|| page(value))?
+    })
 }
 
 /// Where a link through a "you are leaving" page leads: Steam wraps every
@@ -2622,9 +2711,7 @@ fn escape_plain(part: &str, brackets: bool, out: &mut String) {
 
 /// Markdown a line would start with by accident: `# `, `-# `, `> `, `1. `.
 fn escape_line_start(line: String) -> String {
-    // `^(?:(#{1,3}) |(-#) |(>{1,3}) |(\d{1,4})([.)]) )` (134 KB compiled)
-    // by hand, with a small regex for the numbered form (Unicode `\d`, as
-    // before; 21 KB).
+    // `^(?:(#{1,3}) |(-#) |(>{1,3}) |([0-9]{1,4})([.)]) )` by hand.
     let bytes = line.as_bytes();
     let run = |mark: u8| bytes.iter().take_while(|&&b| b == mark).count();
     let end = match bytes.first() {
@@ -2633,11 +2720,12 @@ fn escape_line_start(line: String) -> String {
             (n <= 3 && bytes.get(n) == Some(&b' ')).then(|| (n + 1, format!("\\{} ", &line[..n])))
         }
         Some(b'-') => line.starts_with("-# ").then(|| (3, "\\-# ".to_string())),
-        _ if line.starts_with(|c: char| c.is_numeric()) => {
-            static NUMBER: OnceLock<Regex> = OnceLock::new();
-            re(&NUMBER, r"^(\d{1,4})([.)]) ")
-                .captures(&line)
-                .map(|c| (c[0].len(), format!("{}\\{} ", &c[1], &c[2])))
+        Some(b'0'..=b'9') => {
+            let n = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
+            let is_list = n <= 4
+                && matches!(bytes.get(n), Some(b'.' | b')'))
+                && bytes.get(n + 1) == Some(&b' ');
+            is_list.then(|| (n + 2, format!("{}\\{}", &line[..n], &line[n..n + 2])))
         }
         _ => None,
     };
@@ -3809,7 +3897,7 @@ pub fn first_image_in_html(html: &str) -> Option<String> {
     static SRC: OnceLock<Regex> = OnceLock::new();
     static SIZE: OnceLock<Regex> = OnceLock::new();
     let src = re(&SRC, r#"(?i)(?-u:\b)src\s*=\s*["']([^"']+)["']"#);
-    let size = re(&SIZE, r#"(?i)(?-u:\b)(?:width|height)\s*=\s*["']?(\d+)"#);
+    let size = re(&SIZE, r#"(?i)(?-u:\b)(?:width|height)\s*=\s*["']?([0-9]+)"#);
     // A share button's (Slashdot: `twitter_icon_large.png`).
     let shares = |before: &str| {
         let before = before.trim_end();
@@ -3851,25 +3939,20 @@ pub fn first_image_in_html(html: &str) -> Option<String> {
 
 /// Where a link's opening tag leads.
 fn tag_href(tag: &str) -> Option<Url> {
-    static HREF: OnceLock<Regex> = OnceLock::new();
-    let href = re(&HREF, r#"(?i)\shref\s*=\s*["']([^"']+)"#).captures(tag)?;
-    Url::parse(&decode_entities(&href[1])).ok()
+    Url::parse(&Attributes::of(tag).get("href")).ok()
 }
 
 /// The still of the first video a post has in it, for a post without a
 /// picture of its own ([`upgrade_image`] asks for the large one).
 pub fn first_video_still(html: &str) -> Option<String> {
-    static IFRAME: OnceLock<Regex> = OnceLock::new();
     if !html.contains("youtube") {
         return None;
     }
-    re(&IFRAME, r"(?i)<(?:iframe|lite-youtube)\s[^>]*>")
-        .find_iter(html)
-        .find_map(|tag| {
-            let video = embedded_video(tag.as_str())?;
-            let id = video.strip_prefix("https://youtu.be/")?;
-            Some(format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"))
-        })
+    tags(html, &["iframe", "lite-youtube"]).find_map(|tag| {
+        let video = embedded_video(&html[tag.start..tag.end])?;
+        let id = video.strip_prefix("https://youtu.be/")?;
+        Some(format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"))
+    })
 }
 
 const TRACKING: [&str; 8] = [
@@ -4063,7 +4146,7 @@ fn standard_date(text: &str) -> Option<DateTime<Utc>> {
     // JavaScript ignores a wrong weekday ("Mon, 02 Jan 2024"); chrono rejects
     // it, and feeds get this wrong often enough to matter.
     static WEEKDAY: OnceLock<Regex> = OnceLock::new();
-    let text = re(&WEEKDAY, r"^[A-Za-z]{3,9},?\s+(\d)")
+    let text = re(&WEEKDAY, r"^[A-Za-z]{3,9},?\s+([0-9])")
         .find(text)
         .map_or(text, |m| &text[m.end() - 1..]);
     if let Ok(dt) = DateTime::parse_from_rfc3339(text) {
@@ -4094,7 +4177,11 @@ fn standard_date(text: &str) -> Option<DateTime<Utc>> {
     // RFC 822 dates with a named zone chrono does not know (e.g. "CEST");
     // a name nobody knows is taken as UTC. "PM" is no zone.
     static ZONE: OnceLock<Regex> = OnceLock::new();
-    if let Some(caps) = re(&ZONE, r"^(.*\d{1,2}:\d{2}(?::\d{2})?)\s+([A-Z]{2,5})$").captures(text)
+    if let Some(caps) = re(
+        &ZONE,
+        r"^(.*[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?)\s+([A-Z]{2,5})$",
+    )
+    .captures(text)
         && !matches!(&caps[2], "AM" | "PM")
     {
         let offset = crate::dates::zone_offset(&caps[2]).unwrap_or(0);
@@ -4186,6 +4273,39 @@ pub fn discord_time(value: &str) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn elements_replaced_by_name() {
+        let html = "<p>1<nav>a<svg><path/></svg></nav>2<SVG x='1'>b</svg>3<svg/>4<navy>5</navy><video>6<svg>7";
+        let shown = replace_named(
+            html,
+            &["nav", "svg", "video"],
+            &[],
+            |_, _| true,
+            |name, element| (name != "video").then(|| format!("[{name}:{}]", element.inner)),
+        );
+        let expected = "<p>1[nav:a<svg><path/></svg>]2[svg:b]3[svg:]4<navy>5</navy><video>6<svg>7";
+        assert_eq!(shown, expected);
+        // Only those that are wanted, and what is within the others.
+        let html = "<p>1<b>2</b></p><p class='x'>3</p>";
+        let wanted = |name: &str, tag: &str| name == "b" || tag.contains("class");
+        let shown = replace_named(html, &["p", "b"], &[], wanted, |name, _| {
+            Some(name.to_uppercase())
+        });
+        assert_eq!(shown, "<p>1B</p>P");
+        // A hostile page: what never ends is looked for once.
+        let start = std::time::Instant::now();
+        let html = "<nav><svg><video>".repeat(100_000);
+        let same = replace_named(
+            &html,
+            &["nav", "svg", "video"],
+            &[],
+            |_, _| true,
+            |_, _| None,
+        );
+        assert!(matches!(same, std::borrow::Cow::Borrowed(_)));
+        assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+    }
 
     #[test]
     fn a_date_past_all_dates_is_none() {
@@ -6151,7 +6271,7 @@ pub(crate) mod tests {
 
     #[test]
     fn line_starts_are_escaped_as_by_the_old_pattern() {
-        let old = Regex::new(r"^(?:(#{1,3}) |(-#) |(>{1,3}) |(\d{1,4})([.)]) )").unwrap();
+        let old = Regex::new(r"^(?:(#{1,3}) |(-#) |(>{1,3}) |([0-9]{1,4})([.)]) )").unwrap();
         let old_escape = |line: &str| -> String {
             let Some(c) = old.captures(line) else {
                 return line.to_string();
@@ -6186,7 +6306,7 @@ pub(crate) mod tests {
             assert_eq!(old, escape_line_start(line.clone()), "{line:?}");
             changed += usize::from(old != line);
         }
-        assert!(changed > 3_000, "{changed}");
+        assert!(changed > 2_500, "{changed}");
     }
 
     #[test]

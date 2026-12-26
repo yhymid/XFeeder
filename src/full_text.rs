@@ -857,24 +857,25 @@ fn video_file(html: &str, base: &url::Url) -> Option<String> {
 /// The inner HTML of a kept part without the page chrome inside it (a lazy
 /// picture's `<noscript>`, a "Copy" button).
 fn inner_html(part: ElementRef, base: &url::Url) -> String {
-    static INNER: LazyLock<Vec<(&str, Regex)>> = LazyLock::new(|| {
+    static INNER: LazyLock<Vec<&str>> = LazyLock::new(|| {
         let tags = CHROME.split(',').map(str::trim);
         tags.filter(|tag| !matches!(*tag, "header" | "footer"))
-            .map(|tag| {
-                let whole = format!(r"(?is)<{tag}(?-u:\b)[^>]*>.*?</{tag}\s*>");
-                (tag, Regex::new(&whole).expect("static"))
-            })
             .collect()
     });
-    let mut html = part.inner_html();
-    for (tag, whole) in INNER.iter() {
-        let without = crate::text::replace_matches(whole, &html, |found| {
-            let link = (*tag == "video" && crate::text::tidy()).then(|| video_file(found, base));
+    let html = part.inner_html();
+    let without = crate::text::replace_named(
+        &html,
+        &INNER,
+        &[],
+        |_, _| true,
+        |name, element| {
+            let whole = &html[element.whole.clone()];
+            let link = (name == "video" && crate::text::tidy()).then(|| video_file(whole, base));
             Some(link.flatten().unwrap_or_default())
-        });
-        if let std::borrow::Cow::Owned(without) = without {
-            html = without;
-        }
+        },
+    );
+    if let std::borrow::Cow::Owned(without) = without {
+        return without;
     }
     html
 }
@@ -1334,8 +1335,10 @@ fn without_head(pieces: &mut Vec<Piece>) {
     let texts: Vec<String> = pieces.iter().take(8).map(Piece::text).collect();
     // "December 22, 2026", "04:25 PM" and the number of comments as a list.
     static WITH_DATE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)^[•\s]*(?:\d{1,5}|\d{1,2}:\d{2}(?:\s?[ap]\.?m\.?)?(?:\s[a-z]{2,5})?)$")
-            .expect("static")
+        Regex::new(
+            r"(?i)^[•\s]*(?:[0-9]{1,5}|[0-9]{1,2}:[0-9]{2}(?:\s?[ap]\.?m\.?)?(?:\s[a-z]{2,5})?)$",
+        )
+        .expect("static")
     });
     let byline = |at: usize| {
         let mut lines = texts.get(at).into_iter().flat_map(|text| text.lines());

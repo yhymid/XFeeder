@@ -15,14 +15,13 @@
 //! Discord plays no sound from an address, so an episode, or an article read
 //! aloud, has a second button: "Listen (52 min)".
 
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use regex::Regex;
 use serde_json::{Value, json};
 use url::Url;
 
 use crate::js::{self, get, path};
+use crate::tag::{find_ignore_case, tags};
 use crate::xmltree::as_list;
 
 static ON: AtomicBool = AtomicBool::new(true);
@@ -60,20 +59,17 @@ fn plays(address: &str, kind: &str) -> bool {
 /// The first video of a text (`<video>`, its addresses complete) and its
 /// still.
 pub fn of_html(html: &str) -> Option<(String, Option<String>)> {
-    static OPEN: OnceLock<Regex> = OnceLock::new();
-    static STILL: OnceLock<Regex> = OnceLock::new();
-    let open = OPEN.get_or_init(|| Regex::new(r"(?i)<video(?-u:\b)[^>]*>").expect("static regex"));
-    // Ghost has the still as the player's background.
-    let still = STILL.get_or_init(|| {
-        Regex::new(r#"(?i)\sposter\s*=\s*["']([^"']+)|url\(["']?(https?:[^"')]+)"#)
-            .expect("static regex")
-    });
-    open.find_iter(html).find_map(|tag| {
-        let rest = &html[tag.start()..];
-        let end = rest.to_ascii_lowercase().find("</video").unwrap_or(0);
-        let file = crate::text::media_file(&rest[..end.max(tag.len())], None)?;
-        let picture = still.captures_iter(tag.as_str()).find_map(|found| {
-            let address = found.iter().skip(1).flatten().next()?.as_str();
+    tags(html, &["video"]).find_map(|tag| {
+        let end = find_ignore_case(&html[tag.end..], "</video").map_or(tag.end, |at| tag.end + at);
+        let file = crate::text::media_file(&html[tag.start..end], None)?;
+        // Ghost has the still as the player's background.
+        let style = tag.get("style");
+        let behind = find_ignore_case(&style, "url(").map_or("", |at| &style[at + 4..]);
+        let behind = behind.trim_start_matches(['"', '\'']);
+        let behind = behind.split(['"', '\'', ')']).next().unwrap_or_default();
+        let stills = [tag.get("poster"), behind.to_string()];
+        let picture = stills.iter().find_map(|address| {
+            let address = address.replace('"', "%22");
             crate::text::first_image_in_html(&format!("<img src=\"{address}\">"))
                 .filter(|address| !address.contains("spacer"))
         });

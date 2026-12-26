@@ -1890,8 +1890,9 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
 /// `config_check::json_problem` in Polish; what serde_json says beside it
 /// only where there is no advice.
 fn json_problem(text: &str) -> String {
-    static PLACE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^(.*) at line (\d+) column (\d+)(?:: (.*))?$").unwrap());
+    static PLACE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^(.*) at line ([0-9]+) column ([0-9]+)(?:: (.*))?$").unwrap()
+    });
     let Some(c) = PLACE.captures(text) else {
         return text.to_string();
     };

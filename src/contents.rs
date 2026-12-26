@@ -138,7 +138,7 @@ fn is_item(line: &str) -> bool {
 fn is_entry(line: &str) -> bool {
     static ENTRY: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r"^\s*(?:[•◦▪-]\s*)?(?:\d+(?:\\?\.\d+)*\\?[.)]?\s+)?\*{0,2}\[[^\]]+\]\([^()\s]*#[^()\s]+\)\*{0,2}$",
+            r"^\s*(?:[•◦▪-]\s*)?(?:[0-9]+(?:\\?\.[0-9]+)*\\?[.)]?\s+)?\*{0,2}\[[^\]]+\]\([^()\s]*#[^()\s]+\)\*{0,2}$",
         )
         .expect("static")
     });
@@ -148,7 +148,7 @@ fn is_entry(line: &str) -> bool {
 /// The words of a line without its marks: `**`, a bullet, "1.2 ", ":".
 fn plain(line: &str) -> String {
     static NUMBER: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^\d+(?:\\?\.\d+)*\\?[.)]?\s+").expect("static"));
+        LazyLock::new(|| Regex::new(r"^[0-9]+(?:\\?\.[0-9]+)*\\?[.)]?\s+").expect("static"));
     let line = line.trim_matches(|c: char| c.is_whitespace() || "*•◦▪".contains(c));
     let line = match line.starts_with(|c: char| c.is_ascii_digit()) {
         true => NUMBER.replace(line, ""),

@@ -115,6 +115,7 @@ mod steam_tokens;
 mod steam_wishlist;
 mod stopper;
 mod subject;
+mod tag;
 mod telegram_channel;
 mod telemetry;
 mod template;

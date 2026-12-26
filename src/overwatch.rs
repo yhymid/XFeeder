@@ -45,7 +45,7 @@ fn slug(text: &str) -> String {
 }
 
 static ANCHOR_DAY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^#patch-(\d{4}-\d{2}-\d{2})").unwrap());
+    LazyLock::new(|| Regex::new(r"^#patch-([0-9]{4}-[0-9]{2}-[0-9]{2})").unwrap());
 
 /// What kind of notes, when the title says it (in English).
 fn kind(title: &str) -> Option<&'static str> {

@@ -1180,7 +1180,7 @@ pub fn finish(url: &str, mut items: Vec<Value>) -> Vec<Value> {
     static STEAM_APP: OnceLock<Regex> = OnceLock::new();
     let steam_app = re(
         &STEAM_APP,
-        r"^https?://store\.steampowered\.com/feeds/news/app/(\d+)",
+        r"^https?://store\.steampowered\.com/feeds/news/app/([0-9]+)",
     )
     .captures(url)
     .map(|c| c[1].to_string())
@@ -3274,16 +3274,18 @@ fn parse_html_page(url: &str, body: &Body) -> Vec<Value> {
 // ---------------------------------------------------------- blocked page --
 
 /// How the title, heading or whole text of a challenge or error page begins.
-const INTERSTITIAL: &str = r"(?:(?:one|just) a?\s*moment(?:,? please)?|checking (?:your browser|if (?:the )?site connection is secure)|(?:please )?verify (?:that )?you are (?:a )?human|are you human|attention required|access denied|request blocked|(?:403\s*[-:|]?\s*)?forbidden|(?:404\s*[-:|]?\s*)?(?:page )?not found|(?:503\s*[-:|]?\s*)?service unavailable|(?:500\s*[-:|]?\s*)?internal server error|(?:502\s*[-:|]?\s*)?bad gateway|security (?:check|verification)|error 1020|making sure you(?:'|’)re not a bot|request unsuccessful\.?(?:\s*incapsula incident id:?\s*[\w-]+)?)";
+const INTERSTITIAL: &str = r"(?:(?:one|just) a?\s*moment(?:,? please)?|checking (?:your browser|if (?:the )?site connection is secure)|(?:please )?verify (?:that )?you are (?:a )?human|are you human|attention required|access denied|request blocked|(?:403\s*[-:|]?\s*)?forbidden|(?:404\s*[-:|]?\s*)?(?:page )?not found|(?:503\s*[-:|]?\s*)?service unavailable|(?:500\s*[-:|]?\s*)?internal server error|(?:502\s*[-:|]?\s*)?bad gateway|security (?:check|verification)|error 1020|making sure you(?:'|’)re not a bot|request unsuccessful\.?(?:\s*incapsula incident id:?\s*[0-9a-z-]+)?)";
 
-fn interstitial() -> &'static Regex {
+/// Whether a text begins like that; `Some(true)`: it says nothing else.
+fn interstitial(text: &str) -> Option<bool> {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
+    let start = RE.get_or_init(|| {
         Regex::new(&format!(
-            r"(?i)^{INTERSTITIAL}(?:[.!…\s]*)(?:[|—-]\s*(?:cloudflare|security check))?$"
+            r"(?i)^{INTERSTITIAL}(?:[.!…\s]*(?:[|—-]\s*(?:cloudflare|security check))?$)?"
         ))
         .expect("static regex")
-    })
+    });
+    start.find(text).map(|found| found.end() == text.len())
 }
 
 /// The end of the tag that starts at `at`: past the first `>` outside quotes.
@@ -3326,12 +3328,13 @@ fn text_after(html: &str, mut at: usize, max: usize) -> String {
 /// a page `page_is_blocked` finds; `false` only means a closer look.
 /// (Parsing the first 256 KB of a page took 3 to 8 ms at every check.)
 fn plainly_a_page(source: &str) -> bool {
-    static MARKS: OnceLock<Regex> = OnceLock::new();
-    static TAGS: OnceLock<Regex> = OnceLock::new();
-    static LABELS: OnceLock<Regex> = OnceLock::new();
-    static START: OnceLock<Regex> = OnceLock::new();
-    const NAMES: &str =
-        "cdn-cgi|_Incapsula_Resource|challenge-form|challenge-running|anubis_challenge";
+    const NAMES: [&str; 5] = [
+        "cdn-cgi",
+        "_Incapsula_Resource",
+        "challenge-form",
+        "challenge-running",
+        "anubis_challenge",
+    ];
     // The last `<body`: a script in the head may name it too.
     let Some(body) = source.rfind("<body").or_else(|| source.rfind("<BODY")) else {
         return false;
@@ -3369,37 +3372,62 @@ fn plainly_a_page(source: &str) -> bool {
     if count <= 240 {
         return false;
     }
-    let marks = MARKS.get_or_init(|| Regex::new(NAMES).expect("static regex"));
-    let tags = || {
-        TAGS.get_or_init(|| {
-            Regex::new(&format!("<[a-zA-Z][^<>]*(?:{NAMES})")).expect("static regex")
+    // Within a tag: a `<` is the nearest of these before it.
+    let is_named = |name: &&str| {
+        let mut from = 0;
+        memchr::memmem::find_iter(bytes, name.as_bytes()).any(|at| {
+            let before = &bytes[std::mem::replace(&mut from, at)..at];
+            let open = before.iter().rposition(|b| matches!(b, b'<' | b'>'));
+            open.is_some_and(|open| {
+                before[open] == b'<' && before.get(open + 1).is_some_and(u8::is_ascii_alphabetic)
+            })
         })
     };
-    if marks.is_match(source) && tags().is_match(source) {
+    if NAMES.iter().any(is_named) {
         return false;
     }
-    let start =
-        START.get_or_init(|| Regex::new(&format!(r"(?i)^{INTERSTITIAL}")).expect("static regex"));
-    !re(&LABELS, r"(?i)<(?:title|h1)(?-u:\b)")
-        .find_iter(source)
-        .any(|tag| {
-            let text = text_after(source, tag_end(bytes, tag.start()), 400);
-            let text = js::collapse_ws(&crate::text::decode_entities(&text));
-            start.is_match(js::trim(&text))
-        })
+    !crate::tag::tags(source, &["title", "h1"]).any(|tag| {
+        let text = text_after(source, tag.end, 400);
+        let text = js::collapse_ws(&crate::text::decode_entities(&text));
+        interstitial(js::trim(&text)).is_some()
+    })
 }
 
 /// Whether a document (without a byte order mark or leading space) has an
 /// RSS, Atom or RDF root.
 pub(crate) fn starts_as_feed(source: &str) -> bool {
-    static FEED: OnceLock<Regex> = OnceLock::new();
-    re(
-        &FEED,
-        // A prolog may carry comments and a stylesheet (Steam store RSS,
-        // World of Tanks).
-        r"(?is)^(?:<\?xml[^>]*>\s*|<!--.*?-->\s*|<\?xml-stylesheet[^>]*>\s*|<!DOCTYPE[^>]*>\s*)*<(?:[\w.-]+:)?(?:rss|feed|RDF)(?-u:\b)",
-    )
-    .is_match(source)
+    // A prolog may carry comments and a stylesheet (Steam store RSS, World of
+    // Tanks).
+    let mut rest = source;
+    loop {
+        let Some(tag) = rest.strip_prefix('<') else {
+            return false;
+        };
+        let end = match tag.as_bytes().first() {
+            Some(b'?') => tag.find('>').map(|at| at + 1),
+            Some(b'!') if tag.starts_with("!--") => {
+                tag[3..].find("-->").map(|at| 3 + at + "-->".len())
+            }
+            Some(b'!')
+                if tag
+                    .get(..8)
+                    .is_some_and(|t| t.eq_ignore_ascii_case("!doctype")) =>
+            {
+                tag.find('>').map(|at| at + 1)
+            }
+            _ => {
+                let end = tag
+                    .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '-' | ':')));
+                let name = &tag[..end.unwrap_or(tag.len())];
+                let name = name.split_once(':').map_or(name, |(_, name)| name);
+                return ["rss", "feed", "RDF"]
+                    .iter()
+                    .any(|root| name.eq_ignore_ascii_case(root));
+            }
+        };
+        let Some(end) = end else { return false };
+        rest = tag[end..].trim_start();
+    }
 }
 
 /// Challenge/error document detection (never scans entry prose).
@@ -3408,7 +3436,6 @@ pub fn is_blocked_page(body: &str, status: u16, headers: &serde_json::Map<String
         return true;
     }
     let source = js::trim(body.trim_start_matches('\u{feff}'));
-    static HTML: OnceLock<Regex> = OnceLock::new();
     // A feed document is never a challenge page, even when the headers of a
     // solved request still carry `cf-mitigated: challenge`.
     if source.starts_with('{') || source.starts_with('[') || starts_as_feed(source) {
@@ -3425,13 +3452,15 @@ pub fn is_blocked_page(body: &str, status: u16, headers: &serde_json::Map<String
     }) {
         return true;
     }
-    if !re(
-        &HTML,
-        r"(?i)<(?:!doctype\s+html|html|head|title|body|h1|form)(?-u:\b)",
-    )
-    .is_match(source)
-    {
-        return interstitial().is_match(source);
+    let is_page = || {
+        const NAMES: [&str; 6] = ["html", "head", "title", "body", "h1", "form"];
+        source
+            .get(..9)
+            .is_some_and(|start| start.eq_ignore_ascii_case("<!doctype"))
+            || crate::tag::tags(source, &NAMES).next().is_some()
+    };
+    if !is_page() {
+        return interstitial(source) == Some(true);
     }
     // "202 Accepted" with a page: the check of a firewall, in any language
     // (JDM Shield: "Weryfikacja bezpieczeństwa"). A page itself has 200.
@@ -3461,7 +3490,7 @@ pub(crate) fn page_is_blocked(source: &str) -> bool {
     }
     if labels
         .iter()
-        .any(|label| interstitial().is_match(js::trim(&js::collapse_ws(label))))
+        .any(|label| interstitial(js::trim(&js::collapse_ws(label))) == Some(true))
     {
         return true;
     }
@@ -3476,6 +3505,65 @@ pub(crate) fn page_is_blocked(source: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn roots_of_feeds() {
+        for feed in [
+            "<rss version=\"2.0\">",
+            "<RSS>",
+            "<feed xmlns='x'>",
+            "<rdf:RDF\nxmlns:rdf='x'>",
+            "<?xml version='1.0'?>\n<?xml-stylesheet href='x'?><!-- a > b --><!DOCTYPE rss><atom:feed>",
+        ] {
+            assert!(starts_as_feed(feed), "{feed}");
+        }
+        for other in [
+            "",
+            "<",
+            " <rss>",
+            "rss",
+            "<rssfeed>",
+            "<html><rss>",
+            "<!-- <rss>",
+            "<?xml <rss>",
+            "<!DOCTYPE html><html>",
+            "<żółw><rss>",
+            "<urlset>",
+        ] {
+            assert!(!starts_as_feed(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn beginnings_of_challenges() {
+        for (text, expected) in [
+            ("Just a moment...", Some(true)),
+            ("Access denied | Cloudflare", Some(true)),
+            ("404 - Page not found!", Some(true)),
+            (
+                "Request unsuccessful. Incapsula incident ID: 443-12",
+                Some(true),
+            ),
+            ("Access denied: what to do about it", Some(false)),
+            ("Forbidden Lands", Some(false)),
+            ("One day", None),
+        ] {
+            assert_eq!(interstitial(text), expected, "{text}");
+        }
+        // What challenges are made of counts within a tag, not in a text; a
+        // page full of such words is read once.
+        let text = "Long enough to be a page of its own. ".repeat(12);
+        let page = |more: &str| {
+            format!("<html><title>News</title><body>{more}<p>{text}</p></body></html>")
+        };
+        assert!(plainly_a_page(&page("<p>/cdn-cgi/ is a folder")));
+        assert!(!plainly_a_page(&page(
+            "<script src='/cdn-cgi/challenge-platform/x'></script>"
+        )));
+        let start = std::time::Instant::now();
+        assert!(plainly_a_page(&page(&"cdn-cgi ".repeat(30_000))));
+        assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+    }
 
     #[test]
     fn lines_that_only_lead_back_go() {

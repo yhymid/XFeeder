@@ -446,7 +446,8 @@ pub struct App {
 
 static ANSI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\x1b\[[0-9;?]*[A-Za-z]").unwrap());
 static HEADER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^AppID : (\d+), change number : (\d+)/\d+, last change : ([^\r\n]*)").unwrap()
+    Regex::new(r"(?m)^AppID : ([0-9]+), change number : ([0-9]+)/[0-9]+, last change : ([^\r\n]*)")
+        .unwrap()
 });
 
 enum Token {

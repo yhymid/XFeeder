@@ -71,8 +71,8 @@ fn at_ten(day: NaiveDate) -> DateTime<Utc> {
 fn days(text: &str, year: Option<i32>) -> Option<(NaiveDate, NaiveDate)> {
     static RANGE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r"(?x)^([A-Z][a-z]{2,8})\.?\ (\d{1,2})(?:,\ (20\d\d))?\ ?[-–—]\ ?
-              (?:([A-Z][a-z]{2,8})\.?\ )?(\d{1,2})(?:,\ (20\d\d))?$",
+            r"(?x)^([A-Z][a-z]{2,8})\.?\ ([0-9]{1,2})(?:,\ (20[0-9][0-9]))?\ ?[-–—]\ ?
+              (?:([A-Z][a-z]{2,8})\.?\ )?([0-9]{1,2})(?:,\ (20[0-9][0-9]))?$",
         )
         .expect("static regex")
     });

@@ -174,17 +174,19 @@ fn tokens(html: &str) -> Vec<Token> {
     tokens.out
 }
 
-static DAY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{4}-\d{2}-\d{2}$").unwrap());
+static DAY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$").unwrap());
 static BYTES: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^\d+(?:[.,]\d+)?\s?[KMGT]i?B$").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i)^[0-9]+(?:[.,][0-9]+)?\s?[KMGT]i?B$").unwrap());
 static VERSION: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\d+(?:\.\d+)+(?:[a-z]\b)?").unwrap());
+    LazyLock::new(|| Regex::new(r"[0-9]+(?:\.[0-9]+)+(?:[a-z](?-u:\b))?").unwrap());
 static OS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(windows|linux|rhel|ubuntu|sles|suse|debian|fedora|centos)\b").unwrap()
+    Regex::new(r"(?i)(?-u:\b)(windows|linux|rhel|ubuntu|sles|suse|debian|fedora|centos)(?-u:\b)")
+        .unwrap()
 });
 /// "Radeon™ Software for Linux® version 26.17 for Ubuntu 24.04.5 HWE".
 static PER_SYSTEM: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^(.*?\bversion)\s+(\d[\w.]*)\s+for\s+(.+)$").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i)^(.*?\bversion)\s+([0-9][\w.]*)\s+for\s+(.+)$").unwrap());
 
 /// A text that is a value after `label`: either the rest of the block
 /// ("Revision Number 26.17") or nothing (the value is the next block).

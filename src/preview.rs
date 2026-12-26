@@ -268,6 +268,9 @@ fn hints(url: &str, items: &[Value]) -> Vec<String> {
     if n == 0 {
         out.push("no entries".into());
         out.extend(crate::pages::no_feed(url));
+        if crate::twitch::channel(url).is_some() {
+            out.push("the channel is not live now: it is a post when it is".into());
+        }
         return out;
     }
     for (field, what) in [

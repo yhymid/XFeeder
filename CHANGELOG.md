@@ -40,6 +40,12 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **When somebody goes live on Twitch** (`src/twitch.rs`): put `https://www.twitch.tv/gamesdonequick`,
+  the page of the channel, in `RSS`. "🔴 GamesDoneQuick is live: GDQ Hotfix Yule Log", with the
+  category (a game), a still and the time of the start, once for each broadcast; one that breaks and
+  is back within half an hour is the same. No account and no key: the page says it for search
+  engines. Tried on 26 December 2026 with three channels that were live and two that were not. A
+  check is 90 KB.
 - **What GOG gives away on its front page** (`src/gog.rs`). The address of GOG's free games asked its
   catalog, where such a game keeps its price: Memoria was free from 25 December 2026 on and the list
   was empty, as it has been for every giveaway. It comes from the front page now (two small requests
@@ -1563,8 +1569,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   pcsx2.net and shkspr.mobi were "https:". A `>` within quotes no longer ends a tag there (NVIDIA's
   driver pages), and `:href="rss"`, an address that a script fills in, is not taken for a feed's
   (sites made with Ghost).
-- The page of a channel on Twitch gives its last videos with their stills (`Settings.PageLists`): the
-  data of a page name the picture of a video in a place of its own.
+- The page of a channel on Twitch gives its last videos with their stills (`Settings.PageLists`, with
+  `#list` behind the address): the data of a page name the picture of a video in a place of its own.
 - The name of an ad or a product loses its full stop when the price follows ("Like new.: 100 zł").
 - What the author of a deal wrote in the place of a code ("30% coupon", "€12.25 less at the till") is
   shown as it is, not as "Code: `…`": 8 of the 38 codes of Pepper and mydealz of one day.

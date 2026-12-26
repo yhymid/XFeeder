@@ -1602,6 +1602,7 @@ impl Pipeline<'_> {
         // numbers. So have the entries of an API, when the config says so.
         let numbered = crate::alarms::is_warnings(url)
             || crate::service_status::is_status(url)
+            || crate::twitch::channel(url).is_some()
             || crate::json_list::has_ids(&self.config.root, url)
             || crate::page_list::are_read(&items)
             || crate::page_links::are(&items);
@@ -1613,6 +1614,8 @@ impl Pipeline<'_> {
             Some(crate::achievements::since)
         } else if crate::service_status::is_status(url) {
             Some(crate::service_status::since)
+        } else if crate::twitch::channel(url).is_some() {
+            Some(crate::twitch::since)
         } else if crate::page_links::are(&items) {
             Some(crate::page_links::since)
         } else if crate::json_list::options(&self.config.root, url).is_some()
@@ -2355,6 +2358,8 @@ impl Pipeline<'_> {
             Some("parseWorkshop")
         } else if crate::steam_calendar::is_page(url) {
             Some("parseSteamCalendar")
+        } else if crate::twitch::channel(url).is_some() {
+            Some("parseTwitch")
         } else if crate::poe2::is_api(read.unwrap_or(url)) {
             Some("parsePathOfExile2")
         } else {
@@ -2413,6 +2418,7 @@ impl Pipeline<'_> {
             Some("parseSteamCalendar") => Some((crate::steam_calendar::parse, |_, b| {
                 crate::steam_calendar::answered(b)
             })),
+            Some("parseTwitch") => Some((crate::twitch::parse, crate::twitch::answered)),
             Some("parsePathOfExile2") => {
                 Some((crate::poe2::parse, |_, b| crate::poe2::answered(b)))
             }

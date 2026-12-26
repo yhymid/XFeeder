@@ -304,7 +304,11 @@ pub fn no_feed(page: &str) -> Option<String> {
             "a Discord channel is read with \"Discord\" in the channel, not with RSS".to_string(),
         ),
         "instagram.com" | "facebook.com" | "threads.com" | "threads.net" | "tiktok.com"
-        | "linkedin.com" | "twitch.tv" | "open.spotify.com" => Some(format!("{site} has no feeds")),
+        | "linkedin.com" | "open.spotify.com" => Some(format!("{site} has no feeds")),
+        "twitch.tv" if crate::twitch::channel(page).is_none() && url.fragment() != Some("list") => Some(
+            "twitch.tv has no feeds; when a channel is live: https://www.twitch.tv/name, its last videos: https://www.twitch.tv/name#list"
+                .to_string(),
+        ),
         "reddit.com" => Some("reddit.com ended its feeds in November 2026".to_string()),
         _ => None,
     }
@@ -598,6 +602,12 @@ mod tests {
                 "a Discord channel is read with \"Discord\" in the channel, not with RSS",
             ),
             ("https://discord.com/blog", ""),
+            (
+                "https://www.twitch.tv/somebody/videos",
+                "twitch.tv has no feeds; when a channel is live: https://www.twitch.tv/name, its last videos: https://www.twitch.tv/name#list",
+            ),
+            ("https://www.twitch.tv/somebody", ""),
+            ("https://www.twitch.tv/somebody#list", ""),
             ("https://notx.com/a", ""),
             ("rsshub://twitter/user/nasa", ""),
         ] {

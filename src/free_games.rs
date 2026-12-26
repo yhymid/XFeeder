@@ -181,7 +181,8 @@ pub const AGAIN: i64 = 30;
 
 /// `Settings.GiveawayStarts` (on unless `false`): a giveaway or a free weekend
 /// that was posted before it began is posted again when it does. The first
-/// post has nothing to claim, and is a week old by then.
+/// post has nothing to claim, and is a week old by then. One that has no name
+/// yet ("Mystery Game 11 - Holiday Sale 2026") is not posted before it has.
 static STARTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 pub fn set_starts(root: &Value) {
@@ -463,6 +464,11 @@ fn epic(json: &Value, now: i64) -> Vec<Value> {
                 // Two of them at once must not get another key than one
                 // alone has (`parsers::mark_shared_links`).
                 item["guid"] = json!(link);
+                // Seen, but no post: that there will be a game says nothing,
+                // and what it is comes with its name and when it begins.
+                if starts() {
+                    item["oldEntry"] = json!(true);
+                }
             }
             out.push(item);
         }
@@ -1307,6 +1313,7 @@ mod tests {
             items[1]["categories"],
             json!(["Upcoming", "Epic Games", "Mystery"])
         );
+        assert!(crate::moved::is_old(&items[1]) && !crate::moved::is_old(&items[0]));
         // The placeholder has an identity of its own, the revealed game none.
         assert_eq!(
             items[1]["identityKey"],

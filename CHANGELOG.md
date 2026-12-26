@@ -46,7 +46,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   posted at 16:05 on 25 December 2026 and was free from 17:00, GamerPower's entry on it was left out
   as the same. Now it comes with "🎁 Free now · until …" and `Claim`, from the store or GamerPower,
   whichever has it first, and so does a free weekend on Steam that has begun. A game that was free
-  before the update is not posted late. `false` = one post, as before.
+  before the update is not posted late, and "Mystery Game 11 - Holiday Sale 2026" is not posted
+  before it has a name. `false` = one post, as before.
 - **What is wrong, as posts** (`xfeeder://problems` in the `RSS` of a channel; `src/trouble.rs`). A
   worker that nobody watches said such things only in its log and on the dashboard. One post each
   for: a feed that has not answered for a day (`?hours=6` for another time), with the reason in

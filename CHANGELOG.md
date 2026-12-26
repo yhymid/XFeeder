@@ -135,6 +135,12 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   address alone sends the plain entry as before, and a channel that gets a `Body` keeps its history.
   Examples to copy are in the configuration guide (2.5); tried with a server that shows what comes,
   not with the services themselves.
+- **What is offered, and until when, for Slack, Mattermost and other services too.** Discord and
+  Telegram have a line for it, "🎁 Free now · until 26 December 2026 17:00"; the others got a free
+  game without its end and a deal without its price. Slack and Mattermost have it under the text now,
+  in plain words and by the clock of the machine (`TidyPosts: false` = as before). A `Body` of your
+  own takes it with `{offer}`, the plain JSON has the values under `offer`, and `xfeeder preview`
+  shows the line.
 - **One message a day, or a week, with everything new** (`DigestAt`, not set by default;
   `src/digest_at.rs`): `"DigestAt": "18:00"`, `["08:00", "18:00"]` or `"Fri 18:00"` for a channel or
   in `ChannelDefaults`. The feeds are checked as always, nothing is posted in between, and at that

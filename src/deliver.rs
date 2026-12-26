@@ -2467,6 +2467,32 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
 /// `brief`, for a line of a digest: what it is, until when and for how much,
 /// without the sign, "in 5 days" and the normal price.
 fn offer_said(entry: &Value, telegram: bool, brief: bool) -> Option<String> {
+    offer_in(
+        entry,
+        if telegram { To::Telegram } else { To::Discord },
+        brief,
+    )
+}
+
+/// The line in plain words, "🎁 Free now · until 2026-12-26 17:00 · instead of
+/// 63 zł", for what has no times that follow the reader: Slack, Mattermost, a
+/// `Body` of one's own, `xfeeder preview`.
+pub fn offer_words(entry: &Value) -> Option<String> {
+    offer_in(entry, To::Words, false)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum To {
+    Discord,
+    Telegram,
+    Words,
+}
+
+fn offer_in(entry: &Value, to: To, brief: bool) -> Option<String> {
+    let plain = |text: &str| match to {
+        To::Words => text.to_string(),
+        _ => plain(text, to == To::Telegram),
+    };
     let offer = get(entry, "offer");
     let short = |key: &str| js::trimmed_str(get(offer, key)).map(|text| js::prefix16(text, 60));
     let status = short("status")?;
@@ -2480,41 +2506,31 @@ fn offer_said(entry: &Value, telegram: bool, brief: bool) -> Option<String> {
     };
     // (An event of which only the day is known.)
     let day_only = get(offer, "day") == &json!(true);
-    let discord = |at: i64, form: &str| match brief {
-        true => format!("<t:{at}:{form}>"),
-        false => format!("<t:{at}:{form}> (<t:{at}:R>)"),
-    };
-    let time = |key: &str| {
-        let raw = js::trimmed_str(get(offer, key))?;
-        let at = crate::text::parse_date_str(raw)?.timestamp();
-        Some(if telegram && day_only {
-            format!(
-                r#"<tg-time unix="{at}" format="D">{}</tg-time>"#,
-                raw.get(..10).unwrap_or(raw)
-            )
-        } else if telegram {
-            telegram_time(get(offer, key))
-        } else {
-            discord(at, if day_only { "D" } else { "f" })
+    let written = |raw: &str, day_only: bool| {
+        let time = crate::text::parse_date_str(raw)?;
+        let at = time.timestamp();
+        let day = raw.get(..10).unwrap_or(raw);
+        let form = if day_only { "D" } else { "f" };
+        Some(match to {
+            To::Discord if brief => format!("<t:{at}:{form}>"),
+            To::Discord => format!("<t:{at}:{form}> (<t:{at}:R>)"),
+            To::Telegram if day_only => {
+                format!(r#"<tg-time unix="{at}" format="D">{day}</tg-time>"#)
+            }
+            To::Telegram => telegram_time(&json!(raw)),
+            To::Words if day_only => day.to_string(),
+            To::Words => crate::text::by_the_clock(time, &chrono::Local),
         })
     };
+    let time = |key: &str| written(js::trimmed_str(get(offer, key))?, day_only);
     // The day of a game to come (`steam_new.rs`), with the hour when Steam
     // knows it: midnight in Seattle stands for the day alone.
     let day = || {
         let raw = js::trimmed_str(get(offer, "starts"))?;
         let at = crate::text::parse_date_str(raw)?.timestamp();
-        if !matches!(at % 86_400, 25_200 | 28_800) {
-            return time("starts");
-        }
-        Some(match telegram {
-            true => format!(
-                r#"<tg-time unix="{at}" format="D">{}</tg-time>"#,
-                raw.get(..10).unwrap_or(raw)
-            ),
-            false => discord(at, "D"),
-        })
+        written(raw, day_only || matches!(at % 86_400, 25_200 | 28_800))
     };
-    let words = || short("when").map(|words| plain(words, telegram));
+    let words = || short("when").map(plain);
     let (icon, when) = match status {
         "Upcoming" => (
             "⏳",
@@ -2570,20 +2586,18 @@ fn offer_said(entry: &Value, telegram: bool, brief: bool) -> Option<String> {
             (icon, (!when.is_empty()).then(|| when.join(" ")))
         }
     };
-    let costs = short("now").map(|costs| plain(&crate::words::status(costs), telegram));
-    let price = short("price").map(|p| {
-        if telegram {
-            format!("<s>{}</s>", escape_html(p))
-        } else {
-            format!("~~{}~~", crate::text::escape_markdown(p))
-        }
+    let costs = short("now").map(|costs| plain(&crate::words::status(costs)));
+    let price = short("price").map(|price| match to {
+        To::Discord => format!("~~{}~~", plain(price)),
+        To::Telegram => format!("<s>{}</s>", plain(price)),
+        To::Words => format!("{} {price}", pick("instead of", "zamiast")),
     });
     if brief {
         // (The day of an event says enough, and so does "Factorio −20%".)
         let sale = status.strip_prefix("Sale ");
         let known = sale.is_some_and(|percent| digest_title(entry).contains(percent))
             || when.is_some() && matches!(status, "When" | "Upcoming");
-        let said = (!known).then(|| plain(&crate::words::status(status), telegram));
+        let said = (!known).then(|| plain(&crate::words::status(status)));
         let parts: Vec<String> = [said, when, costs].into_iter().flatten().collect();
         return Some(parts.join(" · ")).filter(|said| !said.is_empty());
     }
@@ -2591,17 +2605,17 @@ fn offer_said(entry: &Value, telegram: bool, brief: bool) -> Option<String> {
         true => pick("Last hours", "Ostatnie godziny").into(),
         false => crate::words::status(status),
     };
-    let status = if telegram {
-        format!("<b>{}</b>", escape_html(&status))
-    } else {
-        format!("**{}**", crate::text::escape_markdown(&status))
+    let status = match to {
+        To::Discord => format!("**{}**", plain(&status)),
+        To::Telegram => format!("<b>{}</b>", plain(&status)),
+        To::Words => status.into_owned(),
     };
     let price = match (costs, price) {
         (Some(costs), Some(price)) => Some(format!("{costs} {price}")),
         (costs, price) => costs.or(price),
     };
     let deck = short("deck").map(crate::words::status);
-    let deck = deck.map(|deck| plain(&format!("Steam Deck: {deck}"), telegram));
+    let deck = deck.map(|deck| plain(&format!("Steam Deck: {deck}")));
     let parts: Vec<String> = [Some(format!("{icon} {status}")), when, price, deck]
         .into_iter()
         .flatten()
@@ -5056,6 +5070,18 @@ mod tests {
             offer_said(&deal, false, true).unwrap(),
             "Sale · from <t:1799650800:f> until <t:1800126000:f> · 1,29€"
         );
+        // In plain words, by the clock of the machine.
+        let clock = |at: i64| {
+            let at = chrono::DateTime::from_timestamp(at, 0).unwrap();
+            crate::text::by_the_clock(at, &chrono::Local)
+        };
+        let (starts, until) = (clock(1_799_650_800), clock(1_800_126_000));
+        assert_eq!(
+            offer_words(&deal).unwrap(),
+            format!("🏷️ Sale · from {starts} until {until} · 1,29€")
+        );
+        let day = json!({ "offer": { "status": "When", "starts": "2027-01-15T12:00:00.000Z", "day": true } });
+        assert_eq!(offer_words(&day).unwrap(), "🗓️ When · 2027-01-15");
         deal["offer"]["starts"] = json!("2001-09-08T07:00:00.000Z");
         let post = webhook_payload(&deal).0.to_string();
         let said = "🏷️ **On sale now** · until <t:1800126000:f> (<t:1800126000:R>) · 1,29€";

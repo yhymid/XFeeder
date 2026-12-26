@@ -658,7 +658,7 @@ passed on to them.
 
 | Setting | Value | What it does |
 |---|---|---|
-| `Slack` | `"https://hooks.slack.com/services/…"` or `{ "Webhook", "Username", "IconUrl" }` | One attachment per entry: the title linked to the article, the summary, the image, the author, the feed and the time. |
+| `Slack` | `"https://hooks.slack.com/services/…"` or `{ "Webhook", "Username", "IconUrl" }` | One attachment per entry: the title linked to the article, the summary, what is offered and until when, the image, the author, the feed and the time. |
 | `Mattermost` | `"https://chat.example.com/hooks/…"` or `{ "Webhook", "Username", "IconUrl" }` | The same message; Mattermost reads Slack's attachment format. |
 | `JsonWebhook` | `"https://…"` or `{ "Webhook", "Body", "Headers" }` | The entry as JSON, for n8n, Home Assistant or your own script. Any 2xx answer is a delivery. With a `Body` that JSON goes out instead, for services that want one of their own kind (below). |
 
@@ -676,11 +676,15 @@ What `JsonWebhook` sends:
 ```json
 { "title": "…", "link": "https://…", "date": "2026-12-18T10:00:00.000Z", "author": "…",
   "subject": "…", "summary": "…", "image": "https://…", "categories": ["…"],
-  "feed": "https://example.com/feed", "channel": "games" }
+  "feed": "https://example.com/feed", "channel": "games",
+  "offer": { "status": "Free now", "until": "2026-12-26T16:00:00.000Z", "price": "63 zł" } }
 ```
 
+(`offer` only for a free game, a discount, a release, an event and the like.)
+
 **A `Body` of your own** reaches services that take JSON of their own kind: a notification on your
-phone, a chat at work. Its texts may hold `{title}`, `{text}` (the summary), `{link}`, `{author}`,
+phone, a chat at work. Its texts may hold `{title}`, `{text}` (the summary), `{offer}` ("🎁 Free now ·
+until 2026-12-26 17:00 · instead of 63 zł", by the clock of the machine), `{link}`, `{author}`,
 `{site}`, `{subject}`, `{date}`, `{image}`, `{categories}`, `{feed}` and `{channel}`. What an entry
 does not have is left out with its key; `"{categories}"` alone is a list. `Headers` go along, for
 example a token, whole from `.env` (`NTFY_AUTH=Bearer tk_…`).
@@ -690,7 +694,7 @@ example a token, whole from `.env` (`NTFY_AUTH=Bearer tk_…`).
   "RSS": ["https://example.com/feed"],
   "JsonWebhook": {
     "Webhook": "https://ntfy.sh/",
-    "Body": { "topic": "my-games-8f3k", "title": "{title}", "message": "{text}", "click": "{link}", "attach": "{image}" }
+    "Body": { "topic": "my-games-8f3k", "title": "{title}", "message": "{offer}\n{text}", "click": "{link}", "attach": "{image}" }
   }
 }
 ```
@@ -1221,7 +1225,7 @@ xfeeder [run] [--dry-run] [--once] [--check-config] [--debug-expert]
 xfeeder dashboard [--data-dir FOLDER]
 xfeeder health [--config PATH]
 xfeeder preview <URL>... [--profile NAME] [--items N] [--pages] [--bench N] [--json]
-xfeeder preview --channel NAME [URL]...
+xfeeder preview --channel NAME [URL]... [--saved] [--items N]
 xfeeder rerender [--channel NAME] [--hours N] [--limit N] [--apply]
 xfeeder steam-tokens [APPID]... [--steam DIR]
 xfeeder --version | --help
@@ -1235,7 +1239,7 @@ xfeeder --version | --help
 | `--debug-expert` | Detailed technical events in the log (secrets hidden). |
 | `--config`, `--cache` | Another location of `config.json` and `cache.json` (default: the current folder). |
 | `preview <URL>` | Shows what XFeeder reads from a feed (title, author, date, image, link, text) and how long the download, parsing and image check take. Sends and saves nothing; uses Scrapling, the solver and the proxy from `config.json`. It also says when `FullText` or `OgImage` would make the posts of this feed fuller; `--pages` shows the entries with both. `--bench 10` measures 10 times (min/median/p95/max), `--profile news` checks all feeds of a profile, `--json` gives output for scripts. |
-| `preview --channel NAME` | Which entries of the channel's feeds its [`Filters`](#23-filters-filtering-entries) let through, what holds back the others, and what its [`Replace`](#26-replace-what-a-site-writes-into-every-post) takes out. With addresses: of these instead. |
+| `preview --channel NAME` | Which entries of the channel's feeds its [`Filters`](#23-filters-filtering-entries) let through, what holds back the others, and what its [`Replace`](#26-replace-what-a-site-writes-into-every-post) takes out. With addresses: of these instead; with `--saved`: of the entries that the worker has saved, without asking anybody. |
 | `rerender` | Rebuilds Discord posts already sent in the current layout, by editing the messages through their webhook (sends nothing new). Uses `sent.json` (next to `cache.json`, written since this version: message ID and entry content, no webhook URLs), so older posts stay as they are, and so do posts of Discord messages (the addresses of their pictures expire). Without `--apply` it only lists what it would change. `--channel channels11#11` limits it to a channel, `--hours 24` to the last hours, `--limit` (50) to the newest posts. |
 | `steam-tokens` | Prints the access tokens of games that Steam hides, from the files of the Steam client on this machine, for [`Settings.SteamPics.Tokens`](#settingssteampics). |
 | `health` | Says in a line whether the worker of this `config.json` gets on: `ok: …` and exit code 0, or what is wrong and 1 (no worker, silent for a minute, state that cannot be saved, checks in which nothing happens). For Docker (the images ask it once a minute), a monitor or a script. |

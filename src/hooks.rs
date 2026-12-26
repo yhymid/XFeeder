@@ -194,8 +194,14 @@ pub fn chat_payload(hook: &ChatHook, entry: &Value, source: &str) -> Value {
         true => crate::deliver::with_summary(entry),
         false => js::to_string_or_empty(get(entry, "contentSnippet")),
     };
-    if !text.trim().is_empty() {
-        attachment["text"] = json!(shown(text.trim(), 1_000));
+    let offer = match crate::text::tidy() {
+        true => crate::deliver::offer_words(entry).unwrap_or_default(),
+        false => String::new(),
+    };
+    let lines = [shown(text.trim(), 1_000), shown(&offer, 300)];
+    let lines: Vec<String> = lines.into_iter().filter(|line| !line.is_empty()).collect();
+    if !lines.is_empty() {
+        attachment["text"] = json!(lines.join("\n"));
     }
     let author = crate::deliver::author_name(get(entry, "author"));
     let subject = crate::subject::about(entry).unwrap_or_default();
@@ -220,9 +226,10 @@ pub fn chat_payload(hook: &ChatHook, entry: &Value, source: &str) -> Value {
     payload
 }
 
-/// The plain JSON of an entry for `JsonWebhook`.
+/// The plain JSON of an entry for `JsonWebhook`, with what it offers (a free
+/// game, a discount, the day of an event) when there is something.
 pub fn json_payload(entry: &Value, source: &str, channel: &str) -> Value {
-    json!({
+    let mut whole = json!({
         "title": js::trimmed_str(get(entry, "title")),
         "link": http_url(get(entry, "link")),
         "date": js::trimmed_str(get(entry, "isoDate")),
@@ -233,7 +240,11 @@ pub fn json_payload(entry: &Value, source: &str, channel: &str) -> Value {
         "categories": get(entry, "categories").as_array().cloned().unwrap_or_default(),
         "feed": source,
         "channel": channel,
-    })
+    });
+    if let Some(offer) = entry.get("offer").filter(|offer| offer.is_object()) {
+        whole["offer"] = offer.clone();
+    }
+    whole
 }
 
 /// `Body` with the values of an entry (`whole`: its [`json_payload`]) and its
@@ -274,6 +285,10 @@ fn filled(body: &Value, whole: &Value, short: &str) -> Option<Value> {
     let values = [
         ("title", said(&text("title"))),
         ("text", said(short.trim())),
+        (
+            "offer",
+            said(&crate::deliver::offer_words(whole).unwrap_or_default()),
+        ),
         ("link", text("link")),
         ("site", crate::sender::site(whole)),
         ("author", said(&text("author"))),
@@ -509,6 +524,19 @@ mod tests {
             "A language."
         );
         assert_eq!(text("  "), Value::Null);
+        // A deal: its price and end, which Discord has in a line of their own.
+        let deal = json!({ "title": "Tape", "contentSnippet": "At <!here> Aldi.",
+            "offer": { "status": "Sale −26%", "now": "6,66€", "price": "8,99€" } });
+        for (chat, at) in [
+            (Chat::Mattermost, "<\u{200B}!here>"),
+            (Chat::Slack, "&lt;\u{200B}!here&gt;"),
+        ] {
+            let payload = chat_payload(&hook(chat), &deal, "https://www.mydealz.de/rss");
+            assert_eq!(
+                payload["attachments"][0]["text"],
+                format!("At {at} Aldi.\n🏷️ Sale −26% · 6,66€ instead of 8,99€")
+            );
+        }
     }
 
     #[test]
@@ -559,6 +587,20 @@ mod tests {
             filled(&ntfy, &bare, "").unwrap(),
             json!({ "topic": "games", "title": "One", "click": "https://example.com/1", "priority": 3 })
         );
+        // What it offers, in words, and until when.
+        let free = json!({ "title": "One", "offer": { "status": "Free now",
+            "until": "2026-12-26T16:00:00.000Z", "price": "63 zł" } });
+        let free = json_payload(&free, "https://example.com/feed.xml", "Games");
+        let until = "2026-12-26T16:00:00Z".parse().unwrap();
+        let until = crate::text::by_the_clock(until, &chrono::Local);
+        let body = json!({ "message": "{offer}\n{text}" });
+        assert_eq!(
+            filled(&body, &free, "").unwrap(),
+            json!({ "message": format!("🎁 Free now · until {until} · instead of 63 zł") })
+        );
+        assert_eq!(filled(&body, &whole, "A.").unwrap()["message"], "A.");
+        assert_eq!(free["offer"]["price"], "63 zł");
+        assert!(whole.get("offer").is_none());
         // Within lists and other texts; a `{word}` that is none stays.
         let card = json!({ "blocks": [{ "text": "**{title}** ({site}, {channel})" }, "{image}", "{nope}", ""],
             "one": "{categories}: {title}" });

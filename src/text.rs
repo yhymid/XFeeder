@@ -4143,6 +4143,17 @@ pub fn entry_identity(entry: &Value, discord: bool) -> String {
     )
 }
 
+/// "2026-12-26 17:00" by a clock there, for a text that no program turns into
+/// the reader's own time. "UTC" behind it where that is the time of the place:
+/// most often nobody has set another.
+pub fn by_the_clock<Z: chrono::TimeZone>(time: DateTime<Utc>, zone: &Z) -> String {
+    use chrono::Offset;
+    let there = time.with_timezone(zone);
+    let utc = there.offset().fix().local_minus_utc() == 0;
+    let said = there.naive_local().format("%Y-%m-%d %H:%M");
+    format!("{said}{}", if utc { " UTC" } else { "" })
+}
+
 pub fn iso(datetime: DateTime<Utc>) -> String {
     datetime.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
 }
@@ -4319,6 +4330,14 @@ pub fn discord_time(value: &str) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn times_by_the_clock_of_a_place() {
+        let at = "2026-12-26T23:30:00Z".parse().unwrap();
+        let warsaw = chrono::FixedOffset::east_opt(3_600).unwrap();
+        assert_eq!(by_the_clock(at, &warsaw), "2026-12-27 00:30");
+        assert_eq!(by_the_clock(at, &Utc), "2026-12-26 23:30 UTC");
+    }
 
     #[test]
     fn elements_replaced_by_name() {

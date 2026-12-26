@@ -624,6 +624,9 @@ fn print_text(url: &str, runs: &[Run], items_shown: usize, hints: &[String]) {
         ]));
         let shown: String = text.replace('\n', " ⏎ ").chars().take(240).collect();
         crate::out!("{}", line("text", &json!(shown)));
+        if let Some(offer) = crate::deliver::offer_words(item) {
+            crate::out!("{}", line("offer", &json!(offer)));
+        }
         if page {
             let length = text.chars().count();
             crate::out!("             ({length} characters, from its page)");

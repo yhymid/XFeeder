@@ -607,7 +607,10 @@ impl App {
     /// channel that collects).
     fn keep_waiting(&self, place: &str, waited: usize, done: &Processed, kept: Option<Vec<Value>>) {
         match kept {
-            Some(kept) if done.waits => self.state.hold(place, &kept),
+            Some(kept) if done.waits => {
+                let kept = crate::held::noted(kept, now_ms() as i64);
+                self.state.hold(place, &kept);
+            }
             _ if waited > 0 && !done.waits => self.state.hold(place, &[]),
             _ => {}
         }
@@ -2007,7 +2010,10 @@ impl App {
         keep.extend(identified.iter().map(|(id, _)| id.clone()));
         let accepted: Vec<bool> = identified
             .iter()
-            .map(|(_, e)| channel.filter.as_ref().is_none_or(|f| f.accepts(e, now)))
+            .map(|(_, e)| {
+                let filter = channel.filter.as_ref();
+                filter.is_none_or(|f| f.accepts(e, crate::held::looked_at(e, now)))
+            })
             .collect();
         let kept = accepted.iter().filter(|a| **a).count();
         if kept != fetched {
@@ -2829,6 +2835,7 @@ impl App {
                         )
                         .await?;
                     }
+                    let items = crate::held::noted(items, now_ms() as i64);
                     self.state.hold(&place, &items);
                     self.settled.lock().expect("lock").remove(&feed_key);
                     return Ok(());
@@ -4026,11 +4033,11 @@ fn stale_pending<'a>(
     if pending.len() < guard.min_entries || pending.len() * 100 < kept * guard.share {
         return Vec::new();
     }
-    let cutoff = now - guard.max_age_ms;
     pending
         .iter()
         .copied()
         .filter(|(_, entry)| {
+            let cutoff = crate::held::looked_at(entry, now) - guard.max_age_ms;
             crate::js::get(entry, "isoDate")
                 .as_str()
                 .and_then(|d| chrono::DateTime::parse_from_rfc3339(d).ok())
@@ -5420,6 +5427,69 @@ mod tests {
             drop(app);
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    /// How old an entry may be is about the time when it came in.
+    #[test]
+    fn a_weekly_digest_lists_what_was_fresh_when_it_came_in() {
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let dir = std::env::temp_dir().join(format!("xfeeder-test-fresh-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = ("a1", "Thu, 17 Dec 2026 10:00:00 GMT");
+        let feeds = Arc::new(Mutex::new(vec![rss(&[old])]));
+        let posts = Arc::new(Mutex::new(Vec::new()));
+        let site = runtime.block_on(digest_site(feeds.clone(), posts.clone()));
+        let config = dir.join("config.json");
+        let raw = json!({
+            "Settings": { "RepostGuard": { "MinEntries": 2, "Share": 10, "MaxAgeHours": 24 } },
+            "channels": [{
+                "Webhook": format!("{site}/api/webhooks/3/x"), "RSS": [format!("{site}/feed/0")],
+                "DigestAt": "Fri 18:00", "Filters": { "MaxAgeHours": 24 },
+            }],
+        });
+        std::fs::write(&config, raw.to_string()).unwrap();
+        let app = App::new(&config, &dir.join("cache.json"), false, false).unwrap();
+        let channel = app.config().channels[0].clone();
+        runtime
+            .block_on(app.check(&channel, Some(u64::MAX)))
+            .unwrap();
+        let hours = |ago: i64| chrono::Utc::now() - chrono::Duration::hours(ago);
+        let entry = |id: &str, published: i64, came_in: i64| {
+            json!({ "title": format!("Post {id}"), "link": format!("https://site.example/{id}"),
+                "isoDate": crate::text::iso(hours(published)), "cameIn": hours(came_in).timestamp_millis() })
+        };
+        let place = crate::held::place(&channel.cache_key, &channel.feeds[0]);
+        let waiting = [
+            entry("fresh1", 100, 99),
+            entry("fresh2", 90, 80),
+            entry("stale", 100, 60),
+        ];
+        app.state.hold(&place, &waiting);
+        app.want_digest(&channel);
+        runtime.block_on(app.run_channel(&channel)).unwrap();
+        let sent = posts
+            .lock()
+            .unwrap()
+            .iter()
+            .map(Value::to_string)
+            .collect::<String>();
+        for (id, listed) in [("fresh1", true), ("fresh2", true), ("stale", false)] {
+            assert_eq!(
+                sent.contains(&format!("Post {id}")),
+                listed,
+                "{id} in {sent}"
+            );
+        }
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

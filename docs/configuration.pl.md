@@ -520,7 +520,7 @@ Przykład pełnego kanału:
 | `Exclude`       | lista wzorców    | –         | Wpis pasujący do któregokolwiek wzorca jest pomijany. |
 | `Fields`        | lista pól        | `title`, `contentSnippet`, `categories` | Gdzie szukać. Dostępne: `title`, `contentSnippet`, `content`, `categories`, `author`, `link`, `guid`. |
 | `CaseSensitive` | `true` / `false` | `false`   | Czy rozróżniać wielkość liter. |
-| `MaxAgeHours`   | liczba           | –         | Pomija wpisy starsze niż tyle godzin. Wpisy bez daty nie są odrzucane. |
+| `MaxAgeHours`   | liczba           | –         | Pomija wpisy starsze niż tyle godzin. Wpisy bez daty nie są odrzucane. To, co czeka na zbiorczą wiadomość (`DigestAt`, `QuietHours.Collect`), ma wiek z chwili, gdy przyszło. |
 
 Wzorzec to zwykły fragment tekstu albo wyrażenie regularne zapisane jako `/…/`.
 W JSON-ie ukośnik wsteczny trzeba podwoić: `"/\\bv\\d+\\.\\d+/"` oznacza regex `\bv\d+\.\d+`.

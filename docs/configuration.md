@@ -519,7 +519,7 @@ A complete channel:
 | `Exclude`       | list of patterns | –         | An entry matching any pattern is skipped. |
 | `Fields`        | list of fields   | `title`, `contentSnippet`, `categories` | Where to look. Available: `title`, `contentSnippet`, `content`, `categories`, `author`, `link`, `guid`. |
 | `CaseSensitive` | `true` / `false` | `false`   | Whether letter case matters. |
-| `MaxAgeHours`   | number           | –         | Skips entries older than this many hours. Entries without a date are not dropped. |
+| `MaxAgeHours`   | number           | –         | Skips entries older than this many hours. Entries without a date are not dropped. What waits for a digest (`DigestAt`, `QuietHours.Collect`) is as old as it was when it came in. |
 
 A pattern is plain text or a regular expression written as `/…/`. In JSON the backslash
 must be doubled: `"/\\bv\\d+\\.\\d+/"` means the regex `\bv\d+\.\d+`.

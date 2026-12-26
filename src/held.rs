@@ -74,6 +74,24 @@ pub fn joined(mut now: Vec<Value>, before: Vec<Value>) -> Vec<Value> {
     now
 }
 
+/// When an entry came in (ms).
+const CAME_IN: &str = "cameIn";
+
+/// The entries as they wait: each with the time it came in.
+pub fn noted(mut entries: Vec<Value>, now: i64) -> Vec<Value> {
+    for entry in entries.iter_mut().filter_map(Value::as_object_mut) {
+        entry.entry(CAME_IN).or_insert(json!(now));
+    }
+    entries
+}
+
+/// The moment at which rules about the age of an entry look at it
+/// (`Filters.MaxAgeHours`, `Settings.RepostGuard`): what was fresh when it came
+/// in is not old because the digest is on Friday.
+pub fn looked_at(entry: &Value, now: i64) -> i64 {
+    entry.get(CAME_IN).and_then(Value::as_i64).unwrap_or(now)
+}
+
 /// The entries of a feed whose address was corrected: an identity made with
 /// the address (`json_list`) has the new one, as in the history.
 pub fn readdressed(mut entries: Vec<Value>, old: &str, new: &str) -> Vec<Value> {
@@ -110,6 +128,17 @@ mod tests {
         let many = |from: u32| (from..from + 800).map(|n| entry(n, "")).collect::<Vec<_>>();
         let all = joined(many(1_000), many(1));
         assert_eq!((all.len(), &all[800]), (MOST, &entry(1, "")));
+    }
+
+    #[test]
+    fn when_an_entry_came_in() {
+        let entry = json!({ "link": "https://a.example/1" });
+        let first = noted(vec![entry.clone()], 1_000);
+        assert_eq!(looked_at(&first[0], 5_000), 1_000);
+        // It is still listed at the next check.
+        let next = noted(joined(vec![entry.clone()], first), 2_000);
+        assert_eq!(looked_at(&next[0], 5_000), 1_000);
+        assert_eq!(looked_at(&entry, 5_000), 5_000);
     }
 
     #[test]

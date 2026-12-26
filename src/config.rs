@@ -888,6 +888,8 @@ pub struct Channel {
     pub digest_at: Option<crate::digest_at::Times>,
     /// Entry filter (`Filters`), if configured.
     pub filter: Option<crate::filter::Filter>,
+    /// Corrections of what its posts show (`Replace`), if configured.
+    pub replace: Option<crate::replace::Rules>,
     /// Mentions above Discord posts (`Ping`), if configured.
     pub ping: Option<crate::ping::Ping>,
     /// Per-feed check interval (`AdaptivePolling`); `None` = every feed is
@@ -1278,6 +1280,7 @@ pub fn collect_channels(root: &Value) -> Vec<Channel> {
                 digest_from: non_negative(js::get(&raw, "DigestFrom")).filter(|from| *from >= 2),
                 digest_at: crate::digest_at::Times::from_channel(&raw),
                 filter: crate::filter::Filter::parse(js::get(&raw, "Filters")).0,
+                replace: crate::replace::of(&raw),
                 ping: crate::ping::Ping::parse(js::get(&raw, "Ping")).0,
                 adaptive: crate::adaptive::from_config(&raw, root),
                 discord: normalize_discord(js::get(&raw, "Discord"), &auth),
@@ -1382,6 +1385,9 @@ pub fn validate_channels(channels: &[Channel]) -> Vec<String> {
             ));
         }
         for problem in crate::filter::Filter::parse(js::get(&channel.raw, "Filters")).1 {
+            warnings.push(format!("{label}: {problem}"));
+        }
+        for problem in crate::replace::Rules::parse(js::get(&channel.raw, "Replace")).1 {
             warnings.push(format!("{label}: {problem}"));
         }
         for problem in crate::ping::Ping::parse(js::get(&channel.raw, "Ping")).1 {

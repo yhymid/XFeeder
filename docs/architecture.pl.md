@@ -34,7 +34,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `quiet.rs` | Cisza nocna (`QuietHours`): kiedy kanał nie jest sprawdzany i jak to, co przyszło w tym czasie, idzie jedną wiadomością. |
 | `held.rs` | Co przychodzi w czasie ciszy nocnej kanału (`QuietHours.Collect`) albo przed jego następną listą (`DigestAt`): czeka do tej chwili. |
 | `digest_at.rs` | Godziny, o których kanał wysyła jedną wiadomość ze wszystkim, co przyszło (`DigestAt`). |
-| `ping.rs`, `sender.rs`, `forum.rs`, `template.rs` | Jak wychodzą posty kanału: kogo wołają (`Ping`), pod jaką nazwą i obrazkiem (`Username`, `AvatarUrl`), jako wątek na forum (`ForumPosts`, `ForumTags`), własnymi słowami kanału (`Template`). |
+| `ping.rs`, `sender.rs`, `forum.rs`, `template.rs`, `replace.rs` | Jak wychodzą posty kanału: kogo wołają (`Ping`), pod jaką nazwą i obrazkiem (`Username`, `AvatarUrl`), jako wątek na forum (`ForumPosts`, `ForumTags`), własnymi słowami kanału (`Template`), bez tego, co strona dopisuje do każdego z nich (`Replace`). |
 | `once.rs` | Wpis, który mają dwa feedy kanału, albo darmowa gra, którą podają dwa źródła (`free_games::giveaway`), jest wysyłany raz (`Settings.OncePerChannel`): który feed co wysłał, z pamięci, z `__xfeeder.posted` w `cache.json` (100 ostatnich postów, zapisywane z każdym postem) i z `sent.json`. |
 | `whole.rs` | Czy wpis ma już wszystko, co jest do przeczytania, dla `FullText`: co parsery mówią o swoich listach (`whole`), wpisy ze wspólną stroną. |
 | `full_text.rs`, `excerpt.rs`, `about.rs`, `deal.rs`, `mail.rs` | `FullText`: artykuł wpisu, który ma mało tekstu albo tylko jego początek, to, co strona mówi o sobie, cała okazja z serwisów Pepper, mail ze strony archiwum listy. |

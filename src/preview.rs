@@ -32,8 +32,8 @@ sent and no history is read or written.
 
 Options:
   --channel NAME   What the Filters of this channel in config.json leave in and
-                   out, entry by entry, and why; of all its feeds, or of the
-                   addresses given.
+                   out, entry by entry, and why, and what its Replace changes;
+                   of all its feeds, or of the addresses given.
   --profile NAME   Feeds of a profile: profiles/NAME.json (news, games, dev)
                    or a path to a profile file.
   --items N        Entries shown per feed (default 3, 0 = timings only).
@@ -397,11 +397,29 @@ fn print_filtered(channel: &config::Channel, items: &[Value]) {
         items.len()
     );
     for item in items {
-        let title = js::collapse_ws(&js::to_string(get(item, "title")));
+        let corrected = channel.replace.as_ref();
+        let corrected = corrected.and_then(|rules| rules.applied(item));
+        let title = get(corrected.as_ref().unwrap_or(item), "title");
+        let title = js::collapse_ws(&js::to_string(title));
         let title: String = title.chars().take(100).collect();
         match why(item) {
             Some(why) => crate::out!("  ✗ {title}  ({why})"),
             None => crate::out!("  ✓ {title}"),
+        }
+        if let Some(rules) = channel.replace.as_ref().filter(|_| corrected.is_some()) {
+            let mut found = rules.found(item);
+            let more = found.len().saturating_sub(4);
+            found.truncate(4);
+            for text in &mut found {
+                let short: String = js::collapse_ws(text).chars().take(60).collect();
+                *text = format!("“{short}”");
+            }
+            let more = if more > 0 {
+                format!(" +{more}")
+            } else {
+                String::new()
+            };
+            crate::out!("      Replace: {}{more}", found.join(", "));
         }
     }
 }
@@ -643,6 +661,14 @@ pub async fn run(args: Vec<String>) -> ExitCode {
             for item in runs[0].items.iter_mut().filter(|_| args.json) {
                 let why = filter.why_not(item, now);
                 item["leftOut"] = json!(why.map(|(why, by)| format!("{why} {by}")));
+            }
+        }
+        if let Some(rules) = channel.and_then(|channel| channel.replace.as_ref()) {
+            for item in runs[0].items.iter_mut().filter(|_| args.json) {
+                if let Some(corrected) = rules.applied(item) {
+                    *item = corrected;
+                    item["replaced"] = json!(true);
+                }
             }
         }
         if args.json {

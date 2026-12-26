@@ -411,6 +411,7 @@ pozostałe ustawienia (np. `Webhook`) muszą przyjść z [`ChannelDefaults`](#3-
 | `DigestFrom`   | liczba ≥ 2             | –         | Wiele nowych wpisów naraz jako jedna wiadomość: przy `4` sprawdzenie, które znajdzie co najmniej cztery nowe wpisy jednego feedu, wysyła na Discorda i Telegrama jedną wiadomość z ich listą (tytuł prowadzi do wpisu, od najstarszego, najwyżej 50 albo tyle, ile wynosi `RequestSend`, gdy to więcej) zamiast posta na każdy: dziesięć gier dodanych do Game Passa, strona, która w południe publikuje cały dzień, to, co przyszło, gdy XFeeder był wyłączony. Jej pierwszy wiersz mówi, co przyszło i skąd: `🗂️ 15 nowych commitów · yhymid/XFeeder · Beta`, `🗂️ 8 nowych gier · Steam`. Mniej wpisów to zwykłe posty. `RequestSend` nie ogranicza listy. Slack, Mattermost i webhooki JSON dostają zwykłe posty, a Discord i Telegram także, gdy odrzucą wiadomość. Także w `ChannelDefaults`. |
 | `DigestAt`     | godzina albo ich lista | –         | Wszystko nowe jako jedna wiadomość o stałych godzinach: `"18:00"`, `["08:00", "18:00"]`, `"Fri 18:00"` (raz w tygodniu; od `Mon` do `Sun`). Feedy są sprawdzane jak zawsze, a pomiędzy tymi godzinami nic nie jest wysyłane; to, co przyszło, jest zachowywane, także po restarcie. Wiadomość wymienia wszystkie wpisy, tytuł prowadzi do wpisu: feedy z kilkoma pod swoją nazwą, w kolejności z kanału, potem reszta, każdy ze swoją stroną (albo grą, repozytorium, kanałem na YouTube); darmowa gra, promocja, premiera i wydarzenie mówią też, do kiedy albo od kiedy trwają i ile teraz kosztują. Długa lista to kilka wiadomości, pojedynczy nowy wpis to zwykły post. Slack, Mattermost i webhooki JSON dostają o tej godzinie zwykłe posty. Jeśli XFeeder był wtedy wyłączony, wiadomość przychodzi po jego starcie; jeśli Discord nie odpowiadał, przychodzi, gdy znów odpowiada, ze wszystkim, co było nowe do tej pory. To, co jest stanem, a nie nowością (rozdania, trwające ostrzeżenia, ceny, kto nadaje), jest sprawdzane tylko o tej godzinie. „Sprawdź teraz” wysyła wiadomość od razu. Godziny są czasem maszyny (zmienna `TZ`, `/etc/localtime`); z własnym przesunięciem: `{ "At": "18:00", "UtcOffset": "+01:00" }`. `QuietHours` wtedy się nie liczą, poza `"Silent": true` w nich. Także w `ChannelDefaults`. |
 | `Filters`      | obiekt                 | –         | Filtr wpisów, patrz [2.3](#23-filters-filtrowanie-wpisów). |
+| `Replace`      | lista                  | –         | To, co strona dopisuje do każdego posta, znika albo dostaje inne słowa, patrz [2.6](#26-replace-co-strona-dopisuje-do-każdego-posta). Także w `ChannelDefaults`. |
 | `Ping`         | ID roli albo obiekt    | –         | Wzmianka roli, osób albo @everyone nad postem na Discordzie, patrz [2.4](#24-ping-wzmianki). |
 | `OgImage`      | `true` / `false`       | `false`   | Wpis bez obrazka dostaje ten, który jego strona artykułu podaje dla podglądów linków (`og:image`, inaczej `twitter:image`). Jedno zapytanie na artykuł (tylko adresy publiczne, pierwsze 256 KB, najwyżej 8 s), zapamiętane na 6 godzin. Także w `ChannelDefaults`. |
 | `FullText`     | `true` / `"short"` / `false` | `false`   | Wpis z małą ilością własnego tekstu (poniżej 200 znaków: feed z samymi tytułami), wpis, którego tekst urwał sam feed („[…]”, zwykły skrót z WordPressa), i każdy wpis feeda, który ma same streszczenia (co najmniej pięć tekstów, żaden nie ma 1000 znaków ani linku, nagłówka czy listy), dostają tekst swojej strony artykułu jako treść posta; streszczenie, którego artykuł sam nie powtarza, zostaje nad nim; wpis bez tekstu, którego strona nie ma artykułu (gra, program, mapa), dostaje to, co strona mówi o sobie (`"short"`: tylko wpisy z małą ilością tekstu i tylko artykuły). Wpis, który prowadzi do części strony (`…/release-notes/#v2`), dostaje tę część; jedna z wielu wersji opisanych na wspólnej stronie i wpis, którego strona nie mówi więcej niż feed (GitHub, sterowniki, paczki, Telegram, Bluesky, YouTube), zostają przy swoim tekście. Listy wiadomości Blizzarda, Riot, EA, Ubisoftu, Epic, Rockstar i AMD mają najwyżej streszczenia, więc ich wpisy zawsze dostają to, co ma strona; dla Minecrafta, AION 2 i Wuthering Waves pochodzi on z pliku, który czyta strona. Artykuł: `<article>` strony (albo `main`, albo typowe klasy treści artykułu), a jeśli ich nie ma, blok z największą ilością tekstu w akapitach, a w braku i tego tekst, który strona podaje wyszukiwarkom (`articleBody`, nie w płatnych artykułach); nagłówki, akapity, listy, cytaty i kod z linkami, jego filmy jako linki, bez menu, tagów, przycisków udostępniania, notek o autorze, daty i autora pod tytułem, komentarzy, próśb o subskrypcję albo obserwowanie, podpisów o autorze zdjęcia, linków do innych artykułów i tego, co było też w ostatnich artykułach serwisu (`Settings.TidyPosts: false` je zostawia). Okazja z serwisów Peppera (pepper.pl, mydealz.de, hotukdeals.com, dealabs.com i pozostałych) ma cały tekst, kod, rabat względem następnej najlepszej ceny, termin i koszt dostawy. Jedno zapytanie na artykuł (tylko adresy publiczne, pierwszy 1 MB, najwyżej 10 s), zapamiętane na godzinę. Także w `ChannelDefaults`. |
@@ -687,6 +688,34 @@ pokazuje, co przychodzi, nie z samymi usługami.)
   429 XFeeder czeka tyle, ile mówi `Retry-After`, do 30 s i dwa razy; gdy cel każe czekać
   dłużej, wpisy zostają na późniejsze sprawdzenie.
 - Wzmianki `Ping` są tylko dla Discorda.
+
+### 2.6 `Replace`: co strona dopisuje do każdego posta
+
+Ocena, „czytaj dalej”, nazwa strony za każdym tytułem: to, czego nie chcesz czytać w każdym poście,
+znika albo dostaje inne słowa.
+
+```json
+"Replace": [
+  "czytaj całość w gsmManiaK.pl",
+  { "Find": "/^Thumb Score: .*$/", "In": "text" },
+  { "Find": "/^(.+) \\| Przykładowe Wiadomości$/", "With": "$1", "In": "title" },
+  { "Find": "Giveaway", "With": "Darmowa gra" }
+]
+```
+
+| Parametr | Typ | Domyślnie | Co robi |
+|----------|-----|-----------|---------|
+| `Find` | tekst albo `/…/` | wymagany | Czego szukać: tekst litera w literę albo wyrażenie regularne. `^` i `$` to początek i koniec linii, a `(?i)` na początku pomija wielkość liter. Sam tekst na liście to `Find` do usunięcia. |
+| `With` | tekst | `""` | Co wstawić w to miejsce; przy wyrażeniu `$1` to jego pierwsza grupa. Puste: znika, a z nim linia, w której nie ma nic więcej. |
+| `In` | `"title"` / `"text"` | oba | Tylko w tytule albo tylko w tekście. |
+
+- Reguły działają po kolei, na posty, zbiorcze wiadomości i szablony we wszystkich celach, a `Ping`
+  kieruje się słowami posta. `Filters`, historia i porównanie z innymi feedami kanału widzą to, co
+  napisała strona, więc nowa reguła niczego nie wyśle drugi raz.
+- W tekście link to `[nazwa](adres)`, a pogrubienie `**…**`; wyrażenie musi to uwzględnić.
+- Tytuł, z którego nic by nie zostało, zostaje jaki był.
+- `xfeeder preview --channel Okazje` pokazuje tytuły po zastosowaniu reguł, a pod każdym wpisem to,
+  co znalazły.
 
 ## 3. `ChannelDefaults`: wspólne ustawienia kanałów
 
@@ -1169,7 +1198,7 @@ xfeeder --version | --help
 | `--debug-expert` | Szczegółowe zdarzenia techniczne w logu (sekrety są ukryte). |
 | `--config`, `--cache` | Inne położenie `config.json` i `cache.json` (domyślnie bieżący folder). |
 | `preview <URL>` | Pokazuje, co XFeeder odczyta z feedu (tytuł, autor, data, obrazek, link, tekst) i ile trwa pobranie, parsowanie i sprawdzenie obrazka. Nic nie wysyła i nie zapisuje; używa Scraplinga, solvera i proxy z `config.json`. Mówi też, kiedy `FullText` albo `OgImage` dałyby pełniejsze posty z tego feedu; `--pages` pokazuje wpisy z oboma. `--bench 10` mierzy 10 razy (min/mediana/p95/max), `--profile news` sprawdza wszystkie feedy profilu, `--json` daje wynik dla skryptów. |
-| `preview --channel NAZWA` | Które wpisy z feedów kanału przepuszczają jego [`Filters`](#23-filters-filtrowanie-wpisów) i co zatrzymuje pozostałe. Z adresami: z tych zamiast feedów kanału. |
+| `preview --channel NAZWA` | Które wpisy z feedów kanału przepuszczają jego [`Filters`](#23-filters-filtrowanie-wpisów) co zatrzymuje pozostałe i co usuwa jego [`Replace`](#26-replace-co-strona-dopisuje-do-każdego-posta). Z adresami: z tych zamiast feedów kanału. |
 | `rerender` | Przebudowuje wysłane już posty Discorda w aktualnym wyglądzie, edytując wiadomości przez ich webhook (nic nowego nie wysyła). Korzysta z `sent.json` (obok `cache.json`, zapisywany od tej wersji: ID wiadomości i treść wpisu, bez adresów webhooków), więc starsze posty zostają bez zmian, tak samo posty z wiadomości Discorda (adresy ich obrazków wygasają). Bez `--apply` tylko wypisuje, co by zmienił. `--channel channels11#11` ogranicza do kanału, `--hours 24` do ostatnich godzin, `--limit` (50) do najnowszych postów. |
 | `steam-tokens` | Wypisuje tokeny dostępu gier, które Steam ukrywa, z plików klienta Steam na tej maszynie, do [`Settings.SteamPics.Tokens`](#settingssteampics). |
 | `health` | Mówi w jednym wierszu, czy worker tego `config.json` działa: `ok: …` i kod wyjścia 0 albo co jest nie tak i 1 (nie ma workera, milczy od minuty, nie może zapisać stanu, sprawdzanie, w którym nic się nie dzieje). Dla Dockera (obrazy pytają co minutę), monitora albo skryptu. |

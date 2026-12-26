@@ -2262,6 +2262,12 @@ impl App {
             };
             let entry = page_text.as_ref().unwrap_or(entry);
             let entry = &self.with_working_image(entry).await;
+            // `Replace`: the channel's corrections of what the post shows. What
+            // was posted is remembered as the site wrote it.
+            let written = entry;
+            let corrected = channel.replace.as_ref();
+            let corrected = corrected.and_then(|rules| rules.applied(entry));
+            let entry = corrected.as_ref().unwrap_or(entry);
             // `Template`: the channel's own text for the post.
             let templated = crate::template::attach(&channel.raw, entry);
             let entry = templated.as_ref().unwrap_or(entry);
@@ -2310,7 +2316,7 @@ impl App {
                 }
                 if out {
                     self.posted
-                        .note(&channel.cache_key, target.kind(), source, identity, entry);
+                        .note(&channel.cache_key, target.kind(), source, identity, written);
                 }
                 if delivered == Sent::Unconfirmed {
                     targets.mark_unreachable(target);
@@ -2430,7 +2436,10 @@ impl App {
             for listed in &wanted {
                 let entry = &listed[0].entry;
                 let named = self.with_subject(&listed[0].source, entry).await;
-                entries.push(named.map_or(Cow::Borrowed(entry), Cow::Owned));
+                let entry = named.map_or(Cow::Borrowed(entry), Cow::Owned);
+                let corrected = channel.replace.as_ref();
+                let corrected = corrected.and_then(|rules| rules.applied(&entry));
+                entries.push(corrected.map_or(entry, Cow::Owned));
             }
             let entries: Vec<&Value> = entries.iter().map(AsRef::as_ref).collect();
             let messages = match target {
@@ -2447,6 +2456,11 @@ impl App {
                     self.sleep(SEND_DELAY).await?;
                 }
                 let title = format!("a digest of {} entries", members.len());
+                let shown = members.iter().flat_map(|&i| {
+                    let sources = wanted[i].iter().map(|item| item.source.as_str());
+                    sources.map(move |source| (i, source))
+                });
+                let shown: Vec<(usize, &str)> = shown.collect();
                 let members: Vec<&Vec<&Digested>> = members.iter().map(|&i| &wanted[i]).collect();
                 let listed = members
                     .iter()
@@ -2476,8 +2490,8 @@ impl App {
                     } else if target == Target::Webhook {
                         let ping = targets.ping.as_ref().filter(|_| !mentioned);
                         let mention = ping.and_then(|p| {
-                            let mut listed = members.iter().copied().flatten();
-                            listed.find_map(|item| p.mention(&item.entry, &item.source))
+                            let mut shown = shown.iter();
+                            shown.find_map(|(i, source)| p.mention(entries[*i], source))
                         });
                         mentioned |= mention.is_some();
                         deliver::send_webhook_digest(
@@ -5747,6 +5761,67 @@ mod tests {
         assert_eq!(check(false, &[9, 8], None, false), ["D 2 3 4 5 6 7 8 9"]);
         assert_eq!(again(), 0);
         assert_eq!(check(false, &[9], None, true), ["T 8 9"]);
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `Replace` is for what a post shows: the history and the other feeds of
+    /// the channel are compared with what the site wrote.
+    #[test]
+    fn corrections_are_for_the_post_alone() {
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let dir = std::env::temp_dir().join(format!("xfeeder-test-replace-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let day = "Fri, 18 Dec 2026 01:00:00 GMT";
+        let feeds = Arc::new(Mutex::new(vec![rss(&[("a1", day)]); 2]));
+        let posts = Arc::new(Mutex::new(Vec::new()));
+        let site = runtime.block_on(digest_site(feeds.clone(), posts.clone()));
+        let config = dir.join("config.json");
+        let raw = json!({ "channels": [{
+            "Webhook": format!("{site}/api/webhooks/9/replace"),
+            "RSS": [format!("{site}/feed/0"), format!("{site}/feed/1")],
+            "DigestAt": "18:00",
+            "Replace": { "Find": "/^Post (.)/", "With": "Wpis $1-", "In": "title" },
+        }] });
+        std::fs::write(&config, raw.to_string()).unwrap();
+        let app = App::new(&config, &dir.join("cache.json"), false, false).unwrap();
+        let channel = app.config().channels[0].clone();
+        let check = |listed: &[(&str, &str)]| {
+            posts.lock().unwrap().clear();
+            *feeds.lock().unwrap() = vec![rss(listed); 2];
+            app.want_digest(&channel);
+            runtime.block_on(app.check(&channel, None)).unwrap();
+            posts
+                .lock()
+                .unwrap()
+                .iter()
+                .map(Value::to_string)
+                .collect::<Vec<_>>()
+        };
+        assert!(check(&[("a1", day)]).is_empty());
+        // One new entry is a post, and the other feed has it too.
+        let sent = check(&[("a2", day), ("a1", day)]);
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert!(
+            sent[0].contains("Wpis a-2") && !sent[0].contains("Post a2"),
+            "{sent:?}"
+        );
+        // Two are a list.
+        let sent = check(&[("a4", day), ("a3", day), ("a2", day)]);
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert!(
+            sent[0].contains("Wpis a-3") && sent[0].contains("Wpis a-4"),
+            "{sent:?}"
+        );
+        assert!(check(&[("a4", day), ("a3", day)]).is_empty());
         drop(app);
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -193,6 +193,7 @@ const CHANNEL: &[&str] = &[
     "DigestAt",
     "DigestFrom",
     "Filters",
+    "Replace",
     "Ping",
     "QuietHours",
     "Template",

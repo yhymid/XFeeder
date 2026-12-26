@@ -40,6 +40,13 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **Your own corrections of what posts show** (channel `Replace`, also in `ChannelDefaults`): what a
+  site writes into every entry goes, or gets other words, in the title, the text or both:
+  `"Replace": ["czytaj całość w gsmManiaK.pl", { "Find": "/^Thumb Score: .*$/", "In": "text" }]`. A
+  text letter by letter or a regular expression, `With` for other words, `$1` for a group; a line
+  that has nothing else goes with it. For posts, digests and templates of every destination;
+  `Filters`, the history and the comparison with other feeds see what the site wrote, so a new rule
+  posts nothing again. `xfeeder preview --channel NAME` names under each entry what the rules found.
 - **A site that does not answer holds up its own channel and no other** (`Settings.OvertakeSlow`, on;
   `false` = as before). One channel is checked at a time (`MaxConcurrentChannels: 1`), so a channel
   with 20 feeds of a site that takes requests and never answers kept all others waiting: in ten

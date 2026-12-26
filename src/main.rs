@@ -90,6 +90,7 @@ mod refrain;
 mod registries;
 #[cfg(test)]
 mod render_tests;
+mod replace;
 mod requests;
 mod rerender;
 mod riot;

@@ -410,6 +410,7 @@ other settings (e.g. `Webhook`) must come from [`ChannelDefaults`](#3-channeldef
 | `DigestFrom`   | number ≥ 2             | –         | Many new entries at once as one message: with `4`, a check that finds four or more new entries of one feed sends Discord and Telegram one message that lists them (title linked to the entry, oldest first, at most 50, or as many as `RequestSend` when that is more) instead of a post for each: ten games added to Game Pass, a site that publishes its whole day at noon, what came in while XFeeder was off. Its first line says what came and from where: `🗂️ 15 new commits · yhymid/XFeeder · Beta`, `🗂️ 8 new games · Steam`. Fewer are posts as usual. `RequestSend` does not limit the list. Slack, Mattermost and JSON webhooks get the usual posts, and so do Discord and Telegram when they refuse the message. Also in `ChannelDefaults`. |
 | `DigestAt`     | time, or a list of them | –         | Everything new as one message at set times: `"18:00"`, `["08:00", "18:00"]`, `"Fri 18:00"` (once a week; `Mon` to `Sun`). The feeds are checked as always and nothing is posted in between; what came in is kept, also over a restart. The message lists all entries, title linked to the entry: feeds with several under their name, in the order of the channel, then the rest, each with its site (or its game, its repository, its channel on YouTube); a free game, a sale, a release or an event also says until or from when, and what it costs now. A long list is several messages, a single new entry the usual post. Slack, Mattermost and JSON webhooks get the usual posts at that time. If XFeeder was off then, the message comes after its start; if Discord could not be reached, it comes when it can be, with everything new until then. What is a state and no news (giveaways, warnings in force, prices, who is live) is asked for at that time only. "Check now" sends the message at once. The times are the machine's (the `TZ` variable, `/etc/localtime`); with an offset of its own: `{ "At": "18:00", "UtcOffset": "+01:00" }`. `QuietHours` do not count then, but `"Silent": true` in them. Also in `ChannelDefaults`. |
 | `Filters`      | object                 | –         | Entry filter, see [2.3](#23-filters-filtering-entries). |
+| `Replace`      | list                   | –         | What a site writes into every post goes, or gets other words, see [2.6](#26-replace-what-a-site-writes-into-every-post). Also in `ChannelDefaults`. |
 | `Ping`         | role ID or object      | –         | Mention a role, users or @everyone above Discord posts, see [2.4](#24-ping-mentions). |
 | `OgImage`      | `true` / `false`       | `false`   | An entry without an image gets the one its article page names for link previews (`og:image`, else `twitter:image`). One request per article (public addresses only, the first 256 KB, 8 s at most), remembered for 6 hours. Also in `ChannelDefaults`. |
 | `FullText`     | `true` / `"short"` / `false` | `false`   | An entry with little text of its own (under 200 characters: a title-only feed), one whose text the feed cut off ("[…]", the usual excerpt of WordPress) and every entry of a feed that only has summaries (five texts or more, none as long as 1,000 characters and none with a link, a heading or a list) get the text of their article page as the post body; a summary that the article does not say itself stays above it; an entry without text whose page has no article (a game, a program, a map) gets what the page says about itself (`"short"`: only entries with little text, only articles). An entry that leads to a part of a page (`…/release-notes/#v2`) gets that part; one of many versions on one page, and one whose page says no more than its feed (GitHub, drivers, packages, Telegram, Bluesky, YouTube), keeps its own text. The lists of news of Blizzard, Riot, EA, Ubisoft, Epic, Rockstar and AMD have summaries at most, so their entries always get what the page has; that of Minecraft, AION 2 and Wuthering Waves comes from the file behind the page. The article: the page's `<article>` (or `main`, or the usual article-body classes), else the block with the most paragraph text, else the text the page gives to search engines (`articleBody`, not of paid articles); headings, paragraphs, lists, quotes and code with their links, its videos as links, without menus, tags, share buttons, author boxes, the date and author under the title, comments, requests to subscribe or follow, picture credits, links to other articles and what the site's last articles said, too (`Settings.TidyPosts: false` keeps them). A deal of the Pepper sites (pepper.pl, mydealz.de, hotukdeals.com, dealabs.com and the others) has its whole text, the code, the discount against the next best price, the end and what the delivery costs. One request per article (public addresses only, the first 1 MB, 10 s at most), remembered for an hour. Also in `ChannelDefaults`. |
@@ -685,6 +686,34 @@ shows what comes, not with the services.)
   HTTP 429 XFeeder waits as long as `Retry-After` says, up to 30 s and twice; when it asks for
   more, the entries wait for a later check.
 - `Ping` mentions are Discord only.
+
+### 2.6 `Replace`: what a site writes into every post
+
+A score, a "read more", the name of the site behind every title: what you do not want to read in
+each post goes, or gets other words.
+
+```json
+"Replace": [
+  "Read the full article on Example News",
+  { "Find": "/^Thumb Score: .*$/", "In": "text" },
+  { "Find": "/^(.+) \\| Example News$/", "With": "$1", "In": "title" },
+  { "Find": "Giveaway", "With": "Free game" }
+]
+```
+
+| Key | Type | Default | What it does |
+|-----|------|---------|--------------|
+| `Find` | text or `/…/` | required | What to look for: a text, letter by letter, or a regular expression. `^` and `$` are the beginning and the end of a line, and `(?i)` at its start ignores upper and lower case. A text alone in the list is a `Find` to take out. |
+| `With` | text | `""` | What comes in its place; with an expression `$1` is its first group. Empty: it goes, and with it a line that has nothing else. |
+| `In` | `"title"` / `"text"` | both | Only in the title, or only in the text. |
+
+- The rules are applied one after another to posts, digests and templates of every destination, and
+  `Ping` goes by the words of the post. `Filters`, the history and the comparison with the other
+  feeds of the channel see what the site wrote, so a new rule posts nothing again.
+- In the text a link is `[name](address)` and bold is `**…**`, which an expression has to allow for.
+- A title of which nothing would be left stays.
+- `xfeeder preview --channel Deals` shows the titles as the rules leave them, and names under each
+  entry what they found.
 
 ## 3. `ChannelDefaults`: shared channel settings
 
@@ -1168,7 +1197,7 @@ xfeeder --version | --help
 | `--debug-expert` | Detailed technical events in the log (secrets hidden). |
 | `--config`, `--cache` | Another location of `config.json` and `cache.json` (default: the current folder). |
 | `preview <URL>` | Shows what XFeeder reads from a feed (title, author, date, image, link, text) and how long the download, parsing and image check take. Sends and saves nothing; uses Scrapling, the solver and the proxy from `config.json`. It also says when `FullText` or `OgImage` would make the posts of this feed fuller; `--pages` shows the entries with both. `--bench 10` measures 10 times (min/median/p95/max), `--profile news` checks all feeds of a profile, `--json` gives output for scripts. |
-| `preview --channel NAME` | Which entries of the channel's feeds its [`Filters`](#23-filters-filtering-entries) let through, and what holds back the others. With addresses: of these instead. |
+| `preview --channel NAME` | Which entries of the channel's feeds its [`Filters`](#23-filters-filtering-entries) let through, what holds back the others, and what its [`Replace`](#26-replace-what-a-site-writes-into-every-post) takes out. With addresses: of these instead. |
 | `rerender` | Rebuilds Discord posts already sent in the current layout, by editing the messages through their webhook (sends nothing new). Uses `sent.json` (next to `cache.json`, written since this version: message ID and entry content, no webhook URLs), so older posts stay as they are, and so do posts of Discord messages (the addresses of their pictures expire). Without `--apply` it only lists what it would change. `--channel channels11#11` limits it to a channel, `--hours 24` to the last hours, `--limit` (50) to the newest posts. |
 | `steam-tokens` | Prints the access tokens of games that Steam hides, from the files of the Steam client on this machine, for [`Settings.SteamPics.Tokens`](#settingssteampics). |
 | `health` | Says in a line whether the worker of this `config.json` gets on: `ok: …` and exit code 0, or what is wrong and 1 (no worker, silent for a minute, state that cannot be saved, checks in which nothing happens). For Docker (the images ask it once a minute), a monitor or a script. |

@@ -22,6 +22,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{Value, json};
+use url::Url;
 
 use crate::config::Config;
 use crate::diag::{sanitize_text, sanitize_url};
@@ -133,6 +134,15 @@ fn place(url: &str) -> String {
         true => format!("{}…", plain.chars().take(69).collect::<String>()),
         false => plain.to_string(),
     }
+}
+
+/// What a feed is called in a title: "wasapiku (youtube.com)" where its
+/// address has only a number, otherwise the address.
+fn name(feed: &str, state: &StateStore) -> String {
+    let host = |url: Url| Some(url.host_str()?.trim_start_matches("www.").to_string());
+    let whose = crate::subject::of_feed(feed, &state.feed_items(feed));
+    let named = whose.zip(Url::parse(feed).ok().and_then(host));
+    named.map_or_else(|| place(feed), |(name, host)| format!("{name} ({host})"))
 }
 
 /// Why a feed does not answer, in words, and what helps.
@@ -279,7 +289,8 @@ fn quiet(feeds: &BTreeMap<&str, Vec<String>>, state: &StateStore, now: DateTime<
     found
 }
 
-fn silent(feed: &str, newest: i64, days: i64, labels: &[String]) -> Trouble {
+/// `name`: what the title calls it.
+fn silent(feed: &str, name: &str, newest: i64, days: i64, labels: &[String]) -> Trouble {
     let last = DateTime::from_timestamp_millis(newest);
     let last = last.map(|at| at.format(pick("%-d %B %Y", "%-d.%m.%Y")).to_string());
     let pace = match days {
@@ -294,8 +305,8 @@ fn silent(feed: &str, newest: i64, days: i64, labels: &[String]) -> Trouble {
         },
     };
     let left = pick(
-        "The feed answers, but stands still. The site may have moved its news and left the old feed behind.",
-        "Feed odpowiada, ale stoi w miejscu. Strona mogła przenieść aktualności, a stary feed zostawić.",
+        "The feed answers, but stands still: its author has stopped, or writes elsewhere now.",
+        "Feed odpowiada, ale stoi w miejscu: autor przestał pisać albo robi to już gdzie indziej.",
     );
     Trouble {
         // (Silent again after another entry is another silence.)
@@ -303,7 +314,7 @@ fn silent(feed: &str, newest: i64, days: i64, labels: &[String]) -> Trouble {
         title: format!(
             "{}: {}",
             pick("Nothing new for long", "Od dawna nic nowego"),
-            place(feed)
+            name
         ),
         text: vec![
             line(
@@ -329,12 +340,14 @@ fn look(url: &str, config: &Config, state: &StateStore, now: DateTime<Utc>) -> F
     }
     for (feed, newest, days) in quiet(&feeds, state, now) {
         if let Some(labels) = feeds.get(feed.as_str()) {
-            found.wrong.push(silent(&feed, newest, days, labels));
+            let name = name(&feed, state);
+            found.wrong.push(silent(&feed, &name, newest, days, labels));
         }
     }
     for (feed, stop) in crate::stopper::known() {
         if let Some(labels) = feeds.get(feed.as_str()) {
-            found.wrong.push(stopped(&feed, &stop, labels));
+            let name = name(&feed, state);
+            found.wrong.push(stopped(&feed, &name, &stop, labels));
         }
     }
     let noted = noted();
@@ -393,19 +406,25 @@ impl Found {
             true => json!(feed),
             false => Value::Null,
         };
-        let (key, place) = (format!("feed:{feed}"), place(feed));
+        let key = format!("feed:{feed}");
         if since.is_some() {
+            let name = name(feed, state);
             let (reason, helps) = reason(&problem);
-            let mut text = vec![line(pick("Reason", "Powód"), &reason), whose(labels)];
+            // (Not known yet when an earlier version of XFeeder wrote the state.)
+            let mut text = match reason.is_empty() {
+                true => Vec::new(),
+                false => vec![line(pick("Reason", "Powód"), &reason)],
+            };
+            text.push(whose(labels));
             text.extend(Some(html(helps)).filter(|helps| !helps.is_empty()));
             self.wrong.push(Trouble {
                 key,
-                title: format!("{}: {place}", pick("Does not answer", "Nie odpowiada")),
+                title: format!("{}: {name}", pick("Does not answer", "Nie odpowiada")),
                 text,
                 link,
                 since,
                 category: "Feed",
-                over: format!("{}: {place}", pick("Answers again", "Znów odpowiada")),
+                over: format!("{}: {name}", pick("Answers again", "Znów odpowiada")),
             });
             return;
         }
@@ -417,7 +436,11 @@ impl Found {
             );
             self.wrong.push(Trouble {
                 key: format!("feedless:{feed}"),
-                title: format!("{}: {place}", pick("No feed here", "Nie ma tu feedu")),
+                title: format!(
+                    "{}: {}",
+                    pick("No feed here", "Nie ma tu feedu"),
+                    place(feed)
+                ),
                 text: vec![said.to_string(), whose(labels)],
                 link,
                 category: "Feed",
@@ -507,7 +530,7 @@ fn said(answer: &str) -> String {
     js::prefix16(words.unwrap_or(answer), 300).to_string()
 }
 
-fn stopped(feed: &str, stop: &crate::stopper::Stop, labels: &[String]) -> Trouble {
+fn stopped(feed: &str, name: &str, stop: &crate::stopper::Stop, labels: &[String]) -> Trouble {
     let until = time(stop.until()).map(|at| at.format("%Y-%m-%d %H:%M UTC").to_string());
     let said = pick(
         "XFeeder itself stopped at this feed, started again and leaves it alone for some hours. That is a fault of XFeeder; the next line says where.",
@@ -519,7 +542,7 @@ fn stopped(feed: &str, stop: &crate::stopper::Stop, labels: &[String]) -> Troubl
         title: format!(
             "{}: {}",
             pick("Stopped at a feed", "Zatrzymanie na feedzie"),
-            place(feed)
+            name
         ),
         text: vec![
             said.into(),
@@ -776,11 +799,25 @@ mod tests {
         }
         let seen = state.newest_entry(old);
         assert_eq!(seen, Some(at("2026-12-20T10:00:00Z").timestamp_millis()));
+        // Whose it is, where the address does not say it.
+        let channel =
+            "https://www.youtube.com/feeds/videos.xml?channel_id=UCj68f7cl5SyigARbeQplzOQ";
+        assert!(name(channel, &state).starts_with("youtube.com/feeds/videos.xml?channel_id=UC"));
+        let video = json!({ "title": "x", "author": "wasapiku", "link": "https://youtu.be/x" });
+        state.set_feed_snapshot(channel, "", "", &[video.clone(), video], None, None);
+        assert_eq!(name(channel, &state), "wasapiku (youtube.com)");
+        assert_eq!(name(old, &state), "example.com/old.xml");
         // A page that leads nowhere.
         let page = "https://www.example.com/rss";
         state.set_feed_state(page, json!({ "feed": { "url": "", "searchAt": 5 } }));
         let nowhere = look(&corrected, "2027-01-12T11:00:00Z");
         assert_eq!(nowhere[0]["title"], "Nie ma tu feedu: example.com/rss");
+        // An earlier version of XFeeder did not write down what it answered.
+        let health = json!({ "consecutiveFailures": 9, "failingSince": 1 });
+        state.set_feed_state(page, json!({ "health": health }));
+        let unsaid = look(&corrected, "2027-01-12T12:00:00Z");
+        assert_eq!(unsaid[0]["title"], "Nie odpowiada: example.com/rss");
+        assert_eq!(unsaid[0]["contentText"], "**Kanały:** Gry, Serwis");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -873,7 +910,7 @@ mod tests {
         let (old, seen) = (feed(300, 1, 10), Some(now - 6 * DAY_MS));
         assert_eq!(silence(&old, seen, now), None);
         assert!(silence(&old, seen, now + 60 * DAY_MS).is_some());
-        let said = in_polish(|| silent(DEAD, 1_790_000_000_000, 4, &["Gry".into()]));
+        let said = in_polish(|| silent(DEAD, &place(DEAD), 1_790_000_000_000, 4, &["Gry".into()]));
         assert_eq!(said.title, "Od dawna nic nowego: example.com/feed.xml");
         assert_eq!(
             said.text[..2],
@@ -919,9 +956,9 @@ mod tests {
             error: "src/text.rs:2970: index out of bounds".into(),
         };
         let mut found = Found::default();
-        found
-            .wrong
-            .push(in_polish(|| stopped(DEAD, &stop, &["Gry".into()])));
+        found.wrong.push(in_polish(|| {
+            stopped(DEAD, &place(DEAD), &stop, &["Gry".into()])
+        }));
         let items = in_polish(|| since(&[], found, at("2026-12-26T18:00:00Z")));
         let post = in_polish(|| crate::deliver::preview_payload(&items[0])).to_string();
         for part in [

@@ -213,6 +213,19 @@ impl Subjects {
     }
 }
 
+/// Whose a feed is where its address has only a number: the channel on
+/// YouTube, and the game on Steam once a post has said it.
+pub fn of_feed(feed: &str, items: &[Value]) -> Option<String> {
+    let first = items.first()?;
+    if feed.contains("youtube.com/feeds/videos.xml") {
+        let author = js::trimmed_str(get(first, "author"))?;
+        let own = !feed.contains("playlist_id=PL");
+        let all = items.iter().all(|item| get(item, "author") == author);
+        return (own && all).then(|| author.to_string());
+    }
+    posted_before(feed, steam_app(get(first, "link").as_str()?)?)
+}
+
 /// The name in an earlier post about the game.
 fn posted_before(source: &str, app: u32) -> Option<String> {
     crate::sent::select(|record| record.source == source)
@@ -247,6 +260,24 @@ async fn ask(steam: &str, app: u32, cancel: &CancellationToken) -> Option<String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whose_a_feed_is() {
+        let by = |author: &str| json!({ "author": author, "link": "https://youtu.be/x" });
+        let feed = "https://www.youtube.com/feeds/videos.xml?channel_id=UC1";
+        let own = [by("wasapiku"), by("wasapiku")];
+        assert_eq!(of_feed(feed, &own).as_deref(), Some("wasapiku"));
+        assert_eq!(of_feed(feed, &[by("a"), by("b")]), None);
+        assert_eq!(of_feed(feed, &[]), None);
+        assert_eq!(
+            of_feed(
+                "https://www.youtube.com/feeds/videos.xml?playlist_id=PL1",
+                &own
+            ),
+            None
+        );
+        assert_eq!(of_feed("https://www.example.com/feed.xml", &own), None);
+    }
 
     #[test]
     fn what_a_link_is_about() {

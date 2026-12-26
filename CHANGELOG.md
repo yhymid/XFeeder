@@ -47,6 +47,7 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   has had nothing new for 45 days and for eight times as long as it used to; a channel whose
   webhook, thread or chat is gone, and that posts arrive again; a `config.json` that cannot be read
   while the last one goes on, and what in it does nothing; a feed at which XFeeder itself stopped.
+  A YouTube channel and a Steam game are called by their name, not by the number in the address.
   Nothing is asked of anybody for it. After a restart, what was told is not told again.
 - A post about a price that has not been lower since XFeeder looks at it has the category
   `Lowest price`: with `"Include": ["Lowest price"]` a channel gets only those.

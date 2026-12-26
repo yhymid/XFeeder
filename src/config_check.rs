@@ -242,6 +242,7 @@ const SETTINGS: &[&str] = &[
     "MovedEntries",
     "OncePerChannel",
     "GiveawayStarts",
+    "GiveawayEnds",
     "SkipOldEntries",
     "SkipUnchangedBody",
     "SkipUnchangedTelemetry",
@@ -551,6 +552,16 @@ pub fn problems(shape: &Value, channels: &[Channel], env: &Env) -> Vec<String> {
     if !language.is_null() && !["en", "pl"].map(Value::from).contains(language) {
         out.push("Settings.Language: posts are in \"en\" (English) or \"pl\" (Polish).".into());
     }
+    let ends = js::get(js::get(shape, "Settings"), "GiveawayEnds");
+    let hours = ends
+        .as_f64()
+        .filter(|hours| *hours > 0.0 && *hours <= 168.0);
+    if hours.is_none() && !ends.is_null() && ends != false {
+        out.push(
+            "Settings.GiveawayEnds: how many hours before its end a free game is posted once more, e.g. 3 (at most 168)."
+                .into(),
+        );
+    }
     let language = js::get(js::get(shape, "Settings"), "SteamLanguage");
     let known = language.as_str().and_then(crate::words::steam_number);
     if !language.is_null() && known.is_none() {
@@ -660,6 +671,20 @@ mod tests {
                 !said.contains("webhooks") && !said.contains("xyz"),
                 "{said}"
             );
+        }
+    }
+
+    #[test]
+    fn hours_before_the_end_of_a_giveaway() {
+        let said = |hours: Value| {
+            let shape = json!({ "Settings": { "GiveawayEnds": hours } });
+            problems(&shape, &[], &Env::new())
+        };
+        for fine in [json!(3), json!(0.5), json!(168), json!(false), json!(null)] {
+            assert_eq!(said(fine.clone()), [""; 0], "{fine}");
+        }
+        for wrong in [json!("3"), json!(0), json!(-1), json!(200), json!(true)] {
+            assert_eq!(said(wrong.clone()).len(), 1, "{wrong}");
         }
     }
 

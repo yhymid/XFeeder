@@ -285,13 +285,76 @@ pub fn given_again(entries: &mut [Value], known: &[&str], starts: bool) {
     }
 }
 
+/// `Settings.GiveawayEnds`: so many hours before its end a free game is posted
+/// once more (0: not).
+static ENDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub fn set_ends(root: &Value) {
+    let hours = get(get(root, "Settings"), "GiveawayEnds").as_f64();
+    let hours = hours.filter(|hours| *hours > 0.0 && *hours <= 168.0);
+    let minutes = hours.map_or(0, |hours| (hours * 60.0) as u32);
+    ENDS.store(minutes, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Makes a reminder of each game that is in the history (`known`) and free for
+/// less than `GiveawayEnds` hours: another identity, "Last hours" for "Free
+/// now". Returns the identities of the reminders of those that come so late
+/// that their first post says it: to be counted as seen.
+pub fn ending(entries: &mut [Value], known: &[&str], now: i64) -> Vec<String> {
+    let minutes = ENDS.load(std::sync::atomic::Ordering::Relaxed);
+    ending_within(entries, known, now, i64::from(minutes) * 60)
+}
+
+/// Whether one of the entries may need a reminder.
+pub fn may_end(entries: &[Value]) -> bool {
+    let free = |entry: &Value| get(get(entry, "offer"), "status") == "Free now";
+    ENDS.load(std::sync::atomic::Ordering::Relaxed) > 0 && entries.iter().any(free)
+}
+
+fn ending_within(entries: &mut [Value], known: &[&str], now: i64, within: i64) -> Vec<String> {
+    let mut late = Vec::new();
+    for entry in entries {
+        let offer = get(entry, "offer");
+        let until = get(offer, "until").as_str();
+        let until = until.and_then(crate::text::parse_date_str);
+        let Some(until) = until.map(|until| until.timestamp()) else {
+            continue;
+        };
+        if get(offer, "status") != "Free now" || until <= now || until - now > within {
+            continue;
+        }
+        let id = crate::text::entry_identity(entry, false);
+        // (An end that moves by some hours is the same one. Not `link#…`: that
+        // would say that several entries have this link.)
+        let reminder = format!("ends:{}|{id}", until / 86_400);
+        if !known.contains(&id.as_str()) {
+            late.push(reminder);
+            continue;
+        }
+        if known.contains(&reminder.as_str()) {
+            continue;
+        }
+        entry["identityKey"] = json!(reminder);
+        entry["guid"] = json!(format!("{}:ends", text(get(entry, "guid"))));
+        entry["offer"]["ending"] = json!(true);
+        if let Some(categories) = entry["categories"].as_array_mut() {
+            categories.push(json!("Last hours"));
+        }
+        if let Some(entry) = entry.as_object_mut() {
+            entry.shift_remove("oldEntry");
+        }
+    }
+    late
+}
+
 /// What a giveaway has in common with the same one of another source: its
 /// store (and whether it is an add-on), and the words of the game's name.
 /// Steam's "Vampire Party" is "Vampire Party (Steam) Giveaway" at GamerPower.
 ///
 /// Nothing for keys that a site hands out while they last: the store's own
 /// offer is another. Nor for a game of several stores at once. One that has
-/// not begun is another one than when it has (`starts`).
+/// not begun is another one than when it has (`starts`), and so is the
+/// reminder before it ends.
 pub fn giveaway(entry: &Value) -> Option<(String, String)> {
     const STORES: [(&str, [&str; 2]); 3] = [
         ("epic", ["epic games store", "epic games"]),
@@ -300,6 +363,7 @@ pub fn giveaway(entry: &Value) -> Option<(String, String)> {
     ];
     let soon = match get(get(entry, "offer"), "status").as_str()? {
         "Upcoming" if starts() => " soon",
+        "Free now" if get(get(entry, "offer"), "ending") == true => " ending",
         "Free now" | "Upcoming" => "",
         _ => return None,
     };

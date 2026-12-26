@@ -40,6 +40,9 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **A reminder before a giveaway ends** (`Settings.GiveawayEnds`, not set by default): `3` posts a
+  free game once more three hours before its end, as "⏰ Last hours · until …". Once for each game,
+  also when two sources of the channel have it, and not for one that is found in its last hours.
 - **Sooner, with as many checks: right after the full and half hours** (`Settings.RoundTimes`, on;
   `false` = as before). Sites plan their articles for 6:00 or 14:30: 24% of 7,695 entries of 438 feeds
   had such a time, 28% one of five minutes, and most feeds show them within a minute. When half of a

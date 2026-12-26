@@ -2427,6 +2427,7 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
         _ => {
             let icon = match status {
                 _ if on_sale(status) => "🏷️",
+                "Free now" if get(offer, "ending") == true => "⏰",
                 "Free now" | "Free weekend" => "🎁",
                 _ => "📣",
             };
@@ -2444,11 +2445,14 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
             format!("~~{}~~", crate::text::escape_markdown(p))
         }
     });
-    let status = &crate::words::status(status);
+    let status = match get(offer, "ending") == true {
+        true => pick("Last hours", "Ostatnie godziny").into(),
+        false => crate::words::status(status),
+    };
     let status = if telegram {
-        format!("<b>{}</b>", escape_html(status))
+        format!("<b>{}</b>", escape_html(&status))
     } else {
-        format!("**{}**", crate::text::escape_markdown(status))
+        format!("**{}**", crate::text::escape_markdown(&status))
     };
     let price = match (costs, price) {
         (Some(costs), Some(price)) => Some(format!("{costs} {price}")),

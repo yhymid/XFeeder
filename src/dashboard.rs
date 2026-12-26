@@ -2686,6 +2686,22 @@ mod tests {
             steam.push(saved["Settings"]["SteamLanguage"].clone());
         }
         assert_eq!(json!(steam), json!(["polish", "polish", null]));
+        // The reminder of a free game: hours, or none.
+        let mut hours = Vec::new();
+        for extra in [
+            "&giveaway_ends=3",
+            "",
+            "&giveaway_ends=300",
+            "&giveaway_ends=",
+        ] {
+            let rev = revision(&std::fs::read_to_string(dir.join("config.json")).unwrap());
+            let form = format!("rev={rev}&merge_hours=2.5{extra}");
+            call(&server, Method::POST, "/settings/features", &form, &auth).await;
+            let text = std::fs::read_to_string(dir.join("config.json")).unwrap();
+            let saved: Value = serde_json::from_str(&text).unwrap();
+            hours.push(saved["Settings"]["GiveawayEnds"].clone());
+        }
+        assert_eq!(json!(hours), json!([3, 3, 3, null]));
 
         // Telegram's long posts and albums: written once switched on.
         let save_telegram = async |extra: &str| {

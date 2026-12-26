@@ -231,6 +231,10 @@ const EXACT: &[(&str, &str)] = &[
         "Nazwy i opisy gier oraz ich newsy tam, gdzie studio je tłumaczy. Nic nie idzie drugi raz.",
     ),
     (
+        "Settings.GiveawayEnds: how many hours before its end a free game is posted once more, e.g. 3 (at most 168).",
+        "Settings.GiveawayEnds: ile godzin przed końcem darmowa gra jest wysyłana jeszcze raz, np. 3 (najwyżej 168).",
+    ),
+    (
         "Settings.Language: posts are in \"en\" (English) or \"pl\" (Polish).",
         "Settings.Language: posty są w \"en\" (po angielsku) albo \"pl\" (po polsku).",
     ),
@@ -998,6 +1002,15 @@ const EXACT: &[(&str, &str)] = &[
         "Patch note ze SteamDB i news ze Steama o tej samej aktualizacji stają się jednym postem (edytowanym, gdy przyjdzie drugi).",
     ),
     ("Window (hours)", "Okno (godziny)"),
+    (
+        "Remind of a free game (hours before its end)",
+        "Przypomnij o darmowej grze (godzin przed końcem)",
+    ),
+    ("Remind of a free game", "Przypomnienie o darmowej grze"),
+    (
+        "It is posted once more, as “Last hours”. Empty: not.",
+        "Jest wysyłana jeszcze raz, jako „Ostatnie godziny”. Puste: nie.",
+    ),
     (
         "How far apart the two may arrive. 1–72, default 12.",
         "Jak daleko od siebie mogą przyjść. 1–72, domyślnie 12.",

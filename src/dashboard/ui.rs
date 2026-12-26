@@ -5071,7 +5071,7 @@ fn features_form(config: &Value, rev: &str) -> String {
         "<form method=\"post\" action=\"/settings/features\" class=\"stack\">{}\
          <fieldset><legend>Adaptive polling</legend><p class=\"muted\">Feeds that post often are checked more often (never less often than the channel's “Check every”). Off = every feed is checked at its channel's interval.</p>{}<div class=\"grid3\">{}{}{}</div></fieldset>\
          <fieldset><legend>Steam + SteamDB in one post</legend><p class=\"muted\">A SteamDB patch note and the Steam news about the same update become one post (edited when the second arrives).</p>{}<div class=\"grid3\">{}</div></fieldset>\
-         <fieldset><legend>Posts and feeds</legend>{}{}{}</fieldset>\
+         <fieldset><legend>Posts and feeds</legend>{}{}{}{}</fieldset>\
          <fieldset><legend>Cloudflare</legend>{}<small>Reuses a solved Cloudflare clearance for plain requests until it expires, so the browser is started less often. Temporary mechanism.</small></fieldset>\
          <fieldset><legend>Telegram (defaults for all channels)</legend>{}<div class=\"grid3\">{}{}{}</div><div class=\"grid3\">{}{}{}{}{}</div></fieldset>\
          <div class=\"row\">{}<button>Save</button></div></form>",
@@ -5122,6 +5122,13 @@ fn features_form(config: &Value, rev: &str) -> String {
                 .collect::<Vec<_>>(),
             js::get(settings, "SteamLanguage").as_str().unwrap_or(""),
             "Names and texts of games and their news, where the studio translates them. Nothing is posted again."
+        ),
+        text_input(
+            "Remind of a free game (hours before its end)",
+            "giveaway_ends",
+            &num(settings, "GiveawayEnds", ""),
+            "It is posted once more, as “Last hours”. Empty: not.",
+            "text"
         ),
         GLOBAL_SWITCHES
             .iter()
@@ -5280,9 +5287,10 @@ fn settings_features(server: &Server, req: &Req) -> Response {
             number("adaptive_divisor", "Divisor", 1.0, 100.0)?,
             number("merge_hours", "Window", 1.0, 72.0)?,
             number("tg_timeout", "Timeout", 1000.0, 120_000.0)?,
+            number("giveaway_ends", "Remind of a free game", 0.1, 168.0)?,
         ))
     })();
-    let (min, burst, divisor, hours, timeout) = match parsed {
+    let (min, burst, divisor, hours, timeout, ends) = match parsed {
         Ok(v) => v,
         Err(message) => return redirect("/settings", &message, true),
     };
@@ -5323,6 +5331,15 @@ fn settings_features(server: &Server, req: &Req) -> Response {
         None => merge.shift_remove("WindowHours"),
     };
     section["SteamMerge"] = Value::Object(merge);
+    // (A page from before an update does not have it.)
+    if let Some(section) = section.as_object_mut()
+        && req.form.contains_key("giveaway_ends")
+    {
+        match ends {
+            Some(n) => section.insert("GiveawayEnds".into(), as_json(n)),
+            None => section.shift_remove("GiveawayEnds"),
+        };
+    }
     let language = req.f("language");
     if language == "pl" || language == "en" && !section["Language"].is_null() {
         section["Language"] = json!(language);

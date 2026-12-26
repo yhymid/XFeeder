@@ -372,6 +372,7 @@ pub fn apply_settings(config: &Config) {
     crate::http::set_own_name(&config.root);
     crate::deliver::set_post_text(&config.root);
     crate::free_games::set_starts(&config.root);
+    crate::free_games::set_ends(&config.root);
     crate::deliver::set_pacing(&config.root);
     crate::deliver::set_drop_broken(&config.root);
     crate::video::set(&config.root);
@@ -1981,7 +1982,9 @@ impl App {
         };
         let given = crate::free_games::is_api(source) || crate::steam_wishlist::is_url(source);
         let store = entries.iter().any(crate::steam_new::is_entry);
-        if given || store {
+        let ends = crate::free_games::may_end(&entries);
+        let mut told: Vec<(String, Value)> = Vec::new();
+        if given || store || ends {
             let ids: Vec<&str> = kinds
                 .iter()
                 .filter_map(|target| cache.get(&format!("{source}::{}", target.kind())))
@@ -1995,6 +1998,11 @@ impl App {
             }
             if store {
                 crate::steam_new::since_then(&mut entries, &ids);
+            }
+            if ends {
+                let now = chrono::Utc::now().timestamp();
+                let late = crate::free_games::ending(&mut entries, &ids, now);
+                told.extend(late.into_iter().map(|id| (id, Value::Null)));
             }
         }
         let fetched = entries.len();
@@ -2055,6 +2063,11 @@ impl App {
         )
         .await?;
         let FetchIds { aliases, keep } = &ids;
+        // (`GiveawayEnds`: found in its last hours, a game needs no reminder.)
+        let told: Vec<&(String, Value)> = told.iter().collect();
+        if !told.is_empty() && Self::record_seen(cache, source, &kinds, &told, keep) {
+            self.persist(&bucket_key, cache).await?;
+        }
         if Self::seen_when_empty(cache, source, &kinds, &identified, keep) {
             self.persist(&bucket_key, cache).await?;
         }
@@ -5069,6 +5082,94 @@ mod tests {
             drop(app);
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    /// `GiveawayEnds`: a free game comes once more before it is over, but not
+    /// one that is found in its last hours.
+    #[test]
+    fn a_giveaway_is_posted_again_before_it_ends() {
+        const EPIC: &str = "https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions";
+        const POWER: &str = "https://www.gamerpower.com/api/giveaways?type=game";
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let until =
+            |hours: i64| crate::text::iso(chrono::Utc::now() + chrono::Duration::hours(hours));
+        let epic = |game: u32, hours: i64| {
+            json!({ "title": format!("Game {game}"), "link": format!("https://store.epicgames.com/en-US/p/game-{game}"),
+                "guid": format!("epic:{game}:1798{game}"), "isoDate": "2026-12-25T16:00:00.000Z",
+                "categories": ["Free now", "Epic Games"], "offer": { "status": "Free now", "until": until(hours) } })
+        };
+        let power = |game: u32, hours: i64| {
+            json!({ "title": format!("Game {game} (Epic Games) Giveaway"), "link": format!("https://www.gamerpower.com/game-{game}"),
+                "guid": format!("gamerpower:{game}"), "isoDate": "2026-12-25T17:00:00.000Z",
+                "categories": ["Free now", "PC", "Epic Games Store"], "offer": { "status": "Free now", "until": until(hours) } })
+        };
+        for (ends, expected) in [
+            (json!(3), [1, 3, 3, 3, 4, 4]),
+            (json!(null), [1, 1, 1, 1, 2, 2]),
+        ] {
+            let dir = std::env::temp_dir().join(format!(
+                "xfeeder-test-ends-{}-{}",
+                expected[1],
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let posts = Arc::new(Mutex::new(Vec::new()));
+            let site = runtime.block_on(digest_site(Default::default(), posts.clone()));
+            let config = dir.join("config.json");
+            let webhook = format!("{site}/api/webhooks/9/ends");
+            let raw = json!({ "Settings": { "GiveawayEnds": ends }, "channels": [{ "Webhook": webhook, "RSS": [EPIC, POWER] }] });
+            std::fs::write(&config, raw.to_string()).unwrap();
+            let app = App::new(&config, &dir.join("cache.json"), false, false).unwrap();
+            apply_settings(&app.config());
+            let channel = app.config().channels[0].clone();
+            let targets = Targets::new(webhook, None, None, None, &channel.raw);
+            let look = |source: &str, entries: Vec<Value>| {
+                let bucket = app.bucket_key(&channel);
+                let mut history = app.source_history(&bucket, source).unwrap();
+                let all = app.process(
+                    &channel,
+                    &mut history,
+                    source,
+                    entries,
+                    &targets,
+                    false,
+                    None,
+                );
+                assert!(!runtime.block_on(all).unwrap().failed);
+                posts.lock().unwrap().len()
+            };
+            assert_eq!(look(EPIC, vec![epic(1, 24)]), 0);
+            assert_eq!(look(POWER, vec![power(1, 24)]), 0);
+            let counts = [
+                look(EPIC, vec![epic(1, 24), epic(2, 24)]),
+                look(EPIC, vec![epic(1, 2), epic(2, 2)]),
+                look(EPIC, vec![epic(1, 2), epic(2, 2)]),
+                // The other source has the same reminder.
+                look(POWER, vec![power(1, 2), power(2, 2)]),
+                look(EPIC, vec![epic(3, 1), epic(1, 2), epic(2, 2)]),
+                look(EPIC, vec![epic(3, 1), epic(1, 1), epic(2, 1)]),
+            ];
+            assert_eq!(counts, expected);
+            let said: Vec<String> = posts.lock().unwrap().iter().map(Value::to_string).collect();
+            let last = |said: &String| said.contains("⏰ **Last hours**");
+            assert_eq!(
+                said.iter().filter(|said| last(said)).count(),
+                expected[1] - 1,
+                "{said:?}"
+            );
+            assert!(!last(&said[0]) && !last(said.last().unwrap()));
+            drop(app);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        crate::free_games::set_ends(&Value::Null);
     }
 
     /// The channel gets another name while XFeeder is stopped, and nothing is

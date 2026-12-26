@@ -1162,6 +1162,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Changed
 
+- More than 50 new entries of a feed at once are one list too (`DigestFrom`). A message with 50 of them
+  went out, then as many single posts as `RequestSend` says, and a list again at the next check: seen
+  in the live run with 81 weather warnings for Slovakia. Now all come as one list, in as many
+  messages as it takes, 200 in one check and the rest with the next.
 - The first check of a channel with many feeds takes less. It records what each feed lists as seen,
   and wrote the histories of all channels to the disk after every one of them: 300 new feeds next to
   a `cache.json` of 2.8 MB wrote 1,441 MB in 13 seconds. As long as nothing is posted, they are now

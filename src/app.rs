@@ -378,6 +378,10 @@ const DIGEST_TRIES: u8 = 5;
 /// what a channel collected in its quiet hours: all of it is listed.)
 const DIGEST_MAX: usize = 50;
 
+/// So many new entries of a feed go out as one list in one check, in as many
+/// messages as that takes (`DigestFrom`).
+const MANY_MAX: usize = 200;
+
 /// What a first check only records is saved this often (`persist_soon`).
 const SAVE_SOON: Duration = Duration::from_secs(5);
 
@@ -2285,7 +2289,9 @@ impl App {
         }
         let mut failed = false;
         // Many at once: one message that lists them. What it did not take
-        // (the other targets, one that was refused) is posted as usual.
+        // (the other targets, one that was refused) is posted as usual, and
+        // more than the messages of a check take waits for the next one.
+        let mut later = false;
         if !discord
             && channel
                 .digest_from
@@ -2294,7 +2300,8 @@ impl App {
             let mut many = Gathered::default();
             gather(&mut many, &pending);
             digest_order(&mut many.entries);
-            many.entries.truncate(DIGEST_MAX.max(channel.request_send));
+            let most = MANY_MAX.max(channel.request_send).min(many.entries.len());
+            let rest = many.entries.split_off(most);
             let due = DigestDue {
                 // (Refused: one by one at once, not after some tries.)
                 tries: DIGEST_TRIES,
@@ -2304,9 +2311,13 @@ impl App {
                 .send_digest(channel, &bucket_key, targets, &many, &due, Heading::Many)
                 .await?;
             *cache = self.source_history(&bucket_key, source)?;
-            pending.retain(|(id, _)| !Self::pending(cache, source, id, &kinds).is_empty());
+            later = !rest.is_empty();
+            pending.retain(|(id, _)| {
+                !Self::pending(cache, source, id, &kinds).is_empty()
+                    && !rest.iter().any(|entry| entry.identity == *id)
+            });
         }
-        let later = pending.len() > channel.request_send;
+        let later = later || pending.len() > channel.request_send;
         let selected: Vec<&(String, Value)> =
             pending.into_iter().take(channel.request_send).collect();
         for one in &selected {
@@ -5050,6 +5061,23 @@ mod tests {
             let sent = check(&app);
             assert_eq!(sent.len(), 1);
             assert!(!sent[0].to_string().contains("new posts"));
+            if hook == "many" {
+                // However many: a list, not a list and some posts. What is more
+                // than a check takes comes with the next one.
+                feeds.lock().unwrap()[0] = list(1..=9 + MANY_MAX as u32 + 20);
+                let sent = check(&app);
+                assert!((2..=20).contains(&sent.len()), "{}", sent.len());
+                assert!(sent[0].to_string().contains("200 new posts"));
+                let links = |sent: &[Value]| {
+                    let text: String = sent.iter().map(Value::to_string).collect();
+                    text.matches("](https://site.example/p").count()
+                };
+                assert_eq!(links(&sent), MANY_MAX);
+                let sent = check(&app);
+                assert!(sent[0].to_string().contains("20 new posts"));
+                assert_eq!(links(&sent), 20);
+                assert!(check(&app).is_empty());
+            }
             let _ = std::fs::remove_dir_all(&dir);
         }
     }

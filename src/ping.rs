@@ -164,7 +164,7 @@ impl Ping {
             return None;
         }
         if let Some(include) = &self.include
-            && !include.accepts(entry, chrono::Utc::now().timestamp_millis())
+            && !include.accepts(entry, source, chrono::Utc::now().timestamp_millis())
         {
             return None;
         }

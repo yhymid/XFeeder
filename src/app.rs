@@ -2056,9 +2056,7 @@ impl App {
             .iter()
             .map(|(_, e)| {
                 let filter = channel.filter.as_ref();
-                filter.is_none_or(|f| {
-                    f.accepts(e, crate::held::looked_at(e, now)) && !f.is_over(e, now)
-                })
+                filter.is_none_or(|f| f.accepts(e, source, now))
             })
             .collect();
         let kept = accepted.iter().filter(|a| **a).count();
@@ -2268,7 +2266,7 @@ impl App {
             // say how much less it is and never that it is over, their pages
             // do.
             let filter = channel.filter.as_ref().filter(|_| page_text.is_some());
-            if filter.is_some_and(|filter| filter.turns_down(entry, now)) {
+            if filter.is_some_and(|filter| filter.turns_down(entry, source, now)) {
                 if Self::record_seen(cache, source, &kinds, &[*one], keep) {
                     self.persist(&bucket_key, cache).await?;
                 }

@@ -5492,7 +5492,7 @@ mod tests {
         let (filter, _) = crate::filter::Filter::parse(
             &json!({ "Include": ["copilot"], "Fields": ["categories"] }),
         );
-        assert!(filter.unwrap().accepts(&items[0], 0));
+        assert!(filter.unwrap().accepts(&items[0], "", 0));
     }
 
     #[test]

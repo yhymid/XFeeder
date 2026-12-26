@@ -49,6 +49,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   saved deals of six sites 391 name a price, and 40 a discount: with `FullText` the page of a deal is
   asked before the post, and one that does not fit then is not posted. `xfeeder preview --channel
   NAME` and the dashboard say why: `costs more than 50 (99.99)`.
+- **Filters for single feeds of a channel** (`Filters.Feeds`): a text from the address of a feed and
+  further filters for it, `"Feeds": { "pepper.pl": { "MaxPrice": 100 } }`. Until now a feed that
+  needed a filter of its own needed a channel of its own. `xfeeder --check-config` names a text that
+  is in no address.
 - **A filter for several fields at once**: an item of `Include` or `Exclude` (also of `Ping.Include`)
   can be an object with a pattern, or a list of them, for each field, and fits when all of its fields
   do: `"Exclude": [{ "categories": "deals", "title": "/iphone|ipad/" }]`. A plain pattern is looked

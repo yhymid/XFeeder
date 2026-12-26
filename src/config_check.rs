@@ -282,6 +282,7 @@ const FILTERS: &[&str] = &[
     "MaxPrice",
     "MinDiscount",
     "SkipExpired",
+    "Feeds",
 ];
 
 const PING: &[&str] = &[
@@ -584,6 +585,11 @@ pub fn problems(shape: &Value, channels: &[Channel], env: &Env) -> Vec<String> {
             &format!("{path}.Telegram"),
             &mut out,
         );
+        let filters = js::get(js::get(raw, "Filters"), "Feeds").as_object();
+        for (feed, filters) in filters.into_iter().flatten() {
+            let path = format!("{path}.Filters.Feeds.{feed}");
+            names(filters, &path, FILTERS, &mut out);
+        }
         for (name, known) in [
             ("Telegram", TELEGRAM),
             ("Filters", FILTERS),

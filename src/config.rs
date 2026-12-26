@@ -1387,6 +1387,14 @@ pub fn validate_channels(channels: &[Channel]) -> Vec<String> {
         for problem in crate::filter::Filter::parse(js::get(&channel.raw, "Filters")).1 {
             warnings.push(format!("{label}: {problem}"));
         }
+        // (Of any channel: those of `ChannelDefaults` are for all.)
+        let feeds = || channels.iter().flat_map(|channel| &channel.feeds);
+        for text in channel.filter.iter().flat_map(|f| f.for_feeds()) {
+            let problem = format!("Filters.Feeds: no feed has \"{text}\" in its address.");
+            if !feeds().any(|feed| feed.contains(text)) && !warnings.contains(&problem) {
+                warnings.push(problem);
+            }
+        }
         for problem in crate::replace::Rules::parse(js::get(&channel.raw, "Replace")).1 {
             warnings.push(format!("{label}: {problem}"));
         }
@@ -1691,6 +1699,24 @@ mod tests {
         );
         assert!(check_text(&json!({ "channels": { "news": channel } })).is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn filters_for_a_feed_that_is_not_there() {
+        let of = |text: &str| {
+            let filters = json!({ "Feeds": { text: { "MaxPrice": 50 } } });
+            let channel =
+                |feed: &str| json!({ "Webhook": "https://a.example/hook", "RSS": [feed] });
+            let root = json!({ "ChannelDefaults": { "Filters": filters }, "channels":
+                [channel("https://www.pepper.pl/rss/nowe"), channel("https://b.example/feed")] });
+            validate_channels(&collect_channels(&root))
+        };
+        // Set for all channels, it need not fit each of them.
+        assert!(of("pepper.pl").is_empty());
+        assert_eq!(
+            of("peper.pl"),
+            ["Filters.Feeds: no feed has \"peper.pl\" in its address."]
+        );
     }
 
     #[test]

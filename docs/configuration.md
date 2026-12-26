@@ -524,6 +524,7 @@ A complete channel:
 | `MaxPrice`      | number           | –         | Skips entries that say they cost more, in their own currency: a deal, a sale, an ad, a flat. What names no price passes. |
 | `MinDiscount`   | number, 1–100    | –         | Skips entries that say they are less off, in percent; what is free counts as 100. What names no discount passes. |
 | `SkipExpired`   | `true` / `false` | `false`   | Skips an offer that is over before its post: a giveaway or a sale past its end, a deal whose page (`FullText`) says it has expired. Without it such a post says "Ended". |
+| `Feeds`         | object           | –         | Further filters for some feeds of the channel: a text from their address and what this table has. An entry has to pass these and the ones around them. |
 
 A pattern is plain text or a regular expression written as `/…/`. In JSON the backslash
 must be doubled: `"/\\bv\\d+\\.\\d+/"` means the regex `\bv\d+\.\d+`.
@@ -564,6 +565,16 @@ hotukdeals and Dealabs name the price in their feeds, and only on the page of a 
 it is and that it has expired: with `FullText` that page is read before the post, and a deal that
 does not fit by then is not posted. A deal that gets cheaper while the feed still lists it is
 posted then.
+
+```json
+"Filters": {
+  "Exclude": ["sponsored"],
+  "Feeds": { "pepper.pl": { "MaxPrice": 100 }, "reddit.com": { "Include": ["release"] } }
+}
+```
+Nothing sponsored in the whole channel; from Pepper only what costs up to 100, from Reddit only what
+says "release", everything from the other feeds. `Fields` and `CaseSensitive` hold for these filters
+too, unless they have their own.
 
 `xfeeder preview --channel Deals` reads the feeds of the channel `Deals` now and says of every entry
 whether it passes, and if not, why: `no Include fits`, `left out by Exclude "sponsored"`, `older than

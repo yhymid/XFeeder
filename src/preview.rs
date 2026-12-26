@@ -379,11 +379,11 @@ async fn read_pages(source: &str, items: &mut [Value], shown: usize, cancel: &Ca
 }
 
 /// What a channel's filters make of each entry of a feed.
-fn print_filtered(channel: &config::Channel, items: &[Value]) {
+fn print_filtered(channel: &config::Channel, url: &str, items: &[Value]) {
     let now = chrono::Utc::now().timestamp_millis();
     let why = |item: &Value| {
         let filter = channel.filter.as_ref();
-        let (why, by) = filter?.why_not(item, now)?;
+        let (why, by) = filter?.why_not(item, url, now)?;
         Some(format!("{why} {by}").trim_end().to_string())
     };
     let passes = items.iter().filter(|item| why(item).is_none()).count();
@@ -659,7 +659,7 @@ pub async fn run(args: Vec<String>) -> ExitCode {
         if let Some(filter) = channel.and_then(|channel| channel.filter.as_ref()) {
             let now = chrono::Utc::now().timestamp_millis();
             for item in runs[0].items.iter_mut().filter(|_| args.json) {
-                let why = filter.why_not(item, now);
+                let why = filter.why_not(item, url, now);
                 item["leftOut"] = json!(why.map(|(why, by)| format!("{why} {by}")));
             }
         }
@@ -677,7 +677,7 @@ pub async fn run(args: Vec<String>) -> ExitCode {
             match channel {
                 Some(channel) => {
                     print_text(url, &runs, 0, &[]);
-                    print_filtered(channel, &runs[0].items);
+                    print_filtered(channel, url, &runs[0].items);
                 }
                 None => print_text(url, &runs, args.items, &hints),
             }

@@ -1325,7 +1325,7 @@ fn feed_page(server: &Server, req: &Req) -> Response {
     body.push_str(&entries_table(saved, 5));
     let source = feed.filter(|feed| !feed.is_empty()).unwrap_or(url);
     let finished = crate::parsers::finish(source, saved.to_vec());
-    body.push_str(&filtered_html(&channels, &finished));
+    body.push_str(&filtered_html(&channels, url, &finished));
     page(
         req,
         StatusCode::OK,
@@ -1375,7 +1375,7 @@ fn entries_table(items: &[Value], limit: usize) -> String {
 }
 
 /// What the filters of the channels that have a feed make of its entries.
-fn filtered_html(channels: &[config::Channel], items: &[Value]) -> String {
+fn filtered_html(channels: &[config::Channel], source: &str, items: &[Value]) -> String {
     let now = chrono::Utc::now().timestamp_millis();
     let mut out = String::new();
     for channel in channels {
@@ -1387,7 +1387,7 @@ fn filtered_html(channels: &[config::Channel], items: &[Value]) -> String {
         }
         let left: Vec<_> = items
             .iter()
-            .filter_map(|item| Some((item, filter.why_not(item, now)?)))
+            .filter_map(|item| Some((item, filter.why_not(item, source, now)?)))
             .collect();
         let _ = write!(
             out,
@@ -3006,10 +3006,10 @@ fn waiting_html(
             let known = crate::text::entry_identity(entry, false);
             let mut known =
                 std::iter::once(known.as_str()).chain(crate::moved::former_identities(entry));
-            let passes = channel.filter.as_ref().is_none_or(|filter| {
-                let at = crate::held::looked_at(entry, now.timestamp_millis());
-                filter.accepts(entry, at)
-            });
+            let passes = channel
+                .filter
+                .as_ref()
+                .is_none_or(|filter| filter.accepts(entry, source, now.timestamp_millis()));
             passes && !crate::moved::is_old(entry) && !known.any(|id| sent.contains(id))
         }));
     }
@@ -5971,7 +5971,8 @@ mod tests {
             json!({ "title": "Used SSD" }),
             json!({ "title": "Mouse <i>" }),
         ];
-        let page = filtered_html(&channels, &entries);
+        let feed = "https://a.example/feed";
+        let page = filtered_html(&channels, feed, &entries);
         assert!(
             page.contains("<strong>Deals</strong> <span>1 / 3</span>"),
             "{page}"
@@ -5985,8 +5986,8 @@ mod tests {
             "{page}"
         );
         assert!(!page.contains("All"), "a channel without filters: {page}");
-        assert_eq!(filtered_html(&channels, &[]), "");
-        assert_eq!(filtered_html(&channels[1..], &entries), "");
+        assert_eq!(filtered_html(&channels, feed, &[]), "");
+        assert_eq!(filtered_html(&channels[1..], feed, &entries), "");
     }
 
     #[test]

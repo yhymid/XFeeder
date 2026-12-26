@@ -9,7 +9,8 @@
 //!   "MaxAgeHours": 72,
 //!   "MaxPrice": 50,
 //!   "MinDiscount": 60,
-//!   "SkipExpired": true
+//!   "SkipExpired": true,
+//!   "Feeds": { "pepper.pl": { "MaxPrice": 100 } }
 //! }
 //! ```
 //!
@@ -21,6 +22,7 @@
 //! `Include` is empty), matches no `Exclude` pattern and, with `MaxAgeHours`,
 //! is not older than that. Entries without a date are never dropped by age,
 //! and those that name no price or no discount not by these (`bargain.rs`).
+//! `Feeds` has further filters for the feeds with a text in their address.
 
 use regex::{Regex, RegexBuilder};
 use serde_json::Value;
@@ -144,6 +146,8 @@ pub struct Filter {
     max_price: Option<f64>,
     min_discount: Option<f64>,
     skip_expired: bool,
+    /// Further ones for the feeds whose address contains the text.
+    feeds: Vec<(String, Self)>,
 }
 
 fn strings(value: &Value) -> Vec<String> {
@@ -221,7 +225,26 @@ impl Filter {
         let min_discount = positive("MinDiscount", 100.0, "a number of percent, 1 to 100");
         let numbers = [max_age_hours, max_price, min_discount];
         let skip_expired = js::get(raw, "SkipExpired") == &Value::Bool(true);
-        if include.is_empty() && exclude.is_empty() && numbers == [None; 3] && !skip_expired {
+        let mut feeds = Vec::new();
+        for (text, more) in js::get(raw, "Feeds").as_object().into_iter().flatten() {
+            let mut more = more.clone();
+            if let Some(more) = more.as_object_mut() {
+                // (Not more of them inside.)
+                more.shift_remove("Feeds");
+                for shared in ["Fields", "CaseSensitive"] {
+                    let own = js::get(raw, shared);
+                    if !own.is_null() {
+                        more.entry(shared).or_insert_with(|| own.clone());
+                    }
+                }
+            }
+            let (more, wrong) = Self::parse(&more);
+            let place = format!("Filters.Feeds.{text}");
+            problems.extend(wrong.iter().map(|p| p.replacen("Filters", &place, 1)));
+            feeds.extend(more.map(|more| (text.clone(), more)));
+        }
+        let nothing = include.is_empty() && exclude.is_empty() && numbers == [None; 3];
+        if nothing && !skip_expired && feeds.is_empty() {
             return (None, problems);
         }
         (
@@ -234,6 +257,7 @@ impl Filter {
                 max_price,
                 min_discount,
                 skip_expired,
+                feeds,
             }),
             problems,
         )
@@ -262,20 +286,34 @@ impl Filter {
         out
     }
 
+    /// The filter itself and what `Feeds` adds for this feed.
+    fn of_feed(&self, source: &str) -> impl Iterator<Item = &Self> {
+        let more = self.feeds.iter();
+        let more = more.filter(move |(text, _)| source.contains(text.as_str()));
+        std::iter::once(self).chain(more.map(|(_, filter)| filter))
+    }
+
+    /// The texts of `Feeds`, each in the address of one of them.
+    pub fn for_feeds(&self) -> impl Iterator<Item = &str> {
+        self.feeds.iter().map(|(text, _)| text.as_str())
+    }
+
     /// What holds an entry back, if anything does. `now_ms` is passed in so
     /// tests are deterministic.
     fn holds_back(&self, entry: &Value, now_ms: i64) -> Option<Reason<'_>> {
+        // (What waits for a digest is as old as it was when it came in.)
+        let looked_at = crate::held::looked_at(entry, now_ms);
         if let Some(hours) = self.max_age_hours
             && let Some(date) = js::get(entry, "isoDate").as_str()
             && let Ok(date) = chrono::DateTime::parse_from_rfc3339(date)
-            && (now_ms - date.timestamp_millis()) as f64 > hours * 3_600_000.0
+            && (looked_at - date.timestamp_millis()) as f64 > hours * 3_600_000.0
         {
             return Some(Reason::Old(hours));
         }
         if let Some(reason) = self.costs_too_much(entry) {
             return Some(reason);
         }
-        if self.is_over(entry, now_ms) {
+        if self.skip_expired && crate::bargain::is_over(entry, now_ms) {
             return Some(Reason::Over);
         }
         if self.include.is_empty() && self.exclude.is_empty() {
@@ -309,32 +347,39 @@ impl Filter {
         Some(Reason::Little(off, least))
     }
 
-    /// `SkipExpired`: by the clock, not by the time an entry came in.
-    pub fn is_over(&self, entry: &Value, now_ms: i64) -> bool {
-        self.skip_expired && crate::bargain::is_over(entry, now_ms)
-    }
-
     /// Whether the page of a deal, read with `FullText`, says what the feed
     /// did not: that it costs too much, is too little off, or over.
-    pub fn turns_down(&self, entry: &Value, now_ms: i64) -> bool {
-        self.costs_too_much(entry).is_some() || self.is_over(entry, now_ms)
+    pub fn turns_down(&self, entry: &Value, source: &str, now_ms: i64) -> bool {
+        self.of_feed(source).any(|filter| {
+            filter.costs_too_much(entry).is_some()
+                || filter.skip_expired && crate::bargain::is_over(entry, now_ms)
+        })
     }
 
-    pub fn accepts(&self, entry: &Value, now_ms: i64) -> bool {
-        self.holds_back(entry, now_ms).is_none()
+    pub fn accepts(&self, entry: &Value, source: &str, now_ms: i64) -> bool {
+        self.of_feed(source)
+            .all(|filter| filter.holds_back(entry, now_ms).is_none())
     }
 
     /// Why an entry is not posted, and by what (`xfeeder preview --channel`,
     /// the dashboard).
-    pub fn why_not(&self, entry: &Value, now_ms: i64) -> Option<(&'static str, String)> {
-        Some(match self.holds_back(entry, now_ms)? {
-            Reason::Old(hours) => ("older than", format!("{hours} h")),
-            Reason::Dear(price, most) => ("costs more than", format!("{most} ({price})")),
-            Reason::Little(off, least) => ("less off than", format!("{least}% ({off}%)")),
-            Reason::Over => ("is over", String::new()),
-            Reason::NotIncluded => ("no Include fits", String::new()),
-            Reason::Excluded(rule) => ("left out by Exclude", rule.to_string()),
-        })
+    pub fn why_not(
+        &self,
+        entry: &Value,
+        source: &str,
+        now_ms: i64,
+    ) -> Option<(&'static str, String)> {
+        let mut filters = self.of_feed(source);
+        Some(
+            match filters.find_map(|filter| filter.holds_back(entry, now_ms))? {
+                Reason::Old(hours) => ("older than", format!("{hours} h")),
+                Reason::Dear(price, most) => ("costs more than", format!("{most} ({price})")),
+                Reason::Little(off, least) => ("less off than", format!("{least}% ({off}%)")),
+                Reason::Over => ("is over", String::new()),
+                Reason::NotIncluded => ("no Include fits", String::new()),
+                Reason::Excluded(rule) => ("left out by Exclude", rule.to_string()),
+            },
+        )
     }
 }
 
@@ -376,12 +421,16 @@ mod tests {
         }));
         assert!(problems.is_empty());
         let filter = filter.unwrap();
-        assert!(filter.accepts(&json!({ "title": "New PATCH notes" }), NOW));
-        assert!(filter.accepts(&json!({ "title": "x", "categories": ["Update"] }), NOW));
-        assert!(!filter.accepts(&json!({ "title": "Update (Sponsored)" }), NOW));
-        assert!(!filter.accepts(&json!({ "title": "Other news" }), NOW));
+        assert!(filter.accepts(&json!({ "title": "New PATCH notes" }), "", NOW));
+        assert!(filter.accepts(&json!({ "title": "x", "categories": ["Update"] }), "", NOW));
+        assert!(!filter.accepts(&json!({ "title": "Update (Sponsored)" }), "", NOW));
+        assert!(!filter.accepts(&json!({ "title": "Other news" }), "", NOW));
         // `link` is not searched by default.
-        assert!(!filter.accepts(&json!({ "title": "x", "link": "https://a/update" }), NOW));
+        assert!(!filter.accepts(
+            &json!({ "title": "x", "link": "https://a/update" }),
+            "",
+            NOW
+        ));
     }
 
     #[test]
@@ -404,9 +453,9 @@ mod tests {
             ),
         ] {
             let entry = json!({ "title": title, "isoDate": iso(hours) });
-            let said = filter.why_not(&entry, NOW);
+            let said = filter.why_not(&entry, "", NOW);
             assert_eq!(said.as_ref().map(|(why, by)| (*why, by.as_str())), why);
-            assert_eq!(filter.accepts(&entry, NOW), why.is_none());
+            assert_eq!(filter.accepts(&entry, "", NOW), why.is_none());
         }
     }
 
@@ -416,9 +465,9 @@ mod tests {
             "Include": ["/\\bv\\d+\\.\\d+/"], "CaseSensitive": true, "Exclude": ["BETA"]
         }));
         let filter = filter.unwrap();
-        assert!(filter.accepts(&json!({ "title": "Release v2.10 beta" }), NOW));
-        assert!(!filter.accepts(&json!({ "title": "Release v2.10 BETA" }), NOW));
-        assert!(!filter.accepts(&json!({ "title": "Release 2" }), NOW));
+        assert!(filter.accepts(&json!({ "title": "Release v2.10 beta" }), "", NOW));
+        assert!(!filter.accepts(&json!({ "title": "Release v2.10 BETA" }), "", NOW));
+        assert!(!filter.accepts(&json!({ "title": "Release 2" }), "", NOW));
     }
 
     #[test]
@@ -428,8 +477,8 @@ mod tests {
         }));
         assert_eq!(problems.len(), 3, "{problems:?}");
         let filter = filter.unwrap();
-        assert!(filter.accepts(&json!({ "title": "a" }), NOW));
-        assert!(!filter.accepts(&json!({ "title": "x" }), NOW));
+        assert!(filter.accepts(&json!({ "title": "a" }), "", NOW));
+        assert!(!filter.accepts(&json!({ "title": "x" }), "", NOW));
     }
 
     #[test]
@@ -470,7 +519,7 @@ mod tests {
                 ),
             ),
         ] {
-            let said = filter.why_not(&entry, NOW);
+            let said = filter.why_not(&entry, "", NOW);
             let said = said.map(|(why, by)| format!("{why} {by}"));
             assert_eq!(said.as_deref(), why, "{entry}");
         }
@@ -494,13 +543,48 @@ mod tests {
     }
 
     #[test]
+    fn further_filters_for_a_feed() {
+        let raw = json!({
+            "Exclude": ["sponsored"], "Fields": ["title"],
+            "Feeds": { "pepper.pl": { "MaxPrice": 50, "Include": ["steam"] }, "a.example": {} },
+        });
+        let (filter, problems) = Filter::parse(&raw);
+        assert!(problems.is_empty(), "{problems:?}");
+        let filter = filter.unwrap();
+        // (An empty one adds nothing.)
+        assert_eq!(filter.for_feeds().collect::<Vec<_>>(), ["pepper.pl"]);
+        let why = |title: &str, feed: &str| {
+            let entry = json!({ "title": title, "contentSnippet": "Steam" });
+            let why = filter.why_not(&entry, feed, NOW).map(|(why, _)| why);
+            assert_eq!(filter.accepts(&entry, feed, NOW), why.is_none());
+            why
+        };
+        let (deals, news) = ("https://www.pepper.pl/rss/nowe", "https://a.example/feed");
+        assert_eq!(why("Steam: 20 zł", deals), None);
+        assert_eq!(why("Steam: 70 zł", deals), Some("costs more than"));
+        // `Fields` as in the filter around it.
+        assert_eq!(why("Mysz: 20 zł", deals), Some("no Include fits"));
+        assert_eq!(why("Mysz: 70 zł", news), None);
+        for feed in [deals, news] {
+            assert_eq!(why("Sponsored: Steam", feed), Some("left out by Exclude"));
+        }
+        let wrong = json!({ "Feeds": { "b.example": { "MinDiscount": 0 } } });
+        let (filter, problems) = Filter::parse(&wrong);
+        assert!(filter.is_none(), "nothing else is set");
+        assert_eq!(
+            problems,
+            ["Filters.Feeds.b.example.MinDiscount must be a number of percent, 1 to 100"]
+        );
+    }
+
+    #[test]
     fn prices_and_discounts() {
         let raw = json!({ "MaxPrice": 50, "MinDiscount": 60, "Exclude": ["key"] });
         let (filter, problems) = Filter::parse(&raw);
         assert!(problems.is_empty(), "{problems:?}");
         let filter = filter.unwrap();
         let why = |title: &str, offer: Value| {
-            let why = filter.why_not(&json!({ "title": title, "offer": offer }), NOW);
+            let why = filter.why_not(&json!({ "title": title, "offer": offer }), "", NOW);
             why.map(|(why, by)| format!("{why} {by}"))
         };
         let sale = |percent: u32| json!({ "status": format!("Sale −{percent}%") });
@@ -522,10 +606,12 @@ mod tests {
         let filter = filter.unwrap();
         let ended = json!({ "title": "X", "offer": { "status": "Ended" } });
         assert_eq!(
-            filter.why_not(&ended, NOW),
+            filter.why_not(&ended, "", NOW),
             Some(("is over", String::new()))
         );
-        assert!(filter.turns_down(&ended, NOW) && filter.accepts(&json!({ "title": "X" }), NOW));
+        assert!(
+            filter.turns_down(&ended, "", NOW) && filter.accepts(&json!({ "title": "X" }), "", NOW)
+        );
         assert!(Filter::parse(&json!({ "SkipExpired": false })).0.is_none());
         for (raw, problem) in [
             (
@@ -546,8 +632,8 @@ mod tests {
     fn max_age() {
         let (filter, _) = Filter::parse(&json!({ "MaxAgeHours": 24 }));
         let filter = filter.unwrap();
-        assert!(filter.accepts(&json!({ "isoDate": iso(2) }), NOW));
-        assert!(!filter.accepts(&json!({ "isoDate": iso(48) }), NOW));
-        assert!(filter.accepts(&json!({ "title": "undated" }), NOW));
+        assert!(filter.accepts(&json!({ "isoDate": iso(2) }), "", NOW));
+        assert!(!filter.accepts(&json!({ "isoDate": iso(48) }), "", NOW));
+        assert!(filter.accepts(&json!({ "title": "undated" }), "", NOW));
     }
 }

@@ -525,6 +525,7 @@ Przykład pełnego kanału:
 | `MaxPrice`      | liczba           | –         | Pomija wpisy, które podają wyższą cenę, w swojej walucie: okazję, promocję, ogłoszenie, mieszkanie. To, co ceny nie podaje, przechodzi. |
 | `MinDiscount`   | liczba, 1–100    | –         | Pomija wpisy, które podają mniejszą zniżkę, w procentach; za darmo to 100. To, co zniżki nie podaje, przechodzi. |
 | `SkipExpired`   | `true` / `false` | `false`   | Pomija ofertę, która skończyła się przed swoim postem: rozdawnictwo albo promocję po terminie, okazję, której strona (`FullText`) mówi, że wygasła. Bez tego taki post ma dopisek „Zakończone”. |
+| `Feeds`         | obiekt           | –         | Dodatkowe filtry dla niektórych feedów kanału: fragment ich adresu i to, co ma ta tabela. Wpis musi przejść te filtry i te wokół nich. |
 
 Wzorzec to zwykły fragment tekstu albo wyrażenie regularne zapisane jako `/…/`.
 W JSON-ie ukośnik wsteczny trzeba podwoić: `"/\\bv\\d+\\.\\d+/"` oznacza regex `\bv\d+\.\d+`.
@@ -564,6 +565,16 @@ Tylko to, co kosztuje do 50 i jest przecenione o co najmniej 60%, o ile wpis to 
 mydealz, hotukdeals i Dealabs mają w feedach samą cenę, a dopiero na stronie okazji to, o ile jest
 taniej i czy wygasła: przy `FullText` ta strona jest czytana przed postem, a okazja, która wtedy
 nie pasuje, nie idzie. Okazja, która stanieje, póki jest na liście feedu, idzie wtedy.
+
+```json
+"Filters": {
+  "Exclude": ["sponsorowany"],
+  "Feeds": { "pepper.pl": { "MaxPrice": 100 }, "reddit.com": { "Include": ["release"] } }
+}
+```
+Nic sponsorowanego w całym kanale; z Peppera tylko to, co kosztuje do 100, z Reddita tylko to, co ma
+„release”, z pozostałych feedów wszystko. `Fields` i `CaseSensitive` obowiązują też w tych filtrach,
+chyba że mają własne.
 
 `xfeeder preview --channel Okazje` czyta teraz feedy kanału `Okazje` i mówi o każdym wpisie, czy
 przechodzi, a jeśli nie, to dlaczego: `no Include fits`, `left out by Exclude "sponsorowany"`,

@@ -296,16 +296,30 @@ fn tag_parts(whole: &str) -> (&str, &str) {
     (&whole[..open], &whole[open..close])
 }
 
+fn entity() -> &'static Regex {
+    static ENTITY: OnceLock<Regex> = OnceLock::new();
+    re(
+        &ENTITY,
+        r"&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});",
+    )
+}
+
+/// Whether a text without a tag is HTML all the same: no `&` or `<` of it
+/// stands for itself, and some `&` is there.
+pub fn is_escaped(text: &str) -> bool {
+    let signs = text.matches('&').count();
+    let known = |found: &regex::Match<'_>| {
+        let name = &found.as_str()[1..found.len() - 1];
+        name.starts_with('#') || named_entity(name).is_some()
+    };
+    signs > 0 && !text.contains('<') && entity().find_iter(text).filter(known).count() == signs
+}
+
 pub fn decode_entities(text: &str) -> String {
     if !text.contains('&') {
         return text.to_string();
     }
-    static ENTITY: OnceLock<Regex> = OnceLock::new();
-    let entity = re(
-        &ENTITY,
-        r"&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});",
-    );
-    replace_matches(entity, text, |whole| {
+    replace_matches(entity(), text, |whole| {
         let name = &whole[1..whole.len() - 1];
         if let Some(hex) = name.strip_prefix("#x").or_else(|| name.strip_prefix("#X")) {
             u32::from_str_radix(hex, 16)

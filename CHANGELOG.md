@@ -1696,6 +1696,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- A text that is HTML without a single tag was taken for plain text: `https:&#x2F;&#x2F;` in the
+  questions of Hacker News (a search by the address of its page), `ML-DSA&apos;s` in the feed of
+  rustsec.org, `mugs &amp; hats` in that of technotim.com. A text in which every `&` begins an entity
+  is read as HTML now. (`TidyPosts: false` = as before.)
 - "Free" stood under sales of many things, whose authors had written 0 as the price: "Lush 50% Off
   Sale", "£25 off First Time Fast Charging". Two of the 32 deals that the live run called free. When
   the title says how much less, and not that it is free, the line names the shop alone.

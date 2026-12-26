@@ -1784,7 +1784,9 @@ pub(crate) fn as_markup(text: String) -> String {
         .nth(1)
         .is_some()
         || text.contains('<') && re(&BETWEEN, r"(?i)[^\s<>]<p>[^\s<>]").is_match(&text);
-    match text.is_empty() || is_markup {
+    // "https:&#x2F;&#x2F;a.example" on Hacker News: HTML that has no tag.
+    let has_entities = || crate::text::tidy() && crate::text::is_escaped(&text);
+    match text.is_empty() || is_markup || has_entities() {
         true => text,
         false => escaped(&text),
     }
@@ -3825,6 +3827,11 @@ mod tests {
             ("Use <p> for a paragraph.", false),
             ("A new movie<p>Have fun!", true),
             ("Vec<T> and Option<T> & <b>", false),
+            ("I use https:&#x2F;&#x2F;a.example&#x2F; now", true),
+            ("ML-DSA&apos;s decompose, Nest &amp; Google", true),
+            ("Tom &amp; Jerry & others", false),
+            ("a && b || &c;", false),
+            ("https://a.example/?a=1&copy=2", false),
             ("", true),
         ] {
             assert_eq!(as_markup(text.to_string()) == text, html, "{text}");

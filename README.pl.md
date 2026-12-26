@@ -47,8 +47,8 @@ i zapisuje je na dysku, więc po restarcie nic nie przychodzi drugi raz. Zmiany 
 - **Dobrze wygląda na Discordzie.** Karty z obrazkiem, autorem i datą (Components V2),
   na kanale, w wątku albo każda jako osobny post na forum; na Telegramie też ze zdjęciami.
 - **Ty decydujesz, co idzie i kiedy.** Filtry na kanał (słowa albo regex, maksymalny wiek
-  wpisu) i odstępy sprawdzania; osobny post na każdy wpis od razu, w nocy bez dźwięku albo
-  jedna wiadomość dziennie ze wszystkim, co nowe.
+  wpisu, najwyższa cena) i odstępy sprawdzania; osobny post na każdy wpis od razu, w nocy bez
+  dźwięku albo jedna wiadomość dziennie ze wszystkim, co nowe.
 - **Bez restartów.** Zmiany w `config.json` i `.env` działają same.
 - **Pokazuje, co jest wolne.** Diagnostyka 24/7 mierzy czas od publikacji do Discorda
   i podpowiada, co zmienić.

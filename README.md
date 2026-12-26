@@ -46,9 +46,9 @@ restart; the web dashboard shows and edits the same settings.
   (Scrapling) or FlareSolverr, and only when they actually block.
 - **Looks good in Discord.** Cards with image, author and date (Components V2), in a channel,
   in a thread or each as a post of its own in a forum; Telegram with photos as well.
-- **You decide what is posted, and when.** Per-channel filters (words or regex, maximum age)
-  and check intervals; a post for each entry at once, silent ones at night, or one message a
-  day with everything new.
+- **You decide what is posted, and when.** Per-channel filters (words or regex, maximum age,
+  highest price) and check intervals; a post for each entry at once, silent ones at night, or
+  one message a day with everything new.
 - **No restarts.** Changes to `config.json` and `.env` apply on their own.
 - **Shows what is slow.** 24/7 diagnostics measure the delay from publication to Discord and
   suggest what to change.

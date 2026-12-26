@@ -64,7 +64,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `http.rs` | Shared `reqwest` client(s), GET retries with `Retry-After` (none for a site in trouble), bandwidth shaping and concurrency permits, optional public-only outbound policy, byte/rate accounting. |
 | `parsers.rs`, `xmltree.rs` | Feed parsers (YouTube, Atom, XML/RSS, JSON, API, regex RSS, HTML fallback) and an xml2js-compatible XML tree; blocked/challenge page detection. |
 | `solver.rs` | Optional FlareSolverr-compatible `/v1` client; unwraps browser XML/JSON viewer markup. |
-| `filter.rs` | Channel `Filters` (include/exclude, regex, fields, max age). |
+| `filter.rs`, `bargain.rs` | Channel `Filters` (include/exclude, regex, fields, max age), and what an entry says it costs and how much it is off (`MaxPrice`, `MinDiscount`). |
 | `scrapling.rs` | Optional Python worker (`scrapling/browser_worker.py`, embedded) speaking line-delimited JSON; anti-bot signal analysis and mode selection. |
 | `deliver.rs` | Discord Components V2 webhook payloads, 429 handling; Telegram HTML messages; Discord-channel source reader. |
 | `state.rs` | `cache.json` (delivery history) with atomic writes, corrupt-file quarantine and an "unsafe" latch; what changes in the feeds' state and when it is saved. |

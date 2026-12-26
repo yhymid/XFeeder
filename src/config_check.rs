@@ -279,6 +279,8 @@ const FILTERS: &[&str] = &[
     "Fields",
     "CaseSensitive",
     "MaxAgeHours",
+    "MaxPrice",
+    "MinDiscount",
 ];
 
 const PING: &[&str] = &[

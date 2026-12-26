@@ -521,6 +521,8 @@ A complete channel:
 | `Fields`        | list of fields   | `title`, `contentSnippet`, `categories` | Where to look. Available: `title`, `contentSnippet`, `content`, `categories`, `author`, `link`, `guid`. |
 | `CaseSensitive` | `true` / `false` | `false`   | Whether letter case matters. |
 | `MaxAgeHours`   | number           | –         | Skips entries older than this many hours. Entries without a date are not dropped. What waits for a digest (`DigestAt`, `QuietHours.Collect`) is as old as it was when it came in. |
+| `MaxPrice`      | number           | –         | Skips entries that say they cost more, in their own currency: a deal, a sale, an ad, a flat. What names no price passes. |
+| `MinDiscount`   | number, 1–100    | –         | Skips entries that say they are less off, in percent; what is free counts as 100. What names no discount passes. |
 
 A pattern is plain text or a regular expression written as `/…/`. In JSON the backslash
 must be doubled: `"/\\bv\\d+\\.\\d+/"` means the regex `\bv\d+\.\d+`.
@@ -543,6 +545,14 @@ No sponsored entries or promotions, only from the last 2 days.
 "Filters": { "Include": ["/\\bv\\d+\\.\\d+/"], "Fields": ["title"], "CaseSensitive": true }
 ```
 Only entries with a version number (e.g. `v1.2`) in the title.
+
+```json
+"Filters": { "MaxPrice": 50, "MinDiscount": 60 }
+```
+Only what costs up to 50 and is at least 60% off, as far as the entry says so. Pepper, mydealz,
+hotukdeals and Dealabs name the price in their feeds and the discount on the page of a deal only:
+with `FullText` that page is read before the post, and a deal that does not fit by then is not
+posted. A deal that gets cheaper while the feed still lists it is posted then.
 
 `xfeeder preview --channel Deals` reads the feeds of the channel `Deals` now and says of every entry
 whether it passes, and if not, why: `no Include fits`, `left out by Exclude "sponsored"`, `older than

@@ -2222,7 +2222,8 @@ impl App {
         let later = pending.len() > channel.request_send;
         let selected: Vec<&(String, Value)> =
             pending.into_iter().take(channel.request_send).collect();
-        for (identity, entry) in selected.iter() {
+        for one in &selected {
+            let (identity, entry) = one;
             // No new post once the worker is stopping; the rest waits for
             // the next start.
             if self.stopping() {
@@ -2261,6 +2262,15 @@ impl App {
                     .await
             };
             let entry = page_text.as_ref().unwrap_or(entry);
+            // `Filters.MaxPrice`, `MinDiscount`: the feeds of deals seldom
+            // say how much less it is, their pages do.
+            let filter = channel.filter.as_ref().filter(|_| page_text.is_some());
+            if filter.is_some_and(|filter| filter.is_too_dear(entry)) {
+                if Self::record_seen(cache, source, &kinds, &[*one], keep) {
+                    self.persist(&bucket_key, cache).await?;
+                }
+                continue;
+            }
             let entry = &self.with_working_image(entry).await;
             // `Replace`: the channel's corrections of what the post shows. What
             // was posted is remembered as the site wrote it.

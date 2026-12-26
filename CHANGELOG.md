@@ -40,6 +40,15 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **Filters by price and discount** (`Filters.MaxPrice`, `Filters.MinDiscount`, also in the
+  dashboard's form): `"Filters": { "MaxPrice": 50, "MinDiscount": 60 }` leaves out what says that it
+  costs more than 50, in its own currency, or is less than 60% off. Read from what the sources know
+  (sales and giveaways of Steam, Epic and GOG, watched prices), the first line of a deal on Pepper,
+  mydealz, hotukdeals and Dealabs, and titles ("$52.30 + Free S&H", "za 49,99 zł (70 zł taniej)",
+  "-85%"); "£25 off", "42,85€/l" and "$142 million" are no prices. What names none passes. Of 415
+  saved deals of six sites 391 name a price, and 40 a discount: with `FullText` the page of a deal is
+  asked before the post, and one that does not fit then is not posted. `xfeeder preview --channel
+  NAME` and the dashboard say why: `costs more than 50 (99.99)`.
 - **Your own corrections of what posts show** (channel `Replace`, also in `ChannelDefaults`): what a
   site writes into every entry goes, or gets other words, in the title, the text or both:
   `"Replace": ["czytaj całość w gsmManiaK.pl", { "Find": "/^Thumb Score: .*$/", "In": "text" }]`. A

@@ -64,7 +64,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `http.rs` | Wspólne klienty `reqwest`, ponawianie GET z `Retry-After` (bez ponawiania, gdy strona ma kłopoty), ograniczanie pasma i liczby połączeń, opcjonalna polityka tylko adresów publicznych, liczniki bajtów i zapytań. |
 | `parsers.rs`, `xmltree.rs` | Parsery feedów (YouTube, Atom, XML/RSS, JSON, API, RSS przez regex, zapasowy HTML) i drzewo XML zgodne z xml2js; wykrywanie stron blokady i wyzwań. |
 | `solver.rs` | Opcjonalny klient `/v1` zgodny z FlareSolverr; zdejmuje opakowanie przeglądarkowego podglądu XML/JSON. |
-| `filter.rs` | `Filters` kanału (include/exclude, regex, pola, maksymalny wiek). |
+| `filter.rs`, `bargain.rs` | `Filters` kanału (include/exclude, regex, pola, maksymalny wiek) oraz co wpis podaje jako cenę i zniżkę (`MaxPrice`, `MinDiscount`). |
 | `scrapling.rs` | Opcjonalny worker w Pythonie (`scrapling/browser_worker.py`, wbudowany w plik) rozmawiający JSON-em linia po linii; analiza sygnałów anty-bot i wybór trybu. |
 | `deliver.rs` | Payloady webhooków Discorda (Components V2), obsługa 429; wiadomości HTML na Telegram; odczyt kanału Discorda jako źródła; edycja wysłanych wiadomości. |
 | `state.rs` | `cache.json` (historia dostaw) z atomowym zapisem, kwarantanną uszkodzonych plików i blokadą „unsafe”; zmiany stanu feedów i kiedy są zapisywane. |

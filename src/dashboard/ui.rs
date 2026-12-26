@@ -3476,7 +3476,8 @@ struct ChannelForm {
     exclude: String,
     fields: String,
     case_sensitive: bool,
-    max_age: String,
+    /// [`LIMITS`].
+    limits: [String; LIMITS.len()],
     /// [`SWITCHES`]: "" (as in `ChannelDefaults`), "1" (on), "0" (off) or,
     /// for `FullText`, "short".
     switches: [String; SWITCHES.len()],
@@ -3484,6 +3485,28 @@ struct ChannelForm {
     extra: String,
     accept: bool,
 }
+
+/// The numbers among the filters: the key, the field, its name and a hint.
+const LIMITS: [(&str, &str, &str, &str); 3] = [
+    (
+        "MaxAgeHours",
+        "max_age",
+        "Max age (hours)",
+        "Skip older entries. Empty = no limit.",
+    ),
+    (
+        "MaxPrice",
+        "max_price",
+        "Max price",
+        "Skip what says it costs more, in its own currency. Empty = no limit.",
+    ),
+    (
+        "MinDiscount",
+        "min_discount",
+        "Min discount (%)",
+        "Skip what says it is less off. Empty = no limit.",
+    ),
+];
 
 /// `QuietHours` in the form. `mode`: "" (posts wait), "digest" or "silent".
 #[derive(Default, Debug)]
@@ -3583,16 +3606,13 @@ impl ChannelForm {
         for k in HANDLED.iter().chain(["Filters"].iter()) {
             extra.shift_remove(*k);
         }
-        let known_filter = [
-            "Include",
-            "Exclude",
-            "Fields",
-            "CaseSensitive",
-            "MaxAgeHours",
-        ];
+        let known_filter = |key: &str| {
+            ["Include", "Exclude", "Fields", "CaseSensitive"].contains(&key)
+                || LIMITS.iter().any(|(limit, ..)| *limit == key)
+        };
         let filter_extra = filters
             .as_object()
-            .is_some_and(|f| f.keys().any(|k| !known_filter.contains(&k.as_str())));
+            .is_some_and(|f| f.keys().any(|k| !known_filter(k)));
         if filter_extra {
             // Unknown filter keys: keep the whole object in the JSON box.
             extra.insert("Filters".into(), filters.clone());
@@ -3655,7 +3675,7 @@ impl ChannelForm {
             exclude: lines(js::get(&filters, "Exclude")),
             fields: lines(js::get(&filters, "Fields")).replace('\n', ", "),
             case_sensitive: js::get(&filters, "CaseSensitive") == &Value::Bool(true),
-            max_age: js::to_string_or_empty(js::get(&filters, "MaxAgeHours")),
+            limits: LIMITS.map(|(key, ..)| js::to_string_or_empty(js::get(&filters, key))),
             switches,
             quiet: quiet.unwrap_or_default(),
             extra: if extra.is_empty() {
@@ -3689,7 +3709,7 @@ impl ChannelForm {
             exclude: req.f("exclude").into(),
             fields: f("fields"),
             case_sensitive: req.checked("case_sensitive"),
-            max_age: f("max_age"),
+            limits: LIMITS.map(|(_, field, ..)| f(field)),
             switches: SWITCHES.map(|(_, field, _)| f(field)),
             quiet: QuietForm {
                 from: f("quiet_from"),
@@ -3821,8 +3841,15 @@ impl ChannelForm {
         if self.case_sensitive {
             filters.insert("CaseSensitive".into(), json!(true));
         }
-        if let Some(v) = number("Max age (hours)", &self.max_age)? {
-            filters.insert("MaxAgeHours".into(), v);
+        for ((key, _, label, _), written) in LIMITS.iter().zip(&self.limits) {
+            // (Whole as it was written: 48, not 48.0.)
+            let limit = match written.replace(',', ".") {
+                none if none.is_empty() => continue,
+                written => serde_json::from_str::<serde_json::Number>(&written),
+            };
+            let limit = limit.ok().filter(|n| n.as_f64().is_some_and(|n| n > 0.0));
+            let limit = limit.ok_or_else(|| format!("{label} must be a number above 0."))?;
+            filters.insert((*key).into(), Value::Number(limit));
         }
         if !filters.is_empty() {
             if extra.contains_key("Filters") {
@@ -4033,13 +4060,11 @@ fn channel_form_html(form: &ChannelForm, rev: &str, groups: &[String], notice: &
             "Comma-separated, e.g. title, contentSnippet. Empty = title and summary.",
             "text"
         ),
-        text_input(
-            "Max age (hours)",
-            "max_age",
-            &form.max_age,
-            "Skip older entries. Empty = no limit.",
-            "number"
-        ),
+        LIMITS
+            .iter()
+            .zip(&form.limits)
+            .map(|((_, field, label, hint), value)| text_input(label, field, value, hint, "text"))
+            .collect::<String>(),
         checkbox("Case-sensitive", "case_sensitive", form.case_sensitive),
     );
     let hints = [
@@ -5941,11 +5966,26 @@ mod tests {
         let raw = json!({
             "Webhook": "${HOOK}", "Thread": "42", "RSS": ["https://a.example/feed"],
             "Telegram": { "ChatID": "@x" }, "TimeChecker": 60,
-            "Filters": { "Include": ["patch"], "MaxAgeHours": 24 }
+            "Filters": { "Include": ["patch"], "MaxAgeHours": 24, "MaxPrice": 49.99 }
         });
         let form = ChannelForm::from_value("channels", "0", &raw);
         assert_eq!(form.sources, "https://a.example/feed");
         assert_eq!(form.include, "patch");
+        assert_eq!(form.limits, ["24", "49.99", ""]);
+        for (written, limit) in [
+            ("60", Some(json!(60))),
+            ("12,5", Some(json!(12.5))),
+            ("x", None),
+            ("0", None),
+        ] {
+            let mut form = ChannelForm::from_value("channels", "0", &raw);
+            form.limits[2] = written.into();
+            let built = form.build(Some(&raw));
+            assert_eq!(
+                built.ok().map(|new| new["Filters"]["MinDiscount"].clone()),
+                limit
+            );
+        }
         assert!(form.extra.contains("Telegram"));
         let built = form.build(Some(&raw)).unwrap();
         assert_eq!(built, raw);

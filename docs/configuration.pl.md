@@ -522,6 +522,8 @@ Przykład pełnego kanału:
 | `Fields`        | lista pól        | `title`, `contentSnippet`, `categories` | Gdzie szukać. Dostępne: `title`, `contentSnippet`, `content`, `categories`, `author`, `link`, `guid`. |
 | `CaseSensitive` | `true` / `false` | `false`   | Czy rozróżniać wielkość liter. |
 | `MaxAgeHours`   | liczba           | –         | Pomija wpisy starsze niż tyle godzin. Wpisy bez daty nie są odrzucane. To, co czeka na zbiorczą wiadomość (`DigestAt`, `QuietHours.Collect`), ma wiek z chwili, gdy przyszło. |
+| `MaxPrice`      | liczba           | –         | Pomija wpisy, które podają wyższą cenę, w swojej walucie: okazję, promocję, ogłoszenie, mieszkanie. To, co ceny nie podaje, przechodzi. |
+| `MinDiscount`   | liczba, 1–100    | –         | Pomija wpisy, które podają mniejszą zniżkę, w procentach; za darmo to 100. To, co zniżki nie podaje, przechodzi. |
 
 Wzorzec to zwykły fragment tekstu albo wyrażenie regularne zapisane jako `/…/`.
 W JSON-ie ukośnik wsteczny trzeba podwoić: `"/\\bv\\d+\\.\\d+/"` oznacza regex `\bv\d+\.\d+`.
@@ -544,6 +546,14 @@ Bez wpisów sponsorowanych i promocji, tylko z ostatnich 2 dni.
 "Filters": { "Include": ["/\\bv\\d+\\.\\d+/"], "Fields": ["title"], "CaseSensitive": true }
 ```
 Tylko wpisy z numerem wersji (np. `v1.2`) w tytule.
+
+```json
+"Filters": { "MaxPrice": 50, "MinDiscount": 60 }
+```
+Tylko to, co kosztuje do 50 i jest przecenione o co najmniej 60%, o ile wpis to podaje. Pepper,
+mydealz, hotukdeals i Dealabs mają w feedach samą cenę, a zniżkę dopiero na stronie okazji: przy
+`FullText` ta strona jest czytana przed postem, a okazja, która wtedy nie pasuje, nie idzie.
+Okazja, która stanieje, póki jest na liście feedu, idzie wtedy.
 
 `xfeeder preview --channel Okazje` czyta teraz feedy kanału `Okazje` i mówi o każdym wpisie, czy
 przechodzi, a jeśli nie, to dlaczego: `no Include fits`, `left out by Exclude "sponsorowany"`,

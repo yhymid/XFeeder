@@ -6,7 +6,9 @@
 //!   "Exclude": ["sponsored"],
 //!   "Fields": ["title", "contentSnippet", "categories"],
 //!   "CaseSensitive": false,
-//!   "MaxAgeHours": 72
+//!   "MaxAgeHours": 72,
+//!   "MaxPrice": 50,
+//!   "MinDiscount": 60
 //! }
 //! ```
 //!
@@ -14,7 +16,8 @@
 //! `/…/`, matched against each field value separately (`^`/`$` anchor to
 //! one title, text or category). An entry passes when it matches at least one `Include` pattern (or
 //! `Include` is empty), matches no `Exclude` pattern and, with `MaxAgeHours`,
-//! is not older than that. Entries without a date are never dropped by age.
+//! is not older than that. Entries without a date are never dropped by age,
+//! and those that name no price or no discount not by these (`bargain.rs`).
 
 use regex::{Regex, RegexBuilder};
 use serde_json::Value;
@@ -45,6 +48,8 @@ pub struct Filter {
     fields: Vec<String>,
     case_sensitive: bool,
     max_age_hours: Option<f64>,
+    max_price: Option<f64>,
+    min_discount: Option<f64>,
 }
 
 fn strings(value: &Value) -> Vec<String> {
@@ -117,18 +122,21 @@ impl Filter {
         if fields.is_empty() {
             fields = DEFAULT_FIELDS.map(String::from).to_vec();
         }
-        let age = js::get(raw, "MaxAgeHours");
-        let max_age_hours = match age {
+        let mut positive = |key: &str, most: f64, what: &str| match js::get(raw, key) {
             Value::Null => None,
-            other => match other.as_f64().filter(|h| h.is_finite() && *h > 0.0) {
-                Some(hours) => Some(hours),
-                None => {
-                    problems.push("Filters.MaxAgeHours must be a positive number".into());
-                    None
+            other => {
+                let number = other.as_f64().filter(|n| *n > 0.0 && *n <= most);
+                if number.is_none() {
+                    problems.push(format!("Filters.{key} must be {what}"));
                 }
-            },
+                number
+            }
         };
-        if include.is_empty() && exclude.is_empty() && max_age_hours.is_none() {
+        let max_age_hours = positive("MaxAgeHours", f64::MAX, "a positive number");
+        let max_price = positive("MaxPrice", f64::MAX, "a positive number");
+        let min_discount = positive("MinDiscount", 100.0, "a number of percent, 1 to 100");
+        let numbers = [max_age_hours, max_price, min_discount];
+        if include.is_empty() && exclude.is_empty() && numbers == [None; 3] {
             return (None, problems);
         }
         (
@@ -138,6 +146,8 @@ impl Filter {
                 fields,
                 case_sensitive,
                 max_age_hours,
+                max_price,
+                min_discount,
             }),
             problems,
         )
@@ -183,6 +193,9 @@ impl Filter {
         {
             return Some(Reason::Old(hours));
         }
+        if let Some(reason) = self.costs_too_much(entry) {
+            return Some(reason);
+        }
         if self.include.is_empty() && self.exclude.is_empty() {
             return None;
         }
@@ -194,6 +207,26 @@ impl Filter {
         excluded.map(Reason::Excluded)
     }
 
+    fn costs_too_much(&self, entry: &Value) -> Option<Reason<'_>> {
+        if self.max_price.is_none() && self.min_discount.is_none() {
+            return None;
+        }
+        let said = crate::bargain::of(entry);
+        let dear = self.max_price.zip(said.price);
+        let little = self.min_discount.zip(said.off);
+        if let Some((most, price)) = dear.filter(|(most, price)| price > most) {
+            return Some(Reason::Dear(price, most));
+        }
+        let (least, off) = little.filter(|(least, off)| off < least)?;
+        Some(Reason::Little(off, least))
+    }
+
+    /// Whether the page of a deal, read with `FullText`, says what the feed
+    /// did not: that it costs too much, or is too little off.
+    pub fn is_too_dear(&self, entry: &Value) -> bool {
+        self.costs_too_much(entry).is_some()
+    }
+
     pub fn accepts(&self, entry: &Value, now_ms: i64) -> bool {
         self.holds_back(entry, now_ms).is_none()
     }
@@ -203,6 +236,8 @@ impl Filter {
     pub fn why_not(&self, entry: &Value, now_ms: i64) -> Option<(&'static str, String)> {
         Some(match self.holds_back(entry, now_ms)? {
             Reason::Old(hours) => ("older than", format!("{hours} h")),
+            Reason::Dear(price, most) => ("costs more than", format!("{most} ({price})")),
+            Reason::Little(off, least) => ("less off than", format!("{least}% ({off}%)")),
             Reason::NotIncluded => ("no Include fits", String::new()),
             Reason::Excluded(Pattern::Text(text)) => ("left out by Exclude", format!("\"{text}\"")),
             Reason::Excluded(Pattern::Regex(regex)) => {
@@ -215,6 +250,10 @@ impl Filter {
 /// What holds an entry back.
 enum Reason<'a> {
     Old(f64),
+    /// What it costs, and the most it may.
+    Dear(f64, f64),
+    /// The discount, and the least it may be.
+    Little(f64, f64),
     NotIncluded,
     Excluded(&'a Pattern),
 }
@@ -299,6 +338,46 @@ mod tests {
         let filter = filter.unwrap();
         assert!(filter.accepts(&json!({ "title": "a" }), NOW));
         assert!(!filter.accepts(&json!({ "title": "x" }), NOW));
+    }
+
+    #[test]
+    fn prices_and_discounts() {
+        let raw = json!({ "MaxPrice": 50, "MinDiscount": 60, "Exclude": ["key"] });
+        let (filter, problems) = Filter::parse(&raw);
+        assert!(problems.is_empty(), "{problems:?}");
+        let filter = filter.unwrap();
+        let why = |title: &str, offer: Value| {
+            let why = filter.why_not(&json!({ "title": title, "offer": offer }), NOW);
+            why.map(|(why, by)| format!("{why} {by}"))
+        };
+        let sale = |percent: u32| json!({ "status": format!("Sale −{percent}%") });
+        assert_eq!(why("Portal 2 −90%: 4,59 zł", sale(90)), None);
+        assert_eq!(
+            why("ELDEN RING −65%: 87,15 zł", sale(65)).as_deref(),
+            Some("costs more than 50 (87.15)")
+        );
+        assert_eq!(
+            why("Stardew Valley −40%: 32,39 zł", sale(40)).as_deref(),
+            Some("less off than 60% (40%)")
+        );
+        assert_eq!(why("Memoria", json!({ "status": "Free now" })), None);
+        // Nothing is said of a price, or of a discount.
+        assert_eq!(why("Patch 1.2", Value::Null), None);
+        assert_eq!(why("Thyria: 2,79 zł", Value::Null), None);
+        assert!(why("Thyria key: 2,79 zł", Value::Null).is_some());
+        for (raw, problem) in [
+            (
+                json!({ "MaxPrice": "50" }),
+                "MaxPrice must be a positive number",
+            ),
+            (
+                json!({ "MinDiscount": 120 }),
+                "MinDiscount must be a number of percent, 1 to 100",
+            ),
+        ] {
+            let (filter, problems) = Filter::parse(&raw);
+            assert!(filter.is_none() && problems == [format!("Filters.{problem}")]);
+        }
     }
 
     #[test]

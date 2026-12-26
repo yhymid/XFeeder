@@ -13,6 +13,7 @@ mod alarms;
 mod alive;
 mod amd;
 mod app;
+mod bargain;
 mod beginning;
 mod blizzard;
 mod bluesky;

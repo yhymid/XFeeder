@@ -311,6 +311,17 @@ pub fn percent_off(amount: f64, normal: f64) -> f64 {
     if amount > 0.0 { off.min(99.0) } else { off }
 }
 
+/// What a watched thing costs now, and how many percent less than it did
+/// (`was`); less than nothing when it got dearer. `None`: no price is watched.
+pub fn watched(entry: &Value) -> Option<(Option<f64>, Option<f64>)> {
+    let read = |value: &Value| Price::read(js::trimmed_str(value)?);
+    let price = read(get(entry, "watched").get(1)?)?;
+    let was = read(get(entry, "was")).filter(|was| was.money == price.money);
+    let off = price.amount.zip(was.and_then(|was| was.amount));
+    let off = off.map(|(now, was)| percent_off(now, was));
+    Some((price.amount, off))
+}
+
 /// The normal price of something on sale, as the line of a post
 /// (`deliver::offer_line`).
 pub fn sale(price: &Price) -> Option<Value> {

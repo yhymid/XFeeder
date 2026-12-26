@@ -366,6 +366,8 @@ const EXACT: &[(&str, &str)] = &[
     ("Fields", "Pola"),
     ("Case-sensitive", "Rozróżniaj wielkość liter"),
     ("Max age (hours)", "Maks. wiek (godziny)"),
+    ("Max price", "Maks. cena"),
+    ("Min discount (%)", "Min. zniżka (%)"),
     ("Discord", "Discord"),
     ("Discord + Telegram", "Discord + Telegram"),
     ("Export OPML", "Eksportuj OPML"),
@@ -430,6 +432,14 @@ const EXACT: &[(&str, &str)] = &[
     (
         "Skip older entries. Empty = no limit.",
         "Pomijaj starsze wpisy. Puste = bez limitu.",
+    ),
+    (
+        "Skip what says it costs more, in its own currency. Empty = no limit.",
+        "Pomijaj to, co podaje wyższą cenę, w swojej walucie. Puste = bez limitu.",
+    ),
+    (
+        "Skip what says it is less off. Empty = no limit.",
+        "Pomijaj to, co podaje mniejszą zniżkę. Puste = bez limitu.",
     ),
     (
         "Existing group, or a new one starting with “channels”.",
@@ -1175,6 +1185,8 @@ const EXACT: &[(&str, &str)] = &[
     ("entries pass.", "wpisów przechodzi."),
     ("no Include fits", "żadne Include nie pasuje"),
     ("older than", "starszy niż"),
+    ("costs more than", "kosztuje więcej niż"),
+    ("less off than", "mniejsza zniżka niż"),
     ("left out by Exclude", "pominięty przez Exclude"),
     (
         "Posts sent to Discord (newest first). “Rebuild” edits the message in the current layout; nothing new is posted.",
@@ -1398,6 +1410,10 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         }),
         rule(r"^(.+) must be a number\.$", |c| {
             format!("{} musi być liczbą.", &c[1])
+        }),
+        rule(r"^(.+) must be a number above 0\.$", |c| {
+            let name = translate_text(&c[1]).unwrap_or_else(|| c[1].to_string());
+            format!("„{name}”: musi być liczbą większą od 0.")
         }),
         rule(
             r"^A channel named “(.+)” already exists in (.+)\.$",

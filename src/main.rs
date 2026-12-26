@@ -189,6 +189,13 @@ pub async fn shutdown_signal() -> &'static str {
     }
 }
 
+/// How many threads do the work: two, so that a large page holds up nobody.
+/// Each keeps tables for the patterns it used (3 MB with 278 feeds).
+fn threads(asked: Option<String>) -> usize {
+    let asked = asked.and_then(|n| n.trim().parse().ok());
+    asked.filter(|n| (1..=16).contains(n)).unwrap_or(2)
+}
+
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     // Commands with a `--help` of their own.
@@ -228,7 +235,7 @@ fn main() -> ExitCode {
         return steam_tokens::run(&args[1..]);
     }
     let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
+        .worker_threads(threads(std::env::var("XFEEDER_THREADS").ok()))
         .enable_all()
         .build()
         .expect("tokio runtime");
@@ -642,5 +649,18 @@ mod lock_tests {
         assert!(super::lock_cache(&cache).unwrap().is_some());
         ends.join().unwrap();
         std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn threads_for_the_work() {
+        for (asked, threads) in [(None, 2), (Some("1"), 1), (Some(" 4 "), 4)] {
+            assert_eq!(super::threads(asked.map(String::from)), threads);
+        }
+        for odd in ["", "0", "-1", "many", "17"] {
+            assert_eq!(super::threads(Some(odd.into())), 2, "{odd}");
+        }
     }
 }

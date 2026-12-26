@@ -1143,6 +1143,7 @@ Zmienne można ustawić w systemie albo w `.env`.
 | `XFEEDER_DRY_RUN=1` | Pobiera wszystko, ale nic nie wysyła i nie zapisuje (test). |
 | `XFEEDER_RUN_ONCE=1` | Jeden obieg wszystkich kanałów i koniec. |
 | `XFEEDER_DEBUG_EXPERT=1` | Jak `Settings.DebugExpert`. |
+| `XFEEDER_THREADS=1` | Jeden wątek do pracy zamiast dwóch (najwięcej 16): przy 278 feedach o 3 MB mniej pamięci, tyle samo CPU. Gdy czytana jest duża strona, inne czekają na nią, a start z wieloma feedami trwa dłużej. |
 | `XFEEDER_DIAGNOSTICS=1` | Włącza diagnostykę (jak `Settings.Diagnostics: true`). |
 | `XFEEDER_DASHBOARD_PASSWORD` | Hasło do dashboardu. **Wymagane**, gdy dashboard słucha poza `127.0.0.1`. |
 | `XFEEDER_DASHBOARD_HOST` / `_PORT` | Adres i port dashboardu (domyślnie `127.0.0.1:3000`). |

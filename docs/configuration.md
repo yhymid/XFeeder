@@ -1142,6 +1142,7 @@ Variables can be set in the system or in `.env`.
 | `XFEEDER_DRY_RUN=1` | Fetches everything but sends and saves nothing (a test). |
 | `XFEEDER_RUN_ONCE=1` | One round of all channels, then exit. |
 | `XFEEDER_DEBUG_EXPERT=1` | Like `Settings.DebugExpert`. |
+| `XFEEDER_THREADS=1` | One thread for the work instead of two (up to 16): 3 MB less memory with 278 feeds, the same CPU. While one large page is read, the others wait for it, and a start with many feeds takes longer. |
 | `XFEEDER_DIAGNOSTICS=1` | Turns diagnostics on (like `Settings.Diagnostics: true`). |
 | `XFEEDER_DASHBOARD_PASSWORD` | Dashboard password. **Required** when the dashboard listens beyond `127.0.0.1`. |
 | `XFEEDER_DASHBOARD_HOST` / `_PORT` | Dashboard address and port (default `127.0.0.1:3000`). |

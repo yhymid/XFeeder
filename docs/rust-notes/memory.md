@@ -36,7 +36,27 @@ Why a Rust process holds more memory than its data, and what helps.
 - The static binary uses musl's allocator with two worker threads, so there is little to contend
   for. jemalloc was measured on 18 December: 22 % less CPU, but a peak of 62 MB instead of 39 MB.
   Since checks without news allocate very little now, the gain is smaller still.
-- 293 feeds in a running worker: 35 MB resident, of it 10 MB of saved entries.
+- **Patterns held more than the data.** A `Regex` is compiled once, and then every thread that uses
+  it gets tables of its own, which stay for good. After all saved feeds and pages were read once,
+  some 200 of them held 14 MB per thread, against 3 MB for the entries of 278 feeds. What was large:
+
+  | Pattern | Compiled | Per thread, before any use |
+  | --- | --- | --- |
+  | `^(?:\p{L}{3,12}\.?\s+\d{1,2}\|…)$`, for "Dec 21" | 1,158 KB | 591 KB |
+  | `^#patch-(\d{4}-\d{2}-\d{2})` | 253 KB | 25 KB |
+  | the same with `[0-9]` | 12 KB | 0 KB |
+  | `\w+` | 56 KB | 30 KB |
+  | `[0-9A-Za-z_]+` | 2 KB | 0 KB |
+
+  In use the tables grow to 256 KB each, and a Unicode `\b` next to a letter outside ASCII sends the
+  search to a slower engine with tables of its own. Now 7 MB per thread: tags are found with
+  `memchr` for the next `<`, numbers are ASCII, one pattern does what four did. 278 feeds take 37 MB
+  instead of 49.
+- **Who holds what** was found with an allocator of 200 lines around the usual one, built in only for
+  that: it notes the stack (frame pointers) of one allocation in every 8 KB and forgets it when it
+  is freed. The static binary ran with it for an hour on live feeds; valgrind cannot look into such
+  a one. It also showed a bounded `sync_channel` of 50,000 places: 5.9 MB from the start, whatever
+  waits in it.
 
 ## Rules of thumb
 

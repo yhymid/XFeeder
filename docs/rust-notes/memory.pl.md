@@ -38,7 +38,28 @@ Dlaczego proces w Ruście zajmuje więcej pamięci niż jego dane i co na to pom
 - Statyczny program używa alokatora musl z dwoma wątkami roboczymi, więc o blokadę prawie nikt się
   nie bije. jemalloc był zmierzony 18 grudnia: 22 % mniej CPU, ale szczyt 62 MB zamiast 39 MB.
   Odkąd sprawdzenia bez nowości prawie nic nie alokują, zysk jest jeszcze mniejszy.
-- 293 feedy w działającym workerze: 35 MB, z tego 10 MB to zapisane wpisy.
+- **Wzorce zajmowały więcej niż dane.** `Regex` jest kompilowany raz, a potem każdy wątek, który go
+  używa, dostaje własne tablice, i one zostają na zawsze. Po jednym przeczytaniu wszystkich
+  zapisanych feedów i stron około 200 wzorców trzymało 14 MB na wątek, a wpisy 278 feedów 3 MB. Co
+  było duże:
+
+  | Wzorzec | Skompilowany | Na wątek, przed użyciem |
+  | --- | --- | --- |
+  | `^(?:\p{L}{3,12}\.?\s+\d{1,2}\|…)$`, dla „21 gru” | 1158 KB | 591 KB |
+  | `^#patch-(\d{4}-\d{2}-\d{2})` | 253 KB | 25 KB |
+  | to samo z `[0-9]` | 12 KB | 0 KB |
+  | `\w+` | 56 KB | 30 KB |
+  | `[0-9A-Za-z_]+` | 2 KB | 0 KB |
+
+  W trakcie pracy tablice rosną do 256 KB każda, a unikodowe `\b` obok litery spoza ASCII kieruje
+  szukanie do wolniejszego silnika z własnymi tablicami. Teraz to 7 MB na wątek: tagi znajduje
+  `memchr` szukający następnego `<`, cyfry są z ASCII, a jeden wzorzec robi to, co robiły cztery.
+  278 feedów zajmuje 37 MB zamiast 49.
+- **Kto trzyma pamięć**, pokazał alokator owinięty wokół zwykłego (200 linii, wbudowany tylko po to):
+  zapisuje stos (frame pointers) jednej alokacji na każde 8 KB i zapomina go przy zwolnieniu.
+  Statyczny program pracował z nim godzinę na prawdziwych feedach; valgrind do takiego nie zajrzy.
+  Wyszedł też na jaw `sync_channel` na 50 000 miejsc: 5,9 MB od samego startu, niezależnie od tego,
+  co w nim czeka.
 
 ## Zasady na skróty
 

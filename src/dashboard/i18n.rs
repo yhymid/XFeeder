@@ -305,6 +305,10 @@ const EXACT: &[(&str, &str)] = &[
         "Wysyłaj wpis raz, gdy mają go dwa feedy jednego kanału",
     ),
     (
+        "Post an announced free game again when it can be claimed",
+        "Wyślij zapowiedzianą darmową grę jeszcze raz, gdy można ją odebrać",
+    ),
+    (
         "Play an entry's video in its Discord post",
         "Odtwarzaj film wpisu w poście na Discordzie",
     ),

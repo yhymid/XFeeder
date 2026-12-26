@@ -40,6 +40,13 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **A free game that was announced is posted again when it is free** (`Settings.GiveawayStarts`, on by
+  default). Epic says days before what comes next, and the post on that (`Upcoming`, "⏳
+  Upcoming · from …") was the only one: nothing came when the game could be claimed. DEATHLOOP was
+  posted at 16:05 on 25 December 2026 and was free from 17:00, GamerPower's entry on it was left out
+  as the same. Now it comes with "🎁 Free now · until …" and `Claim`, from the store or GamerPower,
+  whichever has it first, and so does a free weekend on Steam that has begun. A game that was free
+  before the update is not posted late. `false` = one post, as before.
 - **What is wrong, as posts** (`xfeeder://problems` in the `RSS` of a channel; `src/trouble.rs`). A
   worker that nobody watches said such things only in its log and on the dashboard. One post each
   for: a feed that has not answered for a day (`?hours=6` for another time), with the reason in

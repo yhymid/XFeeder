@@ -334,6 +334,7 @@ pub fn apply_settings(config: &Config) {
     net().configure(&config.network, config.proxy(), config.proxy_content());
     crate::http::set_own_name(&config.root);
     crate::deliver::set_post_text(&config.root);
+    crate::free_games::set_starts(&config.root);
     crate::deliver::set_pacing(&config.root);
     crate::deliver::set_drop_broken(&config.root);
     crate::video::set(&config.root);
@@ -1853,7 +1854,8 @@ impl App {
                 .filter_map(Value::as_str)
                 .collect();
             if given {
-                crate::free_games::given_again(&mut entries, &ids);
+                let starts = crate::free_games::starts();
+                crate::free_games::given_again(&mut entries, &ids, starts);
             }
             if store {
                 crate::steam_new::since_then(&mut entries, &ids);
@@ -4431,6 +4433,102 @@ mod tests {
             assert_eq!(check(false).len(), 1);
             feeds.lock().unwrap()[2] = entries(&["c", "x"]);
             assert_eq!(check(false).len(), posts_then);
+            drop(app);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// Epic's list and GamerPower's in one channel: one post when a game is
+    /// announced, one when it is free, whoever has it first.
+    #[test]
+    fn a_giveaway_is_posted_when_it_begins() {
+        const EPIC: &str = "https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions";
+        const POWER: &str = "https://www.gamerpower.com/api/giveaways?type=game";
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        // (Of the store, by the number of the game and whether it has begun.)
+        let epic = |game: u32, status: &str| {
+            let soon = if status == "Upcoming" {
+                ":upcoming"
+            } else {
+                ""
+            };
+            json!({ "title": format!("Game {game}"), "link": format!("https://store.epicgames.com/en-US/p/game-{game}"),
+                "guid": format!("epic:{game}:1798{game}{soon}"), "isoDate": "2026-12-25T16:00:00.000Z",
+                "categories": [status, "Epic Games"], "offer": { "status": status } })
+        };
+        let power = |game: u32| {
+            json!({ "title": format!("Game {game} (Epic Games) Giveaway"), "link": format!("https://www.gamerpower.com/game-{game}"),
+                "guid": format!("gamerpower:{game}"), "isoDate": "2026-12-25T17:00:00.000Z",
+                "categories": ["Free now", "PC", "Epic Games Store"], "offer": { "status": "Free now" } })
+        };
+        for (first, expected) in [
+            // GamerPower comes after the store, or before it.
+            (EPIC, ["Upcoming", "Free now"]),
+            (POWER, ["Upcoming", "Giveaway"]),
+        ] {
+            let dir = std::env::temp_dir().join(format!(
+                "xfeeder-test-begins-{}-{}",
+                expected[1].len(),
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let posts = Arc::new(Mutex::new(Vec::new()));
+            let site = runtime.block_on(digest_site(Default::default(), posts.clone()));
+            let (config, cache) = (dir.join("config.json"), dir.join("cache.json"));
+            let raw = json!({ "channels": [{ "Webhook": format!("{site}/api/webhooks/9/begins"), "RSS": [EPIC, POWER] }] });
+            std::fs::write(&config, raw.to_string()).unwrap();
+            let app = App::new(&config, &cache, false, false).unwrap();
+            let channel = app.config().channels[0].clone();
+            let webhook = format!("{site}/api/webhooks/9/begins");
+            let targets = Targets::new(webhook, None, None, None, &channel.raw);
+            let look = |source: &str, entries: Vec<Value>| {
+                let bucket = app.bucket_key(&channel);
+                let mut history = app.source_history(&bucket, source).unwrap();
+                let all = app.process(
+                    &channel,
+                    &mut history,
+                    source,
+                    entries,
+                    &targets,
+                    false,
+                    None,
+                );
+                assert!(!runtime.block_on(all).unwrap().failed);
+                posts.lock().unwrap().len()
+            };
+            let (old, soon, now) = (
+                epic(1, "Free now"),
+                epic(2, "Upcoming"),
+                epic(2, "Free now"),
+            );
+            assert_eq!(look(EPIC, vec![old.clone()]), 0);
+            assert_eq!(look(POWER, vec![power(1)]), 0);
+            assert_eq!(look(EPIC, vec![old.clone(), soon.clone()]), 1);
+            assert_eq!(look(EPIC, vec![old.clone(), soon]), 1);
+            for source in [first, if first == EPIC { POWER } else { EPIC }, EPIC, POWER] {
+                let entries = match source {
+                    EPIC => vec![now.clone()],
+                    _ => vec![power(2), power(1)],
+                };
+                assert_eq!(look(source, entries), 2, "{source}");
+            }
+            let said = posts
+                .lock()
+                .unwrap()
+                .iter()
+                .map(Value::to_string)
+                .collect::<Vec<_>>();
+            for (said, words) in said.iter().zip(expected) {
+                assert!(said.contains(words), "{words}: {said}");
+            }
             drop(app);
             let _ = std::fs::remove_dir_all(&dir);
         }

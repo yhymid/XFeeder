@@ -240,6 +240,7 @@ const SETTINGS: &[&str] = &[
     "RepostGuard",
     "MovedEntries",
     "OncePerChannel",
+    "GiveawayStarts",
     "SkipOldEntries",
     "SkipUnchangedBody",
     "SkipUnchangedTelemetry",

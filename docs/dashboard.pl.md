@@ -158,7 +158,7 @@ przed wyświetleniem. Użytkownik dashboardu potrzebuje dostępu do odczytu dzie
 - **Ogólne**: `Logs`, `DebugExpert`, `MaxConcurrentChannels`, `MaxConcurrentFeeds`, `FirstRunSend`.
 - **Rejestrator diagnostyki**, **Adaptacyjne sprawdzanie**, **Steam + SteamDB w jednym
   poście** (`SteamMerge`), **Posty i feedy** (`TidyPosts`, `PostSubject`, `DropBrokenImages`, `PostVideos`,
-  `FindFeeds`, `QuickRecovery`, `HonestUserAgent`, `MovedEntries`, `SkipOldEntries`, `OncePerChannel`, `SendJournal`, `RetryUnconfirmed`, `SkipCrashingFeeds`), **Cloudflare** (`Scrapling.ReuseClearance`) i **Telegram**
+  `FindFeeds`, `QuickRecovery`, `HonestUserAgent`, `MovedEntries`, `SkipOldEntries`, `OncePerChannel`, `GiveawayStarts`, `SendJournal`, `RetryUnconfirmed`, `SkipCrashingFeeds`), **Cloudflare** (`Scrapling.ReuseClearance`) i **Telegram**
   (domyślne dla wszystkich kanałów). Każda sekcja zapisuje ustawienie opisane w
   [przewodniku konfiguracji](configuration.pl.md), więc wyłączenie przywraca wcześniejsze
   działanie.

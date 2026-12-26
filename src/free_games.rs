@@ -38,7 +38,8 @@
 //! store and GamerPower posts a giveaway once (`giveaway`, `once.rs`).
 //!
 //! A game is known by its store page. One that Epic or Steam gives away again
-//! after some weeks is a new entry all the same (`given_again`).
+//! after some weeks is a new entry all the same, and so is one that was
+//! announced (`Upcoming`) when it begins (`given_again`).
 
 use serde_json::{Value, json};
 
@@ -172,8 +173,25 @@ fn with_dlc(mut categories: Vec<String>, dlc: bool) -> Vec<String> {
     categories
 }
 
+/// The end of a guid of an offer that has not begun.
+const SOON: &str = ":upcoming";
+
 /// Days after which a game that is given away again is another giveaway.
 pub const AGAIN: i64 = 30;
+
+/// `Settings.GiveawayStarts` (on unless `false`): a giveaway or a free weekend
+/// that was posted before it began is posted again when it does. The first
+/// post has nothing to claim, and is a week old by then.
+static STARTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_starts(root: &Value) {
+    let on = get(get(root, "Settings"), "GiveawayStarts") != &json!(false);
+    STARTS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn starts() -> bool {
+    STARTS.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// Gives the game of a new giveaway another identity than its first one had:
 /// both have the store page as their link, so the second looked like sent.
@@ -181,18 +199,27 @@ pub const AGAIN: i64 = 30;
 /// When the game was free before is in the history (`known`): the guid that
 /// stands there next to the link has the day on which the offer began (Epic)
 /// or ends (Steam). A day that moves by less than `AGAIN` is the same offer.
-pub fn given_again(entries: &mut [Value], known: &[&str]) {
+///
+/// `starts`: one that was announced has an identity of its own when it has
+/// begun, too. That it was announced is in the history the same way. (One
+/// that has begun when the history knows its guid already was taken for the
+/// announced one by an earlier version.)
+pub fn given_again(entries: &mut [Value], known: &[&str], starts: bool) {
     for entry in entries {
-        let free = matches!(
-            get(get(entry, "offer"), "status").as_str(),
-            Some("Free now" | "Upcoming")
-        );
+        let guid = text(get(entry, "guid"));
+        let status = text(get(get(entry, "offer"), "status"));
+        if status == "Free weekend" && starts {
+            if known.contains(&format!("guid:{guid}{SOON}").as_str()) {
+                entry["identityKey"] = json!(format!("{guid}:now"));
+            }
+            continue;
+        }
+        let free = matches!(status.as_str(), "Free now" | "Upcoming");
         if !free || js::truthy(get(entry, "identityKey")) {
             continue;
         }
-        let guid = text(get(entry, "guid"));
         let offer = |id: &str| {
-            let id = id.strip_suffix(":upcoming").unwrap_or(id);
+            let id = id.strip_suffix(SOON).unwrap_or(id);
             let (game, day) = id.rsplit_once(':')?;
             let of_store = game.starts_with("epic:") || game.starts_with("steam:");
             let day = day.parse::<i64>().ok().filter(|&day| day > 0 && of_store)?;
@@ -216,9 +243,21 @@ pub fn given_again(entries: &mut [Value], known: &[&str]) {
             first = then;
             before.pop();
         }
+        let link = text(get(entry, "link"));
         if !before.is_empty() {
-            let link = text(get(entry, "link"));
             entry["identityKey"] = json!(format!("{link}#offer:{first}"));
+        }
+        let announced = || {
+            let ids = known.iter().filter_map(|id| id.strip_prefix("guid:"));
+            let mut ids = ids.filter(|id| id.ends_with(SOON)).filter_map(offer);
+            ids.any(|(other, then)| other == game && (day - then).abs() < AGAIN * 86_400)
+        };
+        if starts && status == "Free now" && announced() {
+            let key = format!("{link}#now:{first}");
+            let seen = known.contains(&format!("guid:{guid}").as_str());
+            if !seen || known.contains(&key.as_str()) {
+                entry["identityKey"] = json!(key);
+            }
         }
     }
 }
@@ -228,19 +267,19 @@ pub fn given_again(entries: &mut [Value], known: &[&str]) {
 /// Steam's "Vampire Party" is "Vampire Party (Steam) Giveaway" at GamerPower.
 ///
 /// Nothing for keys that a site hands out while they last: the store's own
-/// offer is another. Nor for a game of several stores at once.
+/// offer is another. Nor for a game of several stores at once. One that has
+/// not begun is another one than when it has (`starts`).
 pub fn giveaway(entry: &Value) -> Option<(String, String)> {
     const STORES: [(&str, [&str; 2]); 3] = [
         ("epic", ["epic games store", "epic games"]),
         ("steam", ["steam store", "steam"]),
         ("gog", ["gog com", "gog"]),
     ];
-    if !matches!(
-        get(get(entry, "offer"), "status").as_str()?,
-        "Free now" | "Upcoming"
-    ) {
-        return None;
-    }
+    let soon = match get(get(entry, "offer"), "status").as_str()? {
+        "Upcoming" if starts() => " soon",
+        "Free now" | "Upcoming" => "",
+        _ => return None,
+    };
     let categories: Vec<String> = get(entry, "categories")
         .as_array()?
         .iter()
@@ -264,7 +303,7 @@ pub fn giveaway(entry: &Value) -> Option<(String, String)> {
     let dlc = categories.iter().any(|c| c == "dlc");
     game = game.strip_suffix(" dlc").unwrap_or(game);
     let kind = if dlc { " dlc" } else { "" };
-    (!game.is_empty()).then(|| (format!("giveaway {store}{kind}"), game.to_string()))
+    (!game.is_empty()).then(|| (format!("giveaway {store}{soon}{kind}"), game.to_string()))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -396,11 +435,7 @@ fn epic(json: &Value, now: i64) -> Vec<Value> {
         {
             let guid = format!(
                 "epic:{id}:{start}{}",
-                if status == "Upcoming" {
-                    ":upcoming"
-                } else {
-                    ""
-                }
+                if status == "Upcoming" { SOON } else { "" }
             );
             let mut item = entry(
                 guid.clone(),
@@ -469,8 +504,7 @@ fn cents(v: &Value) -> Option<i64> {
 /// `steammessages_storebrowse.steamclient.proto`, 16.12.2026). Steam lists
 /// them on the item when the store is asked for it (`GetItems` with the
 /// app's id); the game stays paid, so it is not `Free now` and has no
-/// `Claim`. One post per free weekend: before it starts as `Upcoming`,
-/// otherwise as `Free weekend`.
+/// `Claim`. Before it starts it is `Upcoming`, then `Free weekend`.
 fn steam_free_weekend(item: &Value, now: i64) -> Option<Value> {
     let weekend = get(item, "free_weekend");
     let (start, end) = (
@@ -499,8 +533,10 @@ fn steam_free_weekend(item: &Value, now: i64) -> Option<Value> {
     let description = js::trimmed_str(get(weekend, "text"))
         .map(str::to_string)
         .unwrap_or_else(|| text(path(item, &["basic_info", "short_description"])));
+    let id = format!("steam:{appid}:fw:{start}");
+    let soon = if status == "Upcoming" { SOON } else { "" };
     let mut entry = entry(
-        format!("steam:{appid}:fw:{start}"),
+        format!("{id}{soon}"),
         name,
         steam_link(item, appid),
         &description,
@@ -511,7 +547,7 @@ fn steam_free_weekend(item: &Value, now: i64) -> Option<Value> {
     );
     // The store page is the link of every offer of the game: the free
     // weekend is identified by its start, so the next one is posted too.
-    entry["identityKey"] = json!(format!("steam:{appid}:fw:{start}"));
+    entry["identityKey"] = json!(id);
     Some(entry)
 }
 
@@ -892,10 +928,15 @@ mod tests {
         let link = "https://store.example/p/beta";
         // The identity of a game whose offer is that of `guid`.
         let identity = |guid: &str, known: &[&str]| {
+            let status = if guid.ends_with(SOON) {
+                "Upcoming"
+            } else {
+                "Free now"
+            };
             let mut entries = [json!({
-                "guid": guid, "link": link, "offer": { "status": "Free now" },
+                "guid": guid, "link": link, "offer": { "status": status },
             })];
-            given_again(&mut entries, known);
+            given_again(&mut entries, known, false);
             entries[0]["identityKey"].as_str().map(str::to_string)
         };
         let then = 1_798_000_000;
@@ -924,6 +965,55 @@ mod tests {
         assert_eq!(identity("gog:7", &["guid:gog:7", "guid:gog:7:1"]), None);
         let sale = "guid:steam:7:sale:35:1798000000";
         assert_eq!(identity(&steam(90), &[sale]), None, "a sale before");
+    }
+
+    /// DEATHLOOP was posted as upcoming at 16:05 on 2026-12-25, and not when
+    /// it was free at 17:00.
+    #[test]
+    fn an_announced_giveaway_begins() {
+        const DAY: i64 = 86_400;
+        let link = "https://store.example/p/beta";
+        let then = 1_798_000_000;
+        let epic = |day: i64| format!("epic:b:{}", then + day * DAY);
+        let guid = |day: i64| format!("guid:{}", epic(day));
+        let soon = |day: i64| format!("guid:{}{SOON}", epic(day));
+        let offer = |guid: &str, status: &str, known: &[&str], starts: bool| {
+            let mut entries =
+                [json!({ "guid": guid, "link": link, "offer": { "status": status } })];
+            given_again(&mut entries, known, starts);
+            entries[0]["identityKey"].as_str().map(str::to_string)
+        };
+        let begun = |day: i64, known: &[&str]| offer(&epic(day), "Free now", known, true);
+        let now = |day: i64| format!("{link}#now:{}", then + day * DAY);
+        assert_eq!(begun(7, &[link, &soon(7)]), Some(now(7)));
+        // Posted: the same one from now on, also when its day moves.
+        let known = [link, &soon(7), &now(7), &guid(7)];
+        assert_eq!(begun(7, &known), Some(now(7)));
+        assert_eq!(begun(8, &known), Some(now(7)));
+        assert_eq!(begun(8, &[link, &soon(7)]), Some(now(7)));
+        // An earlier version took it for the announced one: not posted late.
+        assert_eq!(begun(7, &[link, &soon(7), &guid(7)]), None);
+        // Never announced, another game, the switch off.
+        assert_eq!(begun(7, &[]), None);
+        assert_eq!(begun(7, &[link, &guid(7)]), None);
+        assert_eq!(begun(7, &[&soon(7).replace(":b:", ":c:")]), None);
+        assert_eq!(offer(&epic(7), "Free now", &[link, &soon(7)], false), None);
+        // The announcement itself stays what it was.
+        let coming = format!("{}{SOON}", epic(7));
+        assert_eq!(offer(&coming, "Upcoming", &[link, &soon(7)], true), None);
+        // Given away again after three months, announced first.
+        let known = [link, &guid(0), &soon(90)];
+        assert_eq!(begun(90, &known), Some(now(90)));
+        let old = [link, &soon(0), &guid(0), &now(0)];
+        assert_eq!(
+            begun(90, &old),
+            Some(format!("{link}#offer:{}", then + 90 * DAY))
+        );
+        // A free weekend.
+        let weekend = |known: &[&str]| offer("steam:7:fw:5", "Free weekend", known, true);
+        assert_eq!(weekend(&["steam:7:fw:5"]), None);
+        let known = ["steam:7:fw:5", "guid:steam:7:fw:5:upcoming"];
+        assert_eq!(weekend(&known).as_deref(), Some("steam:7:fw:5:now"));
     }
 
     #[test]
@@ -970,7 +1060,11 @@ mod tests {
             .unwrap(),
             "giveaway steam dlc: endless space 2 untold tales"
         );
-        assert!(of("Dungeon Clawler", &["Upcoming", "Epic Games"]).is_some());
+        // Announced: another post than when it can be claimed.
+        assert_eq!(
+            of("Dungeon Clawler", &["Upcoming", "Epic Games"]).as_deref(),
+            Some("giveaway epic soon: dungeon clawler")
+        );
         for (title, categories) in [
             ("Dwarven Realms (Steam) Key Giveaway", ["Free now", "Steam"]),
             ("Everwind Pack Steam Key Giveaway", ["Free now", "Steam"]),

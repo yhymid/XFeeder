@@ -60,7 +60,7 @@ const SWITCHES: [(&str, &str, &str); 4] = [
 
 /// Switches of the whole installation the settings page shows: key, field,
 /// default, label.
-const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 13] = [
+const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 14] = [
     (
         "TidyPosts",
         "tidy_posts",
@@ -120,6 +120,12 @@ const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 13] = [
         "once_per_channel",
         true,
         "Post an entry once when two feeds of a channel have it",
+    ),
+    (
+        "GiveawayStarts",
+        "giveaway_starts",
+        true,
+        "Post an announced free game again when it can be claimed",
     ),
     (
         "SendJournal",

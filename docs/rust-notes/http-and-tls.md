@@ -30,6 +30,10 @@ Asking hundreds of servers the same question all day, quickly and politely.
   the feed anew at every request, so a 200 is not news: see [Feeds in 2026](feeds-2026.md).
 - Ask in proportion to how often something appears, and slower after errors. A feed that is down
   for hours should be noticed soon after it is back: at most a quarter of the outage later.
+- One answer for all who need it. How old it may be is for each of them to say, not for the cache: two
+  minutes for a channel that posts at once, half its interval for one that makes a daily list. And who
+  finds something new tells the others. Twelve feeds in three channels: 61 requests instead of 183,
+  the posts as early as before.
 - A user agent that says who is asking and where to complain. Feeds are fetched as any reader
   does; a page that wants to be sure of a human is left alone.
 

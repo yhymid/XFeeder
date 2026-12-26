@@ -22,6 +22,11 @@ A post must not come twice and should not get lost. Nobody can promise both; thi
 - Atomic replacement: a new file in the same directory (created with `create_new` and its final
   mode), write, `fsync`, `rename`, `fsync` of the directory. Leaving out one step loses the file
   in some crash.
+- A file that has everything and is replaced after every item costs items times size. The first check
+  of 300 feeds recorded each of them next to 2.8 MB of histories and wrote 1,441 MB. Databases let
+  several changes wait for one `fsync` ([group commit](https://docs.rs/crate/fsys/0.9.8)). What may
+  wait is what the next run would find out again; a post that went out is saved at once, and what
+  waited goes along: 17 MB.
 - The largest group among 44 security problems found in the Rust coreutils in 2026: a path checked
   in one call and used in the next. Close to it: permissions set after the file was there
   ([Bugs Rust won't catch](https://corrode.dev/blog/bugs-rust-wont-catch/)).

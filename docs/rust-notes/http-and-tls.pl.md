@@ -32,6 +32,10 @@ Jak przez cały dzień zadawać setkom serwerów to samo pytanie, szybko i grzec
   [Feedy w 2026](feeds-2026.pl.md).
 - Pytaj tak często, jak często coś się pojawia, a po błędach wolniej. Feed, który leżał parę godzin,
   powinien zostać zauważony niedługo po powrocie: najpóźniej po ćwierci czasu awarii.
+- Jedna odpowiedź dla wszystkich, którzy jej potrzebują. Jak stara może być, mówi każdy z nich, a nie
+  pamięć podręczna: dwie minuty dla kanału, który wysyła od razu, połowa odstępu dla tego, który robi
+  listę z dnia. A kto znajdzie coś nowego, mówi o tym reszcie. Dwanaście feedów w trzech kanałach: 61
+  zapytań zamiast 183, a posty tak samo wcześnie.
 - User-Agent, który mówi, kto pyta i komu się poskarżyć. Feedy są pobierane tak, jak robi to każdy
   czytnik; strona, która chce mieć pewność, że to człowiek, zostaje w spokoju.
 

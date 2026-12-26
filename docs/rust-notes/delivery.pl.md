@@ -23,6 +23,11 @@ zostaje.
 - Podmiana atomowa: nowy plik w tym samym katalogu (utworzony z `create_new` i od razu z docelowymi
   prawami), zapis, `fsync`, `rename`, `fsync` katalogu. Pominięcie jednego kroku gubi plik przy
   jakiejś awarii.
+- Plik, w którym jest wszystko i który jest podmieniany po każdej rzeczy, kosztuje liczbę rzeczy razy
+  rozmiar. Pierwsze sprawdzenie 300 feedów zapisywało każdy z nich obok 2,8 MB historii i dało 1441 MB
+  zapisu. Bazy danych każą kilku zmianom czekać na jeden `fsync`
+  ([group commit](https://docs.rs/crate/fsys/0.9.8)). Czekać może to, co następne uruchomienie i tak
+  ustali od nowa; wysłany post jest zapisywany od razu, a to, co czekało, idzie razem z nim: 17 MB.
 - Największa grupa wśród 44 błędów bezpieczeństwa znalezionych w 2026 w coreutils w Ruście: ścieżka
   sprawdzona w jednym wywołaniu i użyta w następnym. Blisko tego: prawa nadane, gdy plik już był
   ([Bugs Rust won't catch](https://corrode.dev/blog/bugs-rust-wont-catch/)).

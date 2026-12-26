@@ -2353,11 +2353,21 @@ pub fn on_sale(status: &str) -> bool {
 /// Discord timestamps (every reader's own time zone, plus "in 5 days") or
 /// Telegram's `<tg-time>`, and the normal price struck through.
 fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
+    offer_said(entry, telegram, false)
+}
+
+/// `brief`, for a line of a digest: what it is, until when and for how much,
+/// without the sign, "in 5 days" and the normal price.
+fn offer_said(entry: &Value, telegram: bool, brief: bool) -> Option<String> {
     let offer = get(entry, "offer");
     let short = |key: &str| js::trimmed_str(get(offer, key)).map(|text| js::prefix16(text, 60));
     let status = short("status")?;
     // (An event of which only the day is known.)
     let day_only = get(offer, "day") == &json!(true);
+    let discord = |at: i64, form: &str| match brief {
+        true => format!("<t:{at}:{form}>"),
+        false => format!("<t:{at}:{form}> (<t:{at}:R>)"),
+    };
     let time = |key: &str| {
         let raw = js::trimmed_str(get(offer, key))?;
         let at = crate::text::parse_date_str(raw)?.timestamp();
@@ -2368,10 +2378,8 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
             )
         } else if telegram {
             telegram_time(get(offer, key))
-        } else if day_only {
-            format!("<t:{at}:D> (<t:{at}:R>)")
         } else {
-            format!("<t:{at}:f> (<t:{at}:R>)")
+            discord(at, if day_only { "D" } else { "f" })
         })
     };
     // The day of a game to come (`steam_new.rs`), with the hour when Steam
@@ -2387,7 +2395,7 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
                 r#"<tg-time unix="{at}" format="D">{}</tg-time>"#,
                 raw.get(..10).unwrap_or(raw)
             ),
-            false => format!("<t:{at}:D> (<t:{at}:R>)"),
+            false => discord(at, "D"),
         })
     };
     let words = || short("when").map(|words| plain(words, telegram));
@@ -2445,6 +2453,15 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
             format!("~~{}~~", crate::text::escape_markdown(p))
         }
     });
+    if brief {
+        // (The day of an event says enough, and so does "Factorio −20%".)
+        let sale = status.strip_prefix("Sale ");
+        let known = sale.is_some_and(|percent| digest_title(entry).contains(percent))
+            || when.is_some() && matches!(status, "When" | "Upcoming");
+        let said = (!known).then(|| plain(&crate::words::status(status), telegram));
+        let parts: Vec<String> = [said, when, costs].into_iter().flatten().collect();
+        return Some(parts.join(" · ")).filter(|said| !said.is_empty());
+    }
     let status = match get(offer, "ending") == true {
         true => pick("Last hours", "Ostatnie godziny").into(),
         false => crate::words::status(status),
@@ -3291,7 +3308,12 @@ fn digest_lines(
 ) -> Vec<DigestLine> {
     let line = |places: &[usize], from: String| {
         let all: Vec<&Value> = places.iter().map(|&place| entries[place]).collect();
-        let who = digest_places(&all, telegram).unwrap_or_else(|| plain(&from, telegram));
+        let who = digest_places(&all, telegram).unwrap_or_else(|| {
+            let from = Some(plain(&from, telegram)).filter(|from| !from.is_empty());
+            let offer = offer_said(all[0], telegram, true);
+            let said: Vec<String> = [from, offer].into_iter().flatten().collect();
+            said.join(" · ")
+        });
         match telegram {
             true => digest_line_telegram(all[0], &who),
             false => digest_line_discord(all[0], &who),
@@ -4244,6 +4266,75 @@ mod tests {
             let listed: Vec<usize> = messages.iter().flat_map(|(_, m)| m.clone()).collect();
             assert_eq!(listed, (0..120).collect::<Vec<_>>());
         }
+    }
+
+    #[test]
+    fn a_digest_says_what_is_offered() {
+        let entry = |title: &str, offer: Value| {
+            json!({ "title": title, "offer": offer,
+            "link": "https://shop.example/1" })
+        };
+        let until = "2026-12-28T14:00:00.000Z";
+        let lines = |entries: &[Value], telegram: bool| {
+            let refs: Vec<&Value> = entries.iter().collect();
+            let digest = match telegram {
+                true => digest_telegram(&refs, Heading::Day, &[]),
+                false => digest_discord(&refs, Heading::Day, &[]),
+            };
+            let lines = digest[0].0.lines().skip(2);
+            lines
+                .map(|line| line.split_once(" · ").unwrap().1.to_string())
+                .collect::<Vec<_>>()
+        };
+        let offers = [
+            entry(
+                "Memoria",
+                json!({ "status": "Free now", "until": until, "price": "$19.99" }),
+            ),
+            entry(
+                "Mystery Game",
+                json!({ "status": "Upcoming", "starts": until }),
+            ),
+            // What the title says is not said again.
+            entry(
+                "Factorio −20%: 28 €",
+                json!({ "status": "Sale −20%", "until": until }),
+            ),
+            entry(
+                "Portal −90%: 1 €",
+                json!({ "status": "Sale −90%", "until": null }),
+            ),
+            entry(
+                "Verbatim SSD",
+                json!({ "status": "Sale −9%", "until": null, "now": "120,89€", "price": "132,99€" }),
+            ),
+            entry(
+                "Concert",
+                json!({ "status": "When", "starts": until, "until": null, "day": true }),
+            ),
+            entry(
+                "Coaches",
+                json!({ "status": "Out now", "now": "14 €", "deck": "Verified" }),
+            ),
+        ];
+        assert_eq!(
+            lines(&offers, false),
+            [
+                "shop.example · Free now · until <t:1798466400:f>",
+                "shop.example · from <t:1798466400:f>",
+                "shop.example · until <t:1798466400:f>",
+                "shop.example",
+                "shop.example · Sale −9% · 120,89€",
+                "shop.example · <t:1798466400:D>",
+                "shop.example · Out now · 14 €",
+            ]
+        );
+        assert_eq!(
+            lines(&offers[..1], true),
+            [
+                "shop.example · Free now · until <tg-time unix=\"1798466400\" format=\"Dt\">2026-12-28 14:00 UTC</tg-time>"
+            ]
+        );
     }
 
     #[test]

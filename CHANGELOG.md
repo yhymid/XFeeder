@@ -67,8 +67,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   in `ChannelDefaults`. The feeds are checked as always, nothing is posted in between, and at that
   time Discord and Telegram get one list: "🗂️ 35 new posts", feeds with several entries under their
   name in the order of the channel, then the rest, each title linked and with its site (or the game,
-  the repository, the channel on YouTube). All of them, in several messages when it is long. The
-  first one of the live run listed 56 entries of 55 feeds in three messages. When XFeeder was off at that time, the list comes after its start. "Check now" and
+  the repository, the channel on YouTube). Behind it stands what is offered and until when: "Free
+  now · until 28 December 2026 15:00", "Early Access · 44,09 zł", the day of an event. All of them,
+  in several messages when it is long. The first one of the live run listed 56 entries of 55 feeds in
+  three messages. When XFeeder was off at that time, the list comes after its start. "Check now" and
   `--once` send it at once. A run with three feeds, three times, a restart and one time missed: 30 of
   30 entries, none twice, two lists on the second and the missed one at the start. Also in the form
   of the dashboard.

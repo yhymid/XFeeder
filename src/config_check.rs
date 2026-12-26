@@ -288,7 +288,7 @@ const PING: &[&str] = &[
     "Text",
 ];
 
-const QUIET: &[&str] = &["From", "To", "UtcOffset", "Digest", "Silent"];
+const QUIET: &[&str] = &["From", "To", "UtcOffset", "Digest", "Collect", "Silent"];
 
 const PROXY: &[&str] = &["Enabled", "Url", "Content"];
 

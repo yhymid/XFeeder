@@ -4,13 +4,16 @@
 //! meanwhile, as any check does (`RequestSend` per feed and check still
 //! limits it). "Check now" in the dashboard checks anyway. With `Digest`
 //! that first check sends one message listing the new entries instead
-//! (Discord and Telegram; see `App::send_digest`). With `Silent` nothing
+//! (Discord and Telegram; see `App::send_digest`). With `Collect` the feeds
+//! are checked in the window, too, and what they had waits for its end
+//! (`held.rs`). With `Silent` nothing
 //! waits: the channel goes on as usual, and its posts in the window arrive
 //! without a notification ([`silent`]).
 //!
 //! ```json
 //! "QuietHours": { "From": "23:00", "To": "07:00" }
 //! "QuietHours": { "From": "23:00", "To": "07:00", "UtcOffset": "+01:00", "Digest": true }
+//! "QuietHours": { "From": "23:00", "To": "07:00", "Collect": true }
 //! "QuietHours": { "From": "23:00", "To": "07:00", "Silent": true }
 //! ```
 //!
@@ -28,6 +31,7 @@ pub struct QuietHours {
     to: NaiveTime,
     offset: Option<FixedOffset>,
     digest: bool,
+    collect: bool,
     silent: bool,
 }
 
@@ -89,6 +93,7 @@ impl QuietHours {
             to,
             offset,
             digest: on("Digest") && !silent,
+            collect: on("Collect") && !silent,
             silent,
         })
     }
@@ -99,9 +104,14 @@ impl QuietHours {
         self.digest
     }
 
-    /// Whether the channel is not checked in the window (not with `Silent`).
+    /// Whether nothing is posted in the window (not with `Silent`).
     pub fn holds(&self) -> bool {
         !self.silent
+    }
+
+    /// `Collect`: the feeds are checked in the window all the same.
+    pub fn collects(&self) -> bool {
+        self.collect
     }
 
     /// A config problem to report: set but not usable.
@@ -111,6 +121,11 @@ impl QuietHours {
         if on("Silent") && on("Digest") {
             return Some(
                 "QuietHours.Silent posts during the window, so there is no digest after it; QuietHours.Digest ignored.".into(),
+            );
+        }
+        if on("Silent") && on("Collect") {
+            return Some(
+                "QuietHours.Silent posts during the window, so nothing waits for its end; QuietHours.Collect ignored.".into(),
             );
         }
         if quiet.is_null() || quiet == &Value::Bool(false) || Self::from_channel(raw).is_some() {

@@ -3331,13 +3331,15 @@ struct QuietForm {
     to: String,
     offset: String,
     mode: String,
+    /// `Collect`: "1" or "".
+    collect: String,
 }
 
 impl QuietForm {
     /// `None` for a value the fields cannot show: it stays in the JSON box.
     fn from_value(quiet: &Value) -> Option<Self> {
         let quiet = quiet.as_object()?;
-        let known = ["From", "To", "UtcOffset", "Digest", "Silent"];
+        let known = ["From", "To", "UtcOffset", "Digest", "Collect", "Silent"];
         if quiet.keys().any(|k| !known.contains(&k.as_str())) {
             return None;
         }
@@ -3359,6 +3361,10 @@ impl QuietForm {
                 (true, true) => return None,
             }
             .into(),
+            collect: match (on("Collect")?, on("Silent")?) {
+                (true, true) => return None,
+                (collect, _) => if collect { "1" } else { "" }.into(),
+            },
         })
     }
 
@@ -3374,6 +3380,9 @@ impl QuietForm {
             "digest" => quiet["Digest"] = json!(true),
             "silent" => quiet["Silent"] = json!(true),
             _ => {}
+        }
+        if self.collect == "1" && self.mode != "silent" {
+            quiet["Collect"] = json!(true);
         }
         if crate::quiet::QuietHours::from_channel(&json!({ "QuietHours": quiet })).is_none() {
             return Err("Quiet hours need two different times (HH:MM) and, if set, a UTC offset like +01:00.".into());
@@ -3515,6 +3524,7 @@ impl ChannelForm {
                 to: f("quiet_to"),
                 offset: f("quiet_offset"),
                 mode: f("quiet_mode"),
+                collect: f("quiet_collect"),
             },
             extra: req.f("extra").into(),
             accept: req.checked("accept"),
@@ -3865,7 +3875,7 @@ fn channel_form_html(form: &ChannelForm, rev: &str, groups: &[String], notice: &
     let _ = write!(
         out,
         "<fieldset><legend>Posts</legend><div class=\"grid3\">{switches}</div></fieldset>\
-         <fieldset><legend>Quiet hours</legend><div class=\"grid2\">{}{}{}{}</div></fieldset>",
+         <fieldset><legend>Quiet hours</legend><div class=\"grid2\">{}{}{}{}{}</div></fieldset>",
         text_input("From", "quiet_from", &form.quiet.from, "", "time"),
         text_input("To", "quiet_to", &form.quiet.to, "", "time"),
         select(
@@ -3878,6 +3888,16 @@ fn channel_form_html(form: &ChannelForm, rev: &str, groups: &[String], notice: &
             ],
             &form.quiet.mode,
             "Both times empty = no quiet hours."
+        ),
+        select(
+            "Feeds in these hours",
+            "quiet_collect",
+            &[
+                ("", "Are checked when they end"),
+                ("1", "Are checked, so that nothing is missed"),
+            ],
+            &form.quiet.collect,
+            "A feed with few entries drops some by the morning. Not for posts without a sound."
         ),
         text_input(
             "UTC offset",
@@ -5757,11 +5777,25 @@ mod tests {
             form.build(None).unwrap()["QuietHours"],
             json!({ "From": "23:00", "To": "07:00", "Digest": true })
         );
+        form.quiet.collect = "1".into();
+        let both = json!({ "From": "23:00", "To": "07:00", "Digest": true, "Collect": true });
+        assert_eq!(form.build(None).unwrap()["QuietHours"], both);
+        let shown = QuietForm::from_value(&both).unwrap();
+        assert_eq!(
+            (shown.mode.as_str(), shown.collect.as_str()),
+            ("digest", "1")
+        );
+        form.quiet.mode = "silent".into();
+        assert_eq!(
+            form.build(None).unwrap()["QuietHours"],
+            json!({ "From": "23:00", "To": "07:00", "Silent": true })
+        );
         // What the fields cannot show stays in the JSON box, and is kept.
         for odd in [
             json!(false),
             json!({ "From": "7:00", "To": "08:00" }),
             json!({ "From": "23:00", "To": "07:00", "Digest": true, "Silent": true }),
+            json!({ "From": "23:00", "To": "07:00", "Collect": true, "Silent": true }),
             json!({ "From": "23:00", "To": "07:00", "Days": [1] }),
         ] {
             let raw = json!({ "RSS": ["https://a.example/feed"], "QuietHours": odd });

@@ -1038,6 +1038,18 @@ impl StateStore {
         self.feeds_where(|_, state| left_lately(state, now))
     }
 
+    /// Keeps the entries that wait at `place` (`held.rs`); none: it is empty.
+    pub fn hold(&self, place: &str, entries: &[Value]) {
+        let changed = if entries.is_empty() {
+            self.feeds.with(|feeds| feeds.remove(place).is_some())
+        } else {
+            self.feeds.put(place, entries, |_| ()).0
+        };
+        if changed {
+            self.feeds_changed(Changed::Entries);
+        }
+    }
+
     /// The entries saved from `old` are those of `new`, too.
     pub fn copy_feed_items(&self, old: &str, new: &str) {
         self.feeds.copy_entries(old, new);

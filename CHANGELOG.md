@@ -40,6 +40,17 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **Quiet hours that miss nothing** (`QuietHours.Collect`, off by default; `src/held.rs`): a channel
+  is not checked in its quiet hours, and a feed that keeps only its last entries has dropped some by
+  the morning. Of 758 feeds of the live run 17 went back less than eight hours, most of them lists of
+  deals: mydealz 0.8 hours, hotukdeals 1.2, dealabs 1.9, Pepper 3.0, Slickdeals 3.4, instalki.pl 5.0,
+  APKMirror 6.3. With `"Collect": true` the feeds are checked as always, nothing is posted, and what
+  they had waits for the end of the window: all of it is posted then, each entry once, or with
+  `"Digest": true` in one list. It is saved with the feeds' entries. A feed of three entries with a
+  new one every 25 seconds, quiet hours of five minutes and a restart in them: 3 of the 12 entries
+  were posted before, all 12 now, none twice. What is a state and no news (giveaways, warnings in
+  force, prices, who is live) is asked for at the end only, as before. Also in the form of the
+  dashboard.
 - **When somebody goes live on Twitch** (`src/twitch.rs`): put `https://www.twitch.tv/gamesdonequick`,
   the page of the channel, in `RSS`. "🔴 GamesDoneQuick is live: GDQ Hotfix Yule Log", with the
   category (a game), a still and the time of the start, once for each broadcast; one that breaks and

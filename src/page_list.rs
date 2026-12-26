@@ -127,6 +127,12 @@ fn way(entries: &[Value]) -> Option<&str> {
     [LIST, PRODUCT].contains(&way).then_some(way)
 }
 
+/// Whether these entries say what something costs now: the page of one thing,
+/// or a list whose prices are asked for.
+pub fn tells_prices(url: &str, entries: &[Value]) -> bool {
+    way(entries).is_some_and(|way| way == PRODUCT || Asked::of(url).prices)
+}
+
 /// Whether an entry is one of the things on a page's list.
 pub fn is_of_list(entry: &Value) -> bool {
     entry["way"] == LIST

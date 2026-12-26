@@ -262,6 +262,16 @@ const EXACT: &[(&str, &str)] = &[
         "Both times empty = no quiet hours.",
         "Obie godziny puste = bez godzin ciszy.",
     ),
+    ("Feeds in these hours", "Feedy w tych godzinach"),
+    ("Are checked when they end", "Są sprawdzane po ich końcu"),
+    (
+        "Are checked, so that nothing is missed",
+        "Są sprawdzane, żeby nic nie przepadło",
+    ),
+    (
+        "A feed with few entries drops some by the morning. Not for posts without a sound.",
+        "Feed z małą liczbą wpisów gubi część z nich do rana. Nie dotyczy postów bez dźwięku.",
+    ),
     ("UTC offset", "Przesunięcie UTC"),
     (
         "Like +01:00. Empty = the server's local time.",

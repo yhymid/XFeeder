@@ -2629,6 +2629,7 @@ fn told_once(url: &str, problem: &str) {
 /// request per hop on every check, and the old address may stop working:
 /// say once per feed and address where it moved.
 fn moved_permanently(url: &str, target: &str) {
+    let target = &without_visitor(target);
     static TOLD: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> =
         std::sync::LazyLock::new(Default::default);
     if !TOLD
@@ -2647,6 +2648,26 @@ fn moved_permanently(url: &str, target: &str) {
     expert("feed.moved", json!({ "url": url, "movedTo": target }));
 }
 
+/// An address without the marks of one visitor. (The cache of intel.com gives
+/// everybody a redirect with somebody's `_gl=1*6i9k6s*_ga*…`.)
+fn without_visitor(address: &str) -> String {
+    let Ok(mut url) = url::Url::parse(address) else {
+        return address.to_string();
+    };
+    let is_mark = |key: &str| key.starts_with("utm_") || matches!(key, "_gl" | "_ga" | "gclid");
+    let kept: Vec<&str> = url
+        .query()
+        .into_iter()
+        .flat_map(|query| query.split('&'))
+        .filter(|pair| !is_mark(pair.split('=').next().unwrap_or("")))
+        .collect();
+    let kept = kept.join("&");
+    if url.query().is_some_and(|query| query != kept) {
+        url.set_query(Some(kept.as_str()).filter(|kept| !kept.is_empty()));
+    }
+    url.into()
+}
+
 /// Unix seconds until which no api.github.com request is sent.
 static GITHUB_BLOCKED_UNTIL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// The limit window (`x-ratelimit-reset`) last warned about.
@@ -2655,6 +2676,24 @@ static GITHUB_WARNED_RESET: std::sync::atomic::AtomicU64 = std::sync::atomic::At
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn where_a_feed_moved_without_somebodys_marks() {
+        for (target, shown) in [
+            (
+                "https://www.intel.com/a/intel-arc-graphics-windows.html?_gl=1*6i9k6s*_ga*MTk0",
+                "https://www.intel.com/a/intel-arc-graphics-windows.html",
+            ),
+            (
+                "https://a.example/feed?id=5&utm_source=x&b=1%202",
+                "https://a.example/feed?id=5&b=1%202",
+            ),
+            ("https://a.example/feed?x", "https://a.example/feed?x"),
+            ("https://a.example/feed/", "https://a.example/feed/"),
+        ] {
+            assert_eq!(without_visitor(target), shown);
+        }
+    }
 
     /// Answers one request per body, in order, then stops.
     async fn serve(bodies: Vec<&'static str>) -> String {

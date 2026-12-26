@@ -62,7 +62,7 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   seven minutes: 37 -> 34 MB, the same CPU). Without it, two as before.
 - **Pages of news without a feed, by their links** (part of `Settings.PageLists`, on by default;
   `src/page_links.rs`, [docs/pages.md](docs/pages.md)). Put `https://www.anthropic.com/news`,
-  `https://www.arcraiders.com/news` or `https://www.projektpulsar.pl/` in `RSS`, and nothing else:
+  `https://arcraiders.com/news` or `https://www.projektpulsar.pl/` in `RSS`, and nothing else:
   when a page names no feed, none is found and it says nothing for search engines, XFeeder reads the
   list of links that it consists of. The list is found by its form: many links between the same
   tags, each with a text as long as a title. No selectors, which break with the next design. A post
@@ -1544,6 +1544,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- "Has moved permanently to …" in the log no longer shows the marks of another visitor (`_gl=…`),
+  which the cache of intel.com puts into its redirect.
 - GamerPower writes the time of New York, which was read as UTC: a post on a giveaway said that it
   was five hours old (four in summer) when it was new, and `MaxAgeHours` counted so. Its offers end
   "at 23:59", which only means the day, and a reader in Poland saw the next one: the day stands there

@@ -31,8 +31,8 @@ Sprawdzone 2026-12-25, za każdym razem samym adresem:
 | `https://cohere.com/blog` | 20 | 20 / 20 |
 | `https://artificialanalysis.ai/articles` | 12 | 12 / 12 |
 | `https://supercell.com/en/news/` | 6 | 6 / 6 |
-| `https://www.cyberpunk.net/en/news` | 17 | 17 / 17 |
-| `https://www.arcraiders.com/news` | 12 | 12 / 12 |
+| `https://www.cyberpunk.net/en/news/` | 17 | 17 / 17 |
+| `https://arcraiders.com/news` | 12 | 12 / 12 |
 | `https://www.marvelrivals.com/news/` | 9 | 9 / 9 |
 | `https://www.vlr.gg/news` (esport VALORANT) | 30 | 30 / 0 |
 | `https://www.nintendo.com/us/whatsnew/` | 30 | 0 / 30 |

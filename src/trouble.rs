@@ -218,11 +218,13 @@ fn line(name: &str, said: &str) -> String {
     format!("**{name}:** {}", html(said))
 }
 
-/// The feeds of the channels that are checked, with the names of these.
+/// The feeds of the channels that are checked, with the names of these (not of
+/// those that only follow other channels).
 fn feeds(config: &Config) -> BTreeMap<&str, Vec<String>> {
     let mut feeds: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for channel in config.channels.iter().filter(|channel| channel.enabled) {
-        for feed in channel.feeds.iter().filter(|feed| !is_url(feed)) {
+        let own = |feed: &&String| !is_url(feed) && !channel.borrowed.contains_key(*feed);
+        for feed in channel.feeds.iter().filter(own) {
             let labels = feeds.entry(feed).or_default();
             let label = channel.label();
             if !labels.contains(&label) {
@@ -658,6 +660,26 @@ mod tests {
         let text = |entry: &Value, key: &str| js::to_string_or_empty(&entry[key]);
         let row = |entry: &Value| (text(entry, "title"), text(entry, "identityKey"));
         items.iter().map(row).collect()
+    }
+
+    #[test]
+    fn whose_feeds_they_are() {
+        let config = config(json!({
+            "News": { "RSS": ["https://a.example/feed", "xfeeder://problems"], "Webhook": "x" },
+            "Too": { "RSS": ["https://a.example/feed"], "Webhook": "x" },
+            "Alerts": { "RSS": ["xfeeder://channels", "https://b.example/feed"], "Webhook": "x" },
+        }));
+        let named: Vec<String> = feeds(&config)
+            .into_iter()
+            .map(|(feed, channels)| format!("{feed}: {}", channels.join(", ")))
+            .collect();
+        assert_eq!(
+            named,
+            [
+                "https://a.example/feed: News, Too",
+                "https://b.example/feed: Alerts"
+            ]
+        );
     }
 
     #[test]

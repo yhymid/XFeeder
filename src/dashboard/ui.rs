@@ -3376,9 +3376,18 @@ fn opml_section(entries: &[(String, String, Value)], config: &Value, rev: &str) 
 fn channels_opml(server: &Server) -> Response {
     let text = read_text(&server.paths.config);
     let config: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!({}));
+    // (Once each: not again in a channel that only follows others.)
+    let own = |c: &config::Channel| {
+        let feeds = c
+            .feeds
+            .iter()
+            .filter(|feed| !c.borrowed.contains_key(*feed));
+        feeds.cloned().collect::<Vec<_>>()
+    };
     let channels: Vec<(String, Vec<String>)> = runtime_channels(&config)
         .iter()
-        .map(|c| (c.label(), c.feeds.clone()))
+        .map(|c| (c.label(), own(c)))
+        .filter(|(_, feeds)| !feeds.is_empty())
         .collect();
     let created = chrono::Utc::now().to_rfc2822();
     Response::builder()

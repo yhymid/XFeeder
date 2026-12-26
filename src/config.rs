@@ -1357,10 +1357,14 @@ enum Lists<'a> {
 }
 
 fn lists(feed: &str) -> Option<Lists<'_>> {
-    let rest = feed.strip_prefix("xfeeder://channel")?;
+    const START: &str = "xfeeder://channel";
+    let (start, rest) = feed.split_at_checked(START.len())?;
+    if !start.eq_ignore_ascii_case(START) {
+        return None;
+    }
     match rest.strip_prefix('/') {
         Some(name) => Some(Lists::One(name.trim())),
-        None => (rest.trim_end_matches('/') == "s").then_some(Lists::All),
+        None => (rest.trim_end_matches('/').eq_ignore_ascii_case("s")).then_some(Lists::All),
     }
 }
 
@@ -1901,7 +1905,7 @@ mod tests {
         for (feed, stands_for) in [
             ("xfeeder://channel/Po polsku", Some(Lists::One("Po polsku"))),
             ("xfeeder://channels", Some(Lists::All)),
-            ("xfeeder://channels/", Some(Lists::All)),
+            ("XFeeder://Channels/", Some(Lists::All)),
             ("xfeeder://channel", None),
             ("xfeeder://problems", None),
             ("https://a.example/xfeeder://channels", None),

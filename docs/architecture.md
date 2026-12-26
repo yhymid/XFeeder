@@ -43,6 +43,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `things.rs` | What the entries of one message with many of them are: commits, games, videos, … |
 | `video.rs` | The video that plays in an entry's Discord post (`Settings.PostVideos`): from the text, the entry's elements or Bluesky, and its still. |
 | `stopper.rs` | A feed at which XFeeder itself stopped (a panic): its address goes to `cache.stopped.json`, the next start leaves it alone for some hours (`Settings.SkipCrashingFeeds`). |
+| `trouble.rs` | `xfeeder://problems`: what is wrong with the worker and its feeds, as entries of a channel. The feeds' health from the state, a config that cannot be read, destinations that are gone; the list of the last check says what was told. |
 | `in_flight.rs` | The post on its way (`Settings.SendJournal`): noted in `cache.sending.json` before its request, settled at the next start when XFeeder ended in between. |
 | `find_feed.rs` | Where the feed of a web page may be (`Settings.FindFeeds`): feeds it names, links that look like one, the site's blog, the usual addresses. Only reads the page; `feed.rs` asks for the addresses. |
 | `pages.rs` | Pages whose feed follows from their own address (a package, a Steam game, a tag), and those that have it in their data. |

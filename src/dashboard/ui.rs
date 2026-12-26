@@ -1086,7 +1086,7 @@ fn failing_feeds_html(server: &Server) -> String {
         }
         let health = &snapshot["health"];
         let failures = health["consecutiveFailures"].as_u64().unwrap_or(0);
-        let feedless = is_feedless(&snapshot);
+        let feedless = crate::feed::is_feedless(&snapshot);
         if failures == 0 && !feedless {
             continue;
         }
@@ -1113,12 +1113,6 @@ fn failing_feeds_html(server: &Server) -> String {
 }
 
 const NO_FEED: &str = "A web page; no feed was found for it";
-
-/// A web page that was searched for its feed in vain (`Settings.FindFeeds`).
-fn is_feedless(snapshot: &Value) -> bool {
-    let feed = &snapshot["feed"];
-    feed["url"].as_str().unwrap_or("").is_empty() && feed["searchAt"].as_u64().unwrap_or(0) > 0
-}
 
 /// What the worker does with a failing feed: disabled
 /// (`Settings.DisableAfterFailures`, only while that setting is on), paused
@@ -1180,7 +1174,7 @@ fn feed_page(server: &Server, req: &Req) -> Response {
             }),
             esc(feed),
         );
-    } else if is_feedless(&snapshot) {
+    } else if crate::feed::is_feedless(&snapshot) {
         let _ = write!(
             body,
             "<p class=\"notice warn\"><strong>{}</strong> <span>{}</span> <small>{}</small></p>",
@@ -3552,6 +3546,7 @@ impl ChannelForm {
                 && !url.starts_with("https://")
                 && !crate::steam_pics::is_url(url)
                 && !crate::rsshub::is_url(url)
+                && !crate::trouble::is_url(url)
             {
                 return Err(format!(
                     "Not an http(s), steampics:// or rsshub:// URL: {url}"

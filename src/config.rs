@@ -798,6 +798,7 @@ pub(crate) fn is_http(text: &str) -> bool {
         || lower.starts_with("https://")
         || crate::steam_pics::is_url(text)
         || crate::rsshub::is_url(text)
+        || crate::trouble::is_url(text)
 }
 
 fn looks_like_channel(value: &Value) -> bool {

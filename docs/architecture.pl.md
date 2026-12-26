@@ -43,6 +43,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `things.rs` | Czym są wpisy jednej wiadomości, która zbiera wiele: commity, gry, filmy, … |
 | `video.rs` | Film, który odtwarza się w poście wpisu na Discordzie (`Settings.PostVideos`): z tekstu, z elementów wpisu albo z Bluesky, i jego klatka. |
 | `stopper.rs` | Feed, przy którym zatrzymał się sam XFeeder (panic): jego adres trafia do `cache.stopped.json`, a następny start omija go przez kilka godzin (`Settings.SkipCrashingFeeds`). |
+| `trouble.rs` | `xfeeder://problems`: co jest nie tak z workerem i jego feedami, jako wpisy kanału. Stan feedów z zapisanego stanu, `config.json`, którego nie da się odczytać, webhooki, których już nie ma; lista z ostatniego sprawdzenia mówi, co już wyszło. |
 | `in_flight.rs` | Post w drodze (`Settings.SendJournal`): zapisany w `cache.sending.json` przed zapytaniem, rozliczany przy następnym starcie, gdy XFeeder skończył w trakcie. |
 | `find_feed.rs` | Gdzie może być feed strony internetowej (`Settings.FindFeeds`): feedy, które wskazuje, linki, które na feed wyglądają, blog serwisu, typowe adresy. Tylko czyta stronę; o adresy pyta `feed.rs`. |
 | `pages.rs` | Strony, których feed wynika z ich adresu (pakiet, gra na Steamie, tag), i takie, które mają go w swoich danych. |

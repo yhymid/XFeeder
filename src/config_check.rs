@@ -484,7 +484,9 @@ fn addresses(root: &Value, channel: &Channel, out: &mut Vec<String>) {
         }
     }
     for feed in &channel.feeds {
-        let own = feed.starts_with("steampics://") || crate::rsshub::is_url(feed);
+        let own = feed.starts_with("steampics://")
+            || crate::rsshub::is_url(feed)
+            || crate::trouble::is_url(feed);
         if own || is_address(feed) {
             // Unless its pages are read as lists (`HtmlLists`).
             if let Some(said) = crate::pages::no_feed(feed)

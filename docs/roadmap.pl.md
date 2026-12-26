@@ -69,10 +69,11 @@ w `RSS`.
 | Żaden post dwa razy, żaden zgubiony | Wpis z dwóch feedów (`OncePerChannel`), nowe adresy (`MovedEntries`), feed, który się wydłuża albo przychodzi w starej wersji (`SkipOldEntries`), awaria w trakcie wysyłki (`SendJournal`), przestawiony config | włączone |
 | | Feed, który nagle podaje inne linki (`RepostGuard`) | wyłączone |
 | Worker, który działa dalej | Jeden zły feed (`SkipCrashingFeeds`), pełny dysk, uszkodzony stan, cofnięty zegar, długa przerwa na prośbę Discorda; feed, który wrócił, jest zauważany szybciej (`QuickRecovery`); watchdog dla systemd, `xfeeder health` | włączone |
+| | Co jest z nim nie tak, jako posty: feedy, które nie odpowiadają, webhook, którego już nie ma, zepsuty `config.json` (`xfeeder://problems`) | źródło |
 | Sieć | Nagłówki według adresu (`RequestHeaders`), treści przez proxy (`Proxy.Content`), inny adres Bot API (`Telegram.ApiUrl`) | wyłączone |
 | | Strony, które odmawiają nazwie przeglądarki, są pytane jako XFeeder (`HonestUserAgent`) | włączone |
 | Narzędzia | Kanał można wstrzymać, `--check-config` znajduje pomyłki, `xfeeder preview` podpowiada przełączniki dla feedu (`--pages`), test na losowo zepsutych feedach, [notatki o Ruście](rust-notes/README.pl.md) | – |
-| Mniej pracy | 524 feedy: 57 -> 34 MB pamięci; sprawdzenie 293 feedów bez nowości: 1,9 -> 0,4 s CPU; 100 feedów: 9,3 -> 1,9 MB zapisu na minutę; teksty feedów: połowa pracy | włączone |
+| Mniej pracy | 526 feedów sprawdzanych co minutę przez siedem minut, co dziesiąty z nowościami: 241 -> 56 MB pamięci, 50 -> 9 s CPU; 100 feedów: 9,3 -> 1,9 MB zapisu na minutę; teksty feedów: połowa pracy | włączone |
 
 ## Kandydaci
 

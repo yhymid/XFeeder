@@ -2360,7 +2360,7 @@ fn offer_line(entry: &Value, telegram: bool) -> Option<String> {
         ),
         "Coming soon" | "Release date" | "New release date" => ("📅", words().or_else(day)),
         "Out now" | "Early Access" | "Out of Early Access" => ("🚀", None),
-        "Maintenance" | "In force" => (
+        "Maintenance" | "In force" | "Not working" => (
             if status == "Maintenance" {
                 "🔧"
             } else {

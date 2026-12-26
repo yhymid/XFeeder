@@ -121,6 +121,7 @@ mod telemetry;
 mod template;
 mod text;
 mod things;
+mod trouble;
 mod typed;
 mod ubisoft_news;
 mod unity;

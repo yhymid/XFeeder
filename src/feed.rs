@@ -953,6 +953,12 @@ pub struct Health {
     pub failing_since: u64,
 }
 
+/// A web page that was searched for its feed in vain (`Settings.FindFeeds`).
+pub fn is_feedless(saved: &Value) -> bool {
+    let feed = &saved["feed"];
+    feed["url"].as_str().unwrap_or("").is_empty() && feed["searchAt"].as_u64().unwrap_or(0) > 0
+}
+
 fn health_of(state: &Value) -> Health {
     let field = |key: &str| {
         state
@@ -1038,6 +1044,11 @@ impl Circuit {
     }
 
     fn store(state: &StateStore, url: &str, health: Health) {
+        Self::store_with(state, url, health, None);
+    }
+
+    /// `problem`: what the last failure said (`trouble`).
+    fn store_with(state: &StateStore, url: &str, health: Health, problem: Option<&str>) {
         let mut record = state
             .feed_state(url)
             .as_object()
@@ -1047,6 +1058,11 @@ impl Circuit {
             "health".into(),
             serde_json::to_value(health).unwrap_or_default(),
         );
+        match problem {
+            Some(problem) => _ = record.insert("problem".into(), json!(problem)),
+            None if health.consecutive_failures == 0 => _ = record.remove("problem"),
+            None => {}
+        }
         state.set_feed_state(url, Value::Object(record));
     }
 
@@ -1146,7 +1162,15 @@ impl Circuit {
         true
     }
 
-    fn failed(state: &StateStore, url: &str, reason: &str, scrapling: bool, root: &Value) {
+    /// `reason`: a word of ours, `problem`: what was answered.
+    fn failed(
+        state: &StateStore,
+        url: &str,
+        reason: &str,
+        problem: Option<&str>,
+        scrapling: bool,
+        root: &Value,
+    ) {
         let health = state.with_feed_state(url, health_of);
         let at = now_ms();
         let disable_after = disable_after(root);
@@ -1195,7 +1219,9 @@ impl Circuit {
             failing_since,
             ..health
         };
-        Self::store(state, url, updated);
+        let problem = crate::diag::sanitize_text(problem.unwrap_or(reason));
+        let problem = crate::js::prefix16(&problem, 300);
+        Self::store_with(state, url, updated, Some(problem));
         if disabled_now {
             crate::warn!(
                 "Feed pipeline",
@@ -1334,7 +1360,9 @@ impl Pipeline<'_> {
         outcome.source = discovered;
         match report {
             Some((reason, scrapling)) => {
-                Circuit::failed(self.state, url, &reason, scrapling, &self.config.root)
+                let problem = outcome.failure.as_deref();
+                let root = &self.config.root;
+                Circuit::failed(self.state, url, &reason, problem, scrapling, root)
             }
             None => {
                 let quick = quick_recovery(&self.config.root);
@@ -1660,6 +1688,15 @@ impl Pipeline<'_> {
         discovered: &mut Option<String>,
         may_search: bool,
     ) -> Result<(Outcome, Option<(String, bool)>), Stop> {
+        if crate::trouble::is_url(url) {
+            let items = crate::trouble::list(url, self.config, self.state, chrono::Utc::now());
+            let outcome = Outcome {
+                empty: items.is_empty(),
+                items,
+                ..Default::default()
+            };
+            return Ok((outcome, None));
+        }
         if crate::steam_pics::is_url(url) {
             let got = crate::steam_pics::fetch(
                 &self.config.root,
@@ -3148,7 +3185,7 @@ mod tests {
         let gone = feed(9);
         for url in [&feed(1), &feed(2), &feed(3), &elsewhere, &gone] {
             for _ in 0..3 {
-                Circuit::failed(&state, url, "HTTP 404", false, &root);
+                Circuit::failed(&state, url, "HTTP 404", None, false, &root);
             }
         }
         // This one has been gone for a month.
@@ -3170,7 +3207,7 @@ mod tests {
             health_of(&state.feed_state(&feed(2))).consecutive_failures,
             3
         );
-        Circuit::failed(&state, &feed(2), "HTTP 404", false, &root);
+        Circuit::failed(&state, &feed(2), "HTTP 404", None, false, &root);
         assert!(paused(&feed(2)));
         assert_eq!(health_of(&state.feed_state(&feed(1))).failing_since, 0);
         assert!(!quick_recovery(
@@ -3199,10 +3236,10 @@ mod tests {
         let state = StateStore::open(&dir.join("cache.json"), true).unwrap();
         let (circuit, cancel) = (Circuit::new(), CancellationToken::new());
         for _ in 0..2 {
-            Circuit::failed(&state, &url, "HTTP 500", false, &on.root);
+            Circuit::failed(&state, &url, "HTTP 500", None, false, &on.root);
         }
         assert_eq!(health_of(&state.feed_state(&url)).disabled_at, 0);
-        Circuit::failed(&state, &url, "HTTP 500", false, &on.root);
+        Circuit::failed(&state, &url, "HTTP 500", None, false, &on.root);
         let health = health_of(&state.feed_state(&url));
         assert!(health.disabled_at > 0);
         assert!(health.next_retry_at > 0, "the backoff still runs");
@@ -3264,7 +3301,7 @@ mod tests {
         assert_eq!((health.disabled_at, health.consecutive_failures), (0, 0));
         // Never disabled without the setting.
         for _ in 0..5 {
-            Circuit::failed(&state, &url, "HTTP 500", false, &off.root);
+            Circuit::failed(&state, &url, "HTTP 500", None, false, &off.root);
         }
         assert_eq!(health_of(&state.feed_state(&url)).disabled_at, 0);
         // Paused; and paused by a clock that was an hour ahead.

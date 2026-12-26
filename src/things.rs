@@ -19,6 +19,7 @@ enum Things {
     FreeGames,
     Deals,
     Warnings,
+    Problems,
 }
 
 /// The parts of an address that say what it is.
@@ -40,6 +41,10 @@ fn thing(entry: &Value) -> Things {
     }
     if offer == Some("In force") {
         return Things::Warnings;
+    }
+    // (`xfeeder://problems`)
+    if get(entry, "trouble").is_object() {
+        return Things::Problems;
     }
     let link = get(entry, "link").as_str().unwrap_or("");
     let Some((host, parts)) = parts(link) else {
@@ -109,6 +114,12 @@ fn name(what: Things, count: usize) -> String {
             "nowe ostrzeżenie",
             "nowe ostrzeżenia",
             "nowych ostrzeżeń",
+        ),
+        Things::Problems => (
+            "new problems",
+            "nowy problem",
+            "nowe problemy",
+            "nowych problemów",
         ),
     };
     format!("{count} {}", pick(english, form(count, one, few, many)))

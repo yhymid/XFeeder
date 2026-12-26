@@ -46,6 +46,7 @@ impl Target {
         Self::Json,
     ];
 
+    /// (`trouble::look` knows these words too.)
     fn kind(self) -> &'static str {
         match self {
             Self::Webhook => "webhook",
@@ -454,6 +455,7 @@ impl App {
     /// Say what the config has that does nothing, each thing once.
     fn report_problems(&self, config: &Config) {
         let found = config::check(&self.config_path, config);
+        crate::trouble::config_problems(&found);
         let known = std::mem::replace(&mut *self.problems.lock().expect("lock"), found.clone());
         for problem in found.iter().filter(|text| !known.contains(text)) {
             crate::warn!("Config", "{problem}");
@@ -513,6 +515,7 @@ impl App {
         }
         match config::load(&self.config_path) {
             Ok(next) => {
+                crate::trouble::config_broken(None);
                 let now = self.config();
                 // Two channels exchanged their names: the checks that run
                 // end first, and no new ones start (`waits_for_checks`).
@@ -560,6 +563,7 @@ impl App {
                     "App",
                     "Configuration reload failed, the last one stays in use: {error}"
                 );
+                crate::trouble::config_broken(Some(&error));
                 false
             }
         }
@@ -1143,6 +1147,13 @@ impl App {
                 None => Ok(()),
             },
         };
+        match &result {
+            Ok(()) => crate::trouble::posted(label, target.kind(), None),
+            Err(SendError::Unreachable(answer)) => {
+                crate::trouble::posted(label, target.kind(), Some(answer));
+            }
+            Err(_) => {}
+        }
         match result {
             Ok(()) => {
                 expert(

@@ -69,10 +69,11 @@ in `RSS`.
 | No post twice, none lost | An entry of two feeds (`OncePerChannel`), new addresses (`MovedEntries`), a feed that gets longer or comes in an old version (`SkipOldEntries`), a crash while sending (`SendJournal`), a rearranged config | on |
 | | A feed that suddenly lists other links (`RepostGuard`) | off |
 | A worker that goes on | One bad feed (`SkipCrashingFeeds`), a full disk, damaged state, a clock set back, a long pause Discord asks for; a feed that is back is noticed sooner (`QuickRecovery`); a watchdog for systemd, `xfeeder health` | on |
+| | What is wrong with it, as posts: feeds that do not answer, a webhook that is gone, a broken `config.json` (`xfeeder://problems`) | source |
 | Network | Headers by address (`RequestHeaders`), content through the proxy (`Proxy.Content`), another address of the Bot API (`Telegram.ApiUrl`) | off |
 | | Sites that refuse a browser's name are asked as XFeeder (`HonestUserAgent`) | on |
 | Tools | A channel can be paused, `--check-config` finds slips, `xfeeder preview` names the switches that help a feed (`--pages`), feeds broken at random as a test, [notes on Rust](rust-notes/README.md) | – |
-| Less work | 524 feeds: 57 -> 34 MB of memory; a check of 293 feeds without news: 1.9 -> 0.4 s of CPU; 100 feeds: 9.3 -> 1.9 MB written a minute; the texts of feeds: half the work | on |
+| Less work | 526 feeds checked every minute for seven minutes, a tenth with news: 241 -> 56 MB of memory, 50 -> 9 s of CPU; 100 feeds: 9.3 -> 1.9 MB written a minute; the texts of feeds: half the work | on |
 
 ## Candidates
 

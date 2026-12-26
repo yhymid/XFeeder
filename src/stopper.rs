@@ -99,6 +99,17 @@ pub fn left_alone(cache: &Path, now: u64) -> Vec<(String, Stop)> {
     stops.filter(|(_, stop)| waits(stop)).collect()
 }
 
+/// All that XFeeder stopped at in the last month (`trouble`).
+pub fn known() -> Vec<(String, Stop)> {
+    let Some(file) = FILE.get() else {
+        return Vec::new();
+    };
+    let now = chrono::Utc::now().timestamp_millis() as u64;
+    let lately = |stop: &Stop| stop.at <= now && now - stop.at < FORGET_MS;
+    let stops = read(file).into_iter();
+    stops.filter(|(_, stop)| lately(stop)).collect()
+}
+
 /// The dashboard has the feed read again at once.
 pub fn forget(feed: &str) {
     let Some(file) = FILE.get() else { return };

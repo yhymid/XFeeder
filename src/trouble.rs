@@ -224,8 +224,9 @@ fn feeds(config: &Config) -> BTreeMap<&str, Vec<String>> {
 }
 
 /// When the last entry of a feed was, and how many days there were between
-/// two before, when it has been silent for too long.
-fn silence(dates: &[i64], now: i64) -> Option<(i64, i64)> {
+/// two before, when it has been silent for too long. `seen`: the newest that
+/// it ever had.
+fn silence(dates: &[i64], seen: Option<i64>, now: i64) -> Option<(i64, i64)> {
     let mut dates: Vec<i64> = dates.iter().copied().filter(|at| *at <= now).collect();
     dates.sort_unstable_by(|a, b| b.cmp(a));
     dates.dedup();
@@ -235,6 +236,9 @@ fn silence(dates: &[i64], now: i64) -> Option<(i64, i64)> {
         return None;
     }
     let pace = (newest - oldest) / (last.len() as i64 - 1);
+    // (An old version of the feed, which some caches give now and then, does
+    // not make it an old feed.)
+    let newest = newest.max(seen.unwrap_or(0));
     let quiet = (now - newest) >= (QUIET_DAYS * DAY_MS).max(8 * pace);
     (quiet && pace <= 30 * DAY_MS).then_some((newest, (pace + DAY_MS / 2) / DAY_MS))
 }
@@ -266,7 +270,8 @@ fn quiet(feeds: &BTreeMap<&str, Vec<String>>, state: &StateStore, now: DateTime<
             return None;
         }
         let dates = crate::adaptive::dates(&items);
-        let (newest, days) = silence(&dates, now.timestamp_millis())?;
+        let seen = state.newest_entry(feed);
+        let (newest, days) = silence(&dates, seen, now.timestamp_millis())?;
         Some((feed.to_string(), newest, days))
     });
     let found: Quiet = found.collect();
@@ -760,6 +765,17 @@ mod tests {
         // Its address was corrected: that is no end, and the old one goes.
         let corrected = config_with("https://www.example.com/rss");
         assert!(look(&corrected, "2027-01-12T10:00:00Z").is_empty());
+        // One that a cache gives in an old version is not silent: it was not
+        // long ago that it had a new one.
+        let old = "https://www.example.com/old.xml";
+        for last in ["2026-12-20T10:00:00Z", "2026-02-14T10:00:00Z"] {
+            let day = |n| crate::text::iso(at(last) - Duration::days(n));
+            let entry = |n| json!({ "title": "x", "isoDate": day(n) });
+            let items: Vec<Value> = (0..10).map(entry).collect();
+            state.set_feed_snapshot(old, "", "", &items, None, None);
+        }
+        let seen = state.newest_entry(old);
+        assert_eq!(seen, Some(at("2026-12-20T10:00:00Z").timestamp_millis()));
         // A page that leads nowhere.
         let page = "https://www.example.com/rss";
         state.set_feed_state(page, json!({ "feed": { "url": "", "searchAt": 5 } }));
@@ -839,7 +855,7 @@ mod tests {
             (300, 1, 7, false),
             (400, 40, 20, false),
         ] {
-            let found = silence(&feed(ago, every, count), now);
+            let found = silence(&feed(ago, every, count), None, now);
             assert_eq!(
                 found,
                 quiet.then_some((now - ago * DAY_MS, every)),
@@ -851,8 +867,12 @@ mod tests {
             .map(|n| now - 50 * DAY_MS - n * DAY_MS / 6)
             .collect();
         busy.push(now + DAY_MS);
-        assert_eq!(silence(&busy, now), Some((now - 50 * DAY_MS, 0)));
-        assert_eq!(silence(&[], now), None);
+        assert_eq!(silence(&busy, None, now), Some((now - 50 * DAY_MS, 0)));
+        assert_eq!(silence(&[], None, now), None);
+        // It had a newer one, which this version of it does not list.
+        let (old, seen) = (feed(300, 1, 10), Some(now - 6 * DAY_MS));
+        assert_eq!(silence(&old, seen, now), None);
+        assert!(silence(&old, seen, now + 60 * DAY_MS).is_some());
         let said = in_polish(|| silent(DEAD, 1_790_000_000_000, 4, &["Gry".into()]));
         assert_eq!(said.title, "Od dawna nic nowego: example.com/feed.xml");
         assert_eq!(

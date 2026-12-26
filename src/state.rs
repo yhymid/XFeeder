@@ -603,6 +603,9 @@ fn body_key_build() -> Option<String> {
     (commit != "unknown").then(|| format!("{}+{commit}", env!("CARGO_PKG_VERSION")))
 }
 
+/// In the state of a feed: [`StateStore::newest_entry`].
+const NEWEST: &str = "newestAt";
+
 pub fn feed_state_path(cache_path: &Path) -> PathBuf {
     let stem = cache_path
         .file_stem()
@@ -1173,7 +1176,16 @@ impl StateStore {
                 None => keys.remove(url),
             };
         }
+        let now = chrono::Utc::now().timestamp_millis();
+        let newest = crate::adaptive::dates(items);
+        let newest = newest.into_iter().filter(|at| *at <= now).max();
         let (other_entries, changed) = self.feeds.put(url, items, |state| {
+            // An old version of the feed, which some caches give now and then,
+            // does not make it an old feed (`trouble`).
+            let before = state.get(NEWEST).and_then(Value::as_i64).unwrap_or(0);
+            if let Some(newest) = newest.filter(|newest| *newest > before) {
+                state.insert(NEWEST.into(), json!(newest));
+            }
             let found = found.map(|found| found.after(state.get("feed")));
             let through_page = found.as_ref().is_some_and(|found| found.at > 0);
             let own = |validator| if through_page { "" } else { validator };
@@ -1205,6 +1217,11 @@ impl StateStore {
         } else if changed {
             self.feeds_changed(Changed::Validators);
         }
+    }
+
+    /// When the newest entry was that the feed ever had, in milliseconds.
+    pub fn newest_entry(&self, url: &str) -> Option<i64> {
+        self.with_feed_state(url, |saved| saved[NEWEST].as_i64())
     }
 
     pub async fn flush(&self) -> Result<(), UnsafeState> {

@@ -3462,6 +3462,32 @@ impl Clock {
     }
 }
 
+/// The next channel that is due, in round-robin order from `cursor`. One that
+/// follows other channels goes behind them for a minute: what they read then
+/// needs no request of its own (after a start all are due at once).
+fn pick(
+    channels: &[Channel],
+    schedules: &HashMap<String, Schedule>,
+    active: &[String],
+    cursor: usize,
+    now: u64,
+) -> Option<usize> {
+    let order = || (0..channels.len()).map(|step| (cursor + step) % channels.len());
+    let schedule = |index: usize| schedules.get(&channels[index].cache_key);
+    let due = |index: &usize| {
+        let (channel, schedule) = (&channels[*index], schedule(*index));
+        !active.contains(&channel.cache_key)
+            && schedule.is_none_or(|s| s.next_run_at <= now)
+            && (channel.enabled || schedule.is_some_and(|s| s.forced))
+    };
+    let goes_first = |index: &usize| {
+        channels[*index].borrowed.is_empty()
+            || schedule(*index).is_some_and(|s| now.saturating_sub(s.next_run_at) > 60_000)
+    };
+    let first = order().filter(due).find(goes_first);
+    first.or_else(|| order().find(due))
+}
+
 /// How long the queue may sleep when no channel is due: until the earliest
 /// planned run of a channel that is not running, at most `delay`. A fixed
 /// `delay` made a channel due 2 s into the sleep wait ~28 s more (15 s on
@@ -3657,6 +3683,14 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
             }
             false
         });
+        // (Its turn after a start counts from now, see `pick`.)
+        for channel in channels.iter().filter(|c| !c.borrowed.is_empty()) {
+            let key = channel.cache_key.clone();
+            schedules.entry(key).or_insert_with(|| Schedule {
+                next_run_at: now_ms(),
+                ..Default::default()
+            });
+        }
         sooner.extend(app.sooner.lock().expect("lock").drain());
         sooner.retain(|key| {
             let runs = active.contains(key);
@@ -3715,16 +3749,7 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
         }
         // Next due channel in round-robin order, starting at the cursor.
         cursor = next_index(channels, next_key.as_deref(), cursor);
-        let picked = (0..channels.len())
-            .map(|step| (cursor + step) % channels.len())
-            .find(|&index| {
-                let channel = &channels[index];
-                let schedule = schedules.get(&channel.cache_key);
-                !active.contains(&channel.cache_key)
-                    && schedule.is_none_or(|s| s.next_run_at <= now_ms())
-                    && (channel.enabled || schedule.is_some_and(|s| s.forced))
-            });
-        let Some(index) = picked else {
+        let Some(index) = pick(channels, &schedules, &active, cursor, now_ms()) else {
             let keys = channels.iter().filter(|c| c.enabled);
             let keys = keys.map(|c| c.cache_key.as_str());
             idle = until_next_due(keys, &schedules, &active, now_ms(), delay);
@@ -7320,6 +7345,37 @@ mod tests {
         // As before.
         assert_eq!(no_place(&secs(&[300]), 1, false), Some(Duration::MAX));
         assert_eq!(no_place(&secs(&[300]), 2, false), None);
+    }
+
+    #[test]
+    fn channels_that_follow_others_go_behind_them() {
+        let channel = |feed: &str| json!({ "RSS": [feed], "Webhook": "https://a.example/hook" });
+        let root = json!({ "channels": {
+            "all": channel("xfeeder://channels"),
+            "one": channel("https://a.example/feed"),
+            "two": channel("https://b.example/feed"),
+        } });
+        let channels = crate::config::collect_channels(&root);
+        let now = 1_000_000;
+        let at = |next_run_at: u64| Schedule {
+            next_run_at,
+            ..Default::default()
+        };
+        let mut schedules = HashMap::from([("channels:all".to_string(), at(now))]);
+        let none: [String; 0] = [];
+        // After a start: the others first, wherever the queue stands.
+        assert_eq!(pick(&channels, &schedules, &none, 0, now), Some(1));
+        assert_eq!(pick(&channels, &schedules, &none, 2, now), Some(2));
+        let active = ["channels:one".to_string(), "channels:two".to_string()];
+        assert_eq!(pick(&channels, &schedules, &active, 0, now), Some(0));
+        // Not for longer than a minute, and not when it is to be checked now.
+        assert_eq!(pick(&channels, &schedules, &none, 0, now + 60_001), Some(0));
+        schedules.insert("channels:all".into(), at(0));
+        assert_eq!(pick(&channels, &schedules, &none, 0, now), Some(0));
+        for name in ["all", "one", "two"] {
+            schedules.insert(format!("channels:{name}"), at(now + 5));
+        }
+        assert_eq!(pick(&channels, &schedules, &none, 0, now), None);
     }
 
     #[test]

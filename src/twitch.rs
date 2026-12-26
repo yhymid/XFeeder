@@ -80,6 +80,13 @@ fn is_live(event: &Value) -> bool {
     }
 }
 
+/// Whether the page of a channel came without the words for search engines.
+/// Twitch gives such a one now and then (4 of 26 on 2026-12-26), and the whole
+/// one a moment later.
+pub fn is_bare(url: &str, html: &str) -> bool {
+    channel(url).is_some() && crate::og_image::metas(html, &["og:url"]).is_empty()
+}
+
 /// The page of a channel, whether it is on the air or not.
 pub fn answered(url: &str, body: &Body) -> bool {
     let Some(name) = channel(url) else {
@@ -243,6 +250,13 @@ mod tests {
                 "publication":{{"@type":"BroadcastEvent","isLiveBroadcast":true,"startDate":"{start}","endDate":"2027-01-01T00:00:00Z"}}}}"#
             ),
         )
+    }
+
+    #[test]
+    fn a_page_without_its_words() {
+        let bare = "<!DOCTYPE html><html><head><title>Twitch</title></head><body></body></html>";
+        assert!(is_bare(URL, bare) && !is_bare(&format!("{URL}/videos"), bare));
+        assert!(!is_bare(URL, &page("About me", "").text));
     }
 
     #[test]

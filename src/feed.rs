@@ -1919,6 +1919,13 @@ impl Pipeline<'_> {
         {
             dl = ctx.download(&newest, None, allow_scrapling).await?;
         }
+        if dl.ok && crate::twitch::is_bare(&fetch_url, &dl.data) {
+            tokio::select! {
+                () = tokio::time::sleep(Duration::from_secs(2)) => {}
+                () = self.cancel.cancelled() => return Err(Stop::Cancelled),
+            }
+            dl = ctx.download(&fetch_url, None, allow_scrapling).await?;
+        }
         // The page cannot be read today; the feed it led to may still be.
         if via.is_none()
             && !dl.ok

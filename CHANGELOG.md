@@ -56,7 +56,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   category (a game), a still and the time of the start, once for each broadcast; one that breaks and
   is back within half an hour is the same. No account and no key: the page says it for search
   engines. Tried on 26 December 2026 with three channels that were live and two that were not. A
-  check is 90 KB.
+  check is 90 KB. Now and then (4 of 26 times) Twitch gives the page without those words; it is asked
+  for once more after two seconds then.
 - **What GOG gives away on its front page** (`src/gog.rs`). The address of GOG's free games asked its
   catalog, where such a game keeps its price: Memoria was free from 25 December 2026 on and the list
   was empty, as it has been for every giveaway. It comes from the front page now (two small requests

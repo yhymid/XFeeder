@@ -1570,6 +1570,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- A text in UTF-8 with signs pasted from an old encoding ("it�s", the Teletext Museum) has them again:
+  "it’s". One post of 7,000 of the live run had such a sign. (`TidyPosts: false` = as before.)
 - "Has moved permanently to …" in the log no longer shows the marks of another visitor (`_gl=…`),
   which the cache of intel.com puts into its redirect, and the address without them in config.json
   keeps the feed's history.

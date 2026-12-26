@@ -1254,8 +1254,9 @@ fn old_encoding(bytes: &[u8]) -> &'static encoding_rs::Encoding {
 /// Decode a response body: a BOM wins; valid UTF-8 stays UTF-8 (servers
 /// and documents often mislabel UTF-8 as ISO-8859-x); otherwise the
 /// `Content-Type` charset, then the document's own declaration. Without
-/// either, a text that has letters in UTF-8 is that, with one of them broken,
-/// and one that has none is in the old encoding of its language.
+/// either, a text that has letters in UTF-8 is that, with one of them broken
+/// or pasted from another ([`mostly_utf8`]), and one that has none is in the
+/// old encoding of its language.
 /// Takes the bytes so that a UTF-8 body (most feeds) becomes the text
 /// without a copy.
 fn decode_body(bytes: Vec<u8>, charset: Option<&str>) -> String {
@@ -1294,7 +1295,29 @@ fn decode_body(bytes: Vec<u8>, charset: Option<&str>) -> String {
                 false => UTF_8,
             }
         });
+    if encoding == UTF_8 && crate::text::tidy() {
+        return mostly_utf8(bytes);
+    }
     encoding.decode_without_bom_handling(bytes).0.into_owned()
+}
+
+/// UTF-8 with signs of the old encoding pasted into it ("it\x92s" in the
+/// Teletext Museum). A byte that no letter of UTF-8 begins with is one of
+/// them; one that a letter begins with may be all that is left of it.
+fn mostly_utf8(bytes: &[u8]) -> String {
+    let mut text = String::with_capacity(bytes.len());
+    for chunk in bytes.utf8_chunks() {
+        text.push_str(chunk.valid());
+        match chunk.invalid() {
+            [] => {}
+            [sign @ 0x80..=0xBF] => {
+                let old = old_encoding(bytes);
+                text.push_str(&old.decode_without_bom_handling(&[*sign]).0);
+            }
+            _ => text.push('\u{FFFD}'),
+        }
+    }
+    text
 }
 
 pub fn retry_after_ms(headers: &Map<String, Value>) -> Option<u64> {
@@ -2104,6 +2127,10 @@ pub(crate) mod tests {
         // UTF-8 that was cut in the middle of a letter.
         let cut = ["zażó".as_bytes(), b"\xc5..."].concat();
         assert_eq!(decode_body(cut, None), "zażó\u{FFFD}...");
+        // UTF-8 with a sign pasted from an old encoding.
+        let pasted = ["Zażółć: ".as_bytes(), b"it\x92s \x93so\x94\x85"].concat();
+        assert_eq!(decode_body(pasted.clone(), None), "Zażółć: it’s “so”…");
+        assert_eq!(decode_body(pasted, Some("utf-8")), "Zażółć: it’s “so”…");
     }
 
     #[tokio::test]

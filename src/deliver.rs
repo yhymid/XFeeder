@@ -871,6 +871,10 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
             c.text(line);
         }
         c.button(pick("Open on YouTube", "Otwórz na YouTube"), link);
+        // (A video that Hacker News talks about.)
+        if let Some(talk) = talk_of(entry).filter(|talk| link != talk.page) {
+            c.next_button(&talk.label, &json!(talk.page));
+        }
     } else if truthy(get(entry, "discordData")) {
         let username = js::or(&[get(entry, "author"), &json!("User")]).clone();
         let timestamp = if truthy(get(entry, "isoDate")) {
@@ -3820,6 +3824,17 @@ mod tests {
                 "https://www.youtube.com/watch?v=Z7BLIwA17jM",
                 r"👤 Digital \*Foundry\* • 🕒 <t:1798214400:f>",
             ]
+        );
+        // One from Hacker News, with its discussion.
+        let talk = "https://news.ycombinator.com/item?id=51051835";
+        let mut video = video;
+        video["contentText"] = json!(format!("[Comments]({talk})"));
+        let (payload, _) = webhook_payload(&video);
+        let buttons = payload["components"][0]["components"].as_array().unwrap();
+        let buttons = &buttons.last().unwrap()["components"];
+        assert_eq!(
+            (&buttons[1]["label"], &buttons[1]["url"]),
+            (&json!("Comments"), &json!(talk))
         );
     }
 

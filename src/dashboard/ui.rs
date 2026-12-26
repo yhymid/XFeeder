@@ -3493,6 +3493,7 @@ struct ChannelForm {
     fields: String,
     case_sensitive: bool,
     skip_expired: bool,
+    show_match: bool,
     /// [`LIMITS`].
     limits: [String; LIMITS.len()],
     /// [`SWITCHES`]: "" (as in `ChannelDefaults`), "1" (on), "0" (off) or,
@@ -3630,6 +3631,7 @@ impl ChannelForm {
                 "Fields",
                 "CaseSensitive",
                 "SkipExpired",
+                "ShowMatch",
             ]
             .contains(&key)
                 || LIMITS.iter().any(|(limit, ..)| *limit == key)
@@ -3710,6 +3712,7 @@ impl ChannelForm {
             fields: lines(js::get(&filters, "Fields")).replace('\n', ", "),
             case_sensitive: js::get(&filters, "CaseSensitive") == &Value::Bool(true),
             skip_expired: js::get(&filters, "SkipExpired") == &Value::Bool(true),
+            show_match: js::get(&filters, "ShowMatch") == &Value::Bool(true),
             limits: LIMITS.map(|(key, ..)| js::to_string_or_empty(js::get(&filters, key))),
             switches,
             quiet: quiet.unwrap_or_default(),
@@ -3745,6 +3748,7 @@ impl ChannelForm {
             fields: f("fields"),
             case_sensitive: req.checked("case_sensitive"),
             skip_expired: req.checked("skip_expired"),
+            show_match: req.checked("show_match"),
             limits: LIMITS.map(|(_, field, ..)| f(field)),
             switches: SWITCHES.map(|(_, field, _)| f(field)),
             quiet: QuietForm {
@@ -3889,6 +3893,9 @@ impl ChannelForm {
         }
         if self.skip_expired {
             filters.insert("SkipExpired".into(), json!(true));
+        }
+        if self.show_match {
+            filters.insert("ShowMatch".into(), json!(true));
         }
         if !filters.is_empty() {
             if extra.contains_key("Filters") {
@@ -4109,6 +4116,11 @@ fn channel_form_html(form: &ChannelForm, rev: &str, groups: &[String], notice: &
                 "Skip offers that are over",
                 "skip_expired",
                 form.skip_expired
+            )
+            + &checkbox(
+                "Show the words that were found",
+                "show_match",
+                form.show_match
             ),
     );
     let hints = [
@@ -6011,7 +6023,7 @@ mod tests {
         let raw = json!({
             "Webhook": "${HOOK}", "Thread": "42", "RSS": ["https://a.example/feed"],
             "Telegram": { "ChatID": "@x" }, "TimeChecker": 60,
-            "Filters": { "Include": ["patch"], "MaxAgeHours": 24, "MaxPrice": 49.99, "SkipExpired": true }
+            "Filters": { "Include": ["patch"], "MaxAgeHours": 24, "MaxPrice": 49.99, "SkipExpired": true, "ShowMatch": true }
         });
         let form = ChannelForm::from_value("channels", "0", &raw);
         assert_eq!(form.sources, "https://a.example/feed");

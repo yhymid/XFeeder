@@ -40,6 +40,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **Where the word stands** (`Filters.ShowMatch`): a post of a channel that looks for words begins
+  with the line of its text that has them, "🔎 Works with laptops, **Steam Deck**, ROG Ally", when the
+  title does not. A long article is cut long before the word that brought it. `xfeeder preview
+  --channel NAME` shows the same line under every entry that passes, with or without the setting.
 - **An alert when any of your feeds names a word, and lists over other channels.** The `RSS` of a
   channel can name channels: `xfeeder://channel/News` is what the channel `News` follows (by its name
   or `Label`), `xfeeder://channels` what all others do. With `Filters` such a channel posts whatever

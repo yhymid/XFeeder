@@ -283,6 +283,7 @@ const FILTERS: &[&str] = &[
     "MaxPrice",
     "MinDiscount",
     "SkipExpired",
+    "ShowMatch",
     "Feeds",
 ];
 

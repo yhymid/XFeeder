@@ -406,6 +406,10 @@ fn print_filtered(channel: &config::Channel, url: &str, items: &[Value]) {
             Some(why) => crate::out!("  ✗ {title}  ({why})"),
             None => crate::out!("  ✓ {title}"),
         }
+        let filter = channel.filter.as_ref().filter(|_| why(item).is_none());
+        if let Some(found) = filter.and_then(|filter| filter.found(item, url)) {
+            crate::out!("      🔎 {}", js::collapse_ws(&found.concat()));
+        }
         if let Some(rules) = channel.replace.as_ref().filter(|_| corrected.is_some()) {
             let mut found = rules.found(item);
             let more = found.len().saturating_sub(4);

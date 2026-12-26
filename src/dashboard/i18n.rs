@@ -369,6 +369,7 @@ const EXACT: &[(&str, &str)] = &[
     ("Exclude", "Wyklucz"),
     ("Fields", "Pola"),
     ("Case-sensitive", "Rozróżniaj wielkość liter"),
+    ("Show the words that were found", "Pokaż znalezione słowa"),
     (
         "Skip offers that are over",
         "Pomijaj oferty, które się skończyły",

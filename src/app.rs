@@ -2366,6 +2366,11 @@ impl App {
             let corrected = channel.replace.as_ref();
             let corrected = corrected.and_then(|rules| rules.applied(entry));
             let entry = corrected.as_ref().unwrap_or(entry);
+            // `Filters.ShowMatch`: where the text has the word that was asked
+            // for.
+            let filter = channel.filter.as_ref();
+            let found = filter.and_then(|filter| filter.with_match(entry, source));
+            let entry = found.as_ref().unwrap_or(entry);
             // `Template`: the channel's own text for the post.
             let templated = crate::template::attach(&channel.raw, entry);
             let entry = templated.as_ref().unwrap_or(entry);

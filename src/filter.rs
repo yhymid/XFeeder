@@ -65,6 +65,61 @@ impl Pattern {
         })
     }
 
+    /// The place where a text has it: the end of what stands before, itself,
+    /// the beginning of what comes after, all of one line.
+    fn around(&self, text: &str, case_sensitive: bool) -> Option<[String; 3]> {
+        const BEFORE: usize = 70;
+        const AFTER: usize = 100;
+        let own;
+        let regex = match self {
+            Self::Regex(regex) => regex,
+            Self::Text(text) => {
+                own = RegexBuilder::new(&regex::escape(text))
+                    .case_insensitive(!case_sensitive)
+                    .build()
+                    .ok()?;
+                &own
+            }
+        };
+        let found = regex.find(text).filter(|found| !found.is_empty())?;
+        // The whole word: "vulnerab" stands for "vulnerabilities".
+        let letter = |c: char| c.is_alphanumeric();
+        let start = text[..found.start()].trim_end_matches(letter).len();
+        let rest = text[found.end()..].trim_start_matches(letter).len();
+        let end = text.len() - rest;
+        let before = text[..start].rsplit('\n').next()?;
+        let after = text[end..].split('\n').next()?;
+        // Whole words, and a sign where the line goes on.
+        let mut from = before.len();
+        for (at, _) in before.rmatch_indices(char::is_whitespace) {
+            if before[at..].chars().count() > BEFORE {
+                break;
+            }
+            from = at;
+        }
+        let whole = before.chars().count() <= BEFORE;
+        let before = match whole {
+            true => before.trim_start().to_string(),
+            false => format!("…{}", before[from..].trim_start()),
+        };
+        let mut to = 0;
+        for (at, _) in after.match_indices(char::is_whitespace) {
+            if after[..at].chars().count() > AFTER {
+                break;
+            }
+            to = at;
+        }
+        let whole = after.chars().count() <= AFTER;
+        let after = match whole {
+            true => after.trim_end().to_string(),
+            false => format!(
+                "{}…",
+                after[..to].trim_end_matches([' ', ',', '.', ';', ':'])
+            ),
+        };
+        Some([before, text[start..end].to_string(), after])
+    }
+
     fn is_in(&self, values: &[String]) -> bool {
         values.iter().any(|value| match self {
             Self::Text(text) => value.contains(text.as_str()),
@@ -146,6 +201,8 @@ pub struct Filter {
     max_price: Option<f64>,
     min_discount: Option<f64>,
     skip_expired: bool,
+    /// `ShowMatch`: a post shows where its text has what `Include` asked for.
+    show_match: bool,
     /// Further ones for the feeds whose address contains the text.
     feeds: Vec<(String, Self)>,
 }
@@ -257,6 +314,7 @@ impl Filter {
                 max_price,
                 min_discount,
                 skip_expired,
+                show_match: js::get(raw, "ShowMatch") == &Value::Bool(true),
                 feeds,
             }),
             problems,
@@ -347,6 +405,83 @@ impl Filter {
         Some(Reason::Little(off, least))
     }
 
+    /// The words around what `Include` found in an entry, with that in the
+    /// middle. `None` when the title has it, and says so by itself.
+    pub fn found(&self, entry: &Value, source: &str) -> Option<[String; 3]> {
+        let mut around = None;
+        for filter in self.of_feed(source) {
+            for rule in &filter.include {
+                match filter.found_by(rule, entry) {
+                    Found::InTitle => return None,
+                    Found::At(place) if around.is_none() => around = Some(place),
+                    Found::At(_) | Found::Not => {}
+                }
+            }
+        }
+        // (The title was not among the fields that were looked at.)
+        let title = js::to_string_or_empty(js::get(entry, "title")).to_lowercase();
+        around.filter(|[_, found, _]| !title.contains(&found.to_lowercase()))
+    }
+
+    fn found_by(&self, rule: &Rule, entry: &Value) -> Found {
+        let (whole, parts): (bool, Vec<(&str, &[Pattern])>) = match rule {
+            Rule::Any(pattern) => {
+                let fields = self.fields.iter().map(String::as_str);
+                let pattern = std::slice::from_ref(pattern);
+                (false, fields.map(|field| (field, pattern)).collect())
+            }
+            // (The title says one part, the text the other.)
+            Rule::All(fields) => (
+                true,
+                fields.iter().map(|(f, p)| (*f, p.as_slice())).collect(),
+            ),
+        };
+        let mut place = Found::Not;
+        for (field, patterns) in parts {
+            let values = self.haystack(entry, std::iter::once(field));
+            if !patterns.iter().any(|pattern| pattern.is_in(&values)) {
+                if whole {
+                    return Found::Not;
+                }
+                continue;
+            }
+            if field == "title" && !whole {
+                return Found::InTitle;
+            }
+            if matches!(place, Found::Not) && ["contentSnippet", "categories"].contains(&field) {
+                let texts = match js::get(entry, field) {
+                    Value::Array(items) => items.iter().map(js::to_string_or_empty).collect(),
+                    text => vec![js::to_string_or_empty(text)],
+                };
+                let mut found = texts.iter().flat_map(|text| {
+                    let mut patterns = patterns.iter();
+                    patterns.find_map(|pattern| pattern.around(text, self.case_sensitive))
+                });
+                place = found.next().map_or(Found::Not, Found::At);
+            }
+        }
+        place
+    }
+
+    /// `ShowMatch`: the entry with a first line of its text that has what was
+    /// asked for, in bold, and what stands around it.
+    pub fn with_match(&self, entry: &Value, source: &str) -> Option<Value> {
+        if !self.of_feed(source).any(|filter| filter.show_match) {
+            return None;
+        }
+        let [before, found, after] = self.found(entry, source)?;
+        let mut entry = entry.clone();
+        let plain = format!("🔎 {before}{found}{after}");
+        let marked = [&before, &found, &after].map(|text| crate::text::escape_markdown(text));
+        let marked = format!("🔎 {}**{}**{}", marked[0], marked[1], marked[2]);
+        for (field, line) in [("contentText", marked), ("contentSnippet", plain)] {
+            if let Some(text) = js::get(&entry, field).as_str() {
+                entry[field] = Value::String(format!("{line}\n{text}").trim_end().into());
+            }
+        }
+        Some(entry)
+    }
+
     /// Whether the page of a deal, read with `FullText`, says what the feed
     /// did not: that it costs too much, is too little off, or over.
     pub fn turns_down(&self, entry: &Value, source: &str, now_ms: i64) -> bool {
@@ -381,6 +516,13 @@ impl Filter {
             },
         )
     }
+}
+
+/// Where a rule of `Include` found something.
+enum Found {
+    Not,
+    InTitle,
+    At([String; 3]),
 }
 
 /// What holds an entry back.
@@ -540,6 +682,71 @@ mod tests {
                 "{problems:?}"
             );
         }
+    }
+
+    #[test]
+    fn where_the_word_stands() {
+        let cable =
+            "Zestaw dwóch kabli.\nKompatybilny z laptopami, STEAM DECK, ROG Ally i telefonem.";
+        let long = format!("{}Steam Deck {}", "słowo ".repeat(30), "dalej, ".repeat(30));
+        let include =
+            json!(["steam deck", { "title": "linux", "contentSnippet": "/backdoor|vulnerab/" }]);
+        let filter = Filter::parse(&json!({ "Include": include, "ShowMatch": true })).0;
+        let filter = filter.unwrap();
+        let shown = |entry: Value| {
+            let entry = filter.with_match(&entry, "").unwrap_or(entry);
+            js::to_string_or_empty(&entry["contentText"])
+                .lines()
+                .next()
+                .unwrap()
+                .to_string()
+        };
+        for (title, text, line) in [
+            (
+                "INIU USB-C",
+                cable,
+                "🔎 Kompatybilny z laptopami, **STEAM DECK**, ROG Ally i telefonem.",
+            ),
+            // The title says it.
+            ("Steam Deck 2", cable, "Zestaw dwóch kabli."),
+            ("Kernel", "A **new** one.", "A **new** one."),
+            // One part in the title, the other in the text.
+            (
+                "Linux 7.4",
+                "Two vulnerabilities and *more*.",
+                "🔎 Two **vulnerabilities** and \\*more\\*.",
+            ),
+        ] {
+            assert_eq!(
+                shown(json!({ "title": title, "contentSnippet": text, "contentText": text })),
+                line
+            );
+        }
+        let [before, found, after] = filter
+            .found(&json!({ "contentSnippet": long }), "")
+            .unwrap();
+        assert_eq!(found, "Steam Deck");
+        assert!(
+            before.starts_with("…słowo ") && before.ends_with("słowo "),
+            "{before}"
+        );
+        assert!(
+            after.starts_with(" dalej,") && after.ends_with("dalej…"),
+            "{after}"
+        );
+        assert!(before.chars().count() <= 72 && after.chars().count() <= 102);
+        let tagged =
+            json!({ "title": "News", "contentSnippet": "A", "categories": ["PC", "Steam Deck"] });
+        assert_eq!(filter.found(&tagged, "").unwrap().concat(), "Steam Deck");
+        // Without the switch nothing is added.
+        let filter = Filter::parse(&json!({ "Include": ["steam deck"] }))
+            .0
+            .unwrap();
+        assert!(
+            filter
+                .with_match(&json!({ "title": "A", "contentSnippet": cable }), "")
+                .is_none()
+        );
     }
 
     #[test]

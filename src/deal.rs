@@ -73,7 +73,8 @@ pub fn of(html: &str, address: &str) -> Option<Deal> {
     // Its first line: the price and the shop as in the feed, the code, what
     // the delivery costs.
     let shop = js::trimmed_str(get(get(&deal, "merchant"), "merchantName"));
-    let free = get(&deal, "price").as_f64() == Some(0.0);
+    let title = js::trimmed_str(get(&deal, "title")).unwrap_or_default();
+    let free = get(&deal, "price").as_f64() == Some(0.0) && !only_less(title);
     let price = match price.map(money) {
         Some(_) if offer.is_some() => None,
         None if free => Some(pick("Free", "Za darmo").to_string()),
@@ -109,6 +110,39 @@ pub fn of(html: &str, address: &str) -> Option<Deal> {
     };
     let html = format!("<p>{line}</p>{text}");
     Some(Deal { html, offer })
+}
+
+/// A sale of many things has no price of its own, and some authors write 0:
+/// "Lush 50% Off Sale - selected items", "£25 off First Time Fast Charging".
+fn only_less(title: &str) -> bool {
+    const FREE: [&str; 11] = [
+        "free",
+        "gratis",
+        "gratuit",
+        "kostenlos",
+        "umsonst",
+        "darmo",
+        "100%",
+        "100 %",
+        "0€",
+        "0 €",
+        "£0",
+    ];
+    const LESS: [&str; 9] = [
+        "off",
+        "rabatt",
+        "rabat",
+        "réduction",
+        "remise",
+        "descuento",
+        "korting",
+        "taniej",
+        "zniżki",
+    ];
+    let title = title.to_lowercase();
+    let mut words = title.split(|c: char| !c.is_alphabetic());
+    !FREE.iter().any(|free| title.contains(free))
+        && (title.contains('%') || words.any(|word| LESS.contains(&word)))
 }
 
 /// In the place of the code some authors write what to do ("30% coupon", "€12 off
@@ -307,6 +341,13 @@ mod tests {
                 "**Free - Goldsmiths** · expired\nA watch.",
                 Value::Null,
             ),
+            // Nothing here is free: the author had to write some price.
+            (
+                json!({ "price": 0, "title": "Lush 50% Off Sale - selected items", "merchant": shop,
+                        "threadDetails": about, "shipping": { "price": 3.95 } }),
+                "**Goldsmiths** · delivery £3.95\nA watch.",
+                Value::Null,
+            ),
             // A voucher: no price, its code is behind a button.
             (
                 json!({ "price": null, "percentage": 20, "voucherCode": "X", "merchant": null,
@@ -322,6 +363,29 @@ mod tests {
             ),
         ] {
             assert_eq!(text(uk, deal), (shown.to_string(), offer));
+        }
+    }
+
+    #[test]
+    fn a_sale_is_not_free() {
+        for less in [
+            "Lush 50% Off Sale - selected items",
+            "£25 off First Time Fast Charging",
+            "[REWE Reisen] 15 % Rabatt auf Hotelreisen",
+            "Wszystkie buty 40 zł taniej",
+        ] {
+            assert!(only_less(less), "{less}");
+        }
+        for free in [
+            "Memoria (Wersja cyfrowa - GOG)",
+            "Dawn Girl: An absolutely gripping thriller - Kindle Book",
+            "Udemy course 100% off",
+            "VST Bloom Ensemble Strings Lite kostenlos mit 100€ Rabatt",
+            "Audible 3 mois gratuits (-100%)",
+            "Gra za darmo zamiast 50% taniej",
+            "Offline maps for Android",
+        ] {
+            assert!(!only_less(free), "{free}");
         }
     }
 

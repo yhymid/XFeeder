@@ -1621,6 +1621,9 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- "Free" stood under sales of many things, whose authors had written 0 as the price: "Lush 50% Off
+  Sale", "£25 off First Time Fast Charging". Two of the 32 deals that the live run called free. When
+  the title says how much less, and not that it is free, the line names the shop alone.
 - The dashboard said "Paused until just now" of a feed that waits: times to come are "in 25 min",
   "in 3 h" now.
 - The example of the guide for games of GOG (`JsonLists` with `https://catalog.gog.com/v1/catalog`)

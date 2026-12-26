@@ -12,10 +12,10 @@ Checked on **2026-12-26** with plain public GET requests; before each page its `
 
 | Game | Address | Entries | Newest | About |
 |---|---|---|---|---|
-| Cyberpunk 2077 | https://www.cyberpunk.net/en/news | 17, all with a day | 2026-12-20 | updates and patch notes, the series, contests; in Polish `/pl/news` |
+| Cyberpunk 2077 | https://www.cyberpunk.net/en/news/ | 17, all with a day | 2026-12-20 | updates and patch notes, the series, contests; in Polish `/pl/news` |
 | The Witcher 3 and 4 | https://www.thewitcher.com/en/news#links | 12, all with a day (looked at in Polish, `/pl/news`) | 2026-12-20 | updates of the Remaster, news of the fourth part |
 | Wild Rift | https://wildrift.leagueoflegends.com/en-us/news/#links | 7, all with a day (looked at in Polish, `/pl-pl/news/`) | 2026-12-23 | patch notes |
-| ARC Raiders | https://www.arcraiders.com/news | 12, all with a day | 2026-12-22 | shop, updates; the patch notes are on Steam 1808500, too |
+| ARC Raiders | https://arcraiders.com/news | 12, all with a day | 2026-12-22 | shop, updates; the patch notes are on Steam 1808500, too |
 | Marvel Rivals | https://www.marvelrivals.com/news/ | 9, all with a day | 2026-12-23 | patch notes, tournaments; on Steam 2767030, too |
 | Supercell (Brawl Stars, Clash Royale, Clash of Clans) | https://supercell.com/en/news/ | 6, all with a day | 2026-12-10 | the company and its engine; new versions of the games: [android.md](android.md) |
 | VALORANT esports | https://www.vlr.gg/news | 30, all with a day | 2026-12-25 | results, transfers, teams |
@@ -45,8 +45,8 @@ Checked on **2026-12-26** with plain public GET requests; before each page its `
       "TimeChecker": 30,
       "OgImage": true,
       "RSS": [
-        "https://www.cyberpunk.net/en/news",
-        "https://www.arcraiders.com/news",
+        "https://www.cyberpunk.net/en/news/",
+        "https://arcraiders.com/news",
         "https://www.marvelrivals.com/news/"
       ]
     }

@@ -51,7 +51,7 @@ Steam's own groups with news in Polish: 27766192 (the Steam client), 4145017, 39
 
 | Game | Address | In Polish | Newest | Note |
 |---|---|---|---|---|
-| Cyberpunk 2077 | `https://www.cyberpunk.net/pl/news` | 17/17 | 2026-12-20 | a page read by its links, looked at on 2026-12-26 (Beta 960c03f, [pages.md](../pages.md)) |
+| Cyberpunk 2077 | `https://www.cyberpunk.net/pl/news/` | 17/17 | 2026-12-20 | a page read by its links, looked at on 2026-12-26 (Beta 960c03f, [pages.md](../pages.md)) |
 | The Witcher 3 and 4 | `https://www.thewitcher.com/pl/news#links` | 12/12 | 2026-12-20 | the same |
 | Wild Rift | `https://wildrift.leagueoflegends.com/pl-pl/news/#links` | 7/7 | 2026-12-23 | the same |
 | League of Legends: patch notes | `https://www.leagueoflegends.com/pl-pl/news/tags/patch-notes/` | 29/30 | 2026-12-08 | — |

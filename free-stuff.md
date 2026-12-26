@@ -35,7 +35,7 @@ XFeeder reads Epic, Steam (free to keep), GOG and GamerPower since Beta 95be43f 
   3. else `productSlug`
   - Never use `urlSlug` when it is a 32-character hex id.
 - Images: `keyImages[type=OfferImageWide]` for the big image, `OfferImageTall` / `Thumbnail` for the small one.
-- The offer changes every Thursday at 16:00 UTC. Mystery games around December have not been checked yet.
+- The offer changes every Thursday at 16:00 UTC, in the second half of December every day (checked 2026-12-18 to 26). A mystery game is listed as `Mystery Game 11 - Holiday Sale 2026` without a slug or a price, gets its own name about an hour before it is free (DEATHLOOP on 2026-12-25 between 15:00 and 15:05 UTC), and is free for 24 hours. XFeeder posts it when its name is known and once more when it can be claimed (since Beta 81f8d26, `Settings.GiveawayStarts`).
 - Dedupe key: `epic:<id>:<startDate>`.
 
 ## Steam
@@ -88,7 +88,8 @@ Checked **2026-11-28**. Public JSON API, no key: free for personal and commercia
 - `https://www.gamerpower.com/api/giveaways?type=game`: a JSON array (21 active on 2026-11-28: itch.io, IndieGala, GOG, Steam keys, Epic). No match gives HTTP 201 and `{"status":0,"status_message":"No active giveaways…"}`.
 - Fields: `id`, `title`, `worth` (`$2.99` or `N/A`), `image`, `description`, `instructions` (steps with `\r\n`), `open_giveaway_url`, `gamerpower_url`, `published_date` and `end_date` (`YYYY-MM-DD HH:MM:SS` or `N/A`), `platforms` (`PC, Itch.io, DRM-Free`), `status` (`Active`).
 - `gamerpower_url` can be `https://www.gamerpower.com/n-a`: use `open_giveaway_url` then.
-- It also lists Epic's free games, so a channel with the Epic backend should drop `Epic Games Store` entries.
+- It also lists Epic's free games, so a channel with the Epic backend should drop `Epic Games Store` entries (XFeeder posts such a game once by itself: `Settings.OncePerChannel`).
+- **Its times are those of New York** (checked 2026-12-26): Epic's games of 22 and 25 December, free from 16:00 UTC, have `published_date` 11:05 and 11:01, and new entries appear 5 h 20 min after it when it is read as UTC. `end_date` is `23:59:00` for nearly all (21 of 24): only the day counts, Epic's own offers end at 16:00 UTC. XFeeder reads both so since Beta fcbe778.
 - Dedupe key: `gamerpower:<id>`.
 
 ## Xbox PC Game Pass

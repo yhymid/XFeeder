@@ -69,6 +69,9 @@ These are odd things found while checking real feeds, first on 2026-11-23 and ag
 | An office as the author (`hey`, `packages`, `support`) | packages at PyPI: the name of a mail address | no author; XFeeder since Beta bb3ebf6 |
 | A sitemap has addresses and no titles | `x.ai/sitemap.xml` (`/news/grok-4-7`) | the page's `og:title`; XFeeder since Beta 78b07c1 |
 | The post's own title in the last sentence ("The article … appeared first on …") behind other words of its paragraph | thisiscolossal.com, 9 of 10 entries | leave the sentence out; XFeeder since Beta b7cf2b3 |
+| A feed that is hours behind its site: it comes from a cache of the site's own | gsmmaniak.pl: 95, 98, 104, 162, 358 and 360 minutes on 2026-12-25 (median of 1,694 posts of all sources that day: 5 minutes) | read the links of the front page: `https://www.gsmmaniak.pl/#links` |
+| An old version of the whole feed, for hours | thisiscolossal.com: the entries of February 2026 from 12:57 on 2026-12-25 on, after new ones on the 23rd. esahubble.org's picture of the week and totylkoteoria.pl have two versions in turn: 44 of 95 answers in three days ended in December 2025, and 50 of 96 in September 2026. Some server or cache behind the address is not up to date | known entries are not new, and neither is an entry older than all the feed had; XFeeder since Beta 664afb2 (`Settings.SkipOldEntries`), and 7c7a54b does not call such a feed a silent one |
+| Local times without a zone | GamerPower: New York | read them so; XFeeder since Beta fcbe778 |
 
 ## Blocking and errors
 

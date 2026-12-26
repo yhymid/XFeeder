@@ -51,7 +51,7 @@ Grupy samego Steama z newsami po polsku: 27766192 (klient Steama), 4145017, 3904
 
 | Gra | Adres | Po polsku | Najnowszy | Uwaga |
 |---|---|---|---|---|
-| Cyberpunk 2077 | `https://www.cyberpunk.net/pl/news` | 17/17 | 2026-12-20 | strona czytana po linkach, sprawdzona 2026-12-26 (Beta 960c03f, [pages.pl.md](../pages.pl.md)) |
+| Cyberpunk 2077 | `https://www.cyberpunk.net/pl/news/` | 17/17 | 2026-12-20 | strona czytana po linkach, sprawdzona 2026-12-26 (Beta 960c03f, [pages.pl.md](../pages.pl.md)) |
 | Wiedźmin 3 i 4 | `https://www.thewitcher.com/pl/news#links` | 12/12 | 2026-12-20 | tak samo |
 | Wild Rift | `https://wildrift.leagueoflegends.com/pl-pl/news/#links` | 7/7 | 2026-12-23 | tak samo |
 | League of Legends: patch notes | `https://www.leagueoflegends.com/pl-pl/news/tags/patch-notes/` | 29/30 | 2026-12-08 | — |

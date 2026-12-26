@@ -26,7 +26,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 70 feedów, po dwa wpisy z każd
 |  | Baby Steps (Niko Matsakis) | https://smallcultfollowing.com/babysteps/atom.xml | 2 w miesiącu | — | Dokąd zmierza język |
 |  | sunshowers | https://sunshowers.io/index.xml | rzadko | `OgImage` | Testy, async, cargo-nextest |
 |  | BurntSushi | https://burntsushi.net/index.xml | rzadko | — | Wyrażenia regularne, daty, ripgrep |
-|  | seanmonstar | https://seanmonstar.com/rss | 3 w miesiącu | — | hyper i reqwest, pisze ich autor (dodane 2026-12-26) |
+|  | seanmonstar | https://seanmonstar.com/rss/ | 3 w miesiącu | — | hyper i reqwest, pisze ich autor (dodane 2026-12-26) |
 |  | Kobzol | https://kobzol.github.io/feed.xml | rzadko | — | Szybkość kompilatora i infrastruktura Rusta |
 |  | David Lattimore | https://davidlattimore.github.io/feed.xml | rzadko | — | Linker wild, szybkość budowania |
 |  | Yoshua Wuyts | https://blog.yoshuawuyts.com/rss.xml | 1 w miesiącu | — | Async i system typów |

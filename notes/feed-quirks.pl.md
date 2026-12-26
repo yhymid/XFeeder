@@ -69,6 +69,9 @@ To dziwne rzeczy znalezione przy sprawdzaniu prawdziwych feedów, najpierw 2026-
 | Skrzynka biura jako autor (`hey`, `packages`, `support`) | paczki w PyPI: nazwa z adresu e-mail | bez autora; XFeeder od Bety bb3ebf6 |
 | Mapa strony ma adresy, a nie ma tytułów | `x.ai/sitemap.xml` (`/news/grok-4-7`) | `og:title` strony; XFeeder od Bety 78b07c1 |
 | Tytuł wpisu w ostatnim zdaniu („The article … appeared first on …”) za innymi słowami akapitu | thisiscolossal.com, 9 z 10 wpisów | pominąć to zdanie; XFeeder od Bety b7cf2b3 |
+| Feed, który jest godziny za swoją stroną: pochodzi z jej własnej pamięci podręcznej | gsmmaniak.pl: 95, 98, 104, 162, 358 i 360 minut 25.12.2026 (mediana 1 694 postów ze wszystkich źródeł tego dnia: 5 minut) | czytać linki strony głównej: `https://www.gsmmaniak.pl/#links` |
+| Przez wiele godzin stara wersja całego feedu | thisiscolossal.com: od 12:57 25.12.2026 wpisy z lutego 2026, choć 23.12 były nowe. Obraz tygodnia esahubble.org i totylkoteoria.pl mają na zmianę dwie wersje: 44 z 95 odpowiedzi w trzy dni kończyły się na grudniu 2025, a 50 z 96 na wrześniu 2026. Któryś serwer albo pamięć podręczna za tym adresem jest nieaktualna | znane wpisy nie są nowe, tak samo jak wpis starszy od wszystkich, które feed miał; XFeeder od Bety 664afb2 (`Settings.SkipOldEntries`), a 7c7a54b nie nazywa takiego feedu milczącym |
+| Lokalne godziny bez strefy | GamerPower: Nowy Jork | czytać je tak; XFeeder od Bety fcbe778 |
 
 ## Blokady i błędy
 

@@ -17,7 +17,7 @@ Sprawdzone **2026-11-23** z domowego łącza, a kolumna 🖥 z VPS-a XFeedera (I
 | NVIDIA Linux x64 | [DriverManualLookup, Linux](https://gfwsl.geforce.com/services_toolkit/services/com/nvidia/services/AjaxDriverService.php?func=DriverManualLookup&psid=120&pfid=985&osID=12&languageCode=1033&isWHQL=0&numberOfResults=6&sort1=1) | JSON | `ID`, `DisplayVersion` | dowolny | ✅ | nietestowane (ten sam host) |
 | AMD Radeon (Adrenalin) | https://www.amd.com/en/support/downloads/drivers.html/graphics/radeon-rx/radeon-rx-9000-series/amd-radeon-rx-9070-xt.html | HTML | wersja, np. `26.11.2` | dom: tylko przeglądarka; VPS: dowolny | ✅ | ✅ |
 | AMD Chipset | https://www.amd.com/en/support/downloads/drivers.html/chipsets/am5/x870e.html | HTML | rewizja, np. `8.09.28.1124` | jak wyżej | ✅ | nietestowane (ten sam host) |
-| Intel Arc | https://www.intel.com/content/www/us/en/download/785597/intel-arc-iris-xe-graphics-windows.html | HTML | wersja + id mirrora | dom: **tylko UA bota** (UA przeglądarki dostaje 403) | ✅ | ❌ **403 z każdym UA** |
+| Intel Arc | https://www.intel.com/content/www/us/en/download/785597/intel-arc-graphics-windows.html | HTML | wersja + id mirrora | dom: **tylko UA bota** (UA przeglądarki dostaje 403) | ✅ | ❌ **403 z każdym UA** |
 | Intel Arc Pro | https://www.intel.com/content/www/us/en/download/741626/intel-arc-pro-graphics-windows.html | HTML (starszy układ) | wersja | jak Arc | ✅ | ❌ prawdopodobnie tak samo |
 | Mesa | https://mesa3d.org/news/index.xml | **RSS**: XFeeder czyta go już dziś | `guid` | dowolny | ✅ | ✅ (stary adres `www.` odpowiada 308) |
 | Intel compute-runtime (Linux) | https://github.com/intel/compute-runtime/releases.atom | **Atom** | — | dowolny | ✅ | — |

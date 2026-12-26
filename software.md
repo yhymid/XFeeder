@@ -133,7 +133,7 @@ The models an account puts online, often before the announcement. A release brin
 |---|---|---|
 | Qwen | https://huggingface.co/Qwen | Qwen4-35B-A3B-FP8 |
 | DeepSeek | https://huggingface.co/deepseek-ai | DeepSeek-V4.1-Flash-1214 |
-| Meta Llama | https://huggingface.co/meta-llama | Llama-Prompt-Guard-2-86M |
+| Meta Llama | https://huggingface.co/meta-llama | Llama-Prompt-Guard-2-86M (2025-04-28, nothing since) |
 | Mistral AI | https://huggingface.co/mistralai | NemoChonk-Nano-95B-A7B-Preview |
 | Google | https://huggingface.co/google | gmr-v4 |
 | OpenAI | https://huggingface.co/openai | privacy-filter |
@@ -145,7 +145,7 @@ The models an account puts online, often before the announcement. A release brin
 | Black Forest Labs (FLUX) | https://huggingface.co/black-forest-labs | flung-8b |
 | Tencent | https://huggingface.co/tencent | Qwen4-35B-A3B-DSpine2-b8 |
 | Bielik (SpeakLeash) | https://huggingface.co/speakleash | Bielik-1.5B-v3.0-Instruct-LiteRT-LM |
-| CYFRAGOVPL (PLLuM) | https://huggingface.co/CYFRAGOVPL | Llama-PLLuM-8B-chat-2512 |
+| CYFRAGOVPL (PLLuM) | https://huggingface.co/CYFRAGOVPL | Llama-PLLuM-8B-chat-2512 (2026-02-02, nothing since) |
 
 ## Firefox add-ons
 

@@ -35,7 +35,7 @@ XFeeder czyta Epic, Steam (do zatrzymania), GOG i GamerPower od Bety 95be43f (`p
   3. a jeśli i tego nie ma, z `productSlug`
   - Nigdy nie używaj `urlSlug`, gdy jest 32-znakowym id szesnastkowym.
 - Obrazki: `keyImages[type=OfferImageWide]` na duży obrazek, `OfferImageTall` / `Thumbnail` na mały.
-- Oferta zmienia się w każdy czwartek o 16:00 UTC. Gier-niespodzianek z okolic grudnia jeszcze nie sprawdzono.
+- Oferta zmienia się w każdy czwartek o 16:00 UTC, a w drugiej połowie grudnia codziennie (sprawdzone od 18 do 26.12.2026). Gra-niespodzianka jest na liście jako `Mystery Game 11 - Holiday Sale 2026`, bez sluga i ceny, swoją nazwę dostaje mniej więcej godzinę przed rozdaniem (DEATHLOOP 25.12.2026 między 15:00 a 15:05 UTC) i jest darmowa przez 24 godziny. XFeeder wysyła ją, gdy znana jest nazwa, i jeszcze raz, gdy można ją odebrać (od Bety 81f8d26, `Settings.GiveawayStarts`).
 - Klucz do odsiewania duplikatów: `epic:<id>:<startDate>`.
 
 ## Steam
@@ -88,7 +88,8 @@ Sprawdzone **2026-11-28**. Publiczne API JSON bez klucza: darmowe do użytku pry
 - `https://www.gamerpower.com/api/giveaways?type=game`: tablica JSON (21 aktywnych 2026-11-28: itch.io, IndieGala, GOG, klucze Steam, Epic). Brak wyników daje HTTP 201 i `{"status":0,"status_message":"No active giveaways…"}`.
 - Pola: `id`, `title`, `worth` (`$2.99` albo `N/A`), `image`, `description`, `instructions` (kroki z `\r\n`), `open_giveaway_url`, `gamerpower_url`, `published_date` i `end_date` (`YYYY-MM-DD HH:MM:SS` albo `N/A`), `platforms` (`PC, Itch.io, DRM-Free`), `status` (`Active`).
 - `gamerpower_url` bywa `https://www.gamerpower.com/n-a`: wtedy trzeba wziąć `open_giveaway_url`.
-- Lista zawiera też darmowe gry Epic, więc kanał z backendem Epic powinien odrzucać wpisy `Epic Games Store`.
+- Lista zawiera też darmowe gry Epic, więc kanał z backendem Epic powinien odrzucać wpisy `Epic Games Store` (XFeeder sam wysyła taką grę raz: `Settings.OncePerChannel`).
+- **Jej godziny to czas Nowego Jorku** (sprawdzone 2026-12-26): gry Epica z 22 i 25 grudnia, darmowe od 16:00 UTC, mają `published_date` 11:05 i 11:01, a czytana jako UTC data jest przy nowym wpisie o 5 h 20 min za stara. `end_date` to prawie zawsze `23:59:00` (21 z 24): liczy się tylko dzień, bo oferty samego Epica kończą się o 16:00 UTC. XFeeder czyta jedno i drugie tak od Bety fcbe778.
 - Klucz deduplikacji: `gamerpower:<id>`.
 
 ## Xbox PC Game Pass

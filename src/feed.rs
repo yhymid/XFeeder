@@ -801,8 +801,9 @@ impl Ctx<'_> {
         let allow = !public_only && allow_scrapling;
         let end = result.as_ref().ok().and_then(|r| r.redirect.as_ref());
         let moved = end
-            .filter(|end| end.permanent && end.to != url)
-            .map(|end| end.to.clone());
+            .filter(|end| end.permanent)
+            .map(|end| without_visitor(&end.to))
+            .filter(|to| to != url);
         if let Some(to) = moved.as_deref().filter(|_| !http::guessing()) {
             moved_permanently(url, to);
         }
@@ -2629,7 +2630,6 @@ fn told_once(url: &str, problem: &str) {
 /// request per hop on every check, and the old address may stop working:
 /// say once per feed and address where it moved.
 fn moved_permanently(url: &str, target: &str) {
-    let target = &without_visitor(target);
     static TOLD: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> =
         std::sync::LazyLock::new(Default::default);
     if !TOLD

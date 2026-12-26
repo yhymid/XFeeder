@@ -1545,7 +1545,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 ### Fixed
 
 - "Has moved permanently to …" in the log no longer shows the marks of another visitor (`_gl=…`),
-  which the cache of intel.com puts into its redirect.
+  which the cache of intel.com puts into its redirect, and the address without them in config.json
+  keeps the feed's history.
 - GamerPower writes the time of New York, which was read as UTC: a post on a giveaway said that it
   was five hours old (four in summer) when it was new, and `MaxAgeHours` counted so. Its offers end
   "at 23:59", which only means the day, and a reader in Poland saw the next one: the day stands there

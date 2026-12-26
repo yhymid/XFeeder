@@ -530,6 +530,10 @@ must be doubled: `"/\\bv\\d+\\.\\d+/"` means the regex `\bv\d+\.\d+`.
 Each field value is checked on its own (the title, the text, every category), so `^` and
 `$` anchor to one value: `"/^Build$/"` matches the category `Build`, not `Branch build`.
 
+An object has a pattern, or a list of patterns, for each field that it names, and fits when **all**
+of its fields do: `{ "title": ["steam deck", "rog ally"], "author": "/^Valve$/" }` is a title with
+one of the two names by the author Valve.
+
 Examples:
 
 ```json
@@ -546,6 +550,11 @@ No sponsored entries or promotions, only from the last 2 days.
 "Filters": { "Include": ["/\\bv\\d+\\.\\d+/"], "Fields": ["title"], "CaseSensitive": true }
 ```
 Only entries with a version number (e.g. `v1.2`) in the title.
+
+```json
+"Filters": { "Exclude": [{ "categories": "deals", "title": "/iphone|ipad/" }, "sponsored"] }
+```
+No Apple devices among the deals, but the news of them stay; nothing sponsored.
 
 ```json
 "Filters": { "MaxPrice": 50, "MinDiscount": 60 }

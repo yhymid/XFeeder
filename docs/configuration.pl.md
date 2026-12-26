@@ -531,6 +531,10 @@ W JSON-ie ukośnik wsteczny trzeba podwoić: `"/\\bv\\d+\\.\\d+/"` oznacza regex
 Każda wartość pola jest sprawdzana osobno (tytuł, tekst, każda kategoria), więc `^` i `$`
 dotyczą jednej wartości: `"/^Build$/"` pasuje do kategorii `Build`, ale nie `Branch build`.
 
+Obiekt ma wzorzec albo listę wzorców dla każdego pola, które wymienia, i pasuje, gdy pasują
+**wszystkie** jego pola: `{ "title": ["steam deck", "rog ally"], "author": "/^Valve$/" }` to tytuł
+z jedną z dwóch nazw i autor Valve.
+
 Przykłady:
 
 ```json
@@ -547,6 +551,11 @@ Bez wpisów sponsorowanych i promocji, tylko z ostatnich 2 dni.
 "Filters": { "Include": ["/\\bv\\d+\\.\\d+/"], "Fields": ["title"], "CaseSensitive": true }
 ```
 Tylko wpisy z numerem wersji (np. `v1.2`) w tytule.
+
+```json
+"Filters": { "Exclude": [{ "categories": "okazje", "title": "/iphone|ipad/" }, "sponsorowany"] }
+```
+Bez sprzętu Apple wśród okazji, ale wiadomości o nim zostają; nic sponsorowanego.
 
 ```json
 "Filters": { "MaxPrice": 50, "MinDiscount": 60 }

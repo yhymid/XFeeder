@@ -15,7 +15,9 @@
 //!
 //! A pattern is a plain substring, or a regular expression when written as
 //! `/…/`, matched against each field value separately (`^`/`$` anchor to
-//! one title, text or category). An entry passes when it matches at least one `Include` pattern (or
+//! one title, text or category). An object has a pattern for each field that
+//! it names, `{ "title": "steam deck", "author": "/^Valve$/" }`, and fits when
+//! all of them do. An entry passes when it matches at least one `Include` pattern (or
 //! `Include` is empty), matches no `Exclude` pattern and, with `MaxAgeHours`,
 //! is not older than that. Entries without a date are never dropped by age,
 //! and those that name no price or no discount not by these (`bargain.rs`).
@@ -42,10 +44,100 @@ enum Pattern {
     Regex(Regex),
 }
 
+impl Pattern {
+    fn read(text: &str, case_sensitive: bool) -> Result<Self, String> {
+        let regex_body = text
+            .strip_prefix('/')
+            .and_then(|rest| rest.strip_suffix('/'))
+            .filter(|body| !body.is_empty());
+        Ok(match regex_body {
+            Some(body) => Self::Regex(
+                RegexBuilder::new(body)
+                    .case_insensitive(!case_sensitive)
+                    .size_limit(1 << 20)
+                    .build()
+                    .map_err(|error| format!("invalid regex {text}: {error}"))?,
+            ),
+            None if case_sensitive => Self::Text(text.to_string()),
+            None => Self::Text(text.to_lowercase()),
+        })
+    }
+
+    fn is_in(&self, values: &[String]) -> bool {
+        values.iter().any(|value| match self {
+            Self::Text(text) => value.contains(text.as_str()),
+            Self::Regex(regex) => regex.is_match(value),
+        })
+    }
+}
+
+impl std::fmt::Display for Pattern {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Text(text) => write!(out, "\"{text}\""),
+            Self::Regex(regex) => write!(out, "/{regex}/"),
+        }
+    }
+}
+
+/// An item of `Include` or `Exclude`.
+#[derive(Clone, Debug)]
+enum Rule {
+    /// In any of `Fields`.
+    Any(Pattern),
+    /// For each field one of its patterns.
+    All(Vec<(&'static str, Vec<Pattern>)>),
+}
+
+impl Rule {
+    fn read(item: &Value, case_sensitive: bool) -> Result<Self, String> {
+        let Some(fields) = item.as_object() else {
+            let text = item.as_str().ok_or("an item is a text or an object")?;
+            return Pattern::read(text, case_sensitive).map(Self::Any);
+        };
+        let of_field = |(name, texts): (&String, &Value)| {
+            let field = KNOWN_FIELDS.iter().find(|known| *known == name);
+            let field = field.ok_or_else(|| unknown_field(name))?;
+            let patterns = strings(texts);
+            let patterns = patterns.iter().map(|t| Pattern::read(t, case_sensitive));
+            let patterns = patterns.collect::<Result<Vec<_>, _>>()?;
+            match patterns.is_empty() {
+                true => Err(format!("no pattern for \"{name}\"")),
+                false => Ok((*field, patterns)),
+            }
+        };
+        let fields = fields.iter().map(of_field).collect::<Result<Vec<_>, _>>()?;
+        match fields.is_empty() {
+            true => Err("an object names at least one field".into()),
+            false => Ok(Self::All(fields)),
+        }
+    }
+}
+
+impl std::fmt::Display for Rule {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let fields = match self {
+            Self::Any(pattern) => return pattern.fmt(out),
+            Self::All(fields) => fields.iter().map(|(field, patterns)| {
+                let patterns: Vec<String> = patterns.iter().map(Pattern::to_string).collect();
+                format!("{field}: {}", patterns.join(" / "))
+            }),
+        };
+        write!(out, "{{ {} }}", fields.collect::<Vec<_>>().join(", "))
+    }
+}
+
+fn unknown_field(name: &str) -> String {
+    format!(
+        "unknown field \"{name}\" (known: {})",
+        KNOWN_FIELDS.join(", ")
+    )
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Filter {
-    include: Vec<Pattern>,
-    exclude: Vec<Pattern>,
+    include: Vec<Rule>,
+    exclude: Vec<Rule>,
     fields: Vec<String>,
     case_sensitive: bool,
     max_age_hours: Option<f64>,
@@ -83,41 +175,31 @@ impl Filter {
             return (None, problems);
         }
         let case_sensitive = js::get(raw, "CaseSensitive") == &Value::Bool(true);
-        let mut compile = |list: Vec<String>, kind: &str| -> Vec<Pattern> {
-            list.into_iter()
-                .filter_map(|text| {
-                    let regex_body = text
-                        .strip_prefix('/')
-                        .and_then(|rest| rest.strip_suffix('/'))
-                        .filter(|body| !body.is_empty());
-                    match regex_body {
-                        Some(body) => match RegexBuilder::new(body)
-                            .case_insensitive(!case_sensitive)
-                            .size_limit(1 << 20)
-                            .build()
-                        {
-                            Ok(regex) => Some(Pattern::Regex(regex)),
-                            Err(error) => {
-                                problems
-                                    .push(format!("Filters.{kind}: invalid regex {text}: {error}"));
-                                None
-                            }
-                        },
-                        None if case_sensitive => Some(Pattern::Text(text)),
-                        None => Some(Pattern::Text(text.to_lowercase())),
-                    }
-                })
-                .collect()
+        // A rule with a mistake is left out whole: one of its fields less, and
+        // an `Exclude` would take more than it was meant to.
+        let mut rules = |kind: &str| -> Vec<Rule> {
+            let raw = js::get(raw, kind);
+            let blank = |item: &Value| item.as_str().is_some_and(|text| text.trim().is_empty());
+            let mut rules = Vec::new();
+            let items = match raw {
+                Value::Null => &[],
+                Value::Array(items) => items.as_slice(),
+                one => std::slice::from_ref(one),
+            };
+            for item in items.iter().filter(|item| !blank(item)) {
+                match Rule::read(item, case_sensitive) {
+                    Ok(rule) => rules.push(rule),
+                    Err(problem) => problems.push(format!("Filters.{kind}: {problem}")),
+                }
+            }
+            rules
         };
-        let include = compile(strings(js::get(raw, "Include")), "Include");
-        let exclude = compile(strings(js::get(raw, "Exclude")), "Exclude");
+        let include = rules("Include");
+        let exclude = rules("Exclude");
         let mut fields = strings(js::get(raw, "Fields"));
         for field in &fields {
             if !KNOWN_FIELDS.contains(&field.as_str()) {
-                problems.push(format!(
-                    "Filters.Fields: unknown field \"{field}\" (known: {})",
-                    KNOWN_FIELDS.join(", ")
-                ));
+                problems.push(format!("Filters.Fields: {}", unknown_field(field)));
             }
         }
         fields.retain(|f| KNOWN_FIELDS.contains(&f.as_str()));
@@ -160,9 +242,9 @@ impl Filter {
     /// Every value of the searched fields on its own (each category separately),
     /// so `^` and `$` in a pattern anchor to one value: `/^Build$/` matches
     /// the category `Build` but not `Branch build`.
-    fn haystack(&self, entry: &Value) -> Vec<String> {
+    fn haystack<'a>(&self, entry: &Value, fields: impl Iterator<Item = &'a str>) -> Vec<String> {
         let mut out = Vec::new();
-        for field in &self.fields {
+        for field in fields {
             let value = js::get(entry, field);
             let parts: Vec<String> = match value {
                 Value::Array(items) => items.iter().map(js::to_string_or_empty).collect(),
@@ -178,13 +260,6 @@ impl Filter {
             }
         }
         out
-    }
-
-    fn matches(pattern: &Pattern, haystack: &[String]) -> bool {
-        haystack.iter().any(|value| match pattern {
-            Pattern::Text(text) => value.contains(text.as_str()),
-            Pattern::Regex(regex) => regex.is_match(value),
-        })
     }
 
     /// What holds an entry back, if anything does. `now_ms` is passed in so
@@ -206,12 +281,18 @@ impl Filter {
         if self.include.is_empty() && self.exclude.is_empty() {
             return None;
         }
-        let haystack = self.haystack(entry);
-        if !self.include.is_empty() && !self.include.iter().any(|p| Self::matches(p, &haystack)) {
+        let haystack = self.haystack(entry, self.fields.iter().map(String::as_str));
+        let fits = |rule: &&Rule| match rule {
+            Rule::Any(pattern) => pattern.is_in(&haystack),
+            Rule::All(fields) => fields.iter().all(|(field, patterns)| {
+                let values = self.haystack(entry, std::iter::once(*field));
+                patterns.iter().any(|pattern| pattern.is_in(&values))
+            }),
+        };
+        if !self.include.is_empty() && !self.include.iter().any(|rule| fits(&rule)) {
             return Some(Reason::NotIncluded);
         }
-        let excluded = self.exclude.iter().find(|p| Self::matches(p, &haystack));
-        excluded.map(Reason::Excluded)
+        self.exclude.iter().find(fits).map(Reason::Excluded)
     }
 
     fn costs_too_much(&self, entry: &Value) -> Option<Reason<'_>> {
@@ -252,10 +333,7 @@ impl Filter {
             Reason::Little(off, least) => ("less off than", format!("{least}% ({off}%)")),
             Reason::Over => ("is over", String::new()),
             Reason::NotIncluded => ("no Include fits", String::new()),
-            Reason::Excluded(Pattern::Text(text)) => ("left out by Exclude", format!("\"{text}\"")),
-            Reason::Excluded(Pattern::Regex(regex)) => {
-                ("left out by Exclude", format!("/{regex}/"))
-            }
+            Reason::Excluded(rule) => ("left out by Exclude", rule.to_string()),
         })
     }
 }
@@ -269,7 +347,7 @@ enum Reason<'a> {
     Little(f64, f64),
     Over,
     NotIncluded,
-    Excluded(&'a Pattern),
+    Excluded(&'a Rule),
 }
 
 #[cfg(test)]
@@ -352,6 +430,67 @@ mod tests {
         let filter = filter.unwrap();
         assert!(filter.accepts(&json!({ "title": "a" }), NOW));
         assert!(!filter.accepts(&json!({ "title": "x" }), NOW));
+    }
+
+    #[test]
+    fn a_pattern_for_each_field() {
+        let raw = json!({
+            "Include": [{ "title": ["steam deck", "rog ally"], "categories": "/^hardware$/" }, "firmware"],
+            "Exclude": [{ "author": "press", "contentSnippet": "/sponsored|affiliate/" }],
+        });
+        let (filter, problems) = Filter::parse(&raw);
+        assert!(problems.is_empty(), "{problems:?}");
+        let filter = filter.unwrap();
+        for (entry, why) in [
+            (
+                json!({ "title": "New Steam Deck", "categories": ["Hardware"] }),
+                None,
+            ),
+            (
+                json!({ "title": "ROG Ally X", "categories": ["News", "Hardware"] }),
+                None,
+            ),
+            // One of the fields is not enough.
+            (
+                json!({ "title": "Steam Deck sale", "categories": ["Deals"] }),
+                Some("no Include fits "),
+            ),
+            (
+                json!({ "title": "Ryzen", "categories": ["Hardware"] }),
+                Some("no Include fits "),
+            ),
+            (
+                json!({ "title": "Firmware 2", "author": "Press", "contentSnippet": "Fixes." }),
+                None,
+            ),
+            (
+                json!({ "title": "Firmware 2", "author": "Press", "contentSnippet": "Sponsored." }),
+                Some(
+                    "left out by Exclude { author: \"press\", contentSnippet: /sponsored|affiliate/ }",
+                ),
+            ),
+        ] {
+            let said = filter.why_not(&entry, NOW);
+            let said = said.map(|(why, by)| format!("{why} {by}"));
+            assert_eq!(said.as_deref(), why, "{entry}");
+        }
+        for (rule, problem) in [
+            (json!({ "titel": "x" }), "unknown field \"titel\""),
+            (
+                json!({ "title": "x", "author": "/(/" }),
+                "invalid regex /(/",
+            ),
+            (json!({ "title": [] }), "no pattern for \"title\""),
+            (json!({}), "an object names at least one field"),
+            (json!(5), "an item is a text or an object"),
+        ] {
+            let (filter, problems) = Filter::parse(&json!({ "Exclude": [rule] }));
+            assert!(filter.is_none() && problems.len() == 1);
+            assert!(
+                problems[0].starts_with(&format!("Filters.Exclude: {problem}")),
+                "{problems:?}"
+            );
+        }
     }
 
     #[test]

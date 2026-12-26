@@ -49,6 +49,11 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   saved deals of six sites 391 name a price, and 40 a discount: with `FullText` the page of a deal is
   asked before the post, and one that does not fit then is not posted. `xfeeder preview --channel
   NAME` and the dashboard say why: `costs more than 50 (99.99)`.
+- **A filter for several fields at once**: an item of `Include` or `Exclude` (also of `Ping.Include`)
+  can be an object with a pattern, or a list of them, for each field, and fits when all of its fields
+  do: `"Exclude": [{ "categories": "deals", "title": "/iphone|ipad/" }]`. A plain pattern is looked
+  for in all `Fields`, so an author and a word of the title could not be asked for together. A rule
+  with a mistake (an unknown field, a wrong regular expression) is left out whole, with a warning.
 - **An offer that ended before its post says so**: "⌛ **Ended**" with the time, instead of "Free now ·
   until" with a time that has passed, and a button "Open" instead of "Claim" (`TidyPosts: false` =
   as before). It happens after quiet hours, a stop of the worker, or when the page of a deal says

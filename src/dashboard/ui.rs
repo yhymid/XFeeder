@@ -3618,9 +3618,19 @@ impl ChannelForm {
             .contains(&key)
                 || LIMITS.iter().any(|(limit, ..)| *limit == key)
         };
-        let filter_extra = filters
-            .as_object()
-            .is_some_and(|f| f.keys().any(|k| !known_filter(k)));
+        // (`{ "title": …, "author": … }` has no line of its own.)
+        let object = |key: &str| {
+            let rules = js::get(&filters, key);
+            let rules = rules
+                .as_array()
+                .map_or(std::slice::from_ref(rules), Vec::as_slice);
+            rules.iter().any(Value::is_object)
+        };
+        let filter_extra = object("Include")
+            || object("Exclude")
+            || filters
+                .as_object()
+                .is_some_and(|f| f.keys().any(|k| !known_filter(k)));
         if filter_extra {
             // Unknown filter keys: keep the whole object in the JSON box.
             extra.insert("Filters".into(), filters.clone());
@@ -5990,6 +6000,12 @@ mod tests {
         assert_eq!(form.sources, "https://a.example/feed");
         assert_eq!(form.include, "patch");
         assert_eq!(form.limits, ["24", "49.99", ""]);
+        // A rule of several fields stays in the box of other settings.
+        let rule = json!({ "RSS": ["https://a.example/feed"], "Filters": {
+            "Include": ["patch", { "title": "deck", "author": "Valve" }] } });
+        let other = ChannelForm::from_value("channels", "0", &rule);
+        assert!(other.include.is_empty() && other.extra.contains("\"author\""));
+        assert_eq!(other.build(Some(&rule)).unwrap(), rule);
         for (written, limit) in [
             ("60", Some(json!(60))),
             ("12,5", Some(json!(12.5))),

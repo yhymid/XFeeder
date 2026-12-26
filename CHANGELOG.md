@@ -63,7 +63,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   `TimeChecker: 30`), after 1.6 instead of 5 with `AdaptivePolling`; 0.1 to 0.4% more checks. And
   tried with ten workers started a minute apart, on a feed with an entry every five minutes and
   `TimeChecker: 5`: each entry was posted 47 to 64 seconds after its time, and without the setting 3
-  to 243 (59 and 128 on average).
+  to 243 (59 and 128 on average). With `AdaptivePolling` all feeds of a channel are due at the same
+  moment then, and are read in one check.
 - **What a channel's filters leave out, and why** (`xfeeder preview --channel NAME`): reads the
   channel's feeds, or the addresses given, and says of every entry `✓` or `✗` with the reason: "no
   Include fits", "left out by Exclude /\bused\b/", "older than 48 h". Nothing is sent. The page of a

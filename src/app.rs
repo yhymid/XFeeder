@@ -372,6 +372,8 @@ pub struct ChannelResult {
     pub failure: Option<String>,
     /// With `AdaptivePolling`: when the channel's earliest feed is due.
     pub next_due_ms: Option<u64>,
+    /// The same for the feeds that are due right behind a round time.
+    next_round_ms: Option<u64>,
     /// The check only collected what came in (`held.rs`): nothing was sent.
     pub collected: bool,
     /// The channel keeps what it could not send, and collects until it tries
@@ -2633,6 +2635,7 @@ impl App {
             return Ok(ChannelResult {
                 failure: None,
                 next_due_ms: None,
+                next_round_ms: None,
                 collected: until.is_some(),
                 collects: channel.collects(),
                 round: None,
@@ -2727,7 +2730,14 @@ impl App {
             &channel.raw,
         )
         .with_hooks(channel);
-        let next_due = AtomicU64::new(u64::MAX);
+        let (next_due, next_round) = (AtomicU64::new(u64::MAX), AtomicU64::new(u64::MAX));
+        let wake_at = |due: u64| {
+            let next = match crate::adaptive::is_round(due, &channel.cache_key) {
+                true => &next_round,
+                false => &next_due,
+            };
+            next.fetch_min(due, Ordering::Relaxed);
+        };
         let max_ms = channel.time_checker * 60_000;
         // `QuietHours.Digest`: the first run after the quiet window gathers
         // the new entries of every feed first, sends them as one digest, and
@@ -2766,7 +2776,7 @@ impl App {
                 let due_key = format!("{}|{url}", channel.cache_key);
                 let due = self.feed_due.lock().expect("lock").get(&due_key).copied();
                 if let Some(due) = due.filter(|d| *d > now_ms()) {
-                    next_due.fetch_min(due, Ordering::Relaxed);
+                    wake_at(due);
                     expert(
                         "channel.feed.not_due",
                         json!({ "channel": label, "url": url, "dueInSec": (due - now_ms()) / 1000 }),
@@ -2837,11 +2847,12 @@ impl App {
                     };
                     let round = self.round_times.lock().expect("lock").get(url).copied();
                     let round = round.filter(|_| outcome.failure.is_none());
-                    let due = crate::adaptive::due(fetched_at, interval, round, url);
+                    let whose = &channel.cache_key;
+                    let due = crate::adaptive::due(fetched_at, interval, round, whose);
                     let due = due.min(until.unwrap_or(u64::MAX));
                     let due_key = format!("{}|{url}", channel.cache_key);
                     self.feed_due.lock().expect("lock").insert(due_key, due);
-                    next_due.fetch_min(due, Ordering::Relaxed);
+                    wake_at(due);
                     expert(
                         "feed.interval",
                         json!({ "channel": label, "url": url, "minutes": interval as f64 / 60_000.0, "reason": reason }),
@@ -3045,6 +3056,7 @@ impl App {
         Ok(ChannelResult {
             failure,
             next_due_ms: Some(next_due.into_inner()).filter(|due| *due < u64::MAX),
+            next_round_ms: Some(next_round.into_inner()).filter(|due| *due < u64::MAX),
             collected: !posts,
             collects: channel.collects(),
             round: channel
@@ -3153,6 +3165,20 @@ impl Schedule {
         if failed && result.collects && !result.collected {
             self.send_at = self.next_run_at;
             self.next_run_at = self.next_run_at.min(now_ms() + minutes * 60_000);
+        }
+    }
+
+    /// `AdaptivePolling`: sooner for the first feed that is due. Not within a
+    /// minute, so that feeds whose times lie close to each other are read in
+    /// one check; those right behind a round time are due together.
+    fn wake(&mut self, result: &ChannelResult, now: u64) {
+        let due = |due: Option<u64>, least: u64| due.map(|due| due.max(now + least));
+        let sooner = [
+            due(result.next_due_ms, 60_000),
+            due(result.next_round_ms, 2_000),
+        ];
+        for due in sooner.into_iter().flatten() {
+            self.next_run_at = self.next_run_at.min(due);
         }
     }
 }
@@ -3724,16 +3750,8 @@ fn handle_done(
         }
     }
     match result {
-        Ok(ChannelResult {
-            failure: None,
-            next_due_ms,
-            ..
-        }) => {
-            // AdaptivePolling: wake up for the earliest due feed (never later
-            // than TimeChecker, never sooner than a minute).
-            if let Some(due) = next_due_ms {
-                schedule.next_run_at = schedule.next_run_at.min(due.max(now_ms() + 60_000));
-            }
+        Ok(result @ ChannelResult { failure: None, .. }) => {
+            schedule.wake(&result, now_ms());
             expert("queue.channel.complete", json!({ "channel": label }));
         }
         Ok(ChannelResult {
@@ -5850,6 +5868,7 @@ mod tests {
         let result = |failed: bool, collected: bool, collects: bool| ChannelResult {
             failure: failed.then(|| "Digest delivery failed".into()),
             next_due_ms: None,
+            next_round_ms: None,
             collected,
             collects,
             round: None,
@@ -6884,6 +6903,38 @@ mod tests {
             App::pending(&mut cache, "https://f", "c", &[Target::Webhook]),
             vec![Target::Webhook]
         );
+    }
+
+    #[test]
+    fn a_channel_wakes_up_for_its_first_feed() {
+        let now = 1_800_000_000_000_u64;
+        let at = |seconds: Option<u64>| seconds.map(|seconds| now + seconds * 1_000);
+        for (due, round, then) in [
+            (None, None, 600),
+            (Some(300), None, 300),
+            // Those within a minute are read together.
+            (Some(10), None, 60),
+            // Not right behind a round time, for which all are due at once.
+            (Some(10), Some(30), 30),
+            (None, Some(0), 2),
+            // Never later than `TimeChecker`.
+            (Some(900), Some(700), 600),
+        ] {
+            let mut schedule = Schedule {
+                next_run_at: now + 600_000,
+                ..Default::default()
+            };
+            let result = ChannelResult {
+                failure: None,
+                next_due_ms: at(due),
+                next_round_ms: at(round),
+                collected: false,
+                collects: false,
+                round: None,
+            };
+            schedule.wake(&result, now);
+            assert_eq!(schedule.next_run_at, now + then * 1_000);
+        }
     }
 
     #[test]

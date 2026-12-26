@@ -149,8 +149,16 @@ const MINUTE: u64 = 60_000;
 const DAY: i64 = 86_400_000;
 /// So long after a round time: of 23 entries of a full or half hour that a
 /// check looked for 40 to 60 seconds later 18 were there. (Up to twenty
-/// seconds more, a different time for each feed.)
+/// seconds more, a different time for each channel: its feeds are due
+/// together, and one check reads them.)
 const AFTER: u64 = 45_000;
+
+fn after(whose: &str) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    whose.hash(&mut hasher);
+    AFTER + hasher.finish() % 20_000
+}
 
 /// The round times at which a feed publishes: sites plan their articles for
 /// 6:00 or 14:30. Of 7,695 entries of 438 feeds (a month before 26 December
@@ -193,16 +201,13 @@ pub fn round(dates: &[i64], fetched_at_ms: i64) -> Option<Round> {
 /// time lies in it, right after the last one. So the checks keep their number
 /// and fall behind those times: every 30 minutes at 14:00:50, 14:30:50, not at
 /// 14:20, 14:50. A half hour goes before five minutes, as most of the round
-/// times are one. `whose`: the feed or the channel.
+/// times are one. `whose`: the channel.
 pub fn due(now_ms: u64, interval_ms: u64, round: Option<Round>, whose: &str) -> u64 {
-    use std::hash::{DefaultHasher, Hash, Hasher};
     let plain = now_ms + interval_ms;
     let Some(round) = round.filter(|_| interval_ms >= 3 * MINUTE) else {
         return plain;
     };
-    let mut hasher = DefaultHasher::new();
-    whose.hash(&mut hasher);
-    let after = AFTER + hasher.finish() % 20_000;
+    let after = after(whose);
     let last = |minutes: u64| {
         let step = minutes * MINUTE;
         let at = plain.saturating_sub(after) / step * step + after;
@@ -211,6 +216,12 @@ pub fn due(now_ms: u64, interval_ms: u64, round: Option<Round>, whose: &str) -> 
     last(30)
         .or_else(|| last(5).filter(|_| round == Round::FiveMinutes))
         .unwrap_or(plain)
+}
+
+/// Whether [`due`] put a check of this channel behind a round time.
+pub fn is_round(due_ms: u64, whose: &str) -> bool {
+    let at = due_ms.checked_sub(after(whose));
+    at.is_some_and(|at| at % (5 * MINUTE) == 0)
 }
 
 #[cfg(test)]
@@ -271,7 +282,7 @@ mod tests {
     fn a_check_comes_right_after_a_round_time() {
         let eight = 1_800_000_000_000_u64;
         let at = |minute: u64, second: u64| eight + (minute * 60 + second) * 1_000;
-        let feed = "https://a.example/feed";
+        let feed = "channels:a";
         let half = Some(Round::HalfHour);
         let offset = due(at(0, 0), 30 * MINUTE, half, feed) - at(0, 0);
         assert!((45_000..65_000).contains(&offset), "{offset}");
@@ -294,8 +305,10 @@ mod tests {
         assert_eq!(due(at(12, 0), 5 * MINUTE, five, feed), round(15));
         assert_eq!(due(at(27, 0), 5 * MINUTE, five, feed), round(30));
         assert_eq!(due(at(12, 0), 5 * MINUTE, None, feed), at(17, 0));
+        assert!(is_round(round(15), feed) && is_round(round(60), feed));
+        assert!(!is_round(at(17, 0), feed) && !is_round(0, feed));
         // Not all at the same moment.
-        let other = due(at(0, 0), 30 * MINUTE, half, "https://b.example/feed");
+        let other = due(at(0, 0), 30 * MINUTE, half, "channels:b");
         assert_ne!(other, at(0, 0) + offset);
     }
 

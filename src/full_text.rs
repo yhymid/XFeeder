@@ -213,6 +213,25 @@ fn holds_comments(block: ElementRef) -> bool {
     names.any(|name| COMMENTS.iter().any(|c| c.eq_ignore_ascii_case(name)))
 }
 
+/// Whether a block is what a reader wrote under the article. (Not the word of
+/// a program's comment: `<span class="comment">`.)
+fn is_comment(block: ElementRef) -> bool {
+    let value = block.value();
+    let number = value.attr("id").and_then(|id| id.strip_prefix("comment-"));
+    let is_number = |id: &str| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit());
+    matches!(value.name(), "article" | "li" | "div" | "section")
+        && (number.is_some_and(is_number)
+            || value.attr("itemprop") == Some("comment")
+            || value.classes().any(|name| name == "comment"))
+}
+
+fn is_of_a_reader(block: ElementRef) -> bool {
+    let around = block.ancestors().filter_map(ElementRef::wrap);
+    std::iter::once(block)
+        .chain(around)
+        .any(|block| holds_comments(block) || is_comment(block))
+}
+
 /// Whether a block is the foot of a page or a question about cookies. World
 /// of Tanks has its news in many small blocks, and the longest paragraph of
 /// the page says who owns the trademarks.
@@ -246,6 +265,21 @@ fn container<'a>(page: &'a Html, url: &Place) -> Option<ElementRef<'a>> {
             .next()
             .filter(|post| prose(*post) >= MIN_TEXT);
     }
+    let comments = selector("article, li, div, section");
+    if !tidy || !page.select(&comments).any(is_comment) {
+        return held(page, url, true).unwrap_or(None);
+    }
+    // Where everything is a comment, the first of them is the text (an issue
+    // of Forgejo).
+    held(page, url, false)
+        .or_else(|| held(page, url, true))
+        .flatten()
+}
+
+/// The element that holds the article; `Some(None)`: the page has it, but no
+/// text worth reading. `readers`: also in what is called a comment.
+fn held<'a>(page: &'a Html, url: &Place, readers: bool) -> Option<Option<ElementRef<'a>>> {
+    let tidy = crate::text::tidy();
     // The block whose paragraphs hold the most text; a quote's count for the
     // block that quotes.
     let mut scores = HashMap::new();
@@ -264,8 +298,19 @@ fn container<'a>(page: &'a Html, url: &Place) -> Option<ElementRef<'a>> {
         let block = page.tree.get(*id).into_iter();
         let around = block.flat_map(|b| std::iter::once(b).chain(b.ancestors()));
         let mut around = around.filter_map(ElementRef::wrap);
-        !around.any(|block| holds_comments(block) || tidy && is_foot(block))
+        !around.any(|block| {
+            holds_comments(block) || tidy && is_foot(block) || !readers && is_comment(block)
+        })
     });
+    // A note of a line or two, which the feed has, too: what stands around it
+    // on the page is no text of it, however much (Schneier's Friday squids).
+    let best = block.and_then(|(id, _)| page.tree.get(id).and_then(ElementRef::wrap));
+    if tidy
+        && let (Some(best), Some(note)) = (best, note(page))
+        && (best == note || best.ancestors().any(|around| around.id() == note.id()))
+    {
+        return Some(None);
+    }
     // Next to it an `<article>` with little text is a teaser of another one.
     let enough = MIN_TEXT.max(block.map_or(0, |(_, score)| score / 2));
     for css in CONTAINERS {
@@ -276,7 +321,7 @@ fn container<'a>(page: &'a Html, url: &Place) -> Option<ElementRef<'a>> {
         for found in page.select(&selector(css)) {
             let inside = found.ancestors().any(|a| seen.contains(&a.id()));
             seen.insert(found.id());
-            if !inside {
+            if !inside && (readers || !is_of_a_reader(found)) {
                 let length = prose(found);
                 if length >= best.0 {
                     best = (length, Some(found));
@@ -284,13 +329,24 @@ fn container<'a>(page: &'a Html, url: &Place) -> Option<ElementRef<'a>> {
             }
         }
         if let Some(found) = best.1 {
-            return Some(whole(found, url));
+            return Some(Some(whole(found, url)));
         }
     }
-    block
-        .and_then(|(id, _)| page.tree.get(id).and_then(ElementRef::wrap))
-        .map(|block| whole(block, url))
+    best.map(|block| whole(block, url))
         .filter(|block| prose(*block) >= MIN_TEXT)
+        .map(Some)
+}
+
+/// The one `<article>` of a page, when it has little text under the title of
+/// the page.
+fn note(page: &Html) -> Option<ElementRef<'_>> {
+    let articles = selector("article");
+    let mut articles = page
+        .select(&articles)
+        .filter(|article| !is_comment(*article));
+    let note = articles.next().filter(|_| articles.next().is_none())?;
+    let heading = note.select(&selector("h1, h2, h3")).next()?;
+    (prose(note) < MIN_TEXT && says_title(heading, &page_title(page))).then_some(note)
 }
 
 /// The text of an article without paragraphs: lines in a block, parted by
@@ -339,7 +395,8 @@ fn lines_in_a_block(page: &Html, found: bool) -> Option<ElementRef<'_>> {
     let block = page.tree.get(id).and_then(ElementRef::wrap)?;
     let chrome = |e: ElementRef| CHROME.split(',').any(|tag| tag.trim() == e.value().name());
     let mut around = block.ancestors().filter_map(ElementRef::wrap);
-    (!around.any(chrome)).then_some(block)
+    let readers = crate::text::tidy() && is_of_a_reader(block);
+    (!around.any(chrome) && !readers).then_some(block)
 }
 
 /// Whether a block presents another article: it has a heading that links to
@@ -746,6 +803,7 @@ fn named_chrome<'a>(root: ElementRef<'a>) -> Vec<ElementRef<'a>> {
                 breadcrumbs? | comments | disqus | sharedaddy | addtoany | share | sharing
                 | social | socials | shares | relatedposts | related | recommended | recirc
                 | newsletter | sidebar | pagination | tags | byline | nav | navigation
+                | footer | powered
                 | ez-toc-container | toc_container | table-of-contents
                 | adsbygoogle | advert | advertisement | copyrights?(?:text)?
                 | (?:wp|image|img|photo|media)[_-]caption | caption-text
@@ -764,7 +822,7 @@ fn named_chrome<'a>(root: ElementRef<'a>) -> Vec<ElementRef<'a>> {
     let hidden: HashSet<_> = root.select(&selector(HIDDEN)).map(|e| e.id()).collect();
     let blocks = selector(&format!(
         "div[class], section[class], p[class], ul[class], ol[class], span[class], div[id], \
-         section[id], {HIDDEN}"
+         section[id], p[id], article, li[class], {HIDDEN}"
     ));
     let blocks = root
         .select(&blocks)
@@ -775,22 +833,26 @@ fn named_chrome<'a>(root: ElementRef<'a>) -> Vec<ElementRef<'a>> {
         let names = [value.attr("class"), value.attr("id")];
         let mut names = names.into_iter().flatten().flat_map(str::split_whitespace);
         // (`toc-visible:grid` and the like are styles, not names.)
-        let mut comments = false;
-        let named = names.any(|name| {
-            // `SocialSharing_items__wdJu8` (CSS modules) is "social-sharing_items…".
-            let mut words = String::with_capacity(name.len() + 8);
-            let mut small = false;
-            for c in name.chars() {
-                if small && c.is_ascii_uppercase() {
-                    words.push('-');
-                }
-                small = c.is_ascii_lowercase();
-                words.push(c.to_ascii_lowercase());
-            }
-            let name = name.to_ascii_lowercase();
-            comments = COMMENTS.contains(&name.as_str());
-            comments || NAMES.is_match(&name) || NAMES.is_match(&words)
-        });
+        let mut comments = is_comment(block);
+        // (WordPress names an article after its tags: `tag-share`.)
+        let by_name = !matches!(value.name(), "article" | "li");
+        let named = comments
+            || by_name
+                && names.any(|name| {
+                    // `SocialSharing_items__wdJu8` (CSS modules) is "social-sharing_items…".
+                    let mut words = String::with_capacity(name.len() + 8);
+                    let mut small = false;
+                    for c in name.chars() {
+                        if small && c.is_ascii_uppercase() {
+                            words.push('-');
+                        }
+                        small = c.is_ascii_lowercase();
+                        words.push(c.to_ascii_lowercase());
+                    }
+                    let name = name.to_ascii_lowercase();
+                    comments = COMMENTS.contains(&name.as_str());
+                    comments || NAMES.is_match(&name) || NAMES.is_match(&words)
+                });
         if !(named || hidden.contains(&block.id()))
             || block.ancestors().any(|a| seen.contains(&a.id()))
         {
@@ -2359,6 +2421,59 @@ mod tests {
             extract(&page(r#""isAccessibleForFree":"False","#), url),
             None
         );
+    }
+
+    /// www.schneier.com, 26.12.2026: a note of a sentence, and around it what
+    /// every page of the site has.
+    #[test]
+    fn a_note_without_what_stands_around_it() {
+        let page = |note: &str| {
+            let old: String = (1..=9)
+                .map(|n| format!("<li>An older note, number {n} of the year</li>"))
+                .collect();
+            format!(
+                r#"<html><head><title>Squid of the week</title></head><body><div id="content">
+                   <p id="breadcrumbs"><a href="/">Home</a></p>
+                   <article><h2>Squid of the week</h2><p>{note}</p></article>
+                   <ul>{old}</ul><p id="powered">Sidebar photo by somebody else.</p>
+                   <p id="footer-credits"><a href="https://b.example/">Powered by B</a></p>
+                   </div></body></html>"#
+            )
+        };
+        let url = "https://a.example/blog/squid";
+        let note = "Scientists are warning that this season will bring more squid to the coast.";
+        assert_eq!(extract(&page(note), url), None);
+        let article = extract(&page(&long("squid")), url).unwrap();
+        assert!(article.contains("squid squid") && !article.contains("older note"));
+        // What readers wrote under it is no article, however long.
+        let reader = format!(
+            "<h3 id=\"comments\">Comments</h3><article class=\"comment even\" id=\"comment-12\">\
+             <div class=\"comment by-notch\"><p>{}</p></div></article>",
+            long("reader")
+        );
+        let read = page(note).replacen("</article>", &format!("</article>{reader}"), 1);
+        assert_eq!(extract(&read, url), None);
+        let read = page(&long("squid")).replacen("</article>", &format!("</article>{reader}"), 1);
+        let read = extract(&read, url).unwrap();
+        assert!(
+            read.contains("squid squid") && !read.contains("reader reader"),
+            "{read}"
+        );
+        // An issue of Forgejo: the text itself is called a comment.
+        let issue = format!(
+            "<html><head><title>It breaks</title></head><body><div class=\"comment first\"><p>{}</p>\
+             </div><div class=\"comment\"><p>Me too.</p></div></body></html>",
+            long("breaks")
+        );
+        assert!(extract(&issue, url).unwrap().contains("breaks breaks"));
+        // Without an `<article>`: not the foot of the page.
+        let plain = page(&long("squid")).replace("article>", "div>");
+        let plain = extract(&plain, url).unwrap();
+        assert!(
+            plain.contains("squid squid") && !plain.contains("Powered by B"),
+            "{plain}"
+        );
+        assert!(!plain.contains("Sidebar photo"), "{plain}");
     }
 
     #[test]

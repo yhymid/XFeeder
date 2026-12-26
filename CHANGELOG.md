@@ -1570,6 +1570,12 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **`FullText` takes no reader's comment for the article.** Bruce Schneier's notes of a sentence came
+  with "Sidebar photo by …", "Powered by WordPress", or with a comment instead of the note: each of
+  them is an `<article>` there. What is called a comment is left out, also in the middle of a page,
+  unless the page has nothing else (an issue of Forgejo). When the page's one article is a note of a
+  line or two, the post keeps the text of the feed. 453 saved pages: one reads otherwise, NVIDIA's
+  page of a driver, now without the 23 links of the site's foot. (`TidyPosts: false` = as before.)
 - A video that Hacker News links to has the button to its discussion, as other stories do.
 - A text in UTF-8 with signs pasted from an old encoding ("it�s", the Teletext Museum) has them again:
   "it’s". One post of 7,000 of the live run had such a sign. (`TidyPosts: false` = as before.)

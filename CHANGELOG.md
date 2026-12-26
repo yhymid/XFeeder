@@ -1097,7 +1097,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   only. An entry without text of its own now gets what the page says about itself (`description`,
   `og:description`): "Walk along 5.3 km of the Berlin Wall as it was in June 1984 …". Only when it has
   a word of the title that is not the site's name, since many sites have one text for all of their
-  pages. Items of the Internet Archive have theirs instead of the buttons around their files.
+  pages, and a word that the title has not ("… - Page 1" under a topic of a forum). Items of the
+  Internet Archive have theirs instead of the buttons around their files.
   `"FullText": "short"` = as before.
 - **Half the memory with many feeds** (`Settings.CompactFeeds`, on by default; `false` = the entries as
   text, as before). The feeds' saved entries (`cache.feeds.json`) were in memory as text, twice while

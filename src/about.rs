@@ -58,8 +58,9 @@ fn description(html: &str, address: &str, last: &mut Said) -> Option<String> {
 }
 
 /// Whether a description is about an entry: it has a word of the title that
-/// is not the name of the site, and more than the title. Many sites have one
-/// text for all pages ("Path of Exile is a free online-only action RPG …").
+/// is not the name of the site, and one that the title has not. Many sites
+/// have one text for all pages ("Path of Exile is a free online-only action
+/// RPG …"), or say the title again (a forum: "… - Page 1").
 pub fn fits(title: &str, text: &str, link: &str) -> bool {
     let words = |text: &str| -> Vec<String> {
         let words = text.split(|c: char| !c.is_alphanumeric());
@@ -75,11 +76,12 @@ pub fn fits(title: &str, text: &str, link: &str) -> bool {
         .unwrap_or_default()
         .split(['.', '-'])
         .collect();
-    let said = words(text);
-    crate::once::words(title) != crate::once::words(text)
-        && words(title)
+    let (title, said) = (words(title), words(text));
+    let own = |word: &String| !site.contains(word.as_str());
+    title.iter().any(|word| own(word) && said.contains(word))
+        && said
             .iter()
-            .any(|word| !site.contains(word.as_str()) && said.contains(word))
+            .any(|word| own(word) && word != "page" && !title.contains(word))
 }
 
 #[cfg(test)]
@@ -119,6 +121,12 @@ mod tests {
                 false,
             ),
             (job, job, "http://notes.eatonphil.com/1.html", false),
+            (
+                "In-browser STM32 bare metal Arduino-like IDE",
+                "In-browser STM32 bare metal IDE - Page 1",
+                "https://www.eevblog.com/forum/microcontrollers/1/",
+                false,
+            ),
         ] {
             assert_eq!(fits(title, text, link), fit, "{title}");
         }

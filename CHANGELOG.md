@@ -1152,6 +1152,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Changed
 
+- The first check of a channel with many feeds takes less. It records what each feed lists as seen,
+  and wrote the histories of all channels to the disk after every one of them: 300 new feeds next to
+  a `cache.json` of 2.8 MB wrote 1,441 MB in 13 seconds. As long as nothing is posted, they are now
+  saved every five seconds and at the end of the check: 17 MB in 2 seconds.
 - Posts of several channels through one webhook keep to its limit together (`Settings.DiscordPacing`).
   Each looked at what the last answer had left, and those already on their way were not counted: five
   channels with 30 new entries each and one webhook that takes five posts in two seconds had 76 of

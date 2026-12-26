@@ -250,6 +250,10 @@ pub struct App {
     settled: Mutex<HashMap<String, Settled>>,
     /// Writes of the delivery history so far (`persist`).
     history_writes: AtomicU64,
+    /// When the histories were saved last, and whether something recorded
+    /// since then waits for the next time (`persist_soon`).
+    saved_at: Mutex<Option<Instant>>,
+    unsaved: AtomicBool,
     /// Posts on their way (`Settings.SendJournal`).
     journal: Arc<Journal>,
     /// What an earlier run left in the journal is in the history.
@@ -372,6 +376,9 @@ const DIGEST_TRIES: u8 = 5;
 /// what a channel collected in its quiet hours: all of it is listed.)
 const DIGEST_MAX: usize = 50;
 
+/// What a first check only records is saved this often (`persist_soon`).
+const SAVE_SOON: Duration = Duration::from_secs(5);
+
 pub struct ChannelResult {
     pub failure: Option<String>,
     /// With `AdaptivePolling`: when the channel's earliest feed is due.
@@ -483,6 +490,8 @@ impl App {
             dry_digested: Mutex::new(std::collections::HashSet::new()),
             settled: Mutex::new(HashMap::new()),
             history_writes: AtomicU64::new(0),
+            saved_at: Mutex::new(None),
+            unsaved: AtomicBool::new(false),
             journal: Arc::new(Journal::new(cache_path)),
             left_settled: AtomicBool::new(false),
         });
@@ -1921,7 +1930,12 @@ impl App {
             identified.len() - send.len(),
             send.len()
         );
-        self.persist(bucket_key, cache).await
+        // (A post must not be known before the rest is: after a crash that
+        // would be new.)
+        match send.is_empty() {
+            true => self.persist_soon(bucket_key, cache).await,
+            false => self.persist(bucket_key, cache).await,
+        }
     }
 
     /// One source's delivery history (`history_keys`) in a channel's bucket,
@@ -1957,6 +1971,27 @@ impl App {
         if self.dry_run {
             return Ok(());
         }
+        self.unsaved.store(false, Ordering::SeqCst);
+        self.record(bucket_key, cache)?;
+        self.save_histories().await
+    }
+
+    /// The same for the first check of a feed of which nothing is posted. The
+    /// file has the histories of all channels: a new channel with 330 feeds
+    /// wrote its 2.8 MB 330 times, for 54 seconds. Saved every few seconds, with
+    /// whatever is saved next and at the end of the check at the latest; lost
+    /// before that, the next check is the first one.
+    async fn persist_soon(&self, bucket_key: &str, cache: &Map<String, Value>) -> Result<(), Stop> {
+        let last = *self.saved_at.lock().expect("lock");
+        if self.dry_run || last.is_none_or(|last| last.elapsed() >= SAVE_SOON) {
+            return self.persist(bucket_key, cache).await;
+        }
+        self.record(bucket_key, cache)?;
+        self.unsaved.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn record(&self, bucket_key: &str, cache: &Map<String, Value>) -> Result<(), Stop> {
         self.history_writes.fetch_add(1, Ordering::Relaxed);
         let packs = self.state.delivery.packs();
         self.state.delivery.with(|root| {
@@ -1976,8 +2011,13 @@ impl App {
                 channel.insert(key.clone(), value);
             }
         })?;
+        Ok(())
+    }
+
+    async fn save_histories(&self) -> Result<(), Stop> {
         let started = Instant::now();
         self.state.delivery.save().await?;
+        *self.saved_at.lock().expect("lock") = Some(Instant::now());
         let elapsed = started.elapsed().as_millis() as u64;
         if elapsed >= 1000 {
             crate::warn!(
@@ -3136,6 +3176,9 @@ impl App {
                 let place = crate::digest_at::place(&channel.cache_key);
                 self.state.set_feed_state(&place, json!({ "at": now_ms() }));
             }
+        }
+        if self.unsaved.swap(false, Ordering::SeqCst) {
+            self.save_histories().await?;
         }
         if self.dry_run {
             let own = format!("{}\n", channel.cache_key);
@@ -4648,6 +4691,55 @@ mod tests {
             ["x"]
         );
         assert!(seen(json!([CHECKED]), &listed).is_empty());
+    }
+
+    /// What a first check only records waits for the next save, and is in the
+    /// file when the check is over.
+    #[test]
+    fn a_first_check_is_saved_when_it_is_over() {
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let dir = std::env::temp_dir().join(format!("xfeeder-test-first-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let feed = |n: usize| {
+            format!(
+                "<rss version=\"2.0\"><channel><title>T</title><item><title>Post {n}</title><link>https://site.example/{n}</link></item></channel></rss>"
+            )
+        };
+        let feeds = Arc::new(Mutex::new((0..4).map(feed).collect()));
+        let posts = Arc::new(Mutex::new(Vec::new()));
+        let site = runtime.block_on(digest_site(feeds, posts.clone()));
+        let config = dir.join("config.json");
+        let list: Vec<String> = (0..4).map(|n| format!("{site}/feed/{n}")).collect();
+        let raw = json!({ "channels": { "new": {
+            "RSS": list, "Webhook": format!("{site}/api/webhooks/9/first") } } });
+        std::fs::write(&config, raw.to_string()).unwrap();
+        let file = dir.join("cache.json");
+        let app = App::new(&config, &file, false, false).unwrap();
+        // As if something had been saved a moment ago.
+        *app.saved_at.lock().unwrap() = Some(Instant::now());
+        let known = || {
+            let saved = std::fs::read_to_string(&file).unwrap_or_default();
+            let saved: Value = serde_json::from_str(&saved).unwrap_or_default();
+            saved["channels:new"].as_object().map_or(0, Map::len)
+        };
+        let history = Map::from_iter([("x::webhook".to_string(), json!(["1"]))]);
+        let soon = app.persist_soon("channels:other", &history);
+        runtime.block_on(soon).unwrap();
+        assert!(app.unsaved.load(Ordering::SeqCst) && !file.exists());
+        let channel = app.config().channels[0].clone();
+        runtime.block_on(app.run_channel(&channel)).unwrap();
+        assert_eq!(known(), 4);
+        assert!(!app.unsaved.load(Ordering::SeqCst));
+        assert!(posts.lock().unwrap().is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Two channels have one feed: the second reads what the first has saved,

@@ -278,12 +278,16 @@ fn one_author(value: &Value) -> String {
     }
 }
 
+/// `contentText` as long as a post shows it: `length` characters that are
+/// seen. Its links may make it as long as `PostText.Length` can be.
+pub fn as_posted(text: &str, length: usize) -> String {
+    crate::text::cut_shown(&crate::text::compact_lists(text), length, 3500)
+}
+
 fn post_body(entry: &Value) -> String {
     let length = post_text_shown();
     match get(entry, "contentText").as_str() {
-        Some(text) if length > 0 && !text.trim().is_empty() => {
-            crate::text::cut_text(&crate::text::compact_lists(text.trim()), length)
-        }
+        Some(text) if length > 0 && !text.trim().is_empty() => as_posted(text.trim(), length),
         // The snippet is plain text (Telegram uses it as is): escaped here.
         _ => crate::text::escape_markdown(&truncate(&json!(with_summary(entry)), 800)),
     }

@@ -3408,6 +3408,28 @@ pub fn cut_text(text: &str, max: usize) -> String {
     }
 }
 
+/// [`cut_text`] after `shown` units that a reader sees, at most `max` in
+/// all. In `[text](address)` nobody sees the address, but it counted: posts
+/// full of links (Wikipedia's anniversaries, a week of GNOME) ended after
+/// half of what others say.
+pub fn cut_shown(text: &str, shown: usize, max: usize) -> String {
+    if !tidy() || js::fits16(text, shown) {
+        return cut_text(text, shown);
+    }
+    let (mut left, mut units, mut rest) = (shown, 0, text);
+    while let Some(at) = rest.find("](http") {
+        let seen = js::len16(&rest[..at]);
+        let Some(end) = rest[at..].find([')', '\n']).filter(|_| seen <= left) else {
+            break;
+        };
+        left -= seen;
+        units += seen + js::len16(&rest[at..at + end]);
+        rest = &rest[at + end..];
+    }
+    let units = units + js::len16(rest).min(left);
+    cut_text(text, units.min(max))
+}
+
 fn cut_end(text: &str, max: usize) -> String {
     let mut out = cut_raw(text, max);
     // A heading with nothing under it is not worth keeping before the "…"
@@ -5654,6 +5676,27 @@ pub(crate) mod tests {
             !text.contains(['\u{E012}', '\u{E013}', '\u{E014}']),
             "{text:?}"
         );
+    }
+
+    #[test]
+    fn addresses_do_not_count_as_text() {
+        let link = |n: usize| format!("[{n:04}](https://example.com/{})", "x".repeat(80));
+        let list = |count: usize| (0..count).map(link).collect::<Vec<_>>().join(" and ");
+        let links = |text: &str| text.matches("](http").count();
+        // Eleven characters are seen of each, of 113.
+        let text = list(100);
+        let cut = cut_shown(&text, 300, 3500);
+        assert!(cut.ends_with('…'));
+        assert_eq!((links(&cut), links(&cut_text(&text, 300))), (27, 2));
+        assert_eq!(cut_shown(&text, 300, 1000), cut_text(&text, 1000));
+        // All of it is seen.
+        let text = list(20);
+        assert_eq!(cut_shown(&text, 300, 3500), text);
+        // Without links, or with an address that never ends, as before.
+        let plain = "word ".repeat(200);
+        assert_eq!(cut_shown(&plain, 300, 3500), cut_text(&plain, 300));
+        let open = format!("[a](https://example.com/{}", "x ".repeat(500));
+        assert_eq!(cut_shown(&open, 300, 3500), cut_text(&open, 300));
     }
 
     #[test]

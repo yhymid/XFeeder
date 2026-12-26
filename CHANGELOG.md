@@ -1000,6 +1000,11 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Changed
 
+- **The addresses of links no longer take the place of text.** `PostText.Length` (1500 characters)
+  counted them too, so a post full of links ended early: Wikipedia's anniversaries after three of
+  them. What a reader sees counts now, up to 3500 characters with the addresses. Of 11,346 entries of
+  the saved feeds 2,433 show more, half of them by 163 characters or more, one in ten by 643, and 170
+  are whole. (`TidyPosts: false` = as before.)
 - **A quarter less memory, same output.** What a worker keeps for good is, beside the feeds' entries,
   mostly its patterns: about 200 are compiled once and then hold tables of their own for each of the
   two threads that use them. Those that only looked for the tags of a page, the numbers in a line or

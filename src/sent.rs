@@ -188,8 +188,7 @@ pub fn slim(entry: &Value) -> Value {
             let value = match (field, value.as_str()) {
                 ("contentText", Some(text)) => {
                     let shown = crate::deliver::post_text_shown().max(1500);
-                    let text = crate::text::compact_lists(text);
-                    Value::String(crate::text::cut_text(&text, shown))
+                    Value::String(crate::deliver::as_posted(text, shown))
                 }
                 _ => value.clone(),
             };

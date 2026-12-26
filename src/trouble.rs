@@ -7,6 +7,8 @@
 //! - a feed that has not answered for a day (`xfeeder://problems?hours=6`),
 //!   with the reason, and that it answers again;
 //! - an address that leads to no feed;
+//! - a feed that answers, but has had nothing new for much longer than it used
+//!   to (sites leave a feed behind when they move);
 //! - a channel whose webhook, thread or chat is gone;
 //! - a `config.json` that cannot be read (the last one goes on), and what in
 //!   it does nothing;
@@ -32,6 +34,12 @@ const ADDRESS: &str = "xfeeder://problems";
 const HOURS: i64 = 24;
 /// So long the end of something stays on the list.
 const KEPT_DAYS: i64 = 14;
+/// Silence of less than this is none, and neither is one of less than eight
+/// times what used to pass between two entries.
+const QUIET_DAYS: i64 = 45;
+/// The entries of all feeds are read for it: not at every check.
+const QUIET_AGAIN: Duration = Duration::hours(6);
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 pub fn is_url(url: &str) -> bool {
     let address = url.trim().split(['?', '#']).next().unwrap_or("");
@@ -215,12 +223,109 @@ fn feeds(config: &Config) -> BTreeMap<&str, Vec<String>> {
     feeds
 }
 
+/// When the last entry of a feed was, and how many days there were between
+/// two before, when it has been silent for too long.
+fn silence(dates: &[i64], now: i64) -> Option<(i64, i64)> {
+    let mut dates: Vec<i64> = dates.iter().copied().filter(|at| *at <= now).collect();
+    dates.sort_unstable_by(|a, b| b.cmp(a));
+    dates.dedup();
+    let last = &dates[..dates.len().min(10)];
+    let (newest, oldest) = (*last.first()?, *last.last()?);
+    if last.len() < 8 {
+        return None;
+    }
+    let pace = (newest - oldest) / (last.len() as i64 - 1);
+    let quiet = (now - newest) >= (QUIET_DAYS * DAY_MS).max(8 * pace);
+    (quiet && pace <= 30 * DAY_MS).then_some((newest, (pace + DAY_MS / 2) / DAY_MS))
+}
+
+/// Of these silence is good, or the days are others than those of entries.
+fn may_be_silent(feed: &str) -> bool {
+    !feed.starts_with("http")
+        || feed.contains('#')
+        || crate::service_status::is_status(feed)
+        || crate::alarms::is_warnings(feed)
+        || crate::free_games::is_api(feed)
+}
+
+/// The feeds with their last entry and their pace ([`silence`]).
+type Quiet = Vec<(String, i64, i64)>;
+
+fn quiet(feeds: &BTreeMap<&str, Vec<String>>, state: &StateStore, now: DateTime<Utc>) -> Quiet {
+    static LAST: Mutex<Option<(DateTime<Utc>, Quiet)>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+    let is_recent = |at: DateTime<Utc>| at <= now && now - at < QUIET_AGAIN;
+    if let Some((_, quiet)) = last.as_ref().filter(|(at, _)| is_recent(*at)) {
+        return quiet.clone();
+    }
+    let feeds = feeds.keys().filter(|feed| !may_be_silent(feed));
+    let found = feeds.filter_map(|feed| {
+        let items = state.feed_items(feed);
+        // (What is watched, a price or a state, has days of its own.)
+        if items.iter().any(|item| item.get("watched").is_some()) {
+            return None;
+        }
+        let dates = crate::adaptive::dates(&items);
+        let (newest, days) = silence(&dates, now.timestamp_millis())?;
+        Some((feed.to_string(), newest, days))
+    });
+    let found: Quiet = found.collect();
+    *last = Some((now, found.clone()));
+    found
+}
+
+fn silent(feed: &str, newest: i64, days: i64, labels: &[String]) -> Trouble {
+    let last = DateTime::from_timestamp_millis(newest);
+    let last = last.map(|at| at.format(pick("%-d %B %Y", "%-d.%m.%Y")).to_string());
+    let pace = match days {
+        0 => pick("several a day", "kilka dziennie").to_string(),
+        1 => pick("one a day", "codziennie").to_string(),
+        days => match pick("", "pl") {
+            "" => format!("every {days} days"),
+            _ => format!(
+                "co {days} {}",
+                crate::words::form(days as usize, "dzień", "dni", "dni")
+            ),
+        },
+    };
+    let left = pick(
+        "The feed answers, but stands still. The site may have moved its news and left the old feed behind.",
+        "Feed odpowiada, ale stoi w miejscu. Strona mogła przenieść aktualności, a stary feed zostawić.",
+    );
+    Trouble {
+        // (Silent again after another entry is another silence.)
+        key: format!("quiet:{feed}:{newest}"),
+        title: format!(
+            "{}: {}",
+            pick("Nothing new for long", "Od dawna nic nowego"),
+            place(feed)
+        ),
+        text: vec![
+            line(
+                pick("Last entry", "Ostatni wpis"),
+                &last.unwrap_or_default(),
+            ),
+            line(pick("Used to be", "Dawniej"), &pace),
+            whose(labels),
+            left.into(),
+        ],
+        link: json!(feed),
+        category: "Quiet",
+        ..Default::default()
+    }
+}
+
 fn look(url: &str, config: &Config, state: &StateStore, now: DateTime<Utc>) -> Found {
     let mut found = Found::default();
     let longest = Duration::hours(hours(url));
     let feeds = feeds(config);
     for (feed, labels) in &feeds {
         found.feed(feed, labels, state, now, longest);
+    }
+    for (feed, newest, days) in quiet(&feeds, state, now) {
+        if let Some(labels) = feeds.get(feed.as_str()) {
+            found.wrong.push(silent(&feed, newest, days, labels));
+        }
     }
     for (feed, stop) in crate::stopper::known() {
         if let Some(labels) = feeds.get(feed.as_str()) {
@@ -713,6 +818,58 @@ mod tests {
         let third = check(&second, &right, "2026-12-26T12:00:00Z");
         assert_eq!(shown(&third)[0].0, "config.json znów da się odczytać");
         assert!(check(&third, &right, "2027-01-26T12:00:00Z").is_empty());
+    }
+
+    #[test]
+    fn silence_that_is_too_long() {
+        let now = 1_000 * DAY_MS;
+        // The newest entry so many days ago, and one every so many before.
+        let feed = |ago: i64, every: i64, count: i64| -> Vec<i64> {
+            (0..count)
+                .map(|n| now - (ago + n * every) * DAY_MS)
+                .collect()
+        };
+        for (ago, every, count, quiet) in [
+            (44, 1, 20, false),
+            (45, 1, 20, true),
+            (60, 7, 20, true),
+            (60, 10, 20, false),
+            (80, 10, 20, true),
+            // Too few to have a pace, and too slow a one.
+            (300, 1, 7, false),
+            (400, 40, 20, false),
+        ] {
+            let found = silence(&feed(ago, every, count), now);
+            assert_eq!(
+                found,
+                quiet.then_some((now - ago * DAY_MS, every)),
+                "{ago} {every}"
+            );
+        }
+        // Several entries a day; one from the future says nothing.
+        let mut busy: Vec<i64> = (0..20)
+            .map(|n| now - 50 * DAY_MS - n * DAY_MS / 6)
+            .collect();
+        busy.push(now + DAY_MS);
+        assert_eq!(silence(&busy, now), Some((now - 50 * DAY_MS, 0)));
+        assert_eq!(silence(&[], now), None);
+        let said = in_polish(|| silent(DEAD, 1_790_000_000_000, 4, &["Gry".into()]));
+        assert_eq!(said.title, "Od dawna nic nowego: example.com/feed.xml");
+        assert_eq!(
+            said.text[..2],
+            ["**Ostatni wpis:** 21.09.2026", "**Dawniej:** co 4 dni"]
+        );
+        for (feed, may) in [
+            (DEAD, false),
+            ("https://status.epicgames.com/api/v2/summary.json", true),
+            (
+                "https://danepubliczne.imgw.pl/api/data/warningsmeteo#krakowski",
+                true,
+            ),
+            ("steampics://730", true),
+        ] {
+            assert_eq!(may_be_silent(feed), may, "{feed}");
+        }
     }
 
     #[test]

@@ -43,10 +43,11 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 - **What is wrong, as posts** (`xfeeder://problems` in the `RSS` of a channel; `src/trouble.rs`). A
   worker that nobody watches said such things only in its log and on the dashboard. One post each
   for: a feed that has not answered for a day (`?hours=6` for another time), with the reason in
-  words, and one when it answers again; an address that leads to no feed; a channel whose webhook,
-  thread or chat is gone, and that posts arrive again; a `config.json` that cannot be read while the
-  last one goes on, and what in it does nothing; a feed at which XFeeder itself stopped. Nothing is
-  asked of anybody for it. After a restart, what was told is not told again.
+  words, and one when it answers again; an address that leads to no feed; a feed that answers, but
+  has had nothing new for 45 days and for eight times as long as it used to; a channel whose
+  webhook, thread or chat is gone, and that posts arrive again; a `config.json` that cannot be read
+  while the last one goes on, and what in it does nothing; a feed at which XFeeder itself stopped.
+  Nothing is asked of anybody for it. After a restart, what was told is not told again.
 - A post about a price that has not been lower since XFeeder looks at it has the category
   `Lowest price`: with `"Include": ["Lowest price"]` a channel gets only those.
 - `XFEEDER_THREADS=1`: one thread for the work instead of two, for 3 MB less memory (278 saved feeds,

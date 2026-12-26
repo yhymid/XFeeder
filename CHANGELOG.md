@@ -49,7 +49,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   that failed twice in a row through all three attempts gets one for each further address until it
   answers again: 154 requests instead of 450 for 50 feeds that get HTTP 503. Seen in the live run on
   26 December 2026: YouTube refused its feeds for hours, and channels were checked up to 81 seconds
-  late.
+  late. A solver (`Solver`) still gets one page at a time, or as many as `MaxConcurrentChannels`
+  says: its browsers need memory.
 - **A reminder before a giveaway ends** (`Settings.GiveawayEnds`, not set by default): `3` posts a
   free game once more three hours before its end, as "⏰ Last hours · until …". Once for each game,
   also when two sources of the channel have it, and not for one that is found in its last hours.

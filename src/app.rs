@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -230,6 +230,11 @@ pub struct App {
     feed_due: Mutex<HashMap<String, u64>>,
     /// The feeds that publish at round times (`adaptive::round`).
     round_times: Mutex<HashMap<String, crate::adaptive::Round>>,
+    /// The places for a solver's browser, as many of them in use as
+    /// `MaxConcurrentChannels` says: slow channels that go on next to the
+    /// others (`OvertakeSlow`) start no more browsers than before.
+    browsers: [tokio::sync::Mutex<()>; 8],
+    runs: AtomicUsize,
     /// Channels held by their quiet hours: their next run is the first after
     /// the window (`QuietHours.Digest`).
     digest_due: Mutex<HashMap<String, DigestDue>>,
@@ -464,6 +469,8 @@ impl App {
             first_seen: Mutex::new(HashMap::new()),
             feed_due: Mutex::new(HashMap::new()),
             round_times: Mutex::new(HashMap::new()),
+            browsers: Default::default(),
+            runs: AtomicUsize::new(0),
             digest_due: Mutex::new(HashMap::new()),
             dry_digested: Mutex::new(std::collections::HashSet::new()),
             settled: Mutex::new(HashMap::new()),
@@ -2694,14 +2701,21 @@ impl App {
             }
         }
 
-        let browser = tokio::sync::Mutex::new(());
+        let own = tokio::sync::Mutex::new(());
+        let browser = match config.overtakes_slow() {
+            true => {
+                let limit = config.max_concurrent_channels().clamp(1, 8);
+                &self.browsers[self.runs.fetch_add(1, Ordering::Relaxed) % limit]
+            }
+            false => &own,
+        };
         let pipeline = Pipeline {
             config: &config,
             state: &self.state,
             circuit: &self.circuit,
             base: &self.base,
             cancel: &self.cancel,
-            browser: Some(&browser),
+            browser: Some(browser),
         };
         // One instance per channel run: an unreachable destination is
         // skipped for every remaining feed of this channel.

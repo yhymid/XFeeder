@@ -24,6 +24,7 @@ The code of the bot is on the [`main`](https://github.com/yhymid/XFeeder/tree/ma
 | [android.md](android.md) | Android apps: where a new version, a beta and an alpha come first. Google Play, Discord's and Chrome's own lists, Uptodown, APKMirror and others compared, with the hours | 80 addresses |
 | [prices.md](prices.md) | Prices, ads, flats, jobs, events: pages without a feed that XFeeder reads by what they tell search engines. Skąpiec, Morele, PlayStation Store, Xbox, GOG, OLX, Allegro Lokalnie, Gratka, eBilet and others | 30 addresses |
 | [pages.md](pages.md) | Pages of news without a feed that XFeeder reads by their links: Cyberpunk 2077, The Witcher, Wild Rift, ARC Raiders, Marvel Rivals, Anthropic and others; and channels on Twitch, for a post when they go live | 12 pages, 7 channels |
+| [speed.md](speed.md) | How soon a feed shows an article: measured with 1,200 articles, from "at once" to over an hour late, and at which minutes sites publish | 50 feeds |
 | [tracked.md](tracked.md) | What XFeeder tracks in production: Polish news, free games, repos, YouTube, Steam (with SteamDB) | 49 feeds |
 | [reading/polish.md](reading/polish.md) | Sites in Polish: security, technology, games, deals, science, curiosities | 71 feeds |
 | [reading/tech.md](reading/tech.md) | Technology news, Linux and the Steam Deck, hardware, security, self-hosting | 73 feeds |

@@ -11,7 +11,8 @@ Checked **2026-11-23** with anonymous GET requests, market **PL / PLN**. All sou
 | Epic Games | https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=en-US&country=PL&allowCountries=PL | current and upcoming free games, PLN prices, images | ✅ start + end | ✅ 200 | https://store.epicgames.com/en-US/free-games |
 | Steam: free to keep | `https://api.steampowered.com/IStoreQueryService/Query/v1/?input_json=…` (below) | appids with a 99–100 % discount | ✅ via GetItems | ✅ 200 | `store.steampowered.com/search/results/?maxprice=free&specials=1&infinite=1&cc=pl` |
 | Steam: free weekends and giveaways of every game | `steampics://free?cc=pl` (XFeeder asks Steam itself which packages changed; no key, no account) | each one, seconds after its start with `"SteamPics": { "Live": true }` | ✅ | ✅ (Beta 801a458, 2026-12-23) | https://store.steampowered.com/api/featuredcategories/?cc=pl&l=english + GetItems `free_weekend`: only the featured ones |
-| GOG | https://catalog.gog.com/v1/catalog?limit=48&price=between:0,0&discounted=eq:true&productType=in:game,pack,dlc&countryCode=PL&locale=en-US&currencyCode=PLN&order=desc:trending&page=1 | 100 %-off titles | ❌ no end date | ✅ 200 | homepage giveaway block (HTML) |
+| GOG | https://catalog.gog.com/v1/catalog?limit=48&price=between:0,0&discounted=eq:true&productType=in:game,pack,dlc&countryCode=PL&locale=en-US&currencyCode=PLN&order=desc:trending&page=1 | the giveaway on GOG's front page (since Beta 38b5ee6) and 100 %-off titles of the catalog | ✅ of the giveaway, ❌ of the catalog | ✅ 200 | only the giveaway: `https://www.gog.com/#giveaway` |
+| Steam: sales and fests | https://partner.steamgames.com/doc/marketing/upcoming_events (Valve's calendar for developers) | the four sales of the whole store, Next Fest (demos), some 20 fests for one kind of games a year, months ahead | ✅ start + end | ✅ 200 (2026-12-26: 5 entries, Next Fest of February 2027 cancelled) | — |
 | Xbox PC Game Pass | `https://catalog.gamepass.com/sigls/v2?id=<LIST>&language=en-us&market=PL` | id lists (no dates) | ❌ compare lists between polls | ✅ 200 | Xbox Wire RSS https://news.xbox.com/en-us/feed/ |
 | Other stores (itch.io, IndieGala, GOG giveaways, Steam keys, …) | https://www.gamerpower.com/api/giveaways?type=game | active giveaways, worth, claim steps | ✅ `end_date` (or `N/A`) | ✅ 200 | `/api/filter?platform=…&type=game` |
 | Prime Gaming / Luna | none: JS app with a private API | — | — | ❌ | — |
@@ -75,9 +76,12 @@ Dedupe key: `steam:<appid>:<discount_end_date | free_weekend.start_time>`.
 - Free means `price.finalMoney.amount == "0.00"` and `baseMoney.amount > 0`. The link is in `storeLink`.
 - The API has no end date, so track when each item was first and last seen.
 - `www.gog.com/en/games/ajax/filtered` is **dead** (404).
-- The giveaway claim endpoint needs a login (401). Giveaway banners can only be read from the homepage HTML, which has not been checked during a live giveaway.
+- **A giveaway is not in the catalog**: checked on 2026-12-26 while Memoria was free. The catalog lists it at 6.39 zł and has nothing at 0. It is on the front page, which is made of sections (robots.txt allows it):
+  - `https://sections.gog.com/v1/pages/2f?countryCode=PL&locale=pl-PL&currencyCode=PLN`: the sections with their ids, 1.3 KB; there is one with `sectionType` = `GIVEAWAY_SECTION` while something is given away.
+  - `https://sections.gog.com/v1/pages/2f/sections/<sectionId>?countryCode=PL&locale=pl-PL&currencyCode=PLN`: `properties.endDate` (with the zone, `+02:00` also in winter) and `properties.product` (id, title, slug, picture, tags, systems, rating, normal price), 1.3 KB.
+  - It is claimed on `https://www.gog.com/#giveaway` with an account; the claim endpoint answers 401 without a login.
 - Helpers:
-  - `https://api.gog.com/products/<id>?locale=en-US`
+  - `https://api.gog.com/products/<id>?locale=en-US` (its robots.txt says `Disallow: /`)
   - `https://api.gog.com/products/<id>/prices?countryCode=PL`
 - Dedupe key: `gog:<id>:<first_seen_date>`.
 

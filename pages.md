@@ -6,7 +6,7 @@ Checked on **2026-12-26** with plain public GET requests; before each page its `
 
 - **Entries**: how many the page shows at once, and how many of them have a day.
 - `#links` at the end of an address: read the links at once, without a search for a feed at the first check.
-- `"FullText": true` adds the whole article, `"OgImage": true` the picture of its page.
+- The day, a picture and the first lines that the list does not have come from the page of a new article (since Beta 2b1e3d2); `"FullText": true` adds the whole article.
 
 ## Games
 
@@ -34,6 +34,20 @@ Checked on **2026-12-26** with plain public GET requests; before each page its `
 | Source | Address | Entries | About |
 |---|---|---|---|
 | pulsar (Polityka) | https://www.projektpulsar.pl/ | 60, 5 of them with a day | science: articles and a podcast |
+
+## Live on Twitch
+
+Twitch has no feeds, but the page of a channel says when it is live (since Beta 931788e): one post when a broadcast begins, with its title, the category and a still. `#list` behind the address gives the last videos instead. Checked on 2026-12-26, robots.txt allows the pages of channels.
+
+| Channel | Address | About |
+|---|---|---|
+| Riot Games | https://www.twitch.tv/riotgames | LoL Esports |
+| VALORANT | https://www.twitch.tv/valorant | the game's own channel, VCT |
+| ESL Counter-Strike | https://www.twitch.tv/eslcs | IEM and Pro League; reruns nearly all the time |
+| Games Done Quick | https://www.twitch.tv/gamesdonequick | speedruns, AGDQ in January and SGDQ in summer |
+| The Game Awards | https://www.twitch.tv/thegameawards | the show in December |
+| Xbox | https://www.twitch.tv/xbox | showcases |
+| PlayStation | https://www.twitch.tv/playstation | State of Play |
 
 ## To copy
 

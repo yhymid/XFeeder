@@ -6,7 +6,7 @@ Sprawdzone **2026-12-26** zwykłymi publicznymi zapytaniami GET, przed każdą s
 
 - **Wpisy**: ile ich strona pokazuje naraz i ile z nich ma dzień.
 - `#links` na końcu adresu: czytaj od razu linki, bez szukania feedu przy pierwszym sprawdzeniu.
-- `"FullText": true` dokłada cały artykuł, `"OgImage": true` obrazek z jego strony.
+- Dzień, obrazek i pierwsze zdania, których nie ma lista, pochodzą ze strony nowego artykułu (od Bety 2b1e3d2); `"FullText": true` dodaje cały artykuł.
 
 ## Gry
 
@@ -34,6 +34,20 @@ Sprawdzone **2026-12-26** zwykłymi publicznymi zapytaniami GET, przed każdą s
 | Źródło | Adres | Wpisy | O czym |
 |---|---|---|---|
 | pulsar (Polityka) | https://www.projektpulsar.pl/ | 60, dzień ma 5 | nauka: artykuły i podcast |
+
+## Na żywo na Twitchu
+
+Twitch nie ma feedów, ale strona kanału mówi, kiedy nadaje (od Bety 931788e): jeden post, gdy zaczyna się transmisja, z tytułem, kategorią i kadrem. `#list` na końcu adresu daje zamiast tego ostatnie filmy. Sprawdzone 26.12.2026, robots.txt pozwala czytać strony kanałów.
+
+| Kanał | Adres | O czym |
+|---|---|---|
+| Riot Games | https://www.twitch.tv/riotgames | LoL Esports |
+| VALORANT | https://www.twitch.tv/valorant | własny kanał gry, VCT |
+| ESL Counter-Strike | https://www.twitch.tv/eslcs | IEM i Pro League; powtórki prawie cały czas |
+| Games Done Quick | https://www.twitch.tv/gamesdonequick | speedruny, AGDQ w styczniu i SGDQ latem |
+| The Game Awards | https://www.twitch.tv/thegameawards | gala w grudniu |
+| Xbox | https://www.twitch.tv/xbox | pokazy |
+| PlayStation | https://www.twitch.tv/playstation | State of Play |
 
 ## Do skopiowania
 

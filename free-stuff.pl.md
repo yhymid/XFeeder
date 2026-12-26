@@ -11,7 +11,8 @@ Sprawdzone **2026-11-23** anonimowymi zapytaniami GET, rynek **PL / PLN**. Wszys
 | Epic Games | https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=en-US&country=PL&allowCountries=PL | obecne i nadchodzące darmowe gry, ceny w PLN, obrazki | ✅ początek + koniec | ✅ 200 | https://store.epicgames.com/en-US/free-games |
 | Steam: na zawsze | `https://api.steampowered.com/IStoreQueryService/Query/v1/?input_json=…` (niżej) | AppID ze zniżką 99–100 % | ✅ przez GetItems | ✅ 200 | `store.steampowered.com/search/results/?maxprice=free&specials=1&infinite=1&cc=pl` |
 | Steam: darmowe weekendy i rozdania każdej gry | `steampics://free?cc=pl` (XFeeder pyta samego Steama, które pakiety się zmieniły; bez klucza i konta) | każdy z nich, z `"SteamPics": { "Live": true }` kilka sekund po rozpoczęciu | ✅ | ✅ (Beta 801a458, 2026-12-23) | https://store.steampowered.com/api/featuredcategories/?cc=pl&l=english + GetItems `free_weekend`: tylko wyróżnione |
-| GOG | https://catalog.gog.com/v1/catalog?limit=48&price=between:0,0&discounted=eq:true&productType=in:game,pack,dlc&countryCode=PL&locale=en-US&currencyCode=PLN&order=desc:trending&page=1 | tytuły ze zniżką 100 % | ❌ bez daty końca | ✅ 200 | blok rozdawnictwa na stronie głównej (HTML) |
+| GOG | https://catalog.gog.com/v1/catalog?limit=48&price=between:0,0&discounted=eq:true&productType=in:game,pack,dlc&countryCode=PL&locale=en-US&currencyCode=PLN&order=desc:trending&page=1 | gra rozdawana na stronie głównej GOG-a (od Bety 38b5ee6) i pozycje z katalogu ze zniżką 100 % | ✅ rozdania, ❌ katalogu | ✅ 200 | samo rozdanie: `https://www.gog.com/#giveaway` |
+| Steam: wyprzedaże i festy | https://partner.steamgames.com/doc/marketing/upcoming_events (kalendarz Valve dla twórców) | cztery wyprzedaże całego sklepu, Next Fest (dema), około 20 festów jednego rodzaju gier w roku, na miesiące naprzód | ✅ początek i koniec | ✅ 200 (26.12.2026: 5 wpisów, Next Fest w lutym 2027 odwołany) | — |
 | Xbox PC Game Pass | `https://catalog.gamepass.com/sigls/v2?id=<LIST>&language=en-us&market=PL` | listy id (bez dat) | ❌ porównywać listy między sprawdzeniami | ✅ 200 | RSS Xbox Wire https://news.xbox.com/en-us/feed/ |
 | Inne sklepy (itch.io, IndieGala, rozdawnictwa GOG, klucze Steam, …) | https://www.gamerpower.com/api/giveaways?type=game | aktywne rozdawnictwa, wartość, kroki odbioru | ✅ `end_date` (albo `N/A`) | ✅ 200 | `/api/filter?platform=…&type=game` |
 | Prime Gaming / Luna | brak: aplikacja JS z prywatnym API | — | — | ❌ | — |
@@ -75,9 +76,12 @@ Klucz do odsiewania duplikatów: `steam:<appid>:<discount_end_date | free_weeken
 - Za darmo oznacza `price.finalMoney.amount == "0.00"` i `baseMoney.amount > 0`. Link jest w `storeLink`.
 - API nie ma daty końca, więc zapisuj, kiedy każdą pozycję zobaczono pierwszy i ostatni raz.
 - `www.gog.com/en/games/ajax/filtered` jest **martwe** (404).
-- Endpoint odbierania rozdawnictwa wymaga logowania (401). Banery rozdawnictwa da się odczytać tylko z HTML strony głównej, czego nie sprawdzono w czasie trwającego rozdawnictwa.
+- **Rozdania nie ma w katalogu**: sprawdzone 26.12.2026, gdy za darmo była Memoria. Katalog podaje ją za 6,39 zł, a za 0 nie ma w nim nic. Jest na stronie głównej, która składa się z sekcji (robots.txt na to pozwala):
+  - `https://sections.gog.com/v1/pages/2f?countryCode=PL&locale=pl-PL&currencyCode=PLN`: sekcje z ich id, 1,3 KB; gdy coś jest rozdawane, jest wśród nich `sectionType` = `GIVEAWAY_SECTION`.
+  - `https://sections.gog.com/v1/pages/2f/sections/<sectionId>?countryCode=PL&locale=pl-PL&currencyCode=PLN`: `properties.endDate` (ze strefą, `+02:00` także zimą) i `properties.product` (id, tytuł, slug, obrazek, tagi, systemy, ocena, zwykła cena), 1,3 KB.
+  - Odbiera się ją na `https://www.gog.com/#giveaway` po zalogowaniu; endpoint odbierania bez logowania odpowiada 401.
 - Pomocnicze:
-  - `https://api.gog.com/products/<id>?locale=en-US`
+  - `https://api.gog.com/products/<id>?locale=en-US` (jego robots.txt mówi `Disallow: /`)
   - `https://api.gog.com/products/<id>/prices?countryCode=PL`
 - Klucz do odsiewania duplikatów: `gog:<id>:<first_seen_date>`.
 

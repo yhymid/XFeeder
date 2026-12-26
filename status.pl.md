@@ -81,7 +81,6 @@ Tysiące usług używają Statuspage od Atlassiana, a każda taka strona ma to s
 |---|---|
 | OpenAI, ChatGPT | `https://status.openai.com/api/v2/summary.json` |
 | Claude | `https://status.claude.com/api/v2/summary.json` |
-| Cursor | `https://status.cursor.com/api/v2/summary.json` |
 | Perplexity | `https://status.perplexity.com/api/v2/summary.json` |
 | Mistral AI | `https://status.mistral.ai/api/v2/summary.json` |
 | ElevenLabs | `https://status.elevenlabs.io/api/v2/summary.json` |
@@ -124,6 +123,7 @@ Tysiące usług używają Statuspage od Atlassiana, a każda taka strona ma to s
 
 | Usługa | Co się okazało |
 |---|---|
+| Cursor | od 26.12.2026 jego strona prowadzi na status.x.ai, którego robots.txt wyklucza `/api/`, a sama strona odmawia programom (403) |
 | Steam | Valve nie ma strony statusu. steamstat.us mierzy samo i pisze, że jego dane nie są dla innych |
 | Rockstar Games, Ubisoft, EA | ich strony albo pliki stąd nie odpowiadały: niesprawdzone |
 | Roblox, Unity, itch.io, Modrinth, CurseForge, Nexus Mods, Hugging Face, Spotify, WhatsApp, Telegram, Signal | inny rodzaj strony albo żaden |

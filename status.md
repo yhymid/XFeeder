@@ -81,7 +81,6 @@ Thousands of services use Atlassian's Statuspage, and each such page has the sam
 |---|---|
 | OpenAI, ChatGPT | `https://status.openai.com/api/v2/summary.json` |
 | Claude | `https://status.claude.com/api/v2/summary.json` |
-| Cursor | `https://status.cursor.com/api/v2/summary.json` |
 | Perplexity | `https://status.perplexity.com/api/v2/summary.json` |
 | Mistral AI | `https://status.mistral.ai/api/v2/summary.json` |
 | ElevenLabs | `https://status.elevenlabs.io/api/v2/summary.json` |
@@ -124,6 +123,7 @@ Thousands of services use Atlassian's Statuspage, and each such page has the sam
 
 | Service | What was found |
 |---|---|
+| Cursor | since 2026-12-26 its page leads to status.x.ai, whose robots.txt excludes `/api/`, and the page itself refuses programs (403) |
 | Steam | no status page by Valve. steamstat.us measures by itself and says that its data are not for others |
 | Rockstar Games, Ubisoft, EA | their pages or files did not answer from here: not checked |
 | Roblox, Unity, itch.io, Modrinth, CurseForge, Nexus Mods, Hugging Face, Spotify, WhatsApp, Telegram, Signal | another kind of page, or none |

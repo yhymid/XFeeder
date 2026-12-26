@@ -16,7 +16,7 @@ Każdy plik ma wersję polską i angielską.
 | [games/publishers.pl.md](games/publishers.pl.md) | Gry spoza Steama albo z lepszym źródłem niż Steam: Riot, Blizzard, Mojang, HoYoverse, EA, Ubisoft, Activision, Epic, Bungie, Jagex, GGG, Wargaming, Square Enix i inni | 49 gier |
 | [games/polish.pl.md](games/polish.pl.md) | Które gry mają newsy po polsku: na Steamie i we własnych listach wydawców, z adresami | 49 gier na Steamie, 31 list |
 | [free-stuff.pl.md](free-stuff.pl.md) | Darmowe gry: Epic, Steam (do zatrzymania i darmowe weekendy), GOG, Xbox PC Game Pass (nowe / wkrótce / znikające / EA Play), GamerPower dla innych sklepów | 4 sklepy + GamerPower |
-| [status.pl.md](status.pl.md) | Czy działa? Awarie i prace serwisowe: Riot, PlayStation, Xbox, Nintendo i 34 usługi ze Statuspage (Epic, Discord, Twitch, GitHub, OpenAI, …) | 38 usług |
+| [status.pl.md](status.pl.md) | Czy działa? Awarie i prace serwisowe: Riot, PlayStation, Xbox, Nintendo i 33 usługi ze Statuspage (Epic, Discord, Twitch, GitHub, OpenAI, …) | 37 usług |
 | [warnings.pl.md](warnings.pl.md) | Ostrzeżenia przed pogodą, stanem rzek i innymi zagrożeniami: Polska według powiatów (IMGW, RSO), 39 krajów według regionów (MeteoAlarm), trzęsienia ziemi | 45 list |
 | [json-apis.pl.md](json-apis.pl.md) | API bez feedu: ProtonDB, anti-cheaty na Linuksie, Hacker News według słowa, starty rakiet, NBP, powietrze, ceny na GOG | 8 API |
 | [drivers.pl.md](drivers.pl.md) | NVIDIA Game Ready / Studio / Linux, AMD Radeon i chipset, Intel Arc i Arc Pro, Mesa | 9 źródeł |

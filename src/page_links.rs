@@ -801,7 +801,7 @@ pub fn parse(at: &str, source: &str, now: DateTime<Utc>) -> Option<Vec<Value>> {
             "title": crate::text::headline(&title, TITLE).unwrap_or_default(),
             "link": link.to,
             "guid": link.to,
-            "isoDate": date(card, &link.to, days).map(crate::text::iso),
+            "isoDate": date(card, &link.to, days).map(|day| crate::text::iso(not_ahead(day, now))),
             "enclosure": picture(card, &base),
             "contentSnippet": crate::parsers::snippet(&crate::parsers::as_markup(about.clone()), 500),
             "categories": [],
@@ -813,6 +813,17 @@ pub fn parse(at: &str, source: &str, now: DateTime<Utc>) -> Option<Vec<Value>> {
         entry
     });
     Some(entries.collect())
+}
+
+/// Some sites write what their clock says and call it UTC: focus.pl's article
+/// of 10:02 in Warsaw (09:02 UTC) says 10:02 UTC. What can be read is not from
+/// the future, so whole hours go, for as many as there are zones.
+fn not_ahead(day: DateTime<Utc>, now: DateTime<Utc>) -> DateTime<Utc> {
+    let ahead = (day - now).num_seconds();
+    match ahead {
+        60..=50_400 => day - TimeDelta::hours((ahead + 3_599) / 3_600),
+        _ => day,
+    }
 }
 
 /// Whether these entries were read from the links of a page.
@@ -967,6 +978,21 @@ mod tests {
     fn titles(entries: &[Value]) -> Vec<&str> {
         let titles = entries.iter().map(|entry| entry["title"].as_str().unwrap());
         titles.collect()
+    }
+
+    #[test]
+    fn nothing_is_from_the_future() {
+        let at = |text: &str| crate::text::parse_date_str(text).unwrap();
+        for (written, is) in [
+            ("2026-12-25T12:54:00Z", "2026-12-25T11:54:00Z"),
+            ("2026-12-25T20:59:30Z", "2026-12-25T11:59:30Z"),
+            // A clock that is a little ahead, and an announced day.
+            ("2026-12-25T12:00:30Z", "2026-12-25T12:00:30Z"),
+            ("2026-12-27T10:00:00Z", "2026-12-27T10:00:00Z"),
+            ("2026-12-25T09:00:00Z", "2026-12-25T09:00:00Z"),
+        ] {
+            assert_eq!(not_ahead(at(written), now()), at(is), "{written}");
+        }
     }
 
     #[test]

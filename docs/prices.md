@@ -87,9 +87,10 @@ first, as before.
 }
 ```
 
-The categories of such posts are `Price drop`, `Price rise`, `Sold out` and `Available again`; those of
-a list are the words of the page (`Offer`, `Product`, `Event`). Once an hour is enough for prices, and
-kind to the shop.
+The categories of such posts are `Price drop`, `Price rise`, `Lowest price` (it has not been cheaper
+since XFeeder looks at it; from the second day on), `Sold out` and `Available again`; those of a list
+are the words of the page (`Offer`, `Product`, `Event`). `"Include": ["Lowest price"]` alone is the
+quietest channel for prices. Once an hour is enough for them, and kind to the shop.
 
 ## Which pages can be read
 

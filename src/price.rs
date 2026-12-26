@@ -449,6 +449,11 @@ pub fn changed(last: &Value, item: &mut Value, now: &str) -> Option<String> {
         && let (Some(cost), Some((low, at))) = (cost, had)
     {
         let since = day(&since);
+        if cost <= low
+            && let Some(categories) = item["categories"].as_array_mut()
+        {
+            categories.push(json!("Lowest price"));
+        }
         lines.push(match cost <= low {
             true => format!(
                 "{} {since}",
@@ -630,7 +635,8 @@ mod tests {
             "**Było:** 1 743 zł (−8%)\nNajniższa cena od 25.12.2026"
         );
         assert_eq!(cheap["sign"], "📉");
-        assert_eq!(cheap["categories"], json!(["Product", "Price drop"]));
+        let lowest = json!(["Product", "Price drop", "Lowest price"]);
+        assert_eq!(cheap["categories"], lowest);
         let (dear, said) = look(&cheap, "1700 PLN", Some("1599 PLN"), "2027-01-10T10:00:00Z");
         assert_eq!(
             said.unwrap(),
@@ -640,6 +646,7 @@ mod tests {
             (dear["sign"].as_str(), &dear["low"]),
             (Some("📈"), &cheap["low"])
         );
+        assert_eq!(dear["categories"], json!(["Product", "Price rise"]));
         let (gone, said) = look(
             &dear,
             "1700 PLN SoldOut",

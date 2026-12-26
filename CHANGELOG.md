@@ -39,6 +39,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- A post about a price that has not been lower since XFeeder looks at it has the category
+  `Lowest price`: with `"Include": ["Lowest price"]` a channel gets only those.
 - `XFEEDER_THREADS=1`: one thread for the work instead of two, for 3 MB less memory (278 saved feeds,
   seven minutes: 37 -> 34 MB, the same CPU). Without it, two as before.
 - **Pages of news without a feed, by their links** (part of `Settings.PageLists`, on by default;

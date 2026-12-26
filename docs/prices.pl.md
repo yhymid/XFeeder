@@ -85,9 +85,11 @@ pierwszeństwo ma jej feed, jak dotąd.
 }
 ```
 
-Kategorie takich postów to `Price drop` (taniej), `Price rise` (drożej), `Sold out` (wyprzedane)
-i `Available again` (znów jest); kategorie listy to słowa strony (`Offer`, `Product`, `Event`). Raz na
-godzinę wystarcza dla cen i nie męczy sklepu.
+Kategorie takich postów to `Price drop` (taniej), `Price rise` (drożej), `Lowest price` (taniej
+jeszcze nie było, odkąd XFeeder patrzy na tę cenę; od drugiego dnia), `Sold out` (wyprzedane)
+i `Available again` (znów jest); kategorie listy to słowa strony (`Offer`, `Product`, `Event`). Samo
+`"Include": ["Lowest price"]` to najcichszy kanał z cenami. Raz na godzinę wystarcza dla cen i nie
+męczy sklepu.
 
 ## Które strony da się czytać
 

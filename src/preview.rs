@@ -24,12 +24,16 @@ use crate::js::{self, get};
 use crate::state::StateStore;
 
 pub const HELP: &str = "Usage: xfeeder preview <URL>... [options]
+       xfeeder preview --channel NAME [URL]... [options]
 
 Shows what XFeeder reads from each feed (title, author, date, image, link,
 text) and how long download, parsing and the image check take. Nothing is
 sent and no history is read or written.
 
 Options:
+  --channel NAME   What the Filters of this channel in config.json leave in and
+                   out, entry by entry, and why; of all its feeds, or of the
+                   addresses given.
   --profile NAME   Feeds of a profile: profiles/NAME.json (news, games, dev)
                    or a path to a profile file.
   --items N        Entries shown per feed (default 3, 0 = timings only).
@@ -44,6 +48,7 @@ Options:
 
 struct Args {
     urls: Vec<String>,
+    channel: Option<String>,
     items: usize,
     pages: bool,
     bench: usize,
@@ -55,6 +60,7 @@ struct Args {
 fn parse_args(args: Vec<String>) -> Result<Args, String> {
     let mut out = Args {
         urls: Vec::new(),
+        channel: None,
         items: 3,
         pages: false,
         bench: 1,
@@ -74,6 +80,7 @@ fn parse_args(args: Vec<String>) -> Result<Args, String> {
                 }
             }
             "--config" => out.config = Some(PathBuf::from(value("--config")?)),
+            "--channel" => out.channel = Some(value("--channel")?),
             "--profile" => out.urls.extend(profile_urls(&value("--profile")?)?),
             "--pages" => out.pages = true,
             "--json" => out.json = true,
@@ -87,8 +94,8 @@ fn parse_args(args: Vec<String>) -> Result<Args, String> {
             other => return Err(format!("Unknown argument: {other}")),
         }
     }
-    if out.urls.is_empty() {
-        return Err("Give at least one feed URL or --profile".into());
+    if out.urls.is_empty() && out.channel.is_none() {
+        return Err("Give at least one feed URL, --channel or --profile".into());
     }
     Ok(out)
 }
@@ -110,6 +117,24 @@ pub fn profile_urls(name: &str) -> Result<Vec<String>, String> {
         return Err(format!("Profile {} has no feeds", path.display()));
     }
     Ok(urls)
+}
+
+/// The channel of the config that somebody calls `name`.
+fn channel_named<'a>(
+    config: &'a config::Config,
+    name: &str,
+) -> Result<&'a config::Channel, String> {
+    let same = |other: &str| other.to_lowercase() == name.trim().to_lowercase();
+    let is = |channel: &&config::Channel| {
+        same(&channel.label()) || channel.name.as_deref().is_some_and(same)
+    };
+    config.channels.iter().find(is).ok_or_else(|| {
+        let names: Vec<String> = config.channels.iter().map(|c| c.label()).collect();
+        format!(
+            "No channel is called {name}. There are: {}",
+            names.join(", ")
+        )
+    })
 }
 
 fn profile_path(name: &str) -> PathBuf {
@@ -343,6 +368,34 @@ async fn read_pages(source: &str, items: &mut [Value], shown: usize, cancel: &Ca
     }
 }
 
+/// What a channel's filters make of each entry of a feed.
+fn print_filtered(channel: &config::Channel, items: &[Value]) {
+    let now = chrono::Utc::now().timestamp_millis();
+    let why = |item: &Value| {
+        let filter = channel.filter.as_ref();
+        let (why, by) = filter?.why_not(item, now)?;
+        Some(format!("{why} {by}").trim_end().to_string())
+    };
+    let passes = items.iter().filter(|item| why(item).is_none()).count();
+    let filters = match channel.filter {
+        Some(_) => "",
+        None => " (it has no Filters)",
+    };
+    crate::out!(
+        "  {}: {passes} of {} entries pass{filters}",
+        channel.label(),
+        items.len()
+    );
+    for item in items {
+        let title = js::collapse_ws(&js::to_string(get(item, "title")));
+        let title: String = title.chars().take(100).collect();
+        match why(item) {
+            Some(why) => crate::out!("  ✗ {title}  ({why})"),
+            None => crate::out!("  ✓ {title}"),
+        }
+    }
+}
+
 fn print_text(url: &str, runs: &[Run], items_shown: usize, hints: &[String]) {
     let first = &runs[0];
     let t = &first.timing;
@@ -447,7 +500,6 @@ fn print_text(url: &str, runs: &[Run], items_shown: usize, hints: &[String]) {
             crate::out!("             ({length} characters, from its page)");
         }
     }
-    crate::out!("");
 }
 
 fn print_json(url: &str, runs: &[Run], items_shown: usize, payload: bool, hints: &[String]) {
@@ -502,6 +554,7 @@ pub async fn run(args: Vec<String>) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let mut args = args;
     let (config, config_path) = match load_config(args.config.as_deref()) {
         Ok(loaded) => loaded,
         Err(error) => {
@@ -509,6 +562,20 @@ pub async fn run(args: Vec<String>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let channel = args.channel.take();
+    let channel = match channel
+        .map(|name| channel_named(&config, &name))
+        .transpose()
+    {
+        Ok(channel) => channel,
+        Err(error) => {
+            crate::err!("{error}");
+            return ExitCode::from(2);
+        }
+    };
+    if let Some(channel) = channel.filter(|_| args.urls.is_empty()) {
+        args.urls.clone_from(&channel.feeds);
+    }
     // Quiet first: the network setup logs the proxy, and with --json the
     // standard output must hold only the JSON.
     crate::diag::set_verbose(false);
@@ -561,10 +628,24 @@ pub async fn run(args: Vec<String>) -> ExitCode {
             let shown = args.items.min(runs[0].items.len());
             read_pages(url, &mut runs[0].items, shown, &cancel).await;
         }
+        if let Some(filter) = channel.and_then(|channel| channel.filter.as_ref()) {
+            let now = chrono::Utc::now().timestamp_millis();
+            for item in runs[0].items.iter_mut().filter(|_| args.json) {
+                let why = filter.why_not(item, now);
+                item["leftOut"] = json!(why.map(|(why, by)| format!("{why} {by}")));
+            }
+        }
         if args.json {
             print_json(url, &runs, args.items, args.payload, &hints);
         } else {
-            print_text(url, &runs, args.items, &hints);
+            match channel {
+                Some(channel) => {
+                    print_text(url, &runs, 0, &[]);
+                    print_filtered(channel, &runs[0].items);
+                }
+                None => print_text(url, &runs, args.items, &hints),
+            }
+            crate::out!("");
         }
     }
     crate::http::net().begin_shutdown();
@@ -615,6 +696,28 @@ mod tests {
             hints("https://www.tiktok.com/@nasa", &[]),
             ["no entries", "tiktok.com has no feeds"]
         );
+    }
+
+    #[test]
+    fn a_channel_by_its_name() {
+        let raw = json!({ "channels": {
+            "Deals": { "RSS": ["https://a/feed"], "Webhook": "https://a/hook" },
+            "news": { "Label": "Wiadomości", "RSS": ["https://b/feed"], "Webhook": "https://a/hook" }
+        } });
+        let config = config::from_value(&raw, &config::Env::new()).unwrap();
+        let feed = |name: &str| channel_named(&config, name).map(|c| c.feeds[0].clone());
+        assert_eq!(feed("deals").unwrap(), "https://a/feed");
+        assert_eq!(feed(" WIADOMOŚCI").unwrap(), "https://b/feed");
+        assert_eq!(feed("news").unwrap(), "https://b/feed");
+        let unknown = feed("x").unwrap_err();
+        assert!(
+            unknown.ends_with("There are: Deals, Wiadomości"),
+            "{unknown}"
+        );
+        // Its feeds, unless addresses are given.
+        let args = parse_args(vec!["--channel".into(), "deals".into()]).unwrap();
+        assert!(args.urls.is_empty() && args.channel.as_deref() == Some("deals"));
+        assert!(parse_args(vec!["--json".into()]).is_err());
     }
 
     #[test]

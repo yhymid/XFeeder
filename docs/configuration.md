@@ -543,6 +543,10 @@ No sponsored entries or promotions, only from the last 2 days.
 ```
 Only entries with a version number (e.g. `v1.2`) in the title.
 
+`xfeeder preview --channel Deals` reads the feeds of the channel `Deals` now and says of every entry
+whether it passes, and if not, why: `no Include fits`, `left out by Exclude "sponsored"`, `older than
+48 h`. Nothing is sent. The page of a feed in the dashboard says the same of its saved entries.
+
 ### 2.4 `Ping`: mentions
 
 Mentions roles, users, `@everyone` or `@here` in a line above the Discord post, so people get a
@@ -1145,6 +1149,7 @@ xfeeder [run] [--dry-run] [--once] [--check-config] [--debug-expert]
 xfeeder dashboard [--data-dir FOLDER]
 xfeeder health [--config PATH]
 xfeeder preview <URL>... [--profile NAME] [--items N] [--pages] [--bench N] [--json]
+xfeeder preview --channel NAME [URL]...
 xfeeder rerender [--channel NAME] [--hours N] [--limit N] [--apply]
 xfeeder steam-tokens [APPID]... [--steam DIR]
 xfeeder --version | --help
@@ -1158,6 +1163,7 @@ xfeeder --version | --help
 | `--debug-expert` | Detailed technical events in the log (secrets hidden). |
 | `--config`, `--cache` | Another location of `config.json` and `cache.json` (default: the current folder). |
 | `preview <URL>` | Shows what XFeeder reads from a feed (title, author, date, image, link, text) and how long the download, parsing and image check take. Sends and saves nothing; uses Scrapling, the solver and the proxy from `config.json`. It also says when `FullText` or `OgImage` would make the posts of this feed fuller; `--pages` shows the entries with both. `--bench 10` measures 10 times (min/median/p95/max), `--profile news` checks all feeds of a profile, `--json` gives output for scripts. |
+| `preview --channel NAME` | Which entries of the channel's feeds its [`Filters`](#23-filters-filtering-entries) let through, and what holds back the others. With addresses: of these instead. |
 | `rerender` | Rebuilds Discord posts already sent in the current layout, by editing the messages through their webhook (sends nothing new). Uses `sent.json` (next to `cache.json`, written since this version: message ID and entry content, no webhook URLs), so older posts stay as they are, and so do posts of Discord messages (the addresses of their pictures expire). Without `--apply` it only lists what it would change. `--channel channels11#11` limits it to a channel, `--hours 24` to the last hours, `--limit` (50) to the newest posts. |
 | `steam-tokens` | Prints the access tokens of games that Steam hides, from the files of the Steam client on this machine, for [`Settings.SteamPics.Tokens`](#settingssteampics). |
 | `health` | Says in a line whether the worker of this `config.json` gets on: `ok: …` and exit code 0, or what is wrong and 1 (no worker, silent for a minute, state that cannot be saved, checks in which nothing happens). For Docker (the images ask it once a minute), a monitor or a script. |

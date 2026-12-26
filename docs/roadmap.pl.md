@@ -72,7 +72,7 @@ w `RSS`.
 | | Co jest z nim nie tak, jako posty: feedy, które nie odpowiadają, webhook, którego już nie ma, zepsuty `config.json` (`xfeeder://problems`) | źródło |
 | Sieć | Nagłówki według adresu (`RequestHeaders`), treści przez proxy (`Proxy.Content`), inny adres Bot API (`Telegram.ApiUrl`) | wyłączone |
 | | Strony, które odmawiają nazwie przeglądarki, są pytane jako XFeeder (`HonestUserAgent`) | włączone |
-| Narzędzia | Kanał można wstrzymać, `--check-config` znajduje pomyłki, `xfeeder preview` podpowiada przełączniki dla feedu (`--pages`), test na losowo zepsutych feedach, [notatki o Ruście](rust-notes/README.pl.md) | – |
+| Narzędzia | Kanał można wstrzymać, `--check-config` znajduje pomyłki, `xfeeder preview` podpowiada przełączniki dla feedu (`--pages`) i mówi, co pomijają filtry kanału (`--channel`), test na losowo zepsutych feedach, [notatki o Ruście](rust-notes/README.pl.md) | – |
 | Mniej pracy | 526 feedów sprawdzanych co minutę przez siedem minut, co dziesiąty z nowościami: 241 -> 56 MB pamięci, 50 -> 9 s CPU; 100 feedów: 9,3 -> 1,9 MB zapisu na minutę; teksty feedów: połowa pracy | włączone |
 
 ## Kandydaci

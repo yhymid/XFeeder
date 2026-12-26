@@ -117,7 +117,8 @@ rzeczywistym odstępem sprawdzania i feedami.
 
 Otwierana z linku feedu: gdzie feed jest używany, jego rzeczywisty odstęp (także z
 `AdaptivePolling`), stan, czy używana jest przeglądarka (Scrapling) lub solver, ostatnie
-zapisane wpisy i podpowiedzi. Dla strony internetowej także to, który feed jest za nią
+zapisane wpisy i podpowiedzi. Gdy kanał z tym feedem ma filtry: które z zapisanych wpisów
+pomijają i dlaczego. Dla strony internetowej także to, który feed jest za nią
 czytany, albo że żadnego nie znaleziono. **Testuj teraz** pobiera feed raz i pokazuje wpisy tak, jak
 czyta je XFeeder; nic nie wysyła i nic nie zapisuje. Wstrzymany albo wyłączony feed ma
 **Pobieraj znowu**: worker zdejmuje przerwę albo wyłączenie i pobiera feed od następnego

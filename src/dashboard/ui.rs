@@ -1306,10 +1306,11 @@ fn feed_page(server: &Server, req: &Req) -> Response {
         esc(validator("lastModified")),
     );
     body.push_str("<h2>Last saved entries</h2>");
-    body.push_str(&entries_table(
-        snapshot["items"].as_array().map_or(&[][..], Vec::as_slice),
-        5,
-    ));
+    let saved = snapshot["items"].as_array().map_or(&[][..], Vec::as_slice);
+    body.push_str(&entries_table(saved, 5));
+    let source = feed.filter(|feed| !feed.is_empty()).unwrap_or(url);
+    let finished = crate::parsers::finish(source, saved.to_vec());
+    body.push_str(&filtered_html(&channels, &finished));
     page(
         req,
         StatusCode::OK,
@@ -1355,6 +1356,50 @@ fn entries_table(items: &[Value], limit: usize) -> String {
         );
     }
     out.push_str("</tbody></table>");
+    out
+}
+
+/// What the filters of the channels that have a feed make of its entries.
+fn filtered_html(channels: &[config::Channel], items: &[Value]) -> String {
+    let now = chrono::Utc::now().timestamp_millis();
+    let mut out = String::new();
+    for channel in channels {
+        let Some(filter) = channel.filter.as_ref().filter(|_| !items.is_empty()) else {
+            continue;
+        };
+        if out.is_empty() {
+            out.push_str("<h2>What the filters leave out</h2>");
+        }
+        let left: Vec<_> = items
+            .iter()
+            .filter_map(|item| Some((item, filter.why_not(item, now)?)))
+            .collect();
+        let _ = write!(
+            out,
+            "<p><strong>{}</strong> <span>{} / {}</span> <span>entries pass.</span></p>",
+            esc(&channel.label()),
+            items.len() - left.len(),
+            items.len()
+        );
+        if left.is_empty() {
+            continue;
+        }
+        out.push_str("<table><thead><tr><th>Entry</th><th>Why</th></tr></thead><tbody>");
+        for (item, (why, by)) in left.iter().take(50) {
+            let _ = write!(
+                out,
+                "<tr><td>{}</td><td><span>{}</span>{}</td></tr>",
+                esc(&js::to_string_or_empty(&item["title"])),
+                esc(why),
+                if by.is_empty() {
+                    String::new()
+                } else {
+                    format!(" <code>{}</code>", esc(by))
+                }
+            );
+        }
+        out.push_str("</tbody></table>");
+    }
     out
 }
 
@@ -5699,6 +5744,39 @@ mod tests {
             esc("<a href=\"x\">'&'</a>"),
             "&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;"
         );
+    }
+
+    #[test]
+    fn a_feeds_page_says_what_the_filters_leave_out() {
+        let raw = json!({ "channels": {
+            "Deals": { "RSS": ["https://a.example/feed"], "Webhook": "https://a.example/hook",
+                "Filters": { "Include": ["ssd", "<b>"], "Exclude": ["used"] } },
+            "All": { "RSS": ["https://a.example/feed"], "Webhook": "https://a.example/hook" }
+        } });
+        let channels = config::from_value(&raw, &config::Env::new())
+            .unwrap()
+            .channels;
+        let entries = [
+            json!({ "title": "SSD 2 TB" }),
+            json!({ "title": "Used SSD" }),
+            json!({ "title": "Mouse <i>" }),
+        ];
+        let page = filtered_html(&channels, &entries);
+        assert!(
+            page.contains("<strong>Deals</strong> <span>1 / 3</span>"),
+            "{page}"
+        );
+        assert!(
+            page.contains("<td>Used SSD</td><td><span>left out by Exclude</span> <code>&quot;used&quot;</code></td>"),
+            "{page}"
+        );
+        assert!(
+            page.contains("<td>Mouse &lt;i&gt;</td><td><span>no Include fits</span></td>"),
+            "{page}"
+        );
+        assert!(!page.contains("All"), "a channel without filters: {page}");
+        assert_eq!(filtered_html(&channels, &[]), "");
+        assert_eq!(filtered_html(&channels[1..], &entries), "");
     }
 
     #[test]

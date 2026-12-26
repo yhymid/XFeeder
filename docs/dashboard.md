@@ -114,7 +114,8 @@ warning), the real check interval and the feeds.
 
 Opened from a feed link: where the feed is used, its real interval (also with
 `AdaptivePolling`), health, whether the browser (Scrapling) or a solver is used, the last
-saved entries, and hints. For a web page also which feed is read for it, or that none was
+saved entries, and hints. When a channel that has the feed has filters: which of the saved
+entries they leave out, and why. For a web page also which feed is read for it, or that none was
 found. **Test now** downloads the feed once and shows the entries as
 XFeeder reads them; it sends and saves nothing. A paused or disabled feed has **Fetch
 again**: the worker clears the pause or the disabled mark and fetches the feed from its next

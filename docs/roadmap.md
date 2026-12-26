@@ -72,7 +72,7 @@ in `RSS`.
 | | What is wrong with it, as posts: feeds that do not answer, a webhook that is gone, a broken `config.json` (`xfeeder://problems`) | source |
 | Network | Headers by address (`RequestHeaders`), content through the proxy (`Proxy.Content`), another address of the Bot API (`Telegram.ApiUrl`) | off |
 | | Sites that refuse a browser's name are asked as XFeeder (`HonestUserAgent`) | on |
-| Tools | A channel can be paused, `--check-config` finds slips, `xfeeder preview` names the switches that help a feed (`--pages`), feeds broken at random as a test, [notes on Rust](rust-notes/README.md) | – |
+| Tools | A channel can be paused, `--check-config` finds slips, `xfeeder preview` names the switches that help a feed (`--pages`) and says what a channel's filters leave out (`--channel`), feeds broken at random as a test, [notes on Rust](rust-notes/README.md) | – |
 | Less work | 526 feeds checked every minute for seven minutes, a tenth with news: 241 -> 56 MB of memory, 50 -> 9 s of CPU; 100 feeds: 9.3 -> 1.9 MB written a minute; the texts of feeds: half the work | on |
 
 ## Candidates

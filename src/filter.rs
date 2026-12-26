@@ -173,24 +173,50 @@ impl Filter {
         })
     }
 
-    /// `now_ms` is passed in so tests are deterministic.
-    pub fn accepts(&self, entry: &Value, now_ms: i64) -> bool {
+    /// What holds an entry back, if anything does. `now_ms` is passed in so
+    /// tests are deterministic.
+    fn holds_back(&self, entry: &Value, now_ms: i64) -> Option<Reason<'_>> {
         if let Some(hours) = self.max_age_hours
             && let Some(date) = js::get(entry, "isoDate").as_str()
             && let Ok(date) = chrono::DateTime::parse_from_rfc3339(date)
             && (now_ms - date.timestamp_millis()) as f64 > hours * 3_600_000.0
         {
-            return false;
+            return Some(Reason::Old(hours));
         }
         if self.include.is_empty() && self.exclude.is_empty() {
-            return true;
+            return None;
         }
         let haystack = self.haystack(entry);
         if !self.include.is_empty() && !self.include.iter().any(|p| Self::matches(p, &haystack)) {
-            return false;
+            return Some(Reason::NotIncluded);
         }
-        !self.exclude.iter().any(|p| Self::matches(p, &haystack))
+        let excluded = self.exclude.iter().find(|p| Self::matches(p, &haystack));
+        excluded.map(Reason::Excluded)
     }
+
+    pub fn accepts(&self, entry: &Value, now_ms: i64) -> bool {
+        self.holds_back(entry, now_ms).is_none()
+    }
+
+    /// Why an entry is not posted, and by what (`xfeeder preview --channel`,
+    /// the dashboard).
+    pub fn why_not(&self, entry: &Value, now_ms: i64) -> Option<(&'static str, String)> {
+        Some(match self.holds_back(entry, now_ms)? {
+            Reason::Old(hours) => ("older than", format!("{hours} h")),
+            Reason::NotIncluded => ("no Include fits", String::new()),
+            Reason::Excluded(Pattern::Text(text)) => ("left out by Exclude", format!("\"{text}\"")),
+            Reason::Excluded(Pattern::Regex(regex)) => {
+                ("left out by Exclude", format!("/{regex}/"))
+            }
+        })
+    }
+}
+
+/// What holds an entry back.
+enum Reason<'a> {
+    Old(f64),
+    NotIncluded,
+    Excluded(&'a Pattern),
 }
 
 #[cfg(test)]
@@ -225,6 +251,32 @@ mod tests {
         assert!(!filter.accepts(&json!({ "title": "Other news" }), NOW));
         // `link` is not searched by default.
         assert!(!filter.accepts(&json!({ "title": "x", "link": "https://a/update" }), NOW));
+    }
+
+    #[test]
+    fn why_an_entry_is_left_out() {
+        let raw = json!({ "Include": ["patch"], "Exclude": ["Sponsored", "/\\bbeta\\b/"], "MaxAgeHours": 48 });
+        let filter = Filter::parse(&raw).0.unwrap();
+        for (title, hours, why) in [
+            ("Patch 1.2", 1, None),
+            ("Patch 1.2", 50, Some(("older than", "48 h"))),
+            ("News", 1, Some(("no Include fits", ""))),
+            (
+                "Patch (sponsored)",
+                1,
+                Some(("left out by Exclude", "\"sponsored\"")),
+            ),
+            (
+                "Patch 2 Beta",
+                1,
+                Some(("left out by Exclude", "/\\bbeta\\b/")),
+            ),
+        ] {
+            let entry = json!({ "title": title, "isoDate": iso(hours) });
+            let said = filter.why_not(&entry, NOW);
+            assert_eq!(said.as_ref().map(|(why, by)| (*why, by.as_str())), why);
+            assert_eq!(filter.accepts(&entry, NOW), why.is_none());
+        }
     }
 
     #[test]

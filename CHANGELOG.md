@@ -40,6 +40,11 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **What a channel's filters leave out, and why** (`xfeeder preview --channel NAME`): reads the
+  channel's feeds, or the addresses given, and says of every entry `✓` or `✗` with the reason: "no
+  Include fits", "left out by Exclude /\bused\b/", "older than 48 h". Nothing is sent. The page of a
+  feed in the dashboard says it of the saved entries, for every channel that has the feed. Until now
+  a filter could only be tried by waiting for the next posts.
 - **Notifications on a phone, and other services** (`JsonWebhook` as `{ "Webhook", "Body",
   "Headers" }`): the JSON that ntfy, Gotify, Microsoft Teams, Google Chat, Rocket.Chat and others
   want, with `{title}`, `{text}`, `{link}`, `{image}` and more in it. What an entry does not have is

@@ -1148,6 +1148,11 @@ const EXACT: &[(&str, &str)] = &[
         "Entries as XFeeder reads them",
         "Wpisy tak, jak je odczytuje XFeeder",
     ),
+    ("What the filters leave out", "Co pomijają filtry"),
+    ("entries pass.", "wpisów przechodzi."),
+    ("no Include fits", "żadne Include nie pasuje"),
+    ("older than", "starszy niż"),
+    ("left out by Exclude", "pominięty przez Exclude"),
     (
         "Posts sent to Discord (newest first). “Rebuild” edits the message in the current layout; nothing new is posted.",
         "Posty wysłane na Discorda (od najnowszych). „Przebuduj” edytuje wiadomość w aktualnym wyglądzie; nic nowego nie jest wysyłane.",

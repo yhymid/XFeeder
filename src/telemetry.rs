@@ -418,6 +418,7 @@ impl Publisher {
             "workerReady": ready,
             "status": status().1,
             "problem": crate::alive::problem(),
+            "refused": crate::trouble::refused(),
             "metrics": network_metrics(stopping),
             "github": GITHUB.lock().expect("lock").map(|(remaining, limit, reset)| {
                 json!({ "remaining": remaining, "limit": limit, "reset": reset })

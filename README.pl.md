@@ -53,8 +53,8 @@ i zapisuje je na dysku, więc po restarcie nic nie przychodzi drugi raz. Zmiany 
 - **Bez restartów.** Zmiany w `config.json` i `.env` działają same.
 - **Pokazuje, co jest wolne.** Diagnostyka 24/7 mierzy czas od publikacji do Discorda
   i podpowiada, co zmienić.
-- **Panel WWW** bez JavaScriptu: kanały, posty, logi, wykresy i diagnostyka; edycja
-  ustawień, sprawdzenie kanału od razu albo ponowne wysłanie wpisu.
+- **Panel WWW** na telefon: łączysz Discorda, wklejasz adres strony i gotowe. Czarny, lekki,
+  bez JavaScriptu; logi, wykresy, diagnostyka i wszystkie ustawienia są za jednym przełącznikiem.
 
 **Źródła:** zwykle wystarczy adres strony, a XFeeder sam znajdzie jej feed: serwis, jego kategoria
 albo tag, kanał YouTube lub Telegrama, gra na Steamie. Czyta RSS, Atom, JSON Feed, YouTube, GitHub
@@ -81,6 +81,9 @@ cp .env.example .env                  # tu wpisujesz adresy webhooków i tokeny
 ./xfeeder --dry-run --once            # próba: pobiera wszystko, nic nie wysyła
 ./xfeeder                             # uruchomienie
 ```
+
+Albo bez edytowania plików: `./xfeeder dashboard`, a potem otwórz `http://127.0.0.1:3000/`. Zapyta o
+webhook i pierwszą stronę i włączy workera.
 
 Najmniejszy działający `config.json`:
 
@@ -139,7 +142,7 @@ najnowsze `FirstRunSend`. Przykłady i ograniczenia:
 | [Listy JSON](docs/json-lists.pl.md) | Dowolne API jako feed, z przykładami do skopiowania: starty rakiet, ceny na GOG, anti-cheaty na Linuksie, kursy walut, powietrze |
 | [Strony bez feedu](docs/pages.pl.md) | Aktualności, blogi i opisy zmian serwisów, które nie mają feedu: wystarczy adres strony |
 | [Ceny, ogłoszenia, mieszkania, wydarzenia](docs/prices.pl.md) | Strony bez feedu: post, gdy produkt stanieje albo znów jest, i o każdym nowym ogłoszeniu, z adresami do skopiowania |
-| [Dashboard](docs/dashboard.pl.md) | Każda strona panelu WWW, dostęp przez SSH, bezpieczeństwo |
+| [Dashboard](docs/dashboard.pl.md) | Każda strona panelu WWW, dostęp przez SSH, bezpieczeństwo; [dlaczego wygląda tak, a nie inaczej](docs/dashboard-design.pl.md) |
 | [Docker](docs/docker.pl.md) | Trzy obrazy, folder danych, panel i buildy Steama w Dockerze |
 | [Wdrożenie](docs/deployment.pl.md) | Budowanie na serwerze i uruchamianie przez systemd ([pliki unit](deploy/systemd)) |
 | [Scrapling](scrapling/README.pl.md) | Instalacja przeglądarki dla stron blokujących boty |

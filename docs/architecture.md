@@ -75,10 +75,11 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `words.rs` | XFeeder's own words in posts, English and Polish (`Settings.Language`), and the language that Steam is asked in (`Settings.SteamLanguage`). |
 | `telemetry.rs` | Bounded, pseudonymised activity events and metrics for the dashboard: all of them once a minute, the news every 2 s (4 s when there is none). |
 | `dashboard.rs` | JSON API, password sessions, Host/Origin checks, `If-Match` revisions, worker control. |
-| `dashboard/ui.rs` | Server-rendered HTML pages and form posts (no JavaScript; CSP `default-src 'none'`), revision-checked saves, SVG charts, journal reader, read-only Discord webhook check. |
-| `dashboard/i18n.rs` | English → Polish translation of finished HTML (exact strings and patterns), chosen by the `xf_lang` cookie. |
+| `dashboard/simple.rs` | The pages everybody sees: Start, Channels, Posts, Settings, adding a site; one question on a page, plain words in two languages, undo ([why](dashboard-design.md)). |
+| `dashboard/ui.rs` | The Developer section: server-rendered HTML pages and form posts (no JavaScript; CSP `default-src 'none'`), revision-checked saves, SVG charts, journal reader, read-only Discord webhook check. |
+| `dashboard/i18n.rs` | English → Polish translation of finished HTML (exact strings and patterns), chosen by the `xf_lang` cookie, else by the browser. |
 | `opml.rs` | The feeds of all channels as one OPML file, and those of such a file into a channel. |
-| `requests.rs` | Dashboard → worker requests: one JSON file per request in `requests/`, applied by the scheduler on each tick (`Check`, `Forget`). |
+| `requests.rs` | Dashboard → worker requests: one JSON file per request in `requests/`, applied by the scheduler on each tick (`Check`, `Forget`, `Enable`, `Added`). |
 | `adaptive.rs` | When a feed is checked next: right after the round times at which it publishes (`Settings.RoundTimes`); an optional interval of its own from entry dates (`Settings.AdaptivePolling`), never longer than `TimeChecker`. |
 | `clearance.rs` | Temporary, optional reuse of a Cloudflare clearance cookie from the browser (`Scrapling.ReuseClearance`). |
 | `github_api.rs` | GitHub REST API list endpoints as feeds; token only for api.github.com. |

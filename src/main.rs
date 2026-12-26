@@ -169,7 +169,7 @@ Worker options:
 
 Dashboard (XFEEDER_DASHBOARD_HOST, XFEEDER_DASHBOARD_PORT, XFEEDER_DASHBOARD_PASSWORD,
 XFEEDER_DASHBOARD_PUBLIC_ORIGIN, XFEEDER_DASHBOARD_WORKER_CONTROL=off when the worker runs
-as its own service or container):
+as its own service or container, XFEEDER_DASHBOARD_LAYOUT=classic for the pages before 3.2):
   --data-dir DIR  Directory with config.json, .env and cache.json (default .).";
 
 struct Options {
@@ -333,6 +333,7 @@ async fn run_dashboard(args: Vec<String>) -> ExitCode {
                 .as_str(),
             "off" | "false" | "0" | "no"
         ),
+        classic: var("XFEEDER_DASHBOARD_LAYOUT").eq_ignore_ascii_case("classic"),
     };
     match dashboard::serve(options).await {
         Ok(()) => ExitCode::SUCCESS,

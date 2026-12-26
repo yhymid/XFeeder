@@ -2,9 +2,10 @@
 
 [English](dashboard.md) · **Polski**
 
-`xfeeder dashboard` to strona WWW do podglądu i edycji działającego XFeedera: kanały,
-posty, logi, diagnostyka i ustawienia. Jest częścią tego samego pliku binarnego, nie
-używa JavaScriptu i nie wymaga instalowania niczego więcej.
+`xfeeder dashboard` to strona WWW działającego XFeedera: co wysłał, jakie strony śledzi i
+dokąd, a dla chętnych także logi, diagnostyka i każde ustawienie. Jest częścią tego samego
+pliku binarnego, nie używa JavaScriptu i nie wymaga instalowania niczego więcej. Powstał
+przede wszystkim na telefon; [dlaczego wygląda tak, a nie inaczej](dashboard-design.pl.md).
 
 ## Uruchamianie
 
@@ -50,6 +51,7 @@ pliki (zob. [Prośby do workera](#prośby-do-workera)).
 | `XFEEDER_DASHBOARD_PUBLIC_ORIGIN` | – | Publiczny adres `https://…` za reverse proxy. |
 | `XFEEDER_DASHBOARD_WORKER_CONTROL` | `on` | `off` ukrywa Start/Stop/Restart i odrzuca je, gdy worker działa jako osobna usługa lub kontener (Docker). Drugi worker na tym samym `cache.json` i tak nie wystartuje: worker trzyma blokadę `cache.json.lock`. |
 | `XFEEDER_DASHBOARD_SESSION_TTL_HOURS` | `12` | Jak długo trwa logowanie. |
+| `XFEEDER_DASHBOARD_LAYOUT` | – | `classic`: tylko strony z [sekcji Developer](#sekcja-developer), pod adresami i z menu, które miały, zanim powstały inne. |
 | `XFEEDER_SERVICE_UNIT` | `xfeeder` | Usługa systemd, której dziennik czyta strona **Logi**. |
 
 Można je ustawić w środowisku, w pliku usługi systemd albo w `.env`. Edytor `.env` w
@@ -57,11 +59,70 @@ dashboardzie ukrywa i chroni linie `XFEEDER_DASHBOARD_*`.
 
 ## Język
 
-Przełącznik **EN · PL** w prawym górnym rogu zmienia język wszystkich stron (zapamiętany
-w ciasteczku `xf_lang`). Treść feedów, linie logów i zawartość plików są pokazywane bez
-zmian.
+Strony są w języku przeglądarki, po polsku albo po angielsku. Zmieniają go **Ustawienia**
+(zapamiętany w ciasteczku `xf_lang`). Treść feedów, linie logów i zawartość plików są
+pokazywane bez zmian.
 
 ## Strony
+
+W menu są cztery miejsca: na dole telefonu, a na szerokim ekranie po lewej. Co da się nacisnąć,
+ma szary kształt, reszta to tekst. Po każdej zmianie jest **Cofnij**, które przywraca
+`config.json` sprzed niej (`config.json.bak`), dopóki nic innego się nie zmieniło.
+
+### Start
+
+Jedno zdanie mówi, jak jest: wszystko działa, coś jest do naprawy albo XFeeder jest wyłączony
+(wtedy z przyciskiem, który go włącza, jeśli dashboard steruje workerem; czy worker działa, widać po
+jego blokadzie na `cache.json`). Niżej: co dziś
+wysłał, **Dodaj stronę**, co naprawić i ostatnie posty. Do naprawy trafia tylko to, przy czym
+ktoś jest potrzebny:
+
+- kanał, którego webhooka Discord już nie zna albo który żadnego nie ma: **Podaj nowy adres**;
+- strona, która nie odpowiada od doby, z powodem w zwykłych słowach, albo taka, na której nie
+  ma czego śledzić: **Spróbuj teraz** albo **Usuń stronę**.
+
+### Dodawanie strony
+
+Wklej adres strony, gry, kanału na YouTubie albo Twitchu, repozytorium (`https://` można
+pominąć, a `@nazwa` to kanał na YouTubie). XFeeder zagląda tam raz i pokazuje ostatnie wpisy;
+potem wybierasz kanał. Nową stronę worker sprawdza od razu, a nie dopiero przy następnym
+sprawdzeniu jej kanału, a **Wyślij od razu najnowszy wpis** wysyła ten jeden, żeby było widać,
+że działa, niezależnie od `FirstRunSend` (w czasie ciszy i przy `DigestAt` razem z następną
+wiadomością; strona mówi, kiedy to będzie).
+
+**Inny kanał na Discordzie** pyta o adres webhooka, z trzema krokami na Discordzie, które do
+niego prowadzą, i o nazwę. Adres trafia do `.env` jako `DISCORD_WEBHOOK_1`, `_2` i tak dalej;
+`config.json` ma tylko tę nazwę. Pusta instalacja zaczyna się od tej strony.
+
+### Kanały
+
+Wszystkie kanały z włącznikiem (`Enabled`), liczbą stron i czasem ostatniego posta. Strona
+kanału ma jego strony, krzyżyk, który usuwa jedną z nich, i osiem ustawień:
+
+| Na stronie | W `config.json` |
+|---|---|
+| Bez dźwięku | `Silent` |
+| Całe artykuły | `FullText` |
+| Cisza nocna | `QuietHours`, z `Collect`, gdy jest nowa |
+| Tylko wpisy ze słowami, Pomijaj wpisy ze słowami | `Filters.Include`, `Filters.Exclude`. Wzorce i reguły dla pojedynczych pól zostają w pełnym formularzu. |
+| Jedna wiadomość dziennie | `DigestAt` |
+| Jak często sprawdzać | `TimeChecker` |
+| Gdzie wysyłać | `Webhook`: nowy adres, także gdy stary przestał działać |
+
+### Posty
+
+Ostatnie sto postów według dni i szukanie w tytułach i kanałach ostatnich 2000.
+
+### Ustawienia
+
+Dla wszystkich kanałów (`ChannelDefaults`): bez dźwięku, całe artykuły, cisza nocna;
+przypomnienie trzy godziny przed końcem darmowej gry (`Settings.GiveawayEnds`); język postów
+(`Settings.Language`). Dla tej przeglądarki: jej język i **Tryb developera**, który dodaje do
+menu sekcję poniżej (ciasteczko `xf_developer`; ukrywa strony, nie zamyka ich).
+
+## Sekcja Developer
+
+Wszystko, co dashboard miał wcześniej: na co dzień nic z tego nie jest potrzebne. Jej strony:
 
 ### Przegląd
 
@@ -83,7 +144,7 @@ zmian.
   Steama i uruchomione przez niego sprawdzenia. Aktualizowane po każdej odpowiedzi, w trybie na
   żywo co najmniej co `MinIntervalMinutes`.
 
-### Kanały
+### Pełne ustawienia kanałów
 
 Lista kanałów w kolejności z `config.json`, z celem (nazwa webhooka i kanał Discorda,
 sprawdzane zapytaniem tylko do odczytu; usunięty webhook jest pokazany jako ostrzeżenie),
@@ -126,7 +187,7 @@ czyta je XFeeder; nic nie wysyła i nic nie zapisuje. Wstrzymany albo wyłączon
 **Pobieraj znowu**: worker zdejmuje przerwę albo wyłączenie i pobiera feed od następnego
 sprawdzenia (najpóźniej po 30 s).
 
-### Posty
+### Przebudowa postów
 
 Posty wysłane na Discorda (z `sent.json`), od najnowszych, z filtrami po kanale i
 tekście. **Przebuduj** edytuje wysłaną wiadomość tak, by miała obecny wygląd (to samo co
@@ -156,7 +217,7 @@ przed wyświetleniem. Użytkownik dashboardu potrzebuje dostępu do odczytu dzie
   podpowiedzi).
 - **Pliki**: pliki diagnostyki na dysku.
 
-### Ustawienia
+### Pełne ustawienia
 
 - **Ogólne**: `Logs`, `DebugExpert`, `MaxConcurrentChannels`, `MaxConcurrentFeeds`, `FirstRunSend`.
 - **Rejestrator diagnostyki**, **Adaptacyjne sprawdzanie**, **Steam + SteamDB w jednym
@@ -173,7 +234,7 @@ przed wyświetleniem. Użytkownik dashboardu potrzebuje dostępu do odczytu dzie
 - **Zapisane ciasteczka Cloudflare**: strony z ciasteczkiem w `clearance.json`, z datą
   wygaśnięcia; **Zapomnij** usuwa jedną (worker sam zauważy zmianę).
 
-### Zaawansowane
+### Pliki
 
 - Edytor **.env**: wszystkie niezastrzeżone linie. Poprzedni plik zostaje jako `.env.bak`.
 - Edytor **config.json**: cały plik, sprawdzany przed zapisem. Poprzedni plik zostaje
@@ -191,7 +252,7 @@ przed wyświetleniem. Użytkownik dashboardu potrzebuje dostępu do odczytu dzie
 
 ## Prośby do workera
 
-**Sprawdź teraz** i **Zapomnij** zmieniają stan działającego workera, który trzyma
+**Sprawdź teraz**, **Zapomnij** i nowa strona zmieniają stan działającego workera, który trzyma
 `cache.json` w pamięci. Dlatego dashboard zapisuje jeden mały plik JSON na prośbę do
 folderu `requests/` obok `config.json` (folder `0700`, pliki `0600`). W każdym cyklu
 harmonogramu (30 s) worker je czyta, wykonuje i usuwa pliki.
@@ -199,6 +260,9 @@ harmonogramu (30 s) worker je czyta, wykonuje i usuwa pliki.
 - **Sprawdź teraz** sprawia, że kanał jest od razu do sprawdzenia.
 - **Zapomnij** usuwa jeden identyfikator z historii kanału i zapisuje `cache.json`. Jeśli
   kanał akurat pracuje, prośba czeka do następnego cyklu.
+- **Nowa strona** jest od razu sprawdzana w każdym kanale, który ją ma; z **Wyślij od razu
+  najnowszy wpis** wysyłany jest jej najnowszy wpis. Plik powstaje przed zapisem `config.json` i
+  czeka na kanał z tą stroną najwyżej dziesięć minut.
 - Z `--dry-run` prośby są wykonywane tylko w pamięci.
 - Niepoprawne lub za duże pliki są usuwane; w jednym cyklu obsługiwanych jest najwyżej
   100 próśb.

@@ -100,6 +100,22 @@ pub fn posted(channel: &str, target: &str, refused: Option<&str>) {
     }
 }
 
+/// The destinations that are gone, for the dashboard: what was answered, by
+/// channel and `webhook`, `telegram` and the others.
+pub fn refused() -> Value {
+    let noted = noted();
+    let mut all = json!({});
+    for (name, answer) in &noted.posts {
+        let Some((channel, target)) = name.rsplit_once(" (") else {
+            continue;
+        };
+        if let Some(answer) = answer {
+            all[channel][target.trim_end_matches(')')] = json!(answer);
+        }
+    }
+    all
+}
+
 /// One thing that is wrong, before it is an entry.
 #[derive(Default)]
 struct Trouble {
@@ -145,8 +161,17 @@ fn name(feed: &str, state: &StateStore) -> String {
     named.map_or_else(|| place(feed), |(name, host)| format!("{name} ({host})"))
 }
 
+/// Why a feed does not answer, in words, for the dashboard, whose reader may
+/// have another language than the posts.
+pub fn why(problem: &str, say: impl Fn(&'static str, &'static str) -> &'static str) -> String {
+    reason(problem, say).0
+}
+
 /// Why a feed does not answer, in words, and what helps.
-fn reason(problem: &str) -> (String, &'static str) {
+fn reason(
+    problem: &str,
+    pick: impl Fn(&'static str, &'static str) -> &'static str,
+) -> (String, &'static str) {
     let status = problem.split_once("status code ").map(|(_, code)| code);
     let status = status.and_then(|code| code.get(..3));
     let status = status.filter(|code| code.bytes().all(|b| b.is_ascii_digit()));
@@ -411,7 +436,7 @@ impl Found {
         let key = format!("feed:{feed}");
         if since.is_some() {
             let name = name(feed, state);
-            let (reason, helps) = reason(&problem);
+            let (reason, helps) = reason(&problem, pick);
             // (Not known yet when an earlier version of XFeeder wrote the state.)
             let mut text = match reason.is_empty() {
                 true => Vec::new(),
@@ -697,6 +722,18 @@ mod tests {
         }
     }
 
+    /// What the dashboard is told: who is gone now, and nobody who was.
+    #[test]
+    fn who_is_gone() {
+        let of = |name: &str| refused()[name].clone();
+        let name = "Refused (test)";
+        posted(name, "webhook", Some("404"));
+        posted(name, "telegram", None);
+        assert_eq!(of(name), json!({ "webhook": "404" }));
+        posted(name, "webhook", None);
+        assert_eq!(of(name), Value::Null);
+    }
+
     #[test]
     fn reasons_in_words() {
         for (problem, words, helps) in [
@@ -733,7 +770,7 @@ mod tests {
             ),
             ("What nobody foresaw", "What nobody foresaw", false),
         ] {
-            let (said, help) = in_polish(|| reason(problem));
+            let (said, help) = in_polish(|| reason(problem, pick));
             assert_eq!(
                 (said.as_str(), !help.is_empty()),
                 (words, helps),

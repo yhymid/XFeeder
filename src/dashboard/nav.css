@@ -1,0 +1,49 @@
+/* Where one can go: at the bottom of a phone, under the thumb, and on the left
+   of a wide screen. On every page, those of the Developer section too, whose
+   letters are smaller: hence a unit of its own. */
+body { --u: 1rem; }
+body.technical { --u: calc(17rem / 15); }
+.places {
+  position: fixed; z-index: 20; inset: auto 0 0;
+  display: flex; background: #000; border-top: 1px solid #242424;
+  padding: 0 calc(0.25 * var(--u)) env(safe-area-inset-bottom);
+}
+.places a {
+  flex: 1 1 0; min-width: 0; min-height: calc(4 * var(--u));
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(0.1875 * var(--u));
+  color: #a3a3a3; font: 500 calc(0.75 * var(--u))/1.2 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  text-decoration: none;
+}
+.places a:hover { color: #f2f2f2; text-decoration: none; }
+.places a:focus-visible { outline: 3px solid #f2f2f2; outline-offset: -4px; border-radius: 14px; }
+.places svg {
+  box-sizing: content-box; width: calc(1.375 * var(--u)); height: calc(1.375 * var(--u)); padding: calc(0.1875 * var(--u)) var(--u); border-radius: 999px;
+  fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round;
+}
+.places a[aria-current] { color: #f2f2f2; font-weight: 650; }
+.places a[aria-current] svg { background: #2b2b2b; }
+.places span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body { padding-bottom: calc(4.5 * var(--u) + env(safe-area-inset-bottom)); }
+
+/* The head of a page of the Developer section: the way back, and on a wide
+   screen the other pages. */
+.technical header { height: auto; min-height: 3.25rem; }
+.technical header .back { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 3rem; color: #a3a3a3; font-weight: 500; text-decoration: none; }
+.technical header .back::before { content: ""; width: 0.55rem; height: 0.55rem; border: solid; border-width: 0 0 2px 2px; rotate: 45deg; }
+.technical header nav { display: none; }
+
+@media (min-width: 60rem) {
+  .places {
+    inset: 0 auto 0 0; width: calc(14 * var(--u)); flex-direction: column; gap: calc(0.25 * var(--u));
+    border: 0; padding: calc(2.75 * var(--u)) calc(0.875 * var(--u));
+  }
+  .places a {
+    flex: none; flex-direction: row; justify-content: flex-start; gap: calc(0.875 * var(--u));
+    min-height: calc(3 * var(--u)); padding: 0 var(--u); border-radius: 14px; font-size: calc(1.0625 * var(--u));
+  }
+  .places a:hover { background: #1a1a1a; }
+  .places a[aria-current] { background: #1f1f1f; }
+  .places svg, .places a[aria-current] svg { padding: 0; border-radius: 0; background: none; }
+  body { padding: 0 0 0 calc(14 * var(--u)); }
+  .technical header nav { display: flex; order: 0; }
+}

@@ -27,8 +27,10 @@ use crate::js;
 
 const STYLES: &str = include_str!("styles.css");
 const FAVICON: &str = include_str!("favicon.svg");
+/// The styles of [`super::simple::places`], which every page has.
+pub(super) const NAV_STYLES: &str = "<link rel=\"stylesheet\" href=\"/nav.css\">";
 /// Channel keys edited through dedicated form fields.
-const FEED_KEYS: [&str; 4] = ["RSS", "Feeds", "URLs", "Sources"];
+pub(super) const FEED_KEYS: [&str; 4] = ["RSS", "Feeds", "URLs", "Sources"];
 const HANDLED: [&str; 11] = [
     "Label",
     "RSS",
@@ -174,19 +176,30 @@ pub(super) struct Req<'a> {
     pub headers: &'a HeaderMap,
     pub authorized: bool,
     pub auth_required: bool,
+    /// Without the simple pages (`XFEEDER_DASHBOARD_LAYOUT=classic`).
+    pub classic: bool,
     /// Same-origin check for form posts passed.
     pub can_post: bool,
 }
 
 impl Req<'_> {
-    fn q(&self, key: &str) -> &str {
+    pub fn q(&self, key: &str) -> &str {
         self.query.get(key).map_or("", String::as_str)
     }
-    fn f(&self, key: &str) -> &str {
+    pub fn f(&self, key: &str) -> &str {
         self.form.get(key).map_or("", String::as_str)
     }
     fn checked(&self, key: &str) -> bool {
         self.form.contains_key(key)
+    }
+    /// The language that was chosen here, otherwise that of the browser
+    /// (without the simple pages: English, as before there were any).
+    pub fn lang(&self) -> super::i18n::Lang {
+        let chosen = super::i18n::cookie(self.headers, super::i18n::COOKIE);
+        match self.classic && chosen.is_none() {
+            true => super::i18n::Lang::En,
+            false => super::i18n::from_headers(self.headers),
+        }
     }
 }
 
@@ -214,11 +227,11 @@ pub(super) fn esc(text: &str) -> String {
     out
 }
 
-fn enc(text: &str) -> String {
+pub(super) fn enc(text: &str) -> String {
     url::form_urlencoded::byte_serialize(text.as_bytes()).collect()
 }
 
-fn html(status: StatusCode, body: String) -> Response {
+pub(super) fn html(status: StatusCode, body: String) -> Response {
     Response::builder()
         .status(status)
         .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
@@ -227,7 +240,7 @@ fn html(status: StatusCode, body: String) -> Response {
         .expect("response")
 }
 
-fn asset(mime: &'static str, body: &'static str) -> Response {
+pub(super) fn asset(mime: &'static str, body: &'static str) -> Response {
     Response::builder()
         .header(header::CONTENT_TYPE, mime)
         .header(header::CACHE_CONTROL, "public, max-age=300")
@@ -236,7 +249,7 @@ fn asset(mime: &'static str, body: &'static str) -> Response {
 }
 
 /// POST-redirect-GET with a one-line notice.
-fn redirect(to: &str, notice: &str, error: bool) -> Response {
+pub(super) fn redirect(to: &str, notice: &str, error: bool) -> Response {
     let mut location = to.to_string();
     if !notice.is_empty() {
         location.push(if to.contains('?') { '&' } else { '?' });
@@ -255,7 +268,7 @@ fn redirect(to: &str, notice: &str, error: bool) -> Response {
         .expect("response")
 }
 
-fn redirect_with_cookie(to: &str, cookie: &str) -> Response {
+pub(super) fn redirect_with_cookie(to: &str, cookie: &str) -> Response {
     Response::builder()
         .status(StatusCode::SEE_OTHER)
         .header(header::LOCATION, to)
@@ -276,7 +289,21 @@ const NAV: [(&str, &str); 8] = [
     ("/advanced", "Advanced"),
 ];
 
+/// What a page of this file is called where there is a simple one with its
+/// name, as the list of the Developer section calls it.
+fn called<'a>(req: &Req, name: &'a str) -> &'a str {
+    match name {
+        _ if req.classic => name,
+        "Channels" => "Full settings of channels",
+        "Posts" => "Rebuild posts",
+        "Settings" => "Full settings",
+        "Advanced" => "Files",
+        _ => name,
+    }
+}
+
 fn layout(req: &Req, title: &str, body: &str, refresh: Option<u32>) -> String {
+    let title = called(req, title);
     let mut out = String::new();
     let _ = write!(
         out,
@@ -289,8 +316,15 @@ fn layout(req: &Req, title: &str, body: &str, refresh: Option<u32>) -> String {
     if let Some(seconds) = refresh {
         let _ = write!(out, "<meta http-equiv=\"refresh\" content=\"{seconds}\">");
     }
-    out.push_str("</head><body><header><a class=\"brand\" href=\"/\">XFeeder</a>");
-    let lang = super::i18n::from_headers(req.headers);
+    if !req.classic {
+        out.push_str(NAV_STYLES);
+    }
+    out.push_str("</head><body><header>");
+    out.push_str(match req.classic {
+        true => "<a class=\"brand\" href=\"/\">XFeeder</a>",
+        false => "<a class=\"back\" href=\"/developer\">Developer</a>",
+    });
+    let lang = req.lang();
     // Language switch: the current page in the other language (without
     // the one-time ok/error notice).
     let mut query: Vec<String> = req
@@ -305,35 +339,41 @@ fn layout(req: &Req, title: &str, body: &str, refresh: Option<u32>) -> String {
     } else {
         format!("{}?{}", req.path, query.join("&"))
     });
-    let _ = write!(
-        out,
-        "<span class=\"lang\" aria-label=\"Language\">{}</span>",
-        [("en", "EN"), ("pl", "PL")]
-            .iter()
-            .map(|(code, label)| if *code == lang.code() {
-                format!("<strong>{label}</strong>")
-            } else {
-                format!("<a href=\"/lang?to={code}&amp;back={back}\" lang=\"{code}\">{label}</a>")
-            })
-            .collect::<Vec<_>>()
-            .join(" · ")
-    );
+    if req.classic {
+        let _ = write!(
+            out,
+            "<span class=\"lang\" aria-label=\"Language\">{}</span>",
+            [("en", "EN"), ("pl", "PL")]
+                .iter()
+                .map(|(code, label)| if *code == lang.code() {
+                    format!("<strong>{label}</strong>")
+                } else {
+                    format!(
+                        "<a href=\"/lang?to={code}&amp;back={back}\" lang=\"{code}\">{label}</a>"
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" · ")
+        );
+    }
     if req.authorized {
         out.push_str("<nav>");
         for (href, label) in NAV {
+            let path = req.path.strip_prefix("/dev").unwrap_or(req.path);
             let active = if href == "/" {
-                req.path == "/"
+                matches!(path, "/" | "/overview")
             } else {
-                req.path.starts_with(href)
+                path.starts_with(href)
             };
             let _ = write!(
                 out,
-                "<a href=\"{href}\"{}>{label}</a>",
-                if active { " aria-current=\"page\"" } else { "" }
+                "<a href=\"{href}\"{}>{}</a>",
+                if active { " aria-current=\"page\"" } else { "" },
+                called(req, label)
             );
         }
         out.push_str("</nav>");
-        if req.auth_required {
+        if req.auth_required && req.classic {
             out.push_str(
                 "<form method=\"post\" action=\"/logout\" class=\"inline\"><button class=\"link\">Log out</button></form>",
             );
@@ -356,10 +396,34 @@ fn layout(req: &Req, title: &str, body: &str, refresh: Option<u32>) -> String {
         .replace("</table>", "</table></div>");
     let _ = write!(out, "<h1>{}</h1>{body}</main>", esc(title));
     out.push_str("</body></html>");
+    if !req.classic {
+        out = with_technical_links(out);
+    }
     if lang == super::i18n::Lang::Pl {
-        return super::i18n::to_polish(&out);
+        out = super::i18n::to_polish(&out);
+    }
+    if !req.classic && req.authorized {
+        // (After all that: these have their own words and addresses.)
+        let places = format!("<body class=\"technical\">{}", super::simple::places(req));
+        out = out.replacen("<body>", &places, 1);
     }
     out
+}
+
+/// The links between the pages of this file, where they are now.
+fn with_technical_links(mut page: String) -> String {
+    for (from, to) in MOVED {
+        for end in ["\"", "?"] {
+            if from == "/" && end == "?" {
+                continue;
+            }
+            let (from, to) = (format!("href=\"{from}{end}"), format!("href=\"{to}{end}"));
+            page = page.replace(&from, &to);
+        }
+    }
+    // (Forms that filter; those that change something have other addresses.)
+    let filters = "method=\"get\" action=\"/posts\"";
+    page.replace(filters, "method=\"get\" action=\"/dev/posts\"")
 }
 
 fn page(req: &Req, status: StatusCode, title: &str, body: &str) -> Response {
@@ -378,7 +442,7 @@ fn list(items: &[String], class: &str) -> String {
     out
 }
 
-fn hidden(name: &str, value: &str) -> String {
+pub(super) fn hidden(name: &str, value: &str) -> String {
     format!(
         "<input type=\"hidden\" name=\"{}\" value=\"{}\">",
         esc(name),
@@ -469,12 +533,12 @@ fn ago(time: &str) -> String {
 
 // ------------------------------------------------------------ config I/O --
 
-struct Problems {
-    errors: Vec<String>,
+pub(super) struct Problems {
+    pub(super) errors: Vec<String>,
     warnings: Vec<String>,
 }
 
-fn strings(value: &Value) -> Vec<String> {
+pub(super) fn strings(value: &Value) -> Vec<String> {
     match value {
         Value::Array(items) => items
             .iter()
@@ -526,7 +590,7 @@ impl Server {
     }
 
     /// Validate and write; `Err` carries what to show the user.
-    fn store(&self, next: &Value, original: &str, accept: bool) -> Result<(), Problems> {
+    pub(super) fn store(&self, next: &Value, original: &str, accept: bool) -> Result<(), Problems> {
         let problems = self.new_problems(next, original);
         if !problems.errors.is_empty() || (!problems.warnings.is_empty() && !accept) {
             return Err(problems);
@@ -593,6 +657,9 @@ pub(super) async fn handle(server: &Server, req: &Req<'_>) -> Response {
     match (req.method, req.path) {
         (&Method::GET, "/styles.css") => return asset("text/css; charset=utf-8", STYLES),
         (&Method::GET, "/favicon.svg") => return asset("image/svg+xml", FAVICON),
+        (&Method::GET, path) if super::simple::asset(path).is_some() => {
+            return super::simple::asset(path).expect("just looked");
+        }
         // A display preference, not a state change: allowed before login.
         (&Method::GET, "/lang") => {
             let lang = if req.q("to") == "pl" { "pl" } else { "en" };
@@ -606,6 +673,9 @@ pub(super) async fn handle(server: &Server, req: &Req<'_>) -> Response {
     }
     let post = *req.method == Method::POST;
     if post && !req.can_post {
+        if !req.classic {
+            return super::simple::from_elsewhere(req);
+        }
         return page(
             req,
             StatusCode::FORBIDDEN,
@@ -625,7 +695,44 @@ pub(super) async fn handle(server: &Server, req: &Req<'_>) -> Response {
     if !req.authorized {
         return redirect("/login", "", false);
     }
-    match (post, req.path) {
+    if req.classic {
+        return technical(server, req).await;
+    }
+    if let Some(response) = super::simple::handle(server, req).await {
+        return response;
+    }
+    let mut response = technical(server, req).await;
+    // Their forms lead back to addresses that are the simple pages' now.
+    if let Some(to) = response.headers().get(header::LOCATION)
+        && let Ok(to) = to.to_str()
+        && let Ok(to) = header::HeaderValue::from_str(&technical_address(to))
+    {
+        response.headers_mut().insert(header::LOCATION, to);
+    }
+    response
+}
+
+/// The pages of this file whose address is that of a simple page, too.
+const MOVED: [(&str, &str); 4] = [
+    ("/", "/dev/overview"),
+    ("/channels", "/dev/channels"),
+    ("/posts", "/dev/posts"),
+    ("/settings", "/dev/settings"),
+];
+
+/// Where a page of this file is when there are simple ones.
+fn technical_address(to: &str) -> String {
+    let (path, query) = to.split_at(to.find(['?', '#']).unwrap_or(to.len()));
+    let moved = MOVED.iter().find(|(from, _)| *from == path);
+    format!("{}{query}", moved.map_or(path, |(_, to)| to))
+}
+
+/// The pages for somebody who runs a server: all of the dashboard before the
+/// simple pages, and its Developer section since.
+async fn technical(server: &Server, req: &Req<'_>) -> Response {
+    let post = *req.method == Method::POST;
+    let moved = MOVED.iter().find(|(_, to)| *to == req.path);
+    match (post, moved.map_or(req.path, |(from, _)| from)) {
         (false, "/") => overview(server, req).await,
         (true, "/worker") => worker(server, req).await,
         (false, "/channels") => channels(server, req).await,
@@ -659,6 +766,7 @@ pub(super) async fn handle(server: &Server, req: &Req<'_>) -> Response {
         (false, "/advanced") => advanced(server, req, None, None),
         (true, "/advanced") => advanced_save(server, req),
         (true, "/advanced/env") => env_save(server, req),
+        _ if !req.classic => super::simple::not_found(req),
         _ => page(
             req,
             StatusCode::NOT_FOUND,
@@ -673,6 +781,9 @@ pub(super) async fn handle(server: &Server, req: &Req<'_>) -> Response {
 fn login_page(req: &Req, error: &str) -> Response {
     if !req.auth_required || req.authorized {
         return redirect("/", "", false);
+    }
+    if !req.classic {
+        return super::simple::login(req, error);
     }
     let body = format!(
         "{}<form method=\"post\" action=\"/login\" class=\"card narrow\">\
@@ -749,7 +860,7 @@ fn short_url(url: &str) -> String {
 
 /// Delivery key (as in cache.json / sent.json) → channel label. The key
 /// covers the resolved webhook, so `${VAR}` values from `.env` are needed.
-fn channel_labels(server: &Server, config: &Value) -> HashMap<String, String> {
+pub(super) fn channel_labels(server: &Server, config: &Value) -> HashMap<String, String> {
     let channels = config::load(&server.paths.config)
         .map(|c| c.channels)
         .unwrap_or_else(|_| runtime_channels(config));
@@ -1452,25 +1563,23 @@ fn feed_enable(server: &Server, req: &Req) -> Response {
 
 static TEST_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Why [`try_feed`] has nothing to show.
+pub(super) enum Trial {
+    /// Another one is running.
+    Busy,
+    Failed(String),
+}
+
 /// Run `xfeeder preview` for one URL in a child process (same config).
-async fn feed_test(server: &Server, req: &Req<'_>) -> Response {
+pub(super) async fn try_feed(server: &Server, url: &str) -> Result<Value, Trial> {
     use std::sync::atomic::Ordering;
-    let url = req.f("url").trim().to_string();
-    if !(url.starts_with("https://") || url.starts_with("http://") || crate::rsshub::is_url(&url)) {
-        return redirect("/channels", "Not an http(s) URL.", true);
-    }
-    let back = format!("/feed?url={}", enc(&url));
     if TEST_RUNNING.swap(true, Ordering::SeqCst) {
-        return redirect(
-            &back,
-            "Another test is running; try again in a moment.",
-            true,
-        );
+        return Err(Trial::Busy);
     }
     let result = async {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let child = tokio::process::Command::new(exe)
-            .args(["preview", &url, "--items", "5", "--json", "--config"])
+            .args(["preview", url, "--items", "5", "--json", "--config"])
             .arg(&server.paths.config)
             .current_dir(server.paths.config.parent().unwrap_or(Path::new(".")))
             .stdin(std::process::Stdio::null())
@@ -1487,9 +1596,25 @@ async fn feed_test(server: &Server, req: &Req<'_>) -> Response {
     }
     .await;
     TEST_RUNNING.store(false, Ordering::SeqCst);
-    let data = match result {
+    result.map_err(Trial::Failed)
+}
+
+async fn feed_test(server: &Server, req: &Req<'_>) -> Response {
+    let url = req.f("url").trim().to_string();
+    if !(url.starts_with("https://") || url.starts_with("http://") || crate::rsshub::is_url(&url)) {
+        return redirect("/channels", "Not an http(s) URL.", true);
+    }
+    let back = format!("/feed?url={}", enc(&url));
+    let data = match try_feed(server, &url).await {
         Ok(data) => data,
-        Err(message) => return redirect(&back, &sanitize_text(&message), true),
+        Err(Trial::Busy) => {
+            return redirect(
+                &back,
+                "Another test is running; try again in a moment.",
+                true,
+            );
+        }
+        Err(Trial::Failed(message)) => return redirect(&back, &sanitize_text(&message), true),
     };
     let ms = |k: &str| {
         data["ms"][k]["median"]
@@ -1680,7 +1805,7 @@ async fn post_rerender(server: &Server, req: &Req<'_>) -> Response {
 }
 
 /// Newest posts from `sent.json` (newest first).
-fn recent_posts(server: &Server, limit: usize) -> Vec<crate::sent::Record> {
+pub(super) fn recent_posts(server: &Server, limit: usize) -> Vec<crate::sent::Record> {
     let path = crate::sent::path_for(&server.paths.cache);
     let mut records: Vec<crate::sent::Record> = std::fs::read_to_string(path)
         .ok()
@@ -2381,7 +2506,7 @@ fn filter_form(
 // --------------------------------------------------------------- channels --
 
 /// Object form of a channel entry (bare URL strings/arrays become `Feeds`).
-fn channel_data(raw: &Value) -> Map<String, Value> {
+pub(super) fn channel_data(raw: &Value) -> Map<String, Value> {
     match raw {
         Value::Object(map) => map.clone(),
         Value::String(url) => {
@@ -2397,7 +2522,7 @@ fn channel_data(raw: &Value) -> Map<String, Value> {
     }
 }
 
-fn feed_list(data: &Map<String, Value>) -> Vec<String> {
+pub(super) fn feed_list(data: &Map<String, Value>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for key in FEED_KEYS {
         let values = match data.get(key) {
@@ -2424,7 +2549,7 @@ fn host(url: &str) -> String {
 }
 
 /// `(group, key, raw)` for every editable channel of a v1 config.
-fn channel_entries(config: &Value) -> Vec<(String, String, Value)> {
+pub(super) fn channel_entries(config: &Value) -> Vec<(String, String, Value)> {
     let mut out = Vec::new();
     for (group, value) in config::channel_groups(config) {
         match value {
@@ -2448,7 +2573,7 @@ fn channel_entries(config: &Value) -> Vec<(String, String, Value)> {
 
 /// What Discord says about a webhook (GET, read-only; never posts).
 #[derive(Clone)]
-enum Hook {
+pub(super) enum Hook {
     Ok { name: String, channel_id: String },
     Gone,
     Failed(String),
@@ -2471,7 +2596,7 @@ type HookCache = HashMap<String, (std::time::Instant, Hook)>;
 static HOOKS: std::sync::Mutex<Option<HookCache>> = std::sync::Mutex::new(None);
 const HOOK_TTL: std::time::Duration = std::time::Duration::from_secs(600);
 
-fn is_discord_webhook(url: &str) -> bool {
+pub(super) fn is_discord_webhook(url: &str) -> bool {
     url::Url::parse(url).is_ok_and(|u| {
         u.scheme() == "https"
             && matches!(
@@ -2482,7 +2607,7 @@ fn is_discord_webhook(url: &str) -> bool {
     })
 }
 
-async fn webhook_info(url: String) -> Hook {
+pub(super) async fn webhook_info(url: String) -> Hook {
     if cfg!(test) {
         // Tests never call Discord.
         return Hook::Failed("tests".into());
@@ -2583,7 +2708,7 @@ fn channel_bucket(
     })
 }
 
-fn requests_dir(server: &Server) -> std::path::PathBuf {
+pub(super) fn requests_dir(server: &Server) -> std::path::PathBuf {
     crate::requests::dir_for(&server.paths.config)
 }
 
@@ -3092,7 +3217,10 @@ fn delivery_key(server: &Server, group: &str, key: &str) -> Option<String> {
 
 /// The saved state (health, last entries) of every feed, the entries as far
 /// as `keep` asks for them: they are nearly all of the file.
-fn feed_snapshots(server: &Server, keep: impl Fn(&str) -> Keep) -> BTreeMap<String, Value> {
+pub(super) fn feed_snapshots(
+    server: &Server,
+    keep: impl Fn(&str) -> Keep,
+) -> BTreeMap<String, Value> {
     let path = crate::state::feed_state_path(&server.paths.cache);
     crate::feed_store::feeds_of(&path, keep)
         .into_iter()
@@ -3101,7 +3229,10 @@ fn feed_snapshots(server: &Server, keep: impl Fn(&str) -> Keep) -> BTreeMap<Stri
 }
 
 /// `what` of the entries of these feeds, nothing of the others'.
-fn keep_of<'a>(what: Keep, feeds: impl IntoIterator<Item = &'a str>) -> impl Fn(&str) -> Keep {
+pub(super) fn keep_of<'a>(
+    what: Keep,
+    feeds: impl IntoIterator<Item = &'a str>,
+) -> impl Fn(&str) -> Keep {
     let feeds: HashSet<&str> = feeds.into_iter().collect();
     move |feed| {
         if feeds.contains(feed) {
@@ -3138,7 +3269,7 @@ fn minutes(ms: u64) -> String {
     }
 }
 
-fn find_channel(config: &Value, group: &str, key: &str) -> Option<Value> {
+pub(super) fn find_channel(config: &Value, group: &str, key: &str) -> Option<Value> {
     match config.get(group)? {
         Value::Array(items) => items.get(key.parse::<usize>().ok()?).cloned(),
         Value::Object(map) => map.get(key).cloned(),
@@ -3146,11 +3277,35 @@ fn find_channel(config: &Value, group: &str, key: &str) -> Option<Value> {
     }
 }
 
+/// The channel at `key` of a group among those of the loaded config: its name,
+/// or its number in a list.
+pub(super) fn resolved<'a>(
+    channels: &'a [config::Channel],
+    config: &Value,
+    group: &str,
+    key: &str,
+) -> Option<&'a config::Channel> {
+    let named = config.get(group).is_some_and(Value::is_object);
+    let mut in_group = channels.iter().filter(|c| c.source_key == group);
+    if named {
+        return in_group.find(|c| c.name.as_deref() == Some(key));
+    }
+    let position = key.parse::<usize>().ok()?;
+    in_group.find(|c| c.position == position)
+}
+
 fn is_v2(config: &Value) -> bool {
     config["schemaVersion"] == json!(2)
 }
 
-fn channel_label(group: &str, key: &str, object_group: bool) -> String {
+/// Is this config.json one that the simple pages cannot change?
+pub(super) fn is_second_format(path: &std::path::Path) -> bool {
+    let text = read_text(path);
+    // (A word that hardly any config.json has.)
+    text.contains("schemaVersion") && serde_json::from_str(&text).is_ok_and(|config| is_v2(&config))
+}
+
+pub(super) fn channel_label(group: &str, key: &str, object_group: bool) -> String {
     if object_group {
         key.to_string()
     } else {
@@ -3191,27 +3346,17 @@ async fn channels(server: &Server, req: &Req<'_>) -> Response {
         entries.len()
     );
     body.push_str("<table><thead><tr><th>Channel</th><th>Sources</th><th>Destination</th><th>Checked every</th><th>Last post</th><th>Status</th><th></th></tr></thead><tbody>");
-    let resolved = config::load(&server.paths.config)
+    let channels = config::load(&server.paths.config)
         .map(|c| c.channels)
         .unwrap_or_default();
     // `AdaptivePolling` takes a feed's interval from its entries' dates.
-    let adaptive = resolved.iter().filter(|c| c.adaptive.is_some());
+    let adaptive = channels.iter().filter(|c| c.adaptive.is_some());
     let feeds = adaptive.flat_map(|c| c.feeds.iter().map(String::as_str));
     let snapshots = feed_snapshots(server, keep_of(Keep::Dates, feeds));
     let posts = recent_posts(server, 2000);
-    let hooks = webhook_infos(resolved.iter().map(|c| c.webhook.clone()).collect()).await;
+    let hooks = webhook_infos(channels.iter().map(|c| c.webhook.clone()).collect()).await;
     for (group, key, raw) in &entries {
-        let runtime = {
-            let object = config.get(group).is_some_and(Value::is_object);
-            let mut in_group = resolved.iter().filter(|c| &c.source_key == group);
-            if object {
-                in_group.find(|c| c.name.as_deref() == Some(key.as_str()))
-            } else {
-                key.parse::<usize>()
-                    .ok()
-                    .and_then(|i| in_group.find(|c| c.position == i))
-            }
-        };
+        let runtime = resolved(&channels, &config, group, key);
         let (interval, last_post, status) = match runtime {
             Some(channel) => {
                 let ranges: Vec<u64> = channel
@@ -4240,7 +4385,7 @@ fn channel_edit(server: &Server, req: &Req) -> Response {
 }
 
 /// Put `value` at `group`/`name`, moving it from `orig` when given.
-fn place(
+pub(super) fn place(
     config: &mut Value,
     orig: Option<(&str, &str)>,
     group: &str,
@@ -4305,7 +4450,7 @@ fn place(
     Ok(())
 }
 
-fn remove(config: &mut Value, group: &str, key: &str) -> Result<Value, String> {
+pub(super) fn remove(config: &mut Value, group: &str, key: &str) -> Result<Value, String> {
     let removed = match config.get_mut(group) {
         Some(Value::Array(items)) => {
             let index = key
@@ -4393,7 +4538,7 @@ fn channel_save(server: &Server, req: &Req) -> Response {
 /// A channel in a list group is keyed by its webhook, thread and feeds:
 /// editing them would start its delivery history over. Keep the current
 /// key, unless the channel already has one of its own.
-fn keep_delivery_key(
+pub(super) fn keep_delivery_key(
     server: &Server,
     config: &Value,
     orig: Option<(&str, &str)>,

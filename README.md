@@ -52,8 +52,8 @@ restart; the web dashboard shows and edits the same settings.
 - **No restarts.** Changes to `config.json` and `.env` apply on their own.
 - **Shows what is slow.** 24/7 diagnostics measure the delay from publication to Discord and
   suggest what to change.
-- **Web dashboard** with no JavaScript: channels, posts, logs, charts and diagnostics;
-  edit settings, check a channel now or let an entry be posted again.
+- **Web dashboard** for a phone: connect Discord, paste the address of a site, done. Black,
+  light, no JavaScript; logs, charts, diagnostics and every setting are behind one switch.
 
 **Sources:** the address of a page is mostly enough, the feed behind it is found: a site, its
 category or tag, a YouTube or Telegram channel, a game on Steam. Read are RSS, Atom, JSON Feed,
@@ -80,6 +80,9 @@ cp .env.example .env                  # webhook URLs and tokens go here
 ./xfeeder --dry-run --once            # test run: fetch everything, post nothing
 ./xfeeder                             # run
 ```
+
+Or without editing a file: `./xfeeder dashboard`, then open `http://127.0.0.1:3000/`. It asks for
+the webhook and the first site, and turns the worker on.
 
 The smallest working `config.json`:
 
@@ -138,7 +141,7 @@ its old entries, or only the newest `FirstRunSend`. Examples and limits:
 | [JSON lists](docs/json-lists.md) | Any API as a feed, with examples to copy: launches into space, prices on GOG, anti-cheats on Linux, exchange rates, the air |
 | [Pages without a feed](docs/pages.md) | News, blogs and patch notes of sites that have no feed: the address of the page is enough |
 | [Prices, ads, flats, events](docs/prices.md) | Pages without a feed: a post when a product gets cheaper or is there again, and for each new ad, with addresses to copy |
-| [Dashboard](docs/dashboard.md) | Every page of the web dashboard, access over SSH, security |
+| [Dashboard](docs/dashboard.md) | Every page of the web dashboard, access over SSH, security; [why it looks as it does](docs/dashboard-design.md) |
 | [Docker](docs/docker.md) | The three images, data folder, dashboard and Steam builds in Docker |
 | [Deployment](docs/deployment.md) | Building on a server and running under systemd ([unit files](deploy/systemd)) |
 | [Scrapling](scrapling/README.md) | Installing the browser for sites that block bots |

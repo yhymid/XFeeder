@@ -32,14 +32,28 @@ impl Lang {
     }
 }
 
-pub(super) fn from_headers(headers: &HeaderMap) -> Lang {
-    let polish = headers
+pub(super) fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .any(|(name, value)| name == COOKIE && value == "pl");
+        .find(|(key, _)| *key == name)
+        .map(|(_, value)| value.to_string())
+}
+
+/// The language that was chosen here, otherwise that of the browser.
+pub(super) fn from_headers(headers: &HeaderMap) -> Lang {
+    let polish = match cookie(headers, COOKIE) {
+        Some(chosen) => chosen == "pl",
+        None => {
+            let wanted = headers.get(header::ACCEPT_LANGUAGE);
+            let wanted = wanted.and_then(|v| v.to_str().ok()).unwrap_or("");
+            // ("pl-PL,pl;q=0.9,en-US;q=0.8": the first is the one they read.)
+            wanted.trim_start().to_ascii_lowercase().starts_with("pl")
+        }
+    };
     if polish { Lang::Pl } else { Lang::En }
 }
 
@@ -54,6 +68,9 @@ pub(super) fn safe_back(back: &str) -> &str {
 
 const EXACT: &[(&str, &str)] = &[
     // Navigation, layout
+    ("Full settings of channels", "Pełne ustawienia kanałów"),
+    ("Rebuild posts", "Przebudowa postów"),
+    ("Full settings", "Pełne ustawienia"),
     ("Overview", "Przegląd"),
     ("Channels", "Kanały"),
     ("Activity", "Aktywność"),
@@ -2012,7 +2029,7 @@ fn lookup(text: &str) -> Option<&'static str> {
 }
 
 /// Polish for one UI text, if known.
-fn translate_text(text: &str) -> Option<String> {
+pub(super) fn translate_text(text: &str) -> Option<String> {
     if let Some(pl) = lookup(text) {
         return Some(pl.to_string());
     }

@@ -35,7 +35,7 @@ service user (`chmod 600`). Everything else is created there by XFeeder:
 | `sent.json` | worker | Message ids and entries of the newest 2000 Discord posts, for edits (`rerender`, `SteamMerge`). No webhook URLs. |
 | `clearance.json` | worker | Saved Cloudflare cookies (`Scrapling.ReuseClearance`). Delete it to forget all. |
 | `config.json.*-runtime.json` | worker | Telemetry for the dashboard: the last events, written once a minute, and a small file with the news and the metrics, every 2 s when they change and every 4 s when they do not (`Settings.SkipUnchangedTelemetry`). |
-| `requests/` | dashboard | Requests waiting for the worker (Check now, Forget); emptied every 30 s. |
+| `requests/` | dashboard | Requests waiting for the worker (Check now, Forget, a new site); emptied every 30 s. |
 | `diagnostics/` | worker | Event files and reports (`Settings.Diagnostics`). |
 | `scrapling/` | worker, you | Browser worker script and its `.venv` ([Scrapling](../scrapling/README.md)). |
 | `config.json.bak`, `.env.bak` | dashboard | The previous version after a save from the dashboard. |

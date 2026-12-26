@@ -2,9 +2,10 @@
 
 **English** · [Polski](dashboard.pl.md)
 
-`xfeeder dashboard` is a web page for watching and editing a running XFeeder: channels,
-posts, logs, diagnostics and settings. It is part of the same binary, uses no
-JavaScript and needs nothing else installed.
+`xfeeder dashboard` is a web page for a running XFeeder: what it sent, which sites it follows
+and where to, and for those who want it, logs, diagnostics and every setting. It is part of the
+same binary, uses no JavaScript and needs nothing else installed. It is made for a phone first;
+[why it looks as it does](dashboard-design.md).
 
 ## Starting it
 
@@ -49,6 +50,7 @@ itself and never writes the worker's history files (`cache.json`, `sent.json`): 
 | `XFEEDER_DASHBOARD_PUBLIC_ORIGIN` | – | Public `https://…` address behind a reverse proxy. |
 | `XFEEDER_DASHBOARD_WORKER_CONTROL` | `on` | `off` hides Start/Stop/Restart and refuses them, for a worker that runs as its own service or container (Docker). A second worker on the same `cache.json` is refused anyway: the worker holds a lock on `cache.json.lock`. |
 | `XFEEDER_DASHBOARD_SESSION_TTL_HOURS` | `12` | How long a login lasts. |
+| `XFEEDER_DASHBOARD_LAYOUT` | – | `classic`: only the pages of the [Developer section](#developer-section), at the addresses and with the menu that they had before there were others. |
 | `XFEEDER_SERVICE_UNIT` | `xfeeder` | systemd unit whose journal the **Logs** page reads. |
 
 These can be set in the environment, in the systemd unit or in `.env`. The `.env` editor
@@ -56,11 +58,72 @@ in the dashboard hides and protects the `XFEEDER_DASHBOARD_*` lines.
 
 ## Language
 
-The **EN · PL** switch in the top right corner changes the language of every page
+The pages are in the language of the browser, English or Polish. **Settings** changes it
 (remembered in the `xf_lang` cookie). Feed content, log lines and file contents are shown
 as they are.
 
 ## Pages
+
+Four places are in the menu, at the bottom of a phone and on the left of a wide screen. What
+can be pressed has a grey shape, all else is text. After a change there is **Undo**, which
+gives back the `config.json` from before it (`config.json.bak`), as long as nothing else was
+changed since.
+
+### Start
+
+One line says how it goes: all is well, something to repair, or off (with a button that turns
+it on, when the dashboard controls the worker; whether one runs is known by its lock of
+`cache.json`). Below it, what was sent today, **Add a site**,
+what to repair, and the last posts. To repair is only what needs somebody:
+
+- a channel whose webhook Discord does not know any more, or that has none: **Give a new
+  address**;
+- a site that has not answered for a day, with the reason in words, or one with nothing to
+  follow: **Try now** or **Remove site**.
+
+### Adding a site
+
+Paste the address of a site, a game, a channel on YouTube or Twitch, a repository (`https://`
+may be left out, and `@name` is a channel on YouTube). XFeeder looks there once and shows the
+last entries; then choose the channel. The worker looks at a new site at once, not at the next
+check of its channel, and **Send the newest entry at once** posts that one, to see that it
+works, whatever `FirstRunSend` is (in quiet hours, and with `DigestAt`, with the next message; the
+page says when that is).
+
+**Another channel on Discord** asks for the address of a webhook, with the three steps on
+Discord that lead to it, and for a name. The address goes to `.env` as `DISCORD_WEBHOOK_1`, `_2`
+and so on; `config.json` has only that name. An empty installation begins with this page.
+
+### Channels
+
+All channels with a switch (`Enabled`), how many sites each has and when it posted last. The
+page of a channel has its sites, a cross that removes one, and eight settings:
+
+| On the page | In `config.json` |
+|---|---|
+| Without a sound | `Silent` |
+| Whole articles | `FullText` |
+| Quiet at night | `QuietHours`, with `Collect` when it is new |
+| Only with these words, Never with these words | `Filters.Include`, `Filters.Exclude`. Patterns and rules for single fields are left to the full form. |
+| One message a day | `DigestAt` |
+| How often to look | `TimeChecker` |
+| Where it sends | `Webhook`: a new address, also when the old one is gone |
+
+### Posts
+
+The last hundred posts by day, and a search in the titles and channels of the last 2,000.
+
+### Settings
+
+For all channels (`ChannelDefaults`): without a sound, whole articles, quiet at night; a
+reminder three hours before a free game ends (`Settings.GiveawayEnds`); the language of the
+posts (`Settings.Language`). For this browser: its language, and **Developer mode**, which puts
+the section below into the menu (the `xf_developer` cookie; it hides pages, it does not lock
+them).
+
+## Developer section
+
+All that the dashboard had before: nothing of it is needed from day to day. Its pages:
 
 ### Overview
 
@@ -81,7 +144,7 @@ as they are.
   number and the checks it started. Updated after every answer, in live mode at least every
   `MinIntervalMinutes`.
 
-### Channels
+### Full settings of channels
 
 The list of channels in the order of `config.json`, with the destination (webhook name
 and Discord channel, checked by a read-only request; a deleted webhook is shown as a
@@ -123,7 +186,7 @@ XFeeder reads them; it sends and saves nothing. A paused or disabled feed has **
 again**: the worker clears the pause or the disabled mark and fetches the feed from its next
 check (at most 30 s).
 
-### Posts
+### Rebuild posts
 
 Posts sent to Discord (from `sent.json`), newest first, with filters by channel and by
 text. **Rebuild** edits a sent message so it uses the current layout (the same as
@@ -150,7 +213,7 @@ the unit has another name.
   (`diagnostics/summary-*.md`: delay from publication to Discord, slowest feeds, hints).
 - **Files**: the diagnostics files on disk.
 
-### Settings
+### Full settings
 
 - **General**: `Logs`, `DebugExpert`, `MaxConcurrentChannels`, `MaxConcurrentFeeds`, `FirstRunSend`.
 - **Diagnostics recorder**, **Adaptive polling**, **Steam + SteamDB in one post**
@@ -167,7 +230,7 @@ the unit has another name.
 - **Saved Cloudflare clearances**: sites with a cookie in `clearance.json`, with expiry;
   **Forget** deletes one (the worker notices the change on its own).
 
-### Advanced
+### Files
 
 - **.env** editor: all non-reserved lines. The previous file is kept as `.env.bak`.
 - **config.json** editor: the whole file, checked before saving. The previous file is kept
@@ -185,7 +248,7 @@ the unit has another name.
 
 ## Requests to the worker
 
-**Check now** and **Forget** change the state of the running worker, which keeps
+**Check now**, **Forget** and a new site change the state of the running worker, which keeps
 `cache.json` in memory. So the dashboard writes one small JSON file per request into
 `requests/` next to `config.json` (folder `0700`, files `0600`). On every scheduler tick
 (30 s) the worker reads them, applies them and deletes the files.
@@ -193,6 +256,9 @@ the unit has another name.
 - **Check now** makes the channel due immediately.
 - **Forget** removes one id from the channel's history and saves `cache.json`. When the
   channel is running at that moment, the request waits for the next tick.
+- **A new site** is checked at once in every channel that has it; with **Send the newest entry
+  at once** its newest entry is posted. The file is written before `config.json` and waits up to
+  ten minutes for a channel with the site.
 - With `--dry-run` requests are applied in memory only.
 - Invalid or oversized files are deleted; at most 100 requests are handled per tick.
 

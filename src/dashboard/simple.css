@@ -1,0 +1,156 @@
+/* The pages everybody sees. One rule: what can be pressed has a shape, all else
+   is text on black. The black is #000, so an AMOLED screen is off there; the
+   text is not #fff, which glows on it. Colour says how things are: green works,
+   yellow needs somebody, red is stopped. No scripts, fonts or pictures. */
+
+:root {
+  color-scheme: dark;
+  --key: #1a1a1a;       /* what can be pressed or written in */
+  --key-on: #2b2b2b;    /* the same under a finger */
+  --paper: #f2f2f2;     /* the one thing to press on a page; headings */
+  --text: #dedede;
+  --quiet: #a3a3a3;
+  --go: #35c46a;
+  --wait: #f5b82e;
+  --stop: #ff7a6e;
+  --round: 14px;
+  font: 400 1.0625rem/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  scrollbar-color: #444 #000;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: 1rem; }
+body { margin: 0; background: #000; color: var(--text); }
+::selection { background: var(--paper); color: #000; }
+:focus-visible { outline: 3px solid var(--paper); outline-offset: 3px; }
+
+main { max-width: 40rem; margin: 0 auto; padding: 1.75rem 1.125rem 2.5rem; }
+h1 {
+  margin: 0 0 0.5rem; color: var(--paper); font-size: 2rem; font-weight: 700; line-height: 1.12;
+  letter-spacing: -0.025em; text-wrap: balance; overflow-wrap: anywhere;
+}
+h2 { margin: 2.5rem 0 0.875rem; color: var(--paper); font-size: 1.25rem; font-weight: 650; line-height: 1.25; letter-spacing: -0.01em; }
+p { margin: 0 0 1rem; text-wrap: pretty; overflow-wrap: anywhere; }
+p a { color: var(--paper); text-underline-offset: 3px; }
+.quiet { color: var(--quiet); }
+
+/* How it goes, before anything else is read. */
+.state { display: grid; grid-template-columns: auto 1fr; gap: 0.4em; }
+.state::before {
+  content: ""; width: 0.6em; height: 0.6em; margin-top: 0.28em; border-radius: 50%;
+  background: var(--go);
+}
+.state.wait::before { background: var(--wait); }
+.state.stop::before { background: var(--stop); }
+
+/* What a page answers to what was pressed. */
+.said { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin: 0 0 1.5rem; color: var(--go); font-weight: 600; }
+.said.wrong { color: var(--stop); }
+.said form { margin: 0; }
+
+.back { display: inline-flex; align-items: center; gap: 0.25rem; min-height: 3rem; margin: -0.75rem 0 0.25rem; color: var(--quiet); text-decoration: none; }
+.back:hover { color: var(--paper); }
+.back::before { content: ""; width: 0.6rem; height: 0.6rem; margin: 0 0.25rem 0 0.125rem; border: solid; border-width: 0 0 2px 2px; rotate: 45deg; }
+
+/* ------------------------------------------------------------ to press -- */
+.button {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 3.25rem; padding: 0.625rem 1.25rem;
+  border: 0; border-radius: var(--round); background: var(--key); color: var(--paper);
+  font: inherit; font-weight: 600; line-height: 1.25; text-align: center; text-decoration: none; cursor: pointer;
+}
+.button:hover, .button:active { background: var(--key-on); }
+.button.main { width: 100%; background: var(--paper); color: #000; }
+.button.main:hover, .button.main:active { background: #fff; }
+.button.small { min-height: 2.75rem; padding: 0.375rem 1rem; }
+.button.stop { color: var(--stop); }
+.pair { display: flex; flex-wrap: wrap; gap: 0.625rem; margin: 0 0 1rem; }
+.pair form { display: contents; }
+
+/* A list of things to press: black shows between them. */
+.rows { display: grid; gap: 2px; margin: 0 0 1rem; padding: 0; border-radius: var(--round); overflow: hidden; list-style: none; }
+.rows > li { display: flex; min-width: 0; background: var(--key); }
+.rows form { display: flex; margin: 0; min-width: 0; }
+.rows form.whole { flex: 1; }
+.row {
+  flex: 1; min-width: 0; min-height: 3.75rem; display: flex; flex-direction: column; justify-content: center; gap: 0.125rem;
+  padding: 0.6875rem 1rem; border: 0; background: none; color: var(--paper);
+  font: inherit; text-align: left; text-decoration: none; cursor: pointer; overflow-wrap: anywhere;
+}
+a.row:hover, button.row:hover, .rows > li > a:active { background: var(--key-on); }
+.row b { font-weight: 600; line-height: 1.3; }
+.row span { color: var(--quiet); font-size: 0.9375rem; line-height: 1.35; }
+.posts b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.row .wait { color: var(--wait); }
+.row .stop, .row.stop { color: var(--stop); }
+.rows .row:focus-visible, .rows button:focus-visible { outline-offset: -3px; border-radius: var(--round); }
+div.row { cursor: default; }
+
+/* On and off. The place of the knob says it too, not the colour alone. */
+.switch { flex: none; display: grid; place-items: center; width: 5.25rem; border: 0; background: none; cursor: pointer; }
+.switch::before, .switch::after { content: ""; grid-area: 1 / 1; border-radius: 999px; }
+.switch::before { width: 3.375rem; height: 2rem; background: #6b6b6b; transition: background-color 0.15s; }
+.switch::after { width: 1.5rem; height: 1.5rem; background: #fff; translate: -0.6875rem 0; transition: translate 0.15s; }
+.switch[aria-checked="true"]::before { background: var(--go); }
+.switch[aria-checked="true"]::after { translate: 0.6875rem 0; }
+.remove { flex: none; width: 3.75rem; border: 0; background: none; color: var(--quiet); font: inherit; cursor: pointer; display: grid; place-items: center; }
+.remove:hover { background: var(--key-on); color: var(--stop); }
+.remove svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.head { display: flex; align-items: center; gap: 0.5rem; }
+.head h1 { flex: 1; min-width: 0; margin: 0; }
+.head form { flex: none; min-height: 3.25rem; display: flex; margin: 0 -0.875rem 0 0; }
+
+/* ------------------------------------------------------------ to write -- */
+.ask { display: grid; gap: 1rem; margin: 1.25rem 0 0; }
+.ask label { display: grid; gap: 0.5rem; color: var(--paper); font-weight: 600; }
+.ask input:not([type="checkbox"], [type="radio"]), .ask select, .ask textarea {
+  width: 100%; min-height: 3.5rem; padding: 0.75rem 1rem; border: 2px solid transparent; border-radius: var(--round);
+  background: var(--key); color: var(--paper); font: inherit; font-weight: 400;
+}
+.ask textarea { min-height: 7rem; resize: vertical; }
+.ask input:focus, .ask select:focus, .ask textarea:focus { outline: 0; border-color: var(--paper); }
+.ask ::placeholder { color: #8f8f8f; opacity: 1; }
+.ask small { color: var(--quiet); font-size: 0.9375rem; font-weight: 400; }
+.ask .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+.ask .choice { display: flex; align-items: center; gap: 0.875rem; min-height: 3.5rem; padding: 0.625rem 1rem; border-radius: var(--round); background: var(--key); font-weight: 500; cursor: pointer; }
+.ask .choice:hover, .ask .choice:has(:checked) { background: var(--key-on); }
+.choice input { flex: none; width: 1.375rem; height: 1.375rem; margin: 0; accent-color: var(--paper); }
+fieldset { display: grid; gap: 2px; min-width: 0; margin: 0; padding: 0; border: 0; }
+legend { margin-bottom: 0.75rem; padding: 0; color: var(--paper); font-weight: 600; }
+.ask fieldset .choice { border-radius: 0; }
+.ask fieldset .choice:first-of-type { border-radius: var(--round) var(--round) 0 0; }
+.ask fieldset .choice:last-of-type { border-radius: 0 0 var(--round) var(--round); }
+.ask fieldset .choice:only-of-type { border-radius: var(--round); }
+.steps { display: grid; gap: 1rem; margin: 1.5rem 0; padding: 0; list-style: none; counter-reset: step; }
+.steps li { position: relative; padding-left: 3rem; counter-increment: step; }
+.steps li::before {
+  content: counter(step); position: absolute; left: 0; top: -0.1875rem; width: 2rem; height: 2rem; border-radius: 50%;
+  display: grid; place-items: center; border: 2px solid #5a5a5a; color: var(--paper); font-weight: 650; font-size: 1rem;
+}
+.picks { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 1rem; }
+.picks form { display: contents; }
+.found { margin: 0 0 1.5rem; padding: 0; list-style: none; display: grid; gap: 0.75rem; }
+.found span { display: block; color: var(--quiet); font-size: 0.9375rem; }
+
+@media (min-width: 60rem) {
+  main { margin: 0; padding: 3rem 2rem 4rem; max-width: 44rem; }
+  h1 { font-size: 2.375rem; }
+  .button.main { width: auto; min-width: 17rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+  .places { view-transition-name: places; }
+  ::view-transition-group(root) { animation-duration: 0.12s; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; }
+}
+
+/* The sites of a channel: nothing to press but the cross. */
+.sites { display: grid; gap: 0.375rem; margin: 0 0 1rem; padding: 0; list-style: none; }
+.sites li { display: flex; align-items: center; gap: 0.75rem; min-height: 3.25rem; }
+.sites div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sites b { display: block; color: var(--paper); font-weight: 600; line-height: 1.3; }
+.sites span { color: var(--quiet); font-size: 0.9375rem; }
+.sites .stop { color: var(--stop); }
+.sites form { margin: 0; }
+.sites .remove { width: 3rem; height: 3rem; border-radius: var(--round); background: var(--key); }

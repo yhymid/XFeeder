@@ -22,6 +22,9 @@ titles, whole articles for feeds that give an excerpt (`FullText`), posts in for
 Polish (`Settings.Language`), under a name and a picture for each channel (`Username`, `AvatarUrl`),
 quiet hours, digests, templates. Slack, Mattermost and any JSON webhook as destinations.
 
+**A dashboard for everybody.** Connect Discord, paste the address of a site, done: black, light, made
+for a phone, in the language of the browser. Everything technical is behind one switch.
+
 **Lighter.** 526 saved feeds in 27 channels, checked every minute for seven minutes, a tenth of them
 with news each time: 56 MB of memory instead of 241, and 9 s of CPU instead of 50. 100 feeds write a
 fifth to the disk.
@@ -31,7 +34,8 @@ fifth to the disk.
 `SkipCrashingFeeds`, `QuickRecovery`, `HonestUserAgent`, `DropBrokenImages`, `PostVideos`,
 `PostSubject`, `ForumPosts`, `CompactFeeds`, `PageLists`, `RoundTimes`, `OvertakeSlow`, `ShareFeeds`.
 Four feeds of a channel are read at once (`MaxConcurrentFeeds: 1` as before), and a post that nobody
-confirmed counts as sent (`RetryUnconfirmed: true` as before).
+confirmed counts as sent (`RetryUnconfirmed: true` as before). The dashboard has new pages
+(`XFEEDER_DASHBOARD_LAYOUT=classic`: the old ones).
 
 **Updating from 3.1.** Replace the binary and restart; `config.json`, `.env`, `cache.json` and the
 feed state are read as they are. Tried with 445 RSS and Atom feeds on the same files: nothing was
@@ -40,6 +44,19 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **A dashboard for everybody.** Four places, Start, Channels, Posts and Settings, made for a phone
+  and for somebody who has never seen a `config.json`: one line says how it goes, what is broken
+  stands below it with the button that mends it, a site is added by pasting its address, and every
+  change has an **Undo**. Discord is connected in three steps, also in an empty folder, and the worker
+  is turned on from there. Black, no scripts, no pictures, in the language of the browser. All that
+  was there before is in the **Developer** section, which a switch in Settings shows: `/` is
+  `/dev/overview` now, and `/channels`, `/posts` and `/settings` are below `/dev/` too; the JSON API
+  has not changed. `XFEEDER_DASHBOARD_LAYOUT=classic` = as before (19 pages compared in both
+  languages: the same). What people say of such pages and what follows from it:
+  [docs/dashboard-design.md](docs/dashboard-design.md). With ten channels the first page has 207 words
+  instead of 385 and is made in 9 ms instead of 45, with 445 sites in 42 ms instead of 249; a channel
+  asks eight things, one on a page, instead of 34 in one form. Whether a worker runs is also known by
+  its lock, and `config.json.network-runtime.json` says which destinations are gone (`refused`).
 - **A site that was just added is looked at at once.** The dashboard tells the worker, which does not
   wait for the next check of the channel (up to `TimeChecker` minutes), and posts the newest entry of
   the site when that is wanted, whatever `FirstRunSend` is. Until now there was nothing to see before

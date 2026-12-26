@@ -6,6 +6,7 @@
 #![allow(clippy::result_large_err)]
 
 mod i18n;
+mod simple;
 mod ui;
 
 use std::collections::{HashMap, HashSet};
@@ -40,6 +41,9 @@ pub struct Options {
     /// Start/stop/restart buttons; off when the worker runs elsewhere
     /// (its own systemd service or container).
     pub worker_control: bool,
+    /// Only the pages that everybody saw before the simple ones
+    /// (`XFEEDER_DASHBOARD_LAYOUT=classic`).
+    pub classic: bool,
 }
 
 struct Paths {
@@ -69,6 +73,8 @@ struct Server {
     auth: Auth,
     worker: tokio::sync::Mutex<Worker>,
     worker_control: bool,
+    classic: bool,
+    health: simple::Health,
 }
 
 fn is_loopback(host: &str) -> bool {
@@ -430,6 +436,19 @@ fn worker_ready(config_path: &Path) -> bool {
         && runtime["applied"] == json!(true)
         && runtime["workerReady"] == json!(true)
         && runtime["metrics"]["stopping"] == json!(false)
+}
+
+/// Does a worker run? It holds the lock of cache.json as long as it lives, also
+/// while it is too busy to say how it goes.
+fn worker_runs(paths: &Paths) -> bool {
+    use std::os::fd::AsRawFd as _;
+    let lock = format!("{}.lock", paths.cache.display());
+    let held = std::fs::File::open(lock).is_ok_and(|file| {
+        // (Given back when the file is closed, at once.)
+        let free = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) } == 0;
+        !free && std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock
+    });
+    held || worker_ready(&paths.config)
 }
 
 fn network_settings(config_path: &Path) -> (Value, Value) {
@@ -851,7 +870,7 @@ impl Server {
         headers.insert("referrer-policy", HeaderValue::from_static("same-origin"));
         headers.insert(
             "content-security-policy",
-            HeaderValue::from_static("default-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"),
+            HeaderValue::from_static("default-src 'none'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"),
         );
         response
     }
@@ -1340,6 +1359,8 @@ impl Server {
                     headers: &headers,
                     authorized,
                     auth_required: self.auth.required(),
+                    // (The second format of config.json is only read here.)
+                    classic: self.classic || ui::is_second_format(&self.paths.config),
                     can_post: same_origin || (origin.is_empty() && fetch_same_origin),
                 };
                 ui::handle(self, &request).await
@@ -1609,6 +1630,8 @@ pub async fn serve(options: Options) -> Result<(), String> {
             busy: false,
         }),
         worker_control: options.worker_control,
+        classic: options.classic,
+        health: simple::Health::default(),
     });
     crate::out!(
         "[Dashboard] XFeeder dashboard running at http://{}:{port} ({})",
@@ -1745,7 +1768,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    fn test_server(dir: &Path, password: &str) -> Arc<Server> {
+    pub(super) fn test_server(dir: &Path, password: &str) -> Arc<Server> {
         Arc::new(Server {
             host: "127.0.0.1".into(),
             port: 3000,
@@ -1761,10 +1784,12 @@ mod tests {
                 busy: false,
             }),
             worker_control: true,
+            classic: true,
+            health: simple::Health::default(),
         })
     }
 
-    async fn call(
+    pub(super) async fn call(
         server: &Arc<Server>,
         method: Method,
         path: &str,

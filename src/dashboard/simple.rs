@@ -1,0 +1,3642 @@
+//! What everybody sees of the dashboard: Start, Channels, Posts, Settings and
+//! adding a site. Few things on a page, in plain words, on black. What only
+//! somebody who runs a server needs is in the Developer section, the pages of
+//! `ui.rs`, which is hidden until it is turned on in Settings.
+//! docs/dashboard-design.md says what of this is from whom.
+//!
+//! `XFEEDER_DASHBOARD_LAYOUT=classic`: none of it, the pages of `ui.rs` as
+//! they were.
+
+use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
+use std::path::Path;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::SystemTime;
+
+use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::response::Response;
+use serde_json::{Map, Value, json};
+
+use super::i18n::{self, Lang};
+use super::ui::{self, Req, enc, esc, hidden, html, redirect, redirect_with_cookie};
+use super::{
+    Server, VERSION, read_json, read_text, replace_secret, revision, runtime_channels, worker_runs,
+    write_private,
+};
+use crate::config::{self, Channel};
+use crate::feed_store::Keep;
+use crate::js;
+use crate::sent::Listed;
+use crate::words::form;
+
+/// The cookie that shows the Developer section.
+const DEVELOPER: &str = "xf_developer";
+/// A site that is away for less is nothing to repair.
+const AWAY_MS: i64 = 24 * 3_600_000;
+/// So many things to repair on Start, and so many of the last posts.
+const REPAIRS: usize = 3;
+const LAST_POSTS: usize = 8;
+/// Of a channel with hundreds of sites these are there at once.
+const SITES: usize = 40;
+
+// --------------------------------------------------------------- language --
+
+#[derive(Clone, Copy)]
+pub(super) struct Say(Lang);
+
+impl Say {
+    pub(super) fn of(req: &Req) -> Self {
+        Self(req.lang())
+    }
+
+    pub(super) fn s<'a>(self, english: &'a str, polish: &'a str) -> &'a str {
+        match self.0 {
+            Lang::En => english,
+            Lang::Pl => polish,
+        }
+    }
+
+    /// "1 post", "3 posty", "5 postów".
+    fn count(self, count: usize, english: [&str; 2], polish: [&str; 3]) -> String {
+        let polish = form(count, polish[0], polish[1], polish[2]);
+        format!(
+            "{count} {}",
+            self.s(english[usize::from(count != 1)], polish)
+        )
+    }
+
+    /// Of one, Polish says no number: "minutę temu".
+    fn since(self, count: usize, english: [&str; 2], polish: [&str; 3]) -> String {
+        match (count, self.0) {
+            (1, Lang::Pl) => polish[0].to_string(),
+            _ => self.count(count, english, polish),
+        }
+    }
+
+    fn posts(self, count: usize) -> String {
+        self.count(count, ["post", "posts"], ["post", "posty", "postów"])
+    }
+
+    fn sites(self, count: usize) -> String {
+        self.count(count, ["site", "sites"], ["strona", "strony", "stron"])
+    }
+
+    /// "5 minutes ago", "wczoraj", "12.11.2026".
+    fn ago(self, ms: i64) -> String {
+        let minutes = (chrono::Utc::now().timestamp_millis() - ms) / 60_000;
+        let count = |per: i64, english, polish| {
+            self.since(usize::try_from(minutes / per).unwrap_or(0), english, polish)
+        };
+        match minutes {
+            ..=0 => self.s("just now", "przed chwilą").to_string(),
+            1..=59 => count(
+                1,
+                ["minute ago", "minutes ago"],
+                ["minutę temu", "minuty temu", "minut temu"],
+            ),
+            60..=1_439 => count(
+                60,
+                ["hour ago", "hours ago"],
+                ["godzinę temu", "godziny temu", "godzin temu"],
+            ),
+            1_440..=2_879 => self.s("yesterday", "wczoraj").to_string(),
+            2_880..=43_199 => count(
+                1_440,
+                ["day ago", "days ago"],
+                ["dzień temu", "dni temu", "dni temu"],
+            ),
+            _ => local(ms).map_or_else(String::new, |at| {
+                at.format(self.s("%-d %B %Y", "%-d.%m.%Y")).to_string()
+            }),
+        }
+    }
+
+    /// "at 18:00", "jutro o 7:00", "2.01 o 18:00".
+    fn clock(self, ms: i64) -> String {
+        let Some(at) = local(ms) else {
+            return String::new();
+        };
+        let time = format!("{} {}", self.s("at", "o"), at.format("%-H:%M"));
+        let today = chrono::Local::now().date_naive();
+        match (at.date_naive() - today).num_days() {
+            0 => time,
+            1 => format!("{} {time}", self.s("tomorrow", "jutro")),
+            _ => format!("{} {time}", at.format(self.s("on %-d %B", "%-d.%m"))),
+        }
+    }
+
+    /// "3 days", for how long something is so.
+    fn time(self, ms: i64) -> String {
+        let hours = usize::try_from(ms / 3_600_000).unwrap_or(0);
+        match hours {
+            0..=47 => self.count(hours, ["hour", "hours"], ["godziny", "godzin", "godzin"]),
+            _ => self.count(hours / 24, ["day", "days"], ["dnia", "dni", "dni"]),
+        }
+    }
+}
+
+fn local(ms: i64) -> Option<chrono::DateTime<chrono::Local>> {
+    chrono::DateTime::from_timestamp_millis(ms).map(|at| at.with_timezone(&chrono::Local))
+}
+
+fn at(date: &Value) -> Option<i64> {
+    let date = chrono::DateTime::parse_from_rfc3339(date.as_str()?).ok()?;
+    Some(date.timestamp_millis())
+}
+
+// ------------------------------------------------------------------- page --
+
+fn is_developer(headers: &HeaderMap) -> bool {
+    i18n::cookie(headers, DEVELOPER).as_deref() == Some("1")
+}
+
+/// Signs of the places, drawn with lines of 24 x 24.
+const START: &str = "<path d=\"M4 11l8-7 8 7v9h-5.5v-5.5h-5V20H4z\"/>";
+const CHANNELS: &str = "<path d=\"M9.5 4l-2 16M16.5 4l-2 16M4.5 9h16M3.5 15h16\"/>";
+const POSTS: &str = "<path d=\"M4 5h16v11h-9l-4.5 4v-4H4z\"/>";
+const SETTINGS: &str = "<path d=\"M4 8h8M18 8h2M4 16h2M12 16h8\"/><circle cx=\"15\" cy=\"8\" r=\"3\"/><circle cx=\"9\" cy=\"16\" r=\"3\"/>";
+const CODE: &str = "<path d=\"M8 7l-5 5 5 5M16 7l5 5-5 5\"/>";
+const CROSS: &str =
+    "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M6 6l12 12M18 6L6 18\"/></svg>";
+
+/// Where one can go, on every page of the dashboard. Developer is there when
+/// it is turned on, and on its own pages.
+pub(super) fn places(req: &Req) -> String {
+    let say = Say::of(req);
+    let within = |part: &str| {
+        let rest = req.path.strip_prefix(part);
+        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    };
+    let here = match req.path {
+        "/" | "/repairs" | "/hello" => "/",
+        _ if within("/add") => "/",
+        "/channels" => "/channels",
+        _ if within("/c") => "/channels",
+        "/posts" => "/posts",
+        "/settings" | "/settings/quiet" => "/settings",
+        _ => "/developer",
+    };
+    let mut all = vec![
+        ("/", START, say.s("Start", "Start")),
+        ("/channels", CHANNELS, say.s("Channels", "Kanały")),
+        ("/posts", POSTS, say.s("Posts", "Posty")),
+        ("/settings", SETTINGS, say.s("Settings", "Ustawienia")),
+    ];
+    if is_developer(req.headers) || here == "/developer" {
+        all.push(("/developer", CODE, "Developer"));
+    }
+    let mut out = format!(
+        "<nav class=\"places\" aria-label=\"{}\">",
+        say.s("Pages", "Strony")
+    );
+    for (to, sign, name) in all {
+        let _ = write!(
+            out,
+            "<a href=\"{to}\"{}><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\">{sign}</svg><span>{name}</span></a>",
+            if to == here {
+                " aria-current=\"page\""
+            } else {
+                ""
+            }
+        );
+    }
+    out + "</nav>"
+}
+
+/// What the last press did (`ok`, `error`), and a button that takes it back
+/// (`undo`: the revision of config.json that it left).
+fn said(req: &Req, say: Say) -> String {
+    let mut out = String::new();
+    for (key, class) in [("ok", "said"), ("error", "said wrong")] {
+        let text: String = req.q(key).chars().take(400).collect();
+        if text.is_empty() {
+            continue;
+        }
+        // (The forms of the Developer section answer in English.)
+        let text = match say.0 {
+            Lang::Pl => i18n::translate_text(&text).unwrap_or(text),
+            Lang::En => text,
+        };
+        let _ = write!(
+            out,
+            "<div class=\"{class}\" role=\"status\"><span>{}</span>",
+            esc(&text)
+        );
+        if key == "ok" && !req.q("undo").is_empty() {
+            let mut query: Vec<String> = req
+                .query
+                .iter()
+                .filter(|(k, _)| !matches!(k.as_str(), "ok" | "error" | "undo"))
+                .map(|(k, v)| format!("{}={}", enc(k), enc(v)))
+                .collect();
+            query.sort();
+            let back = match query.is_empty() {
+                true => req.path.to_string(),
+                false => format!("{}?{}", req.path, query.join("&")),
+            };
+            let _ = write!(
+                out,
+                "<form method=\"post\" action=\"/undo\">{}{}<button class=\"button small\">{}</button></form>",
+                hidden("rev", req.q("undo")),
+                hidden("back", &back),
+                say.s("Undo", "Cofnij")
+            );
+        }
+        out.push_str("</div>");
+    }
+    out
+}
+
+fn page(req: &Req, status: StatusCode, title: &str, body: &str) -> Response {
+    let say = Say::of(req);
+    let out = format!(
+        "<!doctype html><html lang=\"{}\"><head><meta charset=\"utf-8\">\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\
+         <meta name=\"theme-color\" content=\"#000000\"><title>{}</title>\
+         {}<link rel=\"stylesheet\" href=\"/simple.css\"><link rel=\"icon\" href=\"/favicon.svg\">\
+         <link rel=\"manifest\" href=\"/app.webmanifest\"></head><body>{}<main>{}{body}</main></body></html>",
+        say.0.code(),
+        esc(title),
+        ui::NAV_STYLES,
+        if req.authorized {
+            places(req)
+        } else {
+            String::new()
+        },
+        said(req, say),
+    );
+    html(status, out)
+}
+
+/// The page before all others when the dashboard has a password.
+pub(super) fn login(req: &Req, wrong: &str) -> Response {
+    let say = Say::of(req);
+    let title = say.s("Log in", "Zaloguj się");
+    let said = match wrong {
+        "" => "",
+        wrong if wrong.starts_with("Too many") => say.s(
+            "Too many tries. Wait a minute.",
+            "Za dużo prób. Poczekaj minutę.",
+        ),
+        _ => say.s("This is not the password.", "To nie jest to hasło."),
+    };
+    let (status, wrong) = match said {
+        "" => (StatusCode::OK, String::new()),
+        said => (
+            StatusCode::UNAUTHORIZED,
+            format!("<p class=\"said wrong\" role=\"alert\">{said}</p>"),
+        ),
+    };
+    let body = format!(
+        "<h1>{title}</h1>{wrong}<form class=\"ask\" method=\"post\" action=\"/login\">\
+         <input name=\"name\" value=\"xfeeder\" autocomplete=\"username\" hidden><label>{}\
+         <input type=\"password\" name=\"password\" autocomplete=\"current-password\" required autofocus></label>\
+         <button class=\"button main\">{title}</button></form>",
+        say.s("Password of this panel", "Hasło do tego panelu"),
+    );
+    page(req, status, title, &body)
+}
+
+/// A form that another site sent here.
+pub(super) fn from_elsewhere(req: &Req) -> Response {
+    let say = Say::of(req);
+    let title = say.s("Nothing was changed", "Nic nie zostało zmienione");
+    let why = say.s(
+        "This was not pressed in this panel. Open it again and press there.",
+        "To nie zostało naciśnięte w tym panelu. Otwórz go jeszcze raz i naciśnij tam.",
+    );
+    nowhere(req, StatusCode::FORBIDDEN, title, why)
+}
+
+pub(super) fn not_found(req: &Req) -> Response {
+    let say = Say::of(req);
+    let title = say.s("There is no such page", "Nie ma takiej strony");
+    nowhere(req, StatusCode::NOT_FOUND, title, "")
+}
+
+fn nowhere(req: &Req, status: StatusCode, title: &str, why: &str) -> Response {
+    let body = format!(
+        "<h1>{title}</h1><p>{why}</p><p><a class=\"button main\" href=\"/\">{}</a></p>",
+        Say::of(req).s("Go to the start", "Przejdź na start")
+    );
+    page(req, status, title, &body)
+}
+
+/// For the home screen of a phone: black, without the browser around it.
+const MANIFEST: &str = r##"{"name":"XFeeder","short_name":"XFeeder","start_url":"/","display":"standalone","background_color":"#000000","theme_color":"#000000","icons":[{"src":"/favicon.svg","sizes":"any","type":"image/svg+xml"}]}"##;
+
+fn back(to: &str, name: &str) -> String {
+    format!("<a class=\"back\" href=\"{}\">{}</a>", esc(to), esc(name))
+}
+
+fn switch(name: &str, on: bool) -> String {
+    format!(
+        "<button class=\"switch\" role=\"switch\" aria-checked=\"{on}\" aria-label=\"{}\"></button>",
+        esc(name)
+    )
+}
+
+/// A row that leads somewhere, with what is set there.
+fn row(to: &str, name: &str, set: &str) -> String {
+    format!(
+        "<li><a class=\"row\" href=\"{}\"><b>{}</b><span>{}</span></a></li>",
+        esc(to),
+        esc(name),
+        esc(set)
+    )
+}
+
+/// A row that is turned on or off. `fields`: what the form sends besides.
+fn switch_row(action: &str, fields: &str, name: &str, what: &str, on: bool) -> String {
+    format!(
+        "<li><div class=\"row\"><b>{0}</b><span>{1}</span></div><form method=\"post\" action=\"{action}\">{fields}{2}{3}</form></li>",
+        esc(name),
+        esc(what),
+        hidden("to", if on { "0" } else { "1" }),
+        switch(name, on),
+    )
+}
+
+// ----------------------------------------------------------------- config --
+
+struct Loaded<'a> {
+    path: &'a Path,
+    text: String,
+    value: Value,
+    /// As the worker reads them; not every page asks.
+    channels: OnceLock<Vec<Channel>>,
+    /// config.json is no JSON: nothing is to be written over it.
+    broken: bool,
+}
+
+/// One channel: its place in config.json and what it is there.
+struct Place<'a> {
+    group: String,
+    key: String,
+    name: String,
+    channel: Option<&'a Channel>,
+}
+
+impl Place<'_> {
+    fn query(&self) -> String {
+        query_of(&self.group, &self.key)
+    }
+
+    fn fields(&self, rev: &str) -> String {
+        hidden("group", &self.group) + &hidden("key", &self.key) + &hidden("rev", rev)
+    }
+}
+
+fn query_of(group: &str, key: &str) -> String {
+    format!("group={}&key={}", enc(group), enc(key))
+}
+
+impl<'a> Loaded<'a> {
+    fn of(server: &'a Server) -> Self {
+        let text = read_text(&server.paths.config);
+        let parsed = serde_json::from_str::<Value>(&text);
+        let broken = parsed.is_err() && !text.trim().is_empty();
+        let value = parsed.unwrap_or_else(|_| json!({}));
+        Self {
+            path: &server.paths.config,
+            text,
+            value,
+            channels: OnceLock::new(),
+            broken,
+        }
+    }
+
+    fn channels(&self) -> &[Channel] {
+        self.channels.get_or_init(|| {
+            config::load(self.path)
+                .map_or_else(|_| runtime_channels(&self.value), |config| config.channels)
+        })
+    }
+
+    fn rev(&self) -> String {
+        revision(&self.text)
+    }
+
+    fn places(&self) -> Vec<Place<'_>> {
+        ui::channel_entries(&self.value)
+            .into_iter()
+            .map(|(group, key, _)| self.place(group, key))
+            .collect()
+    }
+
+    fn place(&self, group: String, key: String) -> Place<'_> {
+        let channel = ui::resolved(self.channels(), &self.value, &group, &key);
+        let named = self.value.get(&group).is_some_and(Value::is_object);
+        let own = channel.and_then(|channel| channel.display.clone());
+        let name = own.unwrap_or_else(|| ui::channel_label(&group, &key, named));
+        Place {
+            group,
+            key,
+            name,
+            channel,
+        }
+    }
+
+    /// The channel of a request.
+    fn asked(&self, group: &str, key: &str) -> Option<Place<'_>> {
+        ui::find_channel(&self.value, group, key)?;
+        Some(self.place(group.to_string(), key.to_string()))
+    }
+}
+
+/// Writes config.json and goes on at `to`, where the page says what was done
+/// and offers to take it back.
+fn save(server: &Server, loaded: &Loaded, next: &Value, to: &str, done: &str) -> Response {
+    match server.store(next, &loaded.text, true) {
+        // (Before the very first settings there is nothing to go back to.)
+        Ok(()) if loaded.text.trim().is_empty() => redirect(to, done, false),
+        Ok(()) => {
+            let rev = revision(&read_text(&server.paths.config));
+            let (path, anchor) = to.split_once('#').unwrap_or((to, ""));
+            let and = if path.contains('?') { '&' } else { '?' };
+            let mut to = format!("{path}{and}undo={rev}&ok={}", enc(done));
+            if !anchor.is_empty() {
+                let _ = write!(to, "#{anchor}");
+            }
+            redirect(&to, "", false)
+        }
+        Err(problems) => redirect(to, &problems.errors.join("; "), true),
+    }
+}
+
+fn gone(say: Say) -> Response {
+    let text = say.s(
+        "This channel is no longer there.",
+        "Tego kanału już nie ma.",
+    );
+    redirect("/channels", text, true)
+}
+
+fn changed_meanwhile(to: &str, say: Say) -> Response {
+    let text = say.s(
+        "Something else was changed in the meantime. Try once more.",
+        "W międzyczasie coś się zmieniło. Spróbuj jeszcze raz.",
+    );
+    redirect(to, text, true)
+}
+
+/// Changes one channel. `moves`: what its history hangs on (where it posts,
+/// what it reads), so that nothing old is posted again for it.
+fn change(
+    server: &Server,
+    req: &Req,
+    to: &str,
+    done: &str,
+    moves: bool,
+    how: impl FnOnce(&mut Map<String, Value>),
+) -> Response {
+    let say = Say::of(req);
+    let loaded = Loaded::of(server);
+    let (group, key) = (req.f("group"), req.f("key"));
+    // (In a list a channel is known by its number only.)
+    let numbered = loaded.value.get(group).is_some_and(Value::is_array);
+    if loaded.broken || (numbered && req.f("rev") != loaded.rev()) {
+        return changed_meanwhile(to, say);
+    }
+    let Some(raw) = ui::find_channel(&loaded.value, group, key) else {
+        return gone(say);
+    };
+    let mut channel = ui::channel_data(&raw);
+    how(&mut channel);
+    let mut channel = Value::Object(channel);
+    if moves {
+        ui::keep_delivery_key(server, &loaded.value, Some((group, key)), &mut channel);
+    }
+    let mut next = loaded.value.clone();
+    if let Err(message) = ui::place(&mut next, Some((group, key)), group, key, channel) {
+        return redirect(to, &message, true);
+    }
+    save(server, &loaded, &next, to, done)
+}
+
+/// `POST /undo`: config.json as it was before the last change, when nothing
+/// was changed since.
+fn undo(server: &Server, req: &Req) -> Response {
+    let say = Say::of(req);
+    let back = i18n::safe_back(req.f("back"));
+    let kept = server.paths.config.with_extension("json.bak");
+    let (now, before) = (read_text(&server.paths.config), read_text(&kept));
+    if revision(&now) != req.f("rev") || serde_json::from_str::<Value>(&before).is_err() {
+        let text = say.s(
+            "Something was changed since, so this is no longer taken back.",
+            "Od tamtej pory coś się zmieniło, więc tego już nie cofnę.",
+        );
+        return redirect(back, text, true);
+    }
+    let written =
+        write_private(&server.paths.config, &before).and_then(|()| write_private(&kept, &now));
+    match written {
+        Ok(()) => redirect(back, say.s("Taken back.", "Cofnięte."), false),
+        Err(error) => redirect(back, &crate::diag::sanitize_text(&error.to_string()), true),
+    }
+}
+
+// ----------------------------------------------------------------- router --
+
+/// The answer to a request for one of these pages; `None` when it is one of
+/// the Developer section's.
+pub(super) async fn handle(server: &Server, req: &Req<'_>) -> Option<Response> {
+    let post = *req.method == Method::POST;
+    Some(match (post, req.path) {
+        (false, "/") => start(server, req).await,
+        (false, "/repairs") => repairs(server, req).await,
+        (true, "/repairs/again") => try_again(server, req),
+        (true, "/repairs/remove") => remove_everywhere(server, req),
+        (true, "/start") => turn_on(server, req).await,
+        (true, "/undo") => undo(server, req),
+        (false, "/channels") => channels(server, req),
+        (false, "/c") => channel(server, req).await,
+        (true, "/c/on") => channel_on(server, req),
+        (true, "/c/switch") => channel_switch(server, req),
+        (true, "/c/remove") => site_remove(server, req),
+        (_, "/c/quiet") => quiet_hours(server, req),
+        (_, "/c/words" | "/c/without") => words(server, req),
+        (_, "/c/once") => once_a_day(server, req),
+        (_, "/c/often") => how_often(server, req),
+        (_, "/c/delete") => channel_delete(server, req),
+        (false, "/posts") => posts(server, req),
+        (false, "/settings") => settings(server, req),
+        (true, "/settings/switch") => settings_switch(server, req),
+        (_, "/settings/quiet") => quiet_hours(server, req),
+        (true, "/settings/language") => posts_language(server, req),
+        (false, "/developer") => developer(req),
+        (false, "/add") => add(server, req, ""),
+        (true, "/add") => look(server, req).await,
+        (true, "/add/save") => add_save(server, req),
+        (false, "/hello") => hello(server, req, ""),
+        (true, "/hello") => connect(server, req).await,
+        _ => return None,
+    })
+}
+
+/// What these pages have besides their own: open to all, as the styles are.
+pub(super) fn asset(path: &str) -> Option<Response> {
+    Some(match path {
+        "/simple.css" => ui::asset("text/css; charset=utf-8", include_str!("simple.css")),
+        "/nav.css" => ui::asset("text/css; charset=utf-8", include_str!("nav.css")),
+        "/app.webmanifest" => ui::asset("application/manifest+json", MANIFEST),
+        _ => return None,
+    })
+}
+
+// ------------------------------------------------------------------ sites --
+
+/// The posts that a page looks through.
+fn last_posts(server: &Server) -> Vec<Listed> {
+    crate::sent::listed(&crate::sent::path_for(&server.paths.cache), 2_000)
+}
+
+type Feeds = Arc<BTreeMap<String, Value>>;
+
+/// How all feeds are, without their entries. The file of 450 feeds has 38 MB
+/// and takes 0.1 s to read, so it is read again only when it is another one.
+#[derive(Default)]
+pub(super) struct Health(Mutex<Option<((SystemTime, u64), Feeds)>>);
+
+impl Health {
+    fn of(&self, server: &Server) -> Feeds {
+        let path = crate::state::feed_state_path(&server.paths.cache);
+        let file = std::fs::metadata(path).ok();
+        let file = file.and_then(|file| Some((file.modified().ok()?, file.len())));
+        let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((from, feeds)) = &*known
+            && Some(*from) == file
+        {
+            return feeds.clone();
+        }
+        let feeds = Arc::new(ui::feed_snapshots(server, |_| Keep::Nothing));
+        *known = file.map(|file| (file, feeds.clone()));
+        feeds
+    }
+}
+
+/// What a site is called, and when it had something new or since when it does
+/// not answer.
+struct Site {
+    url: String,
+    name: String,
+    /// The class of the line below the name, and the line.
+    state: (&'static str, String),
+    away_since: Option<i64>,
+    nothing_there: bool,
+    problem: String,
+}
+
+fn host(url: &str) -> Option<String> {
+    let url = url::Url::parse(url).ok()?;
+    let host = url.host_str()?.trim_start_matches("www.");
+    Some(host.to_string())
+}
+
+/// "Minecraft" of a game's feed on Steam, "yhymid/XFeeder" on GitHub, the name
+/// of a channel on YouTube; of all others the address of the site.
+fn site_name(url: &str, saved: &Value, posts: &[Listed]) -> String {
+    let entries = saved["items"].as_array().map_or(&[][..], Vec::as_slice);
+    let posted = posts.iter().find(|post| post.source == url);
+    if let Some(name) = posted.map(Listed::subject).filter(|name| !name.is_empty()) {
+        return name.to_string();
+    }
+    if let Some(name) = crate::subject::of_feed(url, entries) {
+        return name;
+    }
+    let parts: Vec<&str> = url.split('/').skip(2).collect();
+    match parts[..] {
+        ["api.github.com", "repos", owner, name, ..] | ["github.com", owner, name, ..] => {
+            return format!("{owner}/{name}");
+        }
+        _ => {}
+    }
+    // (What a program asks may be elsewhere than what people read.)
+    let read = entries.first().map(crate::sender::site);
+    let own = host(url);
+    read.filter(|read| !read.is_empty())
+        .or(own)
+        .unwrap_or_else(|| crate::diag::sanitize_url(url))
+}
+
+fn site(say: Say, url: &str, saved: &Value, posts: &[Listed]) -> Site {
+    let now = chrono::Utc::now().timestamp_millis();
+    let health = &saved["health"];
+    let failures = health["consecutiveFailures"].as_u64().unwrap_or(0);
+    let since = health["failingSince"].as_i64().filter(|at| *at > 0);
+    let since = since.filter(|at| failures > 0 && now - at >= AWAY_MS);
+    let nothing_there = failures == 0 && crate::feed::is_feedless(saved);
+    let entries = saved["items"].as_array().map_or(&[][..], Vec::as_slice);
+    let newest = entries.iter().filter_map(|entry| at(&entry["isoDate"]));
+    let newest = newest.filter(|at| *at <= now).max();
+    let state = if let Some(since) = since {
+        let time = say.time(now - since);
+        let said = say.s("has not answered for", "nie odpowiada od");
+        ("stop", format!("{said} {time}"))
+    } else if nothing_there {
+        let said = say.s("nothing to follow here", "nie ma tu czego śledzić");
+        ("stop", said.to_string())
+    } else if let Some(newest) = newest {
+        let said = say.s("something new", "nowy wpis");
+        ("", format!("{said} {}", say.ago(newest)))
+    } else if entries.is_empty() {
+        let said = say.s("not looked at yet", "jeszcze niesprawdzona");
+        ("", said.to_string())
+    } else {
+        ("", say.s("works", "działa").to_string())
+    };
+    Site {
+        url: url.to_string(),
+        name: site_name(url, saved, posts),
+        state,
+        away_since: since,
+        nothing_there,
+        problem: js::to_string_or_empty(&saved["problem"]),
+    }
+}
+
+// ------------------------------------------------------------------ start --
+
+/// Something that only somebody can put right.
+enum Repair {
+    /// Discord does not know the address of a channel any more, or the channel
+    /// never had one.
+    Nowhere {
+        name: String,
+        query: String,
+        gone: bool,
+    },
+    Site {
+        site: Site,
+        channels: Vec<String>,
+    },
+}
+
+async fn to_repair(
+    server: &Server,
+    loaded: &Loaded<'_>,
+    posts: &[Listed],
+    say: Say,
+) -> Vec<Repair> {
+    let mut found = Vec::new();
+    // What the worker was told by those it posts to.
+    let told = read_json(&crate::telemetry::runtime_path(&server.paths.config));
+    let mut used: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    let places = loaded.places();
+    for place in &places {
+        let Some(channel) = place.channel.filter(|channel| channel.enabled) else {
+            continue;
+        };
+        let mut gone = told["refused"][channel.label()]["webhook"].is_string();
+        if gone && ui::is_discord_webhook(&channel.webhook) {
+            // (The worker knows it from its last post. Meanwhile somebody may
+            // have given another address.)
+            let now = ui::webhook_info(channel.webhook.clone()).await;
+            gone = !matches!(now, ui::Hook::Ok { .. });
+        }
+        if gone || !has_target(channel) {
+            found.push(Repair::Nowhere {
+                name: place.name.clone(),
+                query: place.query(),
+                gone,
+            });
+        }
+        for feed in &channel.feeds {
+            if !channel.borrowed.contains_key(feed) {
+                used.entry(feed).or_default().push(place.name.clone());
+            }
+        }
+    }
+    let saved = server.health.of(server);
+    let mut sites: Vec<(Site, Vec<String>)> = Vec::new();
+    for (url, channels) in used {
+        let Some(saved) = saved.get(url) else {
+            continue;
+        };
+        let site = site(say, url, saved, posts);
+        if site.away_since.is_some() || site.nothing_there {
+            sites.push((site, channels));
+        }
+    }
+    // Those first that went last: they are the news.
+    sites.sort_by_key(|(site, _)| std::cmp::Reverse(site.away_since.unwrap_or(0)));
+    let sites = sites
+        .into_iter()
+        .map(|(site, channels)| Repair::Site { site, channels });
+    found.extend(sites);
+    found
+}
+
+fn has_target(channel: &Channel) -> bool {
+    channel.has_webhook()
+        || channel.telegram.as_ref().is_some_and(|t| t.is_target())
+        || channel.slack.is_some()
+        || channel.mattermost.is_some()
+        || channel.json_webhook.is_some()
+}
+
+fn repair_html(say: Say, repair: &Repair) -> String {
+    match repair {
+        Repair::Nowhere { name, query, gone } => {
+            let said = match gone {
+                true => say.s(
+                    "Discord no longer knows the address of this channel, so nothing arrives.",
+                    "Discord nie zna już adresu tego kanału, więc nic nie dochodzi.",
+                ),
+                false => say.s(
+                    "This channel has no place to send posts to.",
+                    "Ten kanał nie ma gdzie wysyłać postów.",
+                ),
+            };
+            format!(
+                "<p><b>{}</b><br>{said}</p><div class=\"pair\"><a class=\"button\" href=\"/hello?{}\">{}</a></div>",
+                esc(name),
+                esc(query),
+                say.s("Give a new address", "Podaj nowy adres")
+            )
+        }
+        Repair::Site { site, channels } => {
+            let mut more = String::new();
+            let why = why(say, &site.problem);
+            if !why.is_empty() {
+                let _ = write!(more, "{}. ", capital(&why));
+            }
+            let from = match channels.len() {
+                1 => say.s("Channel", "Kanał"),
+                _ => say.s("Channels", "Kanały"),
+            };
+            let _ = write!(more, "{from}: {}.", channels.join(", "));
+            let url = hidden("url", &site.url);
+            format!(
+                "<p><b>{}</b> {}.<br><span class=\"quiet\">{}</span></p><div class=\"pair\">\
+                 <form method=\"post\" action=\"/repairs/again\">{url}<button class=\"button\">{}</button></form>\
+                 <form method=\"post\" action=\"/repairs/remove\">{url}<button class=\"button stop\">{}</button></form></div>",
+                esc(&site.name),
+                esc(&site.state.1),
+                esc(&more),
+                say.s("Try now", "Spróbuj teraz"),
+                say.s("Remove site", "Usuń stronę"),
+            )
+        }
+    }
+}
+
+/// Why a site does not answer, without the number that it said.
+fn why(say: Say, problem: &str) -> String {
+    let why = crate::trouble::why(problem, |en, pl| say.s(en, pl));
+    let number = why.split_once(", ").filter(|(number, _)| {
+        number.len() == 3 && number.bytes().all(|digit| digit.is_ascii_digit())
+    });
+    number.map_or(why.clone(), |(_, words)| words.to_string())
+}
+
+fn capital(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().collect::<String>() + chars.as_str()
+    })
+}
+
+fn post_row(say: Say, post: &Listed, labels: &HashMap<String, String>, when: &str) -> String {
+    let title = match post.title() {
+        "" => say.s("Without a title", "Bez tytułu"),
+        title => title,
+    };
+    let link = post.link();
+    let from = labels.get(&post.channel).map_or("", String::as_str);
+    let below: Vec<&str> = [from, when]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect();
+    let said = format!(
+        "<b>{}</b><span>{}</span>",
+        esc(title),
+        esc(&below.join(", "))
+    );
+    match link.starts_with("https://") || link.starts_with("http://") {
+        true => format!(
+            "<li><a class=\"row\" href=\"{}\" target=\"_blank\" rel=\"noopener noreferrer\">{said}</a></li>",
+            esc(link)
+        ),
+        false => format!("<li><div class=\"row\">{said}</div></li>"),
+    }
+}
+
+async fn start(server: &Server, req: &Req<'_>) -> Response {
+    let say = Say::of(req);
+    let loaded = Loaded::of(server);
+    if loaded.broken {
+        let body = format!(
+            "<h1 class=\"state stop\">{}</h1><p>{}</p><p><a class=\"button main\" href=\"/advanced\">{}</a></p>",
+            say.s("The settings file has a mistake", "Plik ustawień ma błąd"),
+            say.s(
+                "XFeeder goes on with the settings from before. Somebody edited config.json, and it can no longer be read.",
+                "XFeeder działa na ustawieniach sprzed zmiany. Ktoś edytował config.json i nie da się go już odczytać.",
+            ),
+            say.s("Open the file", "Otwórz plik"),
+        );
+        return page(req, StatusCode::OK, "XFeeder", &body);
+    }
+    let sends = loaded
+        .channels()
+        .iter()
+        .any(|channel| !channel.feeds.is_empty());
+    if loaded.places().is_empty() {
+        return hello(server, req, "");
+    }
+    let posts = last_posts(server);
+    let wrong = to_repair(server, &loaded, &posts, say).await;
+    let ready = worker_runs(&server.paths);
+    let (class, head) = match (ready, wrong.len()) {
+        (false, _) => (
+            " stop",
+            say.s("XFeeder is off", "XFeeder jest wyłączony")
+                .to_string(),
+        ),
+        (true, 0) => ("", say.s("All is well", "Wszystko działa").to_string()),
+        (true, count) => {
+            let things = say.count(
+                count,
+                ["thing to repair", "things to repair"],
+                ["rzecz do naprawy", "rzeczy do naprawy", "rzeczy do naprawy"],
+            );
+            (
+                " wait",
+                format!("{}{things}", say.s("It works. ", "Działa. ")),
+            )
+        }
+    };
+    let midnight = chrono::Local::now()
+        .date_naive()
+        .and_time(chrono::NaiveTime::MIN);
+    let midnight = midnight.and_local_timezone(chrono::Local).earliest();
+    let midnight = midnight.map_or(i64::MAX, |at| at.timestamp_millis());
+    let today = posts.iter().filter(|post| post.sent_at >= midnight).count();
+    let last = posts.first().map(|post| say.ago(post.sent_at));
+    let sent = match (today, last) {
+        (_, None) => match counted(server) {
+            0 => say
+                .s("Nothing sent yet.", "Jeszcze nic nie wysłał.")
+                .to_string(),
+            count => format!(
+                "{} {}.",
+                say.s("Sent in the last day:", "Przez ostatnią dobę wysłał"),
+                say.posts(count)
+            ),
+        },
+        (0, Some(last)) => format!(
+            "{} {last}.",
+            say.s(
+                "Nothing sent today. The last post was",
+                "Dziś nic nie wysłał. Ostatni post"
+            )
+        ),
+        (today, Some(last)) => format!(
+            "{} {}, {} {last}.",
+            say.s("Sent today:", "Dziś wysłał"),
+            say.posts(today),
+            say.s("the last one", "ostatni")
+        ),
+    };
+    let mut body = format!(
+        "<h1 class=\"state{class}\">{}</h1><p class=\"quiet\">{}</p>",
+        esc(&head),
+        esc(&sent)
+    );
+    if !ready {
+        body.push_str(&match server.worker_control {
+            true => format!(
+                "<form method=\"post\" action=\"/start\"><p><button class=\"button main\">{}</button></p></form>",
+                say.s("Turn it on", "Włącz")
+            ),
+            false => format!(
+                "<p>{}</p>",
+                say.s(
+                    "Start it where it is installed. Until then nothing is sent.",
+                    "Uruchom go tam, gdzie jest zainstalowany. Do tego czasu nic nie wyśle.",
+                )
+            ),
+        });
+    }
+    let _ = write!(
+        body,
+        "<p><a class=\"button{}\" href=\"/add\">{}</a></p>",
+        if ready { " main" } else { "" },
+        say.s("Add a site", "Dodaj stronę")
+    );
+    if !sends {
+        let _ = write!(
+            body,
+            "<p class=\"quiet\">{}</p>",
+            say.s(
+                "No channel follows anything yet. Add the first site.",
+                "Żaden kanał jeszcze niczego nie śledzi. Dodaj pierwszą stronę.",
+            )
+        );
+    }
+    if !wrong.is_empty() {
+        let _ = write!(body, "<h2>{}</h2>", say.s("To repair", "Do naprawy"));
+        body.extend(
+            wrong
+                .iter()
+                .take(REPAIRS)
+                .map(|repair| repair_html(say, repair)),
+        );
+        if wrong.len() > REPAIRS {
+            let _ = write!(
+                body,
+                "<p><a class=\"button\" href=\"/repairs\">{} ({})</a></p>",
+                say.s("Show all", "Pokaż wszystkie"),
+                wrong.len()
+            );
+        }
+    }
+    if !posts.is_empty() {
+        let labels = ui::channel_labels(server, &loaded.value);
+        let _ = write!(
+            body,
+            "<h2>{}</h2><ul class=\"rows posts\">",
+            say.s("Sent lately", "Ostatnio wysłane")
+        );
+        for post in posts.iter().take(LAST_POSTS) {
+            body.push_str(&post_row(say, post, &labels, &say.ago(post.sent_at)));
+        }
+        let _ = write!(
+            body,
+            "</ul><p><a class=\"button\" href=\"/posts\">{}</a></p>",
+            say.s("All posts", "Wszystkie posty")
+        );
+    }
+    page(req, StatusCode::OK, "XFeeder", &body)
+}
+
+/// Posts of the last day wherever they went (`sent.json` has Discord's).
+fn counted(server: &Server) -> usize {
+    let activity = super::structured_activity(&server.paths.config, 1);
+    let count = activity["summary"]["deliveries24h"].as_u64();
+    count.map_or(0, |count| usize::try_from(count).unwrap_or(0))
+}
+
+async fn repairs(server: &Server, req: &Req<'_>) -> Response {
+    let say = Say::of(req);
+    let loaded = Loaded::of(server);
+    let posts = last_posts(server);
+    let wrong = to_repair(server, &loaded, &posts, say).await;
+    let title = say.s("To repair", "Do naprawy");
+    let mut body = back("/", "Start") + &format!("<h1>{title}</h1>");
+    if wrong.is_empty() {
+        let _ = write!(
+            body,
+            "<p>{}</p>",
+            say.s("Nothing. All is well.", "Nic. Wszystko działa.")
+        );
+    }
+    body.extend(wrong.iter().map(|repair| repair_html(say, repair)));
+    page(req, StatusCode::OK, title, &body)
+}
+
+/// Back to where a button of [`repair_html`] was pressed.
+fn from_repairs(req: &Req) -> &'static str {
+    let referer = req.headers.get(header::REFERER);
+    let referer = referer.and_then(|from| from.to_str().ok()).unwrap_or("");
+    match referer
+        .split('?')
+        .next()
+        .unwrap_or("")
+        .ends_with("/repairs")
+    {
+        true => "/repairs",
+        false => "/",
+    }
+}
+
+fn try_again(server: &Server, req: &Req) -> Response {
+    let say = Say::of(req);
+    let request = crate::requests::Request::Enable {
+        feed: req.f("url").trim().to_string(),
+    };
+    let to = from_repairs(req);
+    match crate::requests::submit(&ui::requests_dir(server), &request) {
+        Ok(()) => redirect(
+            to,
+            say.s(
+                "It is asked again. In a minute or two you will know.",
+                "Pytam jeszcze raz. Za minutę lub dwie będzie wiadomo.",
+            ),
+            false,
+        ),
+        Err(error) => redirect(to, &crate::diag::sanitize_text(&error.to_string()), true),
+    }
+}
+
+fn remove_everywhere(server: &Server, req: &Req) -> Response {
+    let say = Say::of(req);
+    let loaded = Loaded::of(server);
+    let to = from_repairs(req);
+    let url = req.f("url").trim();
+    let mut next = loaded.value.clone();
+    for (group, key, raw) in ui::channel_entries(&loaded.value) {
+        let mut channel = ui::channel_data(&raw);
+        if !without_site(&mut channel, url) {
+            continue;
+        }
+        let mut channel = Value::Object(channel);
+        ui::keep_delivery_key(server, &loaded.value, Some((&group, &key)), &mut channel);
+        if let Err(message) = ui::place(&mut next, Some((&group, &key)), &group, &key, channel) {
+            return redirect(to, &message, true);
+        }
+    }
+    if loaded.broken || next == loaded.value {
+        return changed_meanwhile(to, say);
+    }
+    save(server, &loaded, &next, to, &removed(say, url))
+}
+
+fn removed(say: Say, url: &str) -> String {
+    let name = host(url).unwrap_or_else(|| url.to_string());
+    format!("{} {name}.", say.s("Removed:", "Usunięte:"))
+}
+
+async fn turn_on(server: &Server, req: &Req<'_>) -> Response {
+    let say = Say::of(req);
+    if let Err((_, message)) = server.worker_run("start").await {
+        return redirect("/", &message, true);
+    }
+    // (The page should not say "off" to somebody who has just turned it on.)
+    for _ in 0..80 {
+        if worker_runs(&server.paths) {
+            return redirect(
+                "/",
+                say.s("XFeeder is on.", "XFeeder jest włączony."),
+                false,
+            );
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let text = say.s(
+        "It is starting. Look again in a moment.",
+        "Włącza się. Zajrzyj tu za chwilę.",
+    );
+    redirect("/", text, false)
+}
+
+// --------------------------------------------------------------- channels --
+
+fn channels(server: &Server, req: &Req) -> Response {
+    let say = Say::of(req);
+    let loaded = Loaded::of(server);
+    let places = loaded.places();
+    if places.is_empty() && !loaded.broken {
+        return hello(server, req, "");
+    }
+    let rev = loaded.rev();
+    let mut last: HashMap<&str, i64> = HashMap::new();
+    let posts = last_posts(server);
+    for post in posts.iter().rev() {
+        last.insert(&post.channel, post.sent_at);
+    }
+    let title = say.s("Channels", "Kanały");
+    let mut body = format!(
+        "<h1>{title}</h1><p class=\"quiet\">{}</p><ul class=\"rows\">",
+        say.s(
+            "Here you decide what goes to Discord.",
+            "Tu decydujesz, co trafia na Discorda.",
+        )
+    );
+    for (number, place) in places.iter().enumerate() {
+        let enabled = place.channel.is_none_or(|channel| channel.enabled);
+        let sites = place.channel.map_or(0, |channel| channel.feeds.len());
+        let posted = place.channel.and_then(|channel| {
+            let keys = [Some(&channel.cache_key), channel.legacy_cache_key.as_ref()];
+            keys.into_iter()
+                .flatten()
+                .find_map(|key| last.get(key.as_str()))
+        });
+        let when = match (enabled, posted) {
+            (false, _) => say.s("off", "wyłączony").to_string(),
+            (true, Some(at)) => format!("{} {}", say.s("last post", "post"), say.ago(*at)),
+            // (Only what went to Discord is kept with its time.)
+            (true, None) if place.channel.is_some_and(|channel| !channel.has_webhook()) => {
+                String::new()
+            }
+            (true, None) => say.s("no posts yet", "jeszcze bez postów").to_string(),
+        };
+        let about = [say.sites(sites), when].into_iter();
+        let about: Vec<String> = about.filter(|part| !part.is_empty()).collect();
+        let _ = write!(
+            body,
+            "<li id=\"c{number}\"><a class=\"row\" href=\"/c?{}\"><b>{}</b><span>{}</span></a>\
+             <form method=\"post\" action=\"/c/on\">{}{}{}{}</form></li>",
+            esc(&place.query()),
+            esc(&place.name),
+            esc(&about.join(", ")),
+            place.fields(&rev),
+            hidden("back", &format!("/channels#c{number}")),
+            hidden("to", if enabled { "0" } else { "1" }),
+            switch(
+                &format!("{} {}", say.s("Channel", "Kanał"), place.name),
+                enabled
+            ),
+        );
+    }
+    let _ = write!(
+        body,
+        "</ul><p><a class=\"button\" href=\"/hello\">{}</a></p>",
+        say.s("Add a channel", "Dodaj kanał")
+    );
+    page(req, StatusCode::OK, title, &body)
+}
+
+/// Where a channel sends its posts, in words.
+fn target(say: Say, channel: &Channel, hook: Option<&str>) -> String {
+    let mut to = Vec::new();
+    if channel.has_webhook() {
+        to.push(match hook {
+            Some(name) => format!("Discord, {name}"),
+            None => "Discord".to_string(),
+        });
+    }
+    if channel.telegram.as_ref().is_some_and(|t| t.is_target()) {
+        to.push("Telegram".into());
+    }
+    if channel.slack.is_some() {
+        to.push("Slack".into());
+    }
+    if channel.mattermost.is_some() {
+        to.push("Mattermost".into());
+    }
+    if channel.json_webhook.is_some() {
+        to.push(say.s("another service", "inna usługa").into());
+    }
+    match to.is_empty() {
+        true => say.s("nowhere yet", "jeszcze nigdzie").to_string(),
+        false => to.join(", "),
+    }
+}
+
+/// What a channel has under a key, itself or from its defaults.
+fn set<'a>(channel: &'a Channel, root: &'a Value, key: &str) -> &'a Value {
+    let own = js::get(&channel.raw, key);
+    match own.is_null() {
+        true => default_of(root, key),
+        false => own,
+    }
+}
+
+fn default_of<'a>(root: &'a Value, key: &str) -> &'a Value {
+    let mut all = ["ChannelDefaults", "DefaultChannel"]
+        .into_iter()
+        .map(|name| js::get(js::get(root, name), key));
+    all.find(|value| !value.is_null()).unwrap_or(&Value::Null)
+}
+
+fn is_on(value: &Value) -> bool {
+    !matches!(value, Value::Null | Value::Bool(false))
+}
+
+/// "23:00–7:00"
+fn hours(value: &Value) -> Option<String> {
+    let time = |key: &str| {
+        let time = js::trimmed_str(js::get(value, key))?;
+        Some(time.strip_prefix('0').unwrap_or(time).to_string())
+    };
+    Some(format!("{}–{}", time("From")?, time("To")?))
+}
+
+/// The words of `Include` or `Exclude`, when they are nothing but words:
+/// patterns and rules for single fields are for the full form.
+fn plain_words(filters: &Value, key: &str) -> Option<Vec<String>> {
+    let list = match js::get(filters, key) {
+        Value::Null => return Some(Vec::new()),
+        Value::String(one) => vec![Value::String(one.clone())],
+        Value::Array(list) => list.clone(),
+        _ => return None,
+    };
+    let word = |value: &Value| {
+        let word = value.as_str()?.trim();
+        let pattern = word.len() > 1 && word.starts_with('/') && word[1..].contains('/');
+        (!pattern && !word.contains(',')).then(|| word.to_string())
+    };
+    list.iter().map(word).collect()
+}
+
+async fn channel(server: &Server, req: &Req<'_>) -> Response {
+    let say = Say::of(req);
+    let loaded = Loaded::of(server);
+    let Some(place) = loaded.asked(req.q("group"), req.q("key")) else {
+        return gone(say);
+    };
+    let Some(channel) = place.channel else {
+        return gone(say);
+    };
+    let rev = loaded.rev();
+    let fields = place.fields(&rev);
+    let query = place.query();
+    let here = format!("/c?{query}");
+    let posts = last_posts(server);
+    let feeds: Vec<&str> = channel.feeds.iter().map(String::as_str).collect();
+    let all = req.q("all") == "1";
+    let shown = if all {
+        feeds.len()
+    } else {
+        feeds.len().min(SITES)
+    };
+    let saved = ui::feed_snapshots(
+        server,
+        ui::keep_of(Keep::Plain, feeds[..shown].iter().copied()),
+    );
+    let hook = match ui::is_discord_webhook(&channel.webhook) {
+        true => match ui::webhook_info(channel.webhook.clone()).await {
+            ui::Hook::Ok { name, .. } => Some(name).filter(|name| !name.is_empty()),
+            ui::Hook::Gone => Some(
+                say.s("no longer known there", "adres już nie działa")
+                    .into(),
+            ),
+            ui::Hook::Failed(_) => None,
+        },
+        false => None,
+    };
+    let mut body = format!(
+        "{}<div class=\"head\"><h1>{}</h1><form method=\"post\" action=\"/c/on\">{fields}{}{}{}</form></div><p class=\"quiet\">{}</p>",
+        back("/channels", say.s("Channels", "Kanały")),
+        esc(&place.name),
+        hidden("back", &here),
+        hidden("to", if channel.enabled { "0" } else { "1" }),
+        switch(
+            &format!("{} {}", say.s("Channel", "Kanał"), place.name),
+            channel.enabled
+        ),
+        match (channel.enabled, next_message(channel)) {
+            (false, _) => say
+                .s(
+                    "Off. Nothing is sent until you turn it on.",
+                    "Wyłączony. Nic nie wysyła, dopóki go nie włączysz.",
+                )
+                .to_string(),
+            (true, None) => say
+                .s(
+                    "On. What is new is sent.",
+                    "Włączony. Nowe wpisy są wysyłane.",
+                )
+                .to_string(),
+            (true, Some(at)) => format!(
+                "{} {}.",
+                say.s(
+                    "On. The next message comes",
+                    "Włączony. Następna wiadomość przyjdzie"
+                ),
+                say.clock(at)
+            ),
+        },
+    );
+    // Its sites.
+    let _ = write!(body, "<h2>{}</h2>", say.s("Sites", "Strony"));
+    if feeds.is_empty() {
+        let _ = write!(
+            body,
+            "<p class=\"quiet\">{}</p>",
+            say.s("None yet.", "Jeszcze żadnej.")
+        );
+    }
+    body.push_str("<ul class=\"sites\">");
+    let nothing = Value::Null;
+    for url in &feeds[..shown] {
+        let site = site(say, url, saved.get(*url).unwrap_or(&nothing), &posts);
+        let name = format!("{} {}", say.s("Remove", "Usuń"), site.name);
+        let borrowed = channel.borrowed.contains_key(*url);
+        let _ = write!(
+            body,
+            "<li><div><b>{}</b><span class=\"{}\">{}</span></div>{}</li>",
+            esc(&site.name),
+            site.state.0,
+            esc(&site.state.1),
+            match borrowed {
+                // (It is another channel's.)
+                true => String::new(),
+                false => format!(
+                    "<form method=\"post\" action=\"/c/remove\">{fields}{}<button class=\"remove\" aria-label=\"{}\">{CROSS}</button></form>",
+                    hidden("site", url),
+                    esc(&name)
+                ),
+            }
+        );
+    }
+    body.push_str("</ul>");
+    body.push_str("<div class=\"pair\">");
+    if shown < feeds.len() {
+        let _ = write!(
+            body,
+            "<a class=\"button\" href=\"{}&amp;all=1\">{} ({})</a>",
+            esc(&here),
+            say.s("Show all", "Pokaż wszystkie"),
+            feeds.len()
+        );
+    }
+    let _ = write!(
+        body,
+        "<a class=\"button\" href=\"/add?{}\">{}</a></div>",
+        esc(&query),
+        say.s("Add a site", "Dodaj stronę")
+    );
+    // How it sends.
+    let root = &loaded.value;
+    let filters = set(channel, root, "Filters");
+    let words = |key: &str, none: &str| match plain_words(filters, key) {
+        Some(words) if words.is_empty() => none.to_string(),
+        Some(words) => words.join(", "),
+        None => say
+            .s(
+                "set in the full settings",
+                "ustawione w pełnych ustawieniach",
+            )
+            .to_string(),
+    };
+    let once = match set(channel, root, "DigestAt") {
+        Value::Null | Value::Bool(false) => {
+            say.s("no, at once", "nie, posty idą od razu").to_string()
+        }
+        Value::String(at) if at.starts_with(|c: char| c.is_ascii_digit()) => {
+            format!("{} {at}", say.s("at", "o"))
+        }
+        list => ui::strings(list).join(", "),
+    };
+    let quiet = hours(set(channel, root, "QuietHours"));
+    let toggles = [
+        (
+            "Silent",
+            say.s("Without a sound", "Bez dźwięku"),
+            say.s("Posts come silently", "Post przychodzi po cichu"),
+        ),
+        (
+            "FullText",
+            say.s("Whole articles", "Całe artykuły"),
+            say.s("Not only how they begin", "Zamiast samego początku tekstu"),
+        ),
+    ];
+    let _ = write!(
+        body,
+        "<h2 id=\"how\">{}</h2><ul class=\"rows\">",
+        say.s("How it sends", "Jak wysyłać")
+    );
+    for (key, name, what) in toggles {
+        let fields = fields.clone() + &hidden("what", key);
+        let on = is_on(set(channel, root, key));
+        body.push_str(&switch_row("/c/switch", &fields, name, what, on));
+    }
+    let off = say.s("off", "wyłączona");
+    for (to, name, now) in [
+        (
+            "quiet",
+            say.s("Quiet at night", "Cisza nocna"),
+            quiet.unwrap_or_else(|| off.to_string()),
+        ),
+        (
+            "words",
+            say.s("Only with these words", "Tylko wpisy ze słowami"),
+            words("Include", say.s("everything", "wszystkie wpisy")),
+        ),
+        (
+            "without",
+            say.s("Never with these words", "Pomijaj wpisy ze słowami"),
+            words("Exclude", say.s("nothing is left out", "nic nie pomija")),
+        ),
+        (
+            "once",
+            say.s("One message a day", "Jedna wiadomość dziennie"),
+            once,
+        ),
+        (
+            "often",
+            say.s("How often to look", "Jak często sprawdzać"),
+            every(say, channel.time_checker),
+        ),
+    ] {
+        body.push_str(&row(&format!("/c/{to}?{query}"), name, &now));
+    }
+    body.push_str(&row(
+        &format!("/hello?{query}"),
+        say.s("Where it sends", "Gdzie wysyłać"),
+        &target(say, channel, hook.as_deref()),
+    ));
+    body.push_str("</ul><div class=\"pair\">");
+    if is_developer(req.headers) {
+        let _ = write!(
+            body,
+            "<a class=\"button\" href=\"/channels/edit?{}\">{}</a>",
+            esc(&query),
+            say.s("Full settings", "Pełne ustawienia")
+        );
+    }
+    let _ = write!(
+        body,
+        "<a class=\"button stop\" href=\"/c/delete?{}\">{}</a></div>",
+        esc(&query),
+        say.s("Delete channel", "Usuń kanał")
+    );
+    page(req, StatusCode::OK, &place.name, &body)
+}
+
+fn every(say: Say, minutes: u64) -> String {
+    match minutes {
+        1 => say.s("every minute", "co minutę").to_string(),
+        60 => say.s("every hour", "co godzinę").to_string(),
+        m if m > 60 && m.is_multiple_of(60) => {
+            let hours = say.count(
+                usize::try_from(m / 60).unwrap_or(0),
+                ["hour", "hours"],
+                ["godzinę", "godziny", "godzin"],
+            );
+            format!("{} {hours}", say.s("every", "co"))
+        }
+        m => {
+            let minutes = say.count(
+                usize::try_from(m).unwrap_or(0),
+                ["minute", "minutes"],
+                ["minutę", "minuty", "minut"],
+            );
+            format!("{} {minutes}", say.s("every", "co"))
+        }
+    }
+}
+
+/// The page of the channel a form or an address names.
+fn channel_of(req: &Req) -> String {
+    let from = |key: &str| match req.f(key) {
+        "" => req.q(key).to_string(),
+        value => value.to_string(),
+    };
+    format!("/c?{}", query_of(&from("group"), &from("key")))
+}
+
+fn channel_on(server: &Server, req: &Req) -> Response {
+    let say = Say::of(req);
+    let on = req.f("to") == "1";
+    let to = i18n::safe_back(req.f("back"));
+    let loaded = Loaded::of(server);
+    let off_by_default = default_of(&loaded.value, "Enabled") == &json!(false);
+    let done = match on {
+        true => say.s("Turned on.", "Włączony."),
+        false => say.s(
+            "Turned off. Nothing is sent now.",
+            "Wyłączony. Nic już nie wysyła.",
+        ),
+    };
+    change(server, req, to, done, false, |channel| {
+        // On is what a channel without the key is, unless its defaults say no.
+        match on && !off_by_default {
+            true => _ = channel.shift_remove("Enabled"),
+            false => _ = channel.insert("Enabled".into(), json!(on)),
+        }
+    })
+}
+
+fn channel_switch(server: &Server, req: &Req) -> Response {
+    let say = Say::of(req);
+    let to = channel_of(req) + "#how";
+    let what = req.f("what");
+    if !["Silent", "FullText"].contains(&what) {
+        return redirect(&to, "", true);
+    }
+    let on = req.f("to") == "1";
+    change(
+        server,
+        req,
+        &to,
+        say.s("Saved.", "Zapisane."),
+        false,
+        |channel| {
+            channel.insert(what.to_string(), json!(on));
+        },
+    )
+}
+
+/// Takes a site out of a channel, wherever it stands there.
+fn without_site(channel: &mut Map<String, Value>, url: &str) -> bool {
+    let mut found = false;
+    for key in ui::FEED_KEYS {
+        match channel.get_mut(key) {
+            Some(Value::Array(list)) => {
+                let before = list.len();
+                list.retain(|site| site.as_str().map(str::trim) != Some(url));
+                found |= list.len() < before;
+            }
+            Some(Value::String(one)) if one.trim() == url => {
+                channel.insert(key.to_string(), json!([]));
+                found = true;
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+/// Adds sites to a channel; those it has already are left out. How many are new.
+fn with_sites(channel: &mut Map<String, Value>, urls: &[String]) -> usize {
+    let has = ui::feed_list(channel);
+    let new: Vec<&String> = urls.iter().filter(|url| !has.contains(url)).collect();
+    let key = ui::FEED_KEYS
+        .into_iter()
+        .find(|key| channel.contains_key(*key));
+    let key = key.unwrap_or("RSS");
+    let mut list = match channel.get(key) {
+        Some(Value::Array(list)) => list.clone(),
+        Some(Value::Null) | None => Vec::new(),
+        Some(one) => vec![one.clone()],
+    };
+    list.extend(new.iter().map(|url| json!(url)));
+    channel.insert(key.to_string(), Value::Array(list));
+    new.len()
+}
+
+fn site_remove(server: &Server, req: &Req) -> Response {
+    let say = Say::of(req);
+    let url = req.f("site").trim();
+    let (to, done) = (channel_of(req), removed(say, url));
+    change(server, req, &to, &done, true, |channel| {
+        without_site(channel, url);
+    })
+}
+
+fn channel_delete(server: &Server, req: &Req) -> Response {
+    let say = Say::of(req);
+    let loaded = Loaded::of(server);
+    let post = *req.method == Method::POST;
+    let from = |key: &str| if post { req.f(key) } else { req.q(key) }.to_string();
+    let Some(place) = loaded.asked(&from("group"), &from("key")) else {
+        return gone(say);
+    };
+    if !post {
+        let sites = place.channel.map_or(0, |channel| channel.feeds.len());
+        let title = say.s("Delete this channel?", "Usunąć ten kanał?");
+        let body = format!(
+            "{}<h1>{title}</h1><p>{} <b>{}</b> {} {}.</p><div class=\"pair\"><form method=\"post\" action=\"/c/delete\">{}<button class=\"button stop\">{}</button></form><a class=\"button\" href=\"{}\">{}</a></div>",
+            back(&channel_of(req), &place.name),
+            say.s("The channel", "Kanał"),
+            esc(&place.name),
+            say.s(
+                "stops sending what is new on",
+                "przestanie wysyłać nowości, śledzi"
+            ),
+            esc(&say.sites(sites)),
+            place.fields(&loaded.rev()),
+            say.s("Delete", "Usuń"),
+            esc(&channel_of(req)),
+            say.s("Keep it", "Zostaw"),
+        );
+        return page(req, StatusCode::OK, title, &body);
+    }
+    if req.f("rev") != loaded.rev() {
+        return changed_meanwhile("/channels", say);
+    }
+    let mut next = loaded.value.clone();
+    if let Err(message) = ui::remove(&mut next, &place.group, &place.key) {
+        return redirect("/channels", &message, true);
+    }
+    let done = format!("{} {}.", say.s("Deleted:", "Usunięty kanał:"), place.name);
+    save(server, &loaded, &next, "/channels", &done)
+}
+
+// --------------------------------------------------------- one question ---
+
+/// The head of a page that asks one thing about a channel, or about all when
+/// no channel is named.
+struct Question<'a> {
+    say: Say,
+    loaded: &'a Loaded<'a>,
+    place: Option<Place<'a>>,
+}
+
+impl<'a> Question<'a> {
+    fn of(req: &Req, loaded: &'a Loaded<'a>) -> Option<Self> {
+        let say = Say::of(req);
+        let place = match req.path.starts_with("/c/") {
+            true => Some(loaded.asked(req.q("group"), req.q("key"))?),
+            false => None,
+        };
+        Some(Self { say, loaded, place })
+    }
+
+    fn back(&self) -> String {
+        match &self.place {
+            Some(place) => back(&format!("/c?{}", place.query()), &place.name),
+            None => back("/settings", self.say.s("Settings", "Ustawienia")),
+        }
+    }
+
+    fn fields(&self) -> String {
+        let rev = self.loaded.rev();
+        self.place
+            .as_ref()
+            .map_or_else(|| hidden("rev", &rev), |place| place.fields(&rev))
+    }
+
+    fn now(&self, key: &str) -> &Value {
+        let channel = self.place.as_ref().and_then(|place| place.channel);
+        match channel {
+            Some(channel) => set(channel, &self.loaded.value, key),
+            None => default_of(&self.loaded.value, key),
+        }
+    }
+
+    /// A button below the form that turns it off.
+    fn off(&self, path: &str, text: &str) -> String {
+        format!(
+            "<form method=\"post\" action=\"{path}\">{}{}<p><br><button class=\"button\">{}</button></p></form>",
+            self.fields(),
+            hidden("off", "1"),
+            esc(text)
+        )
+    }
+}
+
+/// Writes what a page of [`Question`] asked, to the channel or to the
+/// defaults of all.
+fn answer(
+    server: &Server,
+    req: &Req,
+    done: &str,
+    how: impl FnOnce(&mut Map<String, Value>),
+) -> Response {
+    if req.path.starts_with("/c/") {
+        return change(server, req, &(channel_of(req) + "#how"), done, false, how);
+    }
+    let say = Say::of(req);
+    let loaded = Loaded::of(server);
+    if loaded.broken {
+        return changed_meanwhile("/settings", say);
+    }
+    let mut next = loaded.value.clone();
+    let name = match next.get("DefaultChannel") {
+        Some(Value::Object(_)) if next.get("ChannelDefaults").is_none() => "DefaultChannel",
+        _ => "ChannelDefaults",
+    };
+    let Some(root) = next.as_object_mut() else {
+        return changed_meanwhile("/settings", say);
+    };
+    let defaults = root.entry(name).or_insert_with(|| json!({}));
+    if !defaults.is_object() {
+        *defaults = json!({});
+    }
+    if let Some(defaults) = defaults.as_object_mut() {
+        how(defaults);
+    }
+    save(server, &loaded, &next, "/settings", done)
+}
+
+fn time_of_day(said: &str) -> Option<String> {
+    let time = said.trim().get(..5)?;
+    chrono::NaiveTime::parse_from_str(time, "%H:%M").ok()?;
+    Some(time.to_string())
+}
+
+fn quiet_hours(server: &Server, req: &Req) -> Response {
+    let say = Say::of(req);
+    if *req.method == Method::POST {
+        let off = req.f("off") == "1";
+        let times = time_of_day(req.f("from")).zip(time_of_day(req.f("to")));
+        let to = match req.path.starts_with("/c/") {
+            true => channel_of(req),
+            false => "/settings".to_string(),
+        };
+        let done = match (&times, off) {
+            (_, true) => say
+                .s("Quiet at night is off.", "Cisza nocna wyłączona.")
+                .to_string(),
+            (Some((from, until)), _) => {
+                let hours = hours(&json!({ "From": from, "To": until })).unwrap_or_default();
+                format!("{} {hours}.", say.s("Quiet at night:", "Cisza nocna:"))
+            }
+            _ => {
+                let text = say.s("Give both times.", "Podaj obie godziny.");
+                return redirect(&to, text, true);
+            }
+        };
+        return answer(server, req, &done, |channel| {
+            let Some((from, until)) = times.filter(|_| !off) else {
+                // (`false`: none, also where the defaults have some.)
+                channel.insert("QuietHours".into(), json!(false));
+                return;
+            };
+            let mut quiet = match channel.get("QuietHours") {
+                Some(Value::Object(quiet)) => quiet.clone(),
+                // What comes in at night is kept for the morning.
+                _ => Map::from_iter([("Collect".to_string(), json!(true))]),
+            };
+            quiet.insert("From".into(), json!(from));
+            quiet.insert("To".into(), json!(until));
+            channel.insert("QuietHours".into(), Value::Object(quiet));
+        });
+    }
+    let loaded = Loaded::of(server);
+    let Some(ask) = Question::of(req, &loaded) else {
+        return gone(say);
+    };
+    let now = ask.now("QuietHours");
+    let time = |key: &str, other: &str| {
+        let time = js::trimmed_str(js::get(now, key)).unwrap_or(other);
+        format!("{time:0>5}")
+    };
+    let title = say.s("Quiet at night", "Cisza nocna");
+    let mut body = format!(
+        "{}<h1>{title}</h1><p>{}</p><form class=\"ask\" method=\"post\" action=\"{}\">{}<div class=\"two\">\
+         <label>{}<input type=\"time\" name=\"from\" value=\"{}\" required></label>\
+         <label>{}<input type=\"time\" name=\"to\" value=\"{}\" required></label></div>\
+         <button class=\"button main\">{}</button></form>",
+        ask.back(),
+        say.s(
+            "Nothing arrives in these hours. What comes in at night you get in the morning.",
+            "W tych godzinach nic nie przyjdzie. To, co pojawi się w nocy, dostaniesz rano.",
+        ),
+        esc(req.path),
+        ask.fields(),
+        say.s("From", "Od"),
+        esc(&time("From", "23:00")),
+        say.s("Until", "Do"),
+        esc(&time("To", "07:00")),
+        say.s("Save", "Zapisz"),
+    );
+    if is_on(now) {
+        let text = say.s("Turn quiet hours off", "Wyłącz ciszę nocną");
+        body.push_str(&ask.off(req.path, text));
+    }
+    page(req, StatusCode::OK, title, &body)
+}
+
+fn words(server: &Server, req: &Req) -> Response {
+    let say = Say::of(req);
+    let key = if req.path == "/c/words" {
+        "Include"
+    } else {
+        "Exclude"
+    };
+    if *req.method == Method::POST {
+        let words = req.f("words").split([',', '\n']).map(str::trim);
+        let words: Vec<String> = words
+            .filter(|word| !word.is_empty())
+            .map(str::to_string)
+            .collect();
+        return answer(server, req, say.s("Saved.", "Zapisane."), |channel| {
+            let mut filters = match channel.get("Filters") {
+                Some(Value::Object(filters)) => filters.clone(),
+                _ => Map::new(),
+            };
+            match words.is_empty() {
+                true => _ = filters.shift_remove(key),
+                false => _ = filters.insert(key.into(), json!(words)),
+            }
+            match filters.is_empty() {
+                true => _ = channel.shift_remove("Filters"),
+                false => _ = channel.insert("Filters".into(), Value::Object(filters)),
+            }
+        });
+    }
+    let loaded = Loaded::of(server);
+    let Some(ask) = Question::of(req, &loaded) else {
+        return gone(say);
+    };
+    let (title, what) = match key {
+        "Include" => (
+            say.s("Only with these words", "Tylko wpisy ze słowami"),
+            say.s(
+                "Only entries with at least one of these words are sent. An empty field sends everything.",
+                "Zostaną wysłane tylko wpisy, w których jest choć jedno z tych słów. Puste pole wysyła wszystko.",
+            ),
+        ),
+        _ => (
+            say.s("Never with these words", "Pomijaj wpisy ze słowami"),
+            say.s(
+                "An entry with one of these words is not sent.",
+                "Wpis z choć jednym z tych słów nie zostanie wysłany.",
+            ),
+        ),
+    };
+    let body = match plain_words(ask.now("Filters"), key) {
+        Some(words) => format!(
+            "{}<h1>{title}</h1><p>{what}</p><form class=\"ask\" method=\"post\" action=\"{}\">{}\
+             <label>{}<input name=\"words\" value=\"{}\" placeholder=\"GTA 6, Steam Deck\" autocomplete=\"off\"></label>\
+             <button class=\"button main\">{}</button></form>",
+            ask.back(),
+            esc(req.path),
+            ask.fields(),
+            say.s("Words, with commas between them", "Słowa, po przecinku"),
+            esc(&words.join(", ")),
+            say.s("Save", "Zapisz"),
+        ),
+        None => format!(
+            "{}<h1>{title}</h1><p>{}</p><p><a class=\"button\" href=\"/channels/edit?{}\">{}</a></p>",
+            ask.back(),
+            say.s(
+                "This channel has rules that are more than words. They are changed in its full settings.",
+                "Ten kanał ma reguły bardziej złożone niż słowa. Zmienisz je w pełnych ustawieniach.",
+            ),
+            esc(&ask.place.as_ref().map_or_else(String::new, Place::query)),
+            say.s("Full settings", "Pełne ustawienia"),
+        ),
+    };
+    page(req, StatusCode::OK, title, &body)
+}
+
+fn once_a_day(server: &Server, req: &Req) -> Response {
+    let say = Say::of(req);
+    if *req.method == Method::POST {
+        let time = time_of_day(req.f("at")).filter(|_| req.f("off") != "1");
+        let done = match &time {
+            Some(at) => format!(
+                "{} {at}.",
+                say.s("One message a day at", "Jedna wiadomość dziennie o")
+            ),
+            None => say
+                .s("Posts come at once again.", "Posty znów idą od razu.")
+                .to_string(),
+        };
+        return answer(server, req, &done, |channel| {
+            // (`false`: at once, also where the defaults have a time.)
+            channel.insert("DigestAt".into(), time.map_or(json!(false), |at| json!(at)));
+        });
+    }
+    let loaded = Loaded::of(server);
+    let Some(ask) = Question::of(req, &loaded) else {
+        return gone(say);
+    };
+    let now = ask.now("DigestAt");
+    let title = say.s("One message a day", "Jedna wiadomość dziennie");
+    let at = now
+        .as_str()
+        .and_then(time_of_day)
+        .unwrap_or_else(|| "18:00".into());
+    let mut body = format!(
+        "{}<h1>{title}</h1><p>{}</p><form class=\"ask\" method=\"post\" action=\"/c/once\">{}\
+         <label>{}<input type=\"time\" name=\"at\" value=\"{}\" required></label><button class=\"button main\">{}</button></form>",
+        ask.back(),
+        say.s(
+            "Instead of many posts you get one list of everything new.",
+            "Zamiast wielu postów dostaniesz jedną listę ze wszystkim, co nowe.",
+        ),
+        ask.fields(),
+        say.s("At what time", "O której"),
+        esc(&at),
+        say.s("Save", "Zapisz"),
+    );
+    if is_on(now) {
+        let text = say.s("Send posts at once", "Wysyłaj posty od razu");
+        body.push_str(&ask.off("/c/once", text));
+    }
+    page(req, StatusCode::OK, title, &body)
+}
+
+fn how_often(server: &Server, req: &Req) -> Response {
+    const TIMES: [u64; 5] = [5, 15, 30, 60, 180];
+    let say = Say::of(req);
+    if *req.method == Method::POST {
+        let minutes = req.f("minutes").parse().ok();
+        let Some(minutes) = minutes.filter(|minutes| TIMES.contains(minutes)) else {
+            return redirect(&channel_of(req), "", true);
+        };
+        let done = format!("{} {}.", say.s("I look", "Sprawdzam"), every(say, minutes));
+        return answer(server, req, &done, |channel| {
+            channel.insert("TimeChecker".into(), json!(minutes));
+        });
+    }
+    let loaded = Loaded::of(server);
+    let Some(ask) = Question::of(req, &loaded) else {
+        return gone(say);
+    };
+    let now = ask.place.as_ref().and_then(|place| place.channel);
+    let now = now.map_or(0, |channel| channel.time_checker);
+    let title = say.s("How often to look", "Jak często sprawdzać");
+    let mut body = format!(
+        "{}<h1>{title}</h1><p>{}</p><ul class=\"rows\">",
+        ask.back(),
+        say.s(
+            "More often is sooner on Discord, but some sites do not like to be asked all the time.",
+            "Częściej znaczy szybciej na Discordzie, ale niektóre strony nie lubią pytań co chwilę.",
+        )
+    );
+    for minutes in TIMES {
+        let _ = write!(
+            body,
+            "<li><form class=\"whole\" method=\"post\" action=\"/c/often\">{}{}<button class=\"row\"><b>{}</b>{}</button></form></li>",
+            ask.fields(),
+            hidden("minutes", &minutes.to_string()),
+            esc(&capital(&every(say, minutes))),
+            match minutes == now {
+                true => format!("<span>{}</span>", say.s("as it is now", "tak jest teraz")),
+                false => String::new(),
+            }
+        );
+    }
+    body.push_str("</ul>");
+    if !TIMES.contains(&now) {
+        let _ = write!(
+            body,
+            "<p class=\"quiet\">{} {}.</p>",
+            say.s("Now it is", "Teraz"),
+            esc(&every(say, now))
+        );
+    }
+    page(req, StatusCode::OK, title, &body)
+}
+
+// ------------------------------------------------------------------ posts --
+
+/// So many posts of the page; more come with a search.
+const POSTS_SHOWN: usize = 100;
+
+fn posts(server: &Server, req: &Req) -> Response {
+    let say = Say::of(req);
+    let loaded = Loaded::of(server);
+    let labels = ui::channel_labels(server, &loaded.value);
+    let query = req.q("q").trim().to_string();
+    let words = query.to_lowercase();
+    let words: Vec<&str> = words.split_whitespace().collect();
+    let all = last_posts(server);
+    let fits = |post: &&Listed| {
+        let from = labels.get(&post.channel).map_or("", String::as_str);
+        let said = format!("{} {from}", post.title()).to_lowercase();
+        words.iter().all(|word| said.contains(word))
+    };
+    let title = say.s("Posts", "Posty");
+    let mut body = format!(
+        "<h1>{title}</h1><form class=\"ask\" method=\"get\" action=\"/posts\"><label>{}<input type=\"search\" name=\"q\" value=\"{}\" autocomplete=\"off\" enterkeyhint=\"search\"></label></form>",
+        say.s("Search", "Szukaj"),
+        esc(&query)
+    );
+    let mut day = None;
+    let mut shown = 0;
+    let today = chrono::Local::now().date_naive();
+    for post in all.iter().filter(fits).take(POSTS_SHOWN) {
+        let Some(at) = local(post.sent_at) else {
+            continue;
+        };
+        if day != Some(at.date_naive()) {
+            if day.is_some() {
+                body.push_str("</ul>");
+            }
+            day = Some(at.date_naive());
+            let name = match (today - at.date_naive()).num_days() {
+                0 => say.s("Today", "Dziś").to_string(),
+                1 => say.s("Yesterday", "Wczoraj").to_string(),
+                _ => at.format(say.s("%-d %B", "%-d.%m")).to_string(),
+            };
+            let _ = write!(body, "<h2>{}</h2><ul class=\"rows posts\">", esc(&name));
+        }
+        body.push_str(&post_row(
+            say,
+            post,
+            &labels,
+            &at.format("%H:%M").to_string(),
+        ));
+        shown += 1;
+    }
+    if day.is_some() {
+        body.push_str("</ul>");
+    }
+    if shown == 0 {
+        let _ = write!(
+            body,
+            "<p class=\"quiet\"><br>{}</p>",
+            match query.is_empty() {
+                true => say.s("Nothing sent yet.", "Jeszcze nic nie zostało wysłane."),
+                false => say.s("There was no such post.", "Nie było takiego posta."),
+            }
+        );
+    }
+    page(req, StatusCode::OK, title, &body)
+}
+
+// --------------------------------------------------------------- settings --
+
+/// So many hours before its end a free game is posted once more, when the
+/// switch of the page turns it on.
+const REMINDER_HOURS: u64 = 3;
+
+fn settings(server: &Server, req: &Req) -> Response {
+    let say = Say::of(req);
+    let loaded = Loaded::of(server);
+    let root = &loaded.value;
+    let settings = js::get(root, "Settings");
+    let rev = hidden("rev", &loaded.rev());
+    let field = |what: &str| rev.clone() + &hidden("what", what);
+    let title = say.s("Settings", "Ustawienia");
+    let mut body = format!(
+        "<h1>{title}</h1><h2>{}</h2><ul class=\"rows\">",
+        say.s("All channels", "Wszystkie kanały")
+    );
+    for (what, name, text, on) in [
+        (
+            "Silent",
+            say.s("Without a sound", "Bez dźwięku"),
+            say.s("Posts come silently", "Posty przychodzą po cichu"),
+            is_on(default_of(root, "Silent")),
+        ),
+        (
+            "FullText",
+            say.s("Whole articles", "Całe artykuły"),
+            say.s("Not only how they begin", "Zamiast samego początku tekstu"),
+            is_on(default_of(root, "FullText")),
+        ),
+        (
+            "GiveawayEnds",
+            say.s("Remind of a free game", "Przypomnij o darmowej grze"),
+            say.s("Three hours before it ends", "Trzy godziny przed końcem"),
+            js::get(settings, "GiveawayEnds")
+                .as_f64()
+                .is_some_and(|hours| hours > 0.0),
+        ),
+    ] {
+        body.push_str(&switch_row(
+            "/settings/switch",
+            &field(what),
+            name,
+            text,
+            on,
+        ));
+    }
+    let off = say.s("off", "wyłączona").to_string();
+    body.push_str(&row(
+        "/settings/quiet",
+        say.s("Quiet at night", "Cisza nocna"),
+        &hours(default_of(root, "QuietHours")).unwrap_or(off),
+    ));
+    let polish = js::get(settings, "Language")
+        .as_str()
+        .is_some_and(|code| code.starts_with("pl"));
+    let _ = write!(
+        body,
+        "<li><form class=\"whole\" method=\"post\" action=\"/settings/language\">{rev}{}<button class=\"row\"><b>{}</b><span>{}</span></button></form></li></ul>",
+        hidden("to", if polish { "en" } else { "pl" }),
+        say.s("Language of the posts", "Język postów"),
+        match polish {
+            true => say.s("Polish, change to English", "polski, zmień na angielski"),
+            false => say.s("English, change to Polish", "angielski, zmień na polski"),
+        },
+    );
+    let other = say.s("pl", "en");
+    let _ = write!(
+        body,
+        "<h2>{}</h2><ul class=\"rows\">{}{}</ul>",
+        say.s("This panel", "Ten panel"),
+        row(
+            &format!("/lang?to={other}&back=/settings"),
+            say.s("Language", "Język"),
+            say.s("English, change to Polish", "polski, zmień na angielski")
+        ),
+        switch_row(
+            "/settings/switch",
+            &field("developer"),
+            say.s("Developer mode", "Tryb developera"),
+            say.s(
+                "Shows logs, diagnostics and all settings",
+                "Pokazuje logi, diagnostykę i wszystkie ustawienia"
+            ),
+            is_developer(req.headers)
+        )
+    );
+    if req.auth_required {
+        let _ = write!(
+            body,
+            "<form method=\"post\" action=\"/logout\"><p><button class=\"button\">{}</button></p></form>",
+            say.s("Log out", "Wyloguj")
+        );
+    }
+    let _ = write!(body, "<p class=\"quiet\">XFeeder {VERSION}</p>");
+    page(req, StatusCode::OK, title, &body)
+}
+
+fn settings_switch(server: &Server, req: &Req) -> Response {
+    let say = Say::of(req);
+    let on = req.f("to") == "1";
+    let saved = say.s("Saved.", "Zapisane.");
+    match req.f("what") {
+        "developer" => {
+            let cookie = format!(
+                "{DEVELOPER}={}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}",
+                u8::from(on),
+                if on { 31_536_000 } else { 0 }
+            );
+            let done = match on {
+                true => say.s(
+                    "Developer is in the menu now.",
+                    "Developer jest teraz w menu.",
+                ),
+                false => say.s("Developer is hidden.", "Developer jest ukryty."),
+            };
+            redirect_with_cookie(&format!("/settings?ok={}", enc(done)), &cookie)
+        }
+        what @ ("Silent" | "FullText") => answer(server, req, saved, |defaults| match on {
+            true => _ = defaults.insert(what.to_string(), json!(true)),
+            false => _ = defaults.shift_remove(what),
+        }),
+        "GiveawayEnds" => with_settings(server, req, saved, |settings| match on {
+            true => _ = settings.insert("GiveawayEnds".into(), json!(REMINDER_HOURS)),
+            false => _ = settings.shift_remove("GiveawayEnds"),
+        }),
+        _ => redirect("/settings", "", true),
+    }
+}
+
+fn posts_language(server: &Server, req: &Req) -> Response {
+    let say = Say::of(req);
+    let polish = req.f("to") == "pl";
+    let done = match polish {
+        true => say.s("Posts are in Polish now.", "Posty będą po polsku."),
+        false => say.s("Posts are in English now.", "Posty będą po angielsku."),
+    };
+    with_settings(server, req, done, |settings| match polish {
+        true => _ = settings.insert("Language".into(), json!("pl")),
+        false => _ = settings.shift_remove("Language"),
+    })
+}
+
+/// Changes `Settings` of config.json.
+fn with_settings(
+    server: &Server,
+    req: &Req,
+    done: &str,
+    how: impl FnOnce(&mut Map<String, Value>),
+) -> Response {
+    let loaded = Loaded::of(server);
+    let mut next = loaded.value.clone();
+    let settings = next
+        .as_object_mut()
+        .filter(|_| !loaded.broken)
+        .map(|root| root.entry("Settings").or_insert_with(|| json!({})));
+    let Some(settings) = settings.and_then(Value::as_object_mut) else {
+        return changed_meanwhile("/settings", Say::of(req));
+    };
+    how(settings);
+    save(server, &loaded, &next, "/settings", done)
+}
+
+// -------------------------------------------------------------- developer --
+
+fn developer(req: &Req) -> Response {
+    let say = Say::of(req);
+    let mut body = format!(
+        "<h1>Developer</h1><p class=\"quiet\">{}</p><ul class=\"rows\">",
+        say.s(
+            "For those who like to know more. Nothing here is needed from day to day.",
+            "Dla tych, którzy lubią wiedzieć więcej. Na co dzień nic stąd nie jest potrzebne.",
+        )
+    );
+    for (to, name, what) in [
+        (
+            "/dev/overview",
+            say.s("Overview", "Przegląd"),
+            say.s("counters, times and charts", "liczniki, czasy i wykresy"),
+        ),
+        (
+            "/activity",
+            say.s("Activity", "Aktywność"),
+            say.s(
+                "every check and every post",
+                "każde sprawdzenie i każdy post",
+            ),
+        ),
+        (
+            "/logs",
+            say.s("Logs", "Logi"),
+            say.s("what the program says", "co mówi program"),
+        ),
+        (
+            "/diagnostics",
+            say.s("Diagnostics", "Diagnostyka"),
+            say.s("delays, memory, files", "opóźnienia, pamięć, pliki"),
+        ),
+        (
+            "/dev/channels",
+            say.s("Full settings of channels", "Pełne ustawienia kanałów"),
+            say.s(
+                "a table, the whole form and OPML",
+                "tabela, cały formularz i OPML",
+            ),
+        ),
+        (
+            "/dev/posts",
+            say.s("Rebuild posts", "Przebudowa postów"),
+            say.s(
+                "give a sent post the look of today",
+                "wysłany post w dzisiejszym wyglądzie",
+            ),
+        ),
+        (
+            "/dev/settings",
+            say.s("Full settings", "Pełne ustawienia"),
+            say.s(
+                "every switch, network, secrets",
+                "każdy przełącznik, sieć, sekrety",
+            ),
+        ),
+        (
+            "/advanced",
+            say.s("Files", "Pliki"),
+            say.s("config.json and .env", "config.json i .env"),
+        ),
+    ] {
+        body.push_str(&row(to, name, what));
+    }
+    body.push_str("</ul>");
+    page(req, StatusCode::OK, "Developer", &body)
+}
+
+// -------------------------------------------------------------- add a site --
+
+/// What somebody writes for an address: "gry-online.pl", "@name" of YouTube,
+/// " https://… ".
+fn address(said: &str) -> Option<String> {
+    let said = said.trim().trim_matches(['<', '>', '"', '\'']);
+    let own = ["xfeeder://", "steampics://", "rsshub://"];
+    if own.iter().any(|scheme| said.starts_with(scheme)) {
+        return Some(said.to_string());
+    }
+    if let Some(name) = said.strip_prefix('@') {
+        let fine = !name.is_empty() && !name.contains(char::is_whitespace);
+        return fine.then(|| format!("https://www.youtube.com/@{name}"));
+    }
+    let full = match said.contains("://") {
+        true => said.to_string(),
+        false => format!("https://{said}"),
+    };
+    let url = url::Url::parse(&full).ok()?;
+    let fine = matches!(url.scheme(), "http" | "https")
+        && url.host_str().is_some_and(|host| host.contains('.'))
+        && !said.contains(char::is_whitespace);
+    fine.then_some(full)
+}
+
+/// `wrong`: what was not right with the last one.
+fn add(server: &Server, req: &Req, wrong: &str) -> Response {
+    let say = Say::of(req);
+    let loaded = Loaded::of(server);
+    if loaded.places().is_empty() && !loaded.broken {
+        return hello(server, req, "");
+    }
+    let from = |key: &str| match req.f(key) {
+        "" => req.q(key),
+        value => value,
+    };
+    let place = loaded.asked(from("group"), from("key"));
+    let title = say.s("What do you want to follow?", "Co chcesz śledzić?");
+    let to = place.as_ref().map_or_else(String::new, |place| {
+        hidden("group", &place.group) + &hidden("key", &place.key)
+    });
+    let body = format!(
+        "{}<h1>{title}</h1>{}<form class=\"ask\" method=\"post\" action=\"/add\">{to}<label>{}\
+         <input name=\"site\" value=\"{}\" placeholder=\"{}\" autocomplete=\"off\" autocapitalize=\"none\" spellcheck=\"false\" inputmode=\"url\" required>\
+         <small>{}</small></label><button class=\"button main\">{}</button></form>",
+        match &place {
+            Some(place) => back(&format!("/c?{}", place.query()), &place.name),
+            None => back("/", "Start"),
+        },
+        match wrong {
+            "" => String::new(),
+            wrong => format!("<p class=\"said wrong\">{}</p>", esc(wrong)),
+        },
+        say.s("The address of a site, a game or a channel", "Adres strony, gry albo kanału"),
+        esc(from("site")),
+        say.s("e.g. pcgamer.com", "np. gry-online.pl"),
+        say.s(
+            "A news site, a channel on YouTube or Twitch, a game on Steam, a repository on GitHub.",
+            "Strona z wiadomościami, kanał na YouTubie albo Twitchu, gra na Steamie, repozytorium na GitHubie.",
+        ),
+        say.s("Next", "Dalej"),
+    );
+    page(req, StatusCode::OK, title, &body)
+}
+
+/// Looks at the address once, shows what is there and asks for the channel.
+async fn look(server: &Server, req: &Req<'_>) -> Response {
+    let say = Say::of(req);
+    let Some(url) = address(req.f("site")) else {
+        let text = say.s(
+            "That is no address. Copy the one of a site, for example pcgamer.com.",
+            "To nie jest adres. Skopiuj adres strony, na przykład gry-online.pl.",
+        );
+        return add(server, req, text);
+    };
+    let found = match ui::try_feed(server, &url).await {
+        Ok(found) => found,
+        Err(ui::Trial::Busy) => {
+            let text = say.s(
+                "Another address is being looked at. Try again in a moment.",
+                "Właśnie sprawdzam inny adres. Spróbuj za chwilę.",
+            );
+            return add(server, req, text);
+        }
+        Err(ui::Trial::Failed(_)) => {
+            let text = say.s(
+                "This took too long. Try again, or another address of the site.",
+                "To trwało za długo. Spróbuj jeszcze raz albo podaj inny adres tej strony.",
+            );
+            return add(server, req, text);
+        }
+    };
+    let entries = found["items"].as_array().map_or(&[][..], Vec::as_slice);
+    if entries.is_empty() {
+        let why = found["failure"].as_str().unwrap_or("");
+        let why = self::why(say, why);
+        let text = match why.is_empty() {
+            true => say
+                .s(
+                    "Nothing to follow was found there. Try the address of the page with news.",
+                    "Nie ma tu czego śledzić. Spróbuj adresu strony z aktualnościami.",
+                )
+                .to_string(),
+            false => format!("{} {why}.", say.s("That did not work:", "Nie udało się:")),
+        };
+        return add(server, req, &text);
+    }
+    let loaded = Loaded::of(server);
+    let saved = json!({ "items": entries });
+    let name = site_name(&url, &saved, &[]);
+    let mut body = format!(
+        "{}<h1>{}</h1><p class=\"quiet\">{}</p><ul class=\"found\">",
+        back("/add", say.s("Another address", "Inny adres")),
+        esc(&name),
+        say.s("Found. The last entries:", "Znalezione. Ostatnie wpisy:")
+    );
+    for entry in entries.iter().take(3) {
+        let title = js::trimmed_str(&entry["title"])
+            .unwrap_or_else(|| say.s("Without a title", "Bez tytułu"));
+        let _ = write!(
+            body,
+            "<li>{}<span>{}</span></li>",
+            esc(js::prefix16(title, 160)),
+            esc(&at(&entry["isoDate"]).map_or_else(String::new, |at| say.ago(at)))
+        );
+    }
+    body.push_str("</ul>");
+    let chosen = (req.f("group"), req.f("key"));
+    body.push_str(&where_to(say, &loaded, &[url], chosen));
+    page(req, StatusCode::OK, &name, &body)
+}
+
+/// The channel is a radio button; of more than eight a list to open.
+fn where_to(say: Say, loaded: &Loaded, urls: &[String], chosen: (&str, &str)) -> String {
+    let places = loaded.places();
+    let known = places
+        .iter()
+        .any(|place| (place.group.as_str(), place.key.as_str()) == chosen);
+    let is_chosen = |number: usize, place: &Place| match known {
+        true => (place.group.as_str(), place.key.as_str()) == chosen,
+        false => number == 0,
+    };
+    let question = say.s("Which channel should it go to?", "Na który kanał wysyłać?");
+    let another = say.s("Another channel on Discord", "Inny kanał na Discordzie");
+    let mut choice = String::new();
+    if places.len() <= 8 {
+        let _ = write!(choice, "<fieldset><legend>{question}</legend>");
+        for (number, place) in places.iter().enumerate() {
+            let _ = write!(
+                choice,
+                "<label class=\"choice\"><input type=\"radio\" name=\"to\" value=\"{}\"{}>{}</label>",
+                esc(&place.query()),
+                if is_chosen(number, place) {
+                    " checked"
+                } else {
+                    ""
+                },
+                esc(&place.name)
+            );
+        }
+        let _ = write!(
+            choice,
+            "<label class=\"choice\"><input type=\"radio\" name=\"to\" value=\"new\">{another}</label></fieldset>"
+        );
+    } else {
+        let _ = write!(choice, "<label>{question}<select name=\"to\">");
+        for (number, place) in places.iter().enumerate() {
+            let _ = write!(
+                choice,
+                "<option value=\"{}\"{}>{}</option>",
+                esc(&place.query()),
+                if is_chosen(number, place) {
+                    " selected"
+                } else {
+                    ""
+                },
+                esc(&place.name)
+            );
+        }
+        let _ = write!(
+            choice,
+            "<option value=\"new\">{another}</option></select></label>"
+        );
+    }
+    format!(
+        "<form class=\"ask\" method=\"post\" action=\"/add/save\">{}{}{choice}\
+         <label class=\"choice\"><input type=\"checkbox\" name=\"first\" value=\"1\" checked><span>{}</span></label>\
+         <button class=\"button main\">{}</button></form>",
+        hidden("sites", &urls.join("\n")),
+        hidden("rev", &loaded.rev()),
+        say.s(
+            "Send the newest entry at once, to see that it works",
+            "Wyślij od razu najnowszy wpis, żeby było widać, że działa"
+        ),
+        say.s("Add", "Dodaj")
+    )
+}
+
+/// Tells the worker of new sites, before config.json has them: it looks at them
+/// at once and, with `first`, posts the newest entry of each.
+fn announce(server: &Server, urls: &[String], first: bool) {
+    for url in urls {
+        let request = crate::requests::Request::Added {
+            feed: url.clone(),
+            post: first,
+        };
+        if let Err(error) = crate::requests::submit(&ui::requests_dir(server), &request) {
+            crate::warn!("Dashboard", "Cannot tell the worker of a new site: {error}");
+        }
+    }
+}
+
+/// Where to go on when a site was added, and what is said there. While the
+/// worker is off nothing comes, so turning it on is next.
+fn after_adding(
+    server: &Server,
+    say: Say,
+    first: bool,
+    page: String,
+    channel: Option<&Channel>,
+) -> (String, String) {
+    let text = if !worker_runs(&server.paths) {
+        let text = say.s(
+            "Added. It begins as soon as XFeeder is on.",
+            "Dodane. Zacznie działać, gdy XFeeder będzie włączony.",
+        );
+        return ("/".into(), text.into());
+    } else if !first {
+        say.s(
+            "Added. From now on what is new goes to Discord.",
+            "Dodane. Od teraz nowe wpisy pójdą na Discorda.",
+        )
+        .to_string()
+    } else if let Some(at) = channel.and_then(next_message) {
+        format!(
+            "{} {}.",
+            say.s(
+                "Added. The newest entry comes",
+                "Dodane. Najnowszy wpis przyjdzie"
+            ),
+            say.clock(at)
+        )
+    } else {
+        say.s(
+            "Added. The newest entry comes to Discord in a moment.",
+            "Dodane. Najnowszy wpis zaraz pojawi się na Discordzie.",
+        )
+        .to_string()
+    };
+    (page, text)
+}
+
+/// When a channel posts again that does not do it at once: at its time of the
+/// day, or when it is no longer quiet.
+fn next_message(channel: &Channel) -> Option<i64> {
+    let now = chrono::Utc::now();
+    match (&channel.digest_at, channel.quiet) {
+        (Some(times), _) => i64::try_from(times.around(now).1).ok(),
+        (None, Some(quiet)) => Some(quiet.ends(now)?.timestamp_millis()),
+        _ => None,
+    }
+}
+
+fn add_save(server: &Server, req: &Req) -> Response {
+    let say = Say::of(req);
+    let urls: Vec<String> = req.f("sites").lines().filter_map(address).collect();
+    let first = req.f("first") == "1";
+    if urls.is_empty() {
+        return redirect("/add", "", true);
+    }
+    if req.f("to") == "new" {
+        let sites = enc(&urls.join("\n"));
+        return redirect(
+            &format!("/hello?sites={sites}&first={}", u8::from(first)),
+            "",
+            false,
+        );
+    }
+    let to = ui::parse_form(req.f("to"));
+    let of = |key: &str| to.get(key).map_or("", String::as_str);
+    let (group, key) = (of("group"), of("key"));
+    let loaded = Loaded::of(server);
+    let numbered = loaded.value.get(group).is_some_and(Value::is_array);
+    if loaded.broken || (numbered && req.f("rev") != loaded.rev()) {
+        return changed_meanwhile("/add", say);
+    }
+    let Some(raw) = ui::find_channel(&loaded.value, group, key) else {
+        return gone(say);
+    };
+    let back = format!("/c?{}", query_of(group, key));
+    let mut channel = ui::channel_data(&raw);
+    if with_sites(&mut channel, &urls) == 0 {
+        let text = say.s("This channel has it already.", "Ten kanał już to śledzi.");
+        return redirect(&back, text, false);
+    }
+    let mut channel = Value::Object(channel);
+    ui::keep_delivery_key(server, &loaded.value, Some((group, key)), &mut channel);
+    let mut next = loaded.value.clone();
+    if let Err(message) = ui::place(&mut next, Some((group, key)), group, key, channel) {
+        return redirect(&back, &message, true);
+    }
+    announce(server, &urls, first);
+    let place = loaded.asked(group, key);
+    let place = place.as_ref().and_then(|place| place.channel);
+    let (to, done) = after_adding(server, say, first, back, place);
+    save(server, &loaded, &next, &to, &done)
+}
+
+// ------------------------------------------------------------- a channel --
+
+/// Where a channel posts: for a new one (also the very first), with the sites
+/// that wait for it, or for one that is there.
+fn hello(server: &Server, req: &Req, wrong: &str) -> Response {
+    let say = Say::of(req);
+    let loaded = Loaded::of(server);
+    let from = |key: &str| match req.f(key) {
+        "" => req.q(key),
+        value => value,
+    };
+    let place = loaded.asked(from("group"), from("key"));
+    let new = place.is_none();
+    let first_ever = loaded.places().is_empty();
+    let title = say.s("Connect Discord", "Podłącz Discorda");
+    let back = match &place {
+        Some(place) => back(&format!("/c?{}", place.query()), &place.name),
+        None if first_ever => String::new(),
+        None => back("/channels", say.s("Channels", "Kanały")),
+    };
+    let step = |en: &'static str, pl: &'static str| format!("<li>{}</li>", say.s(en, pl));
+    let steps = [
+        step(
+            "On Discord open <b>Server Settings</b>, then <b>Integrations</b> and <b>Webhooks</b>.",
+            "Na Discordzie otwórz <b>Ustawienia serwera</b>, potem <b>Integracje</b> i <b>Webhooki</b>.",
+        ),
+        step(
+            "Press <b>New Webhook</b> and choose the channel that the posts go to.",
+            "Kliknij <b>Nowy webhook</b> i wybierz kanał, na który mają iść posty.",
+        ),
+        step(
+            "Press <b>Copy Webhook URL</b> and paste it here.",
+            "Kliknij <b>Kopiuj adres URL webhooka</b> i wklej go tutaj.",
+        ),
+    ];
+    let fields = [
+        place.as_ref().map(|place| place.fields(&loaded.rev())),
+        Some(from("sites"))
+            .filter(|sites| !sites.is_empty())
+            .map(|sites| hidden("sites", sites) + &hidden("first", from("first"))),
+    ];
+    let fields: String = fields.into_iter().flatten().collect();
+    let name = match new {
+        true => format!(
+            "<label>{}<input name=\"name\" value=\"{}\" maxlength=\"60\" placeholder=\"{}\" autocomplete=\"off\"></label>",
+            say.s("What to call this channel?", "Jak nazwać ten kanał?"),
+            esc(from("name")),
+            say.s("e.g. Games", "np. Gry")
+        ),
+        false => String::new(),
+    };
+    let body = format!(
+        "{back}<h1>{title}</h1>{}{}<ol class=\"steps\">{}</ol><form class=\"ask\" method=\"post\" action=\"/hello\">{fields}\
+         <label>{}<input name=\"hook\" placeholder=\"https://discord.com/api/webhooks/…\" autocomplete=\"off\" autocapitalize=\"none\" spellcheck=\"false\" inputmode=\"url\" required></label>\
+         {name}<button class=\"button main\">{}</button></form>",
+        match wrong {
+            "" => String::new(),
+            wrong => format!("<p class=\"said wrong\">{}</p>", esc(wrong)),
+        },
+        match first_ever {
+            true => format!(
+                "<p>{}</p>",
+                say.s(
+                    "XFeeder watches the sites you like and sends what is new to Discord. It needs one address from there.",
+                    "XFeeder pilnuje stron, które lubisz, i wysyła nowości na Discorda. Potrzebuje do tego jednego adresu.",
+                )
+            ),
+            false => String::new(),
+        },
+        steps.concat(),
+        say.s("The address from Discord", "Adres z Discorda"),
+        say.s("Connect", "Podłącz"),
+    );
+    page(req, StatusCode::OK, title, &body)
+}
+
+/// The name in `.env` under which a pasted address is kept: the next free one.
+fn next_name(env: &str) -> String {
+    let taken = |name: &str| {
+        env.lines()
+            .any(|line| line.trim_start().split('=').next().map(str::trim) == Some(name))
+    };
+    (1..)
+        .map(|number| format!("DISCORD_WEBHOOK_{number}"))
+        .find(|name| !taken(name))
+        .unwrap_or_default()
+}
+
+async fn connect(server: &Server, req: &Req<'_>) -> Response {
+    let say = Say::of(req);
+    let hook = req
+        .f("hook")
+        .trim()
+        .trim_matches(['<', '>', '"'])
+        .to_string();
+    if !ui::is_discord_webhook(&hook) {
+        let text = say.s(
+            "This is not the address of a webhook. It begins with https://discord.com/api/webhooks/.",
+            "To nie jest adres webhooka. Zaczyna się od https://discord.com/api/webhooks/.",
+        );
+        return hello(server, req, text);
+    }
+    let called = match ui::webhook_info(hook.clone()).await {
+        ui::Hook::Gone => {
+            let text = say.s(
+                "Discord does not know this address. Copy it once more.",
+                "Discord nie zna takiego adresu. Skopiuj go jeszcze raz.",
+            );
+            return hello(server, req, text);
+        }
+        ui::Hook::Ok { name, .. } => name,
+        ui::Hook::Failed(_) => String::new(),
+    };
+    let loaded = Loaded::of(server);
+    if loaded.broken {
+        return changed_meanwhile("/", say);
+    }
+    // The address is a password: it goes to `.env`, and config.json names it.
+    let env = read_text(&server.paths.env);
+    let name = next_name(&env);
+    let env = match replace_secret(&env, &name, &hook) {
+        Ok(env) => env,
+        Err(message) => return hello(server, req, message),
+    };
+    if let Err(error) = write_private(&server.paths.env, &env) {
+        let text = crate::diag::sanitize_text(&error.to_string());
+        return hello(server, req, &text);
+    }
+    let hook = json!(format!("${{{name}}}"));
+    if let Some(place) = loaded.asked(req.f("group"), req.f("key")) {
+        let to = format!("/c?{}", place.query());
+        let done = say.s(
+            "Connected. Posts go there now.",
+            "Podłączone. Posty idą teraz tam.",
+        );
+        return change(server, req, &to, done, true, |channel| {
+            // (An older form of the same.)
+            if let Some(Value::Object(discord)) = channel.get_mut("Discord") {
+                discord.shift_remove("Webhook");
+            }
+            channel.shift_remove("Thread");
+            channel.insert("Webhook".into(), hook);
+        });
+    }
+    let urls: Vec<String> = req.f("sites").lines().filter_map(address).collect();
+    let first = req.f("first") == "1";
+    let wanted = [
+        req.f("name").trim(),
+        called.trim(),
+        say.s("Channel", "Kanał"),
+    ];
+    let wanted = wanted.into_iter().find(|name| !name.is_empty());
+    let wanted: String = wanted.unwrap_or_default().chars().take(60).collect();
+    let mut next = loaded.value.clone();
+    let groups = config::channel_groups(&loaded.value);
+    let group = groups
+        .first()
+        .map_or("channels", |(group, _)| group.as_str());
+    let numbered = loaded.value.get(group).is_some_and(Value::is_array);
+    let mut channel = json!({ "RSS": urls, "Webhook": hook });
+    let key = if numbered {
+        channel["Label"] = json!(wanted);
+        loaded.value[group]
+            .as_array()
+            .map_or(0, Vec::len)
+            .to_string()
+    } else {
+        let taken = |name: &str| loaded.value[group].get(name).is_some();
+        let more = (2..).map(|number| format!("{wanted} {number}"));
+        let mut names = std::iter::once(wanted.clone()).chain(more);
+        names.find(|name| !taken(name)).unwrap_or(wanted)
+    };
+    if !numbered && next.get(group).is_none() {
+        next[group] = json!({});
+    }
+    if let Err(message) = ui::place(&mut next, None, group, &key, channel) {
+        return hello(server, req, &message);
+    }
+    let query = query_of(group, &key);
+    if urls.is_empty() {
+        let done = say.s(
+            "Discord is connected. Now add the first site.",
+            "Discord podłączony. Teraz dodaj pierwszą stronę.",
+        );
+        return save(server, &loaded, &next, &format!("/add?{query}"), done);
+    }
+    announce(server, &urls, first);
+    let (to, done) = after_adding(server, say, first, format!("/c?{query}"), None);
+    save(server, &loaded, &next, &to, &done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{call, test_server};
+    use super::*;
+    use std::path::PathBuf;
+
+    const ORIGIN: (&str, &str) = ("origin", "http://127.0.0.1:3000");
+    const POLISH: (&str, &str) = ("accept-language", "pl-PL,pl;q=0.9,en;q=0.8");
+    const HOOK: &str = "https://discord.com/api/webhooks/123456789012345678/Secret_1";
+
+    /// A folder of its own with the simple pages over it.
+    fn folder(name: &str, config: &Value) -> (PathBuf, Arc<Server>) {
+        let dir = std::env::temp_dir().join(format!("xf-simple-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        if !config.is_null() {
+            std::fs::write(dir.join("config.json"), config.to_string()).unwrap();
+        }
+        let mut server = test_server(&dir, "");
+        Arc::get_mut(&mut server).unwrap().classic = false;
+        (dir, server)
+    }
+
+    /// What a running worker holds.
+    fn worker(dir: &std::path::Path) -> std::fs::File {
+        use std::os::fd::AsRawFd as _;
+        let file = std::fs::File::create(dir.join("cache.json.lock")).unwrap();
+        assert_eq!(unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) }, 0);
+        file
+    }
+
+    fn saved(dir: &std::path::Path) -> Value {
+        let text = std::fs::read_to_string(dir.join("config.json")).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    /// Where a form led and what the page there says to it.
+    async fn press(server: &Arc<Server>, path: &str, form: &[(&str, &str)]) -> (String, String) {
+        let mut body = url::form_urlencoded::Serializer::new(String::new());
+        body.extend_pairs(form);
+        let body = body.finish();
+        let (status, headers, page) = call(server, Method::POST, path, &body, &[ORIGIN]).await;
+        if status != StatusCode::SEE_OTHER {
+            return (String::new(), page);
+        }
+        let to = headers[header::LOCATION].to_str().unwrap().to_string();
+        let path = to.split('#').next().unwrap().to_string();
+        let (_, _, page) = call(server, Method::GET, &path, "", &[ORIGIN]).await;
+        (to, page)
+    }
+
+    /// The revision that a button "Undo" of a page has.
+    fn undo_of(page: &str) -> &str {
+        let form = page.split("action=\"/undo\"").nth(1).expect("a button");
+        form.split("name=\"rev\" value=\"")
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap()
+    }
+
+    fn games() -> Value {
+        json!({ "channels": { "Games": { "RSS": ["https://a.example/feed", "https://b.example/feed"],
+            "Webhook": "${HOOK}" }, "News": { "RSS": "https://c.example/feed", "Webhook": "${HOOK}",
+            "Filters": { "Include": ["/^x/i"] } } } })
+    }
+
+    #[test]
+    fn what_somebody_writes_for_an_address() {
+        for (said, address_) in [
+            (" gry-online.pl ", Some("https://gry-online.pl")),
+            ("http://a.example/x?y=1", Some("http://a.example/x?y=1")),
+            ("<https://a.example/>", Some("https://a.example/")),
+            ("@tvgry", Some("https://www.youtube.com/@tvgry")),
+            ("xfeeder://channels", Some("xfeeder://channels")),
+            ("counter strike", None),
+            ("minecraft", None),
+            ("ftp://a.example/", None),
+            ("javascript:alert(1)", None),
+            ("", None),
+        ] {
+            assert_eq!(address(said).as_deref(), address_, "{said}");
+        }
+    }
+
+    #[test]
+    fn sites_come_and_go_wherever_they_stand() {
+        let url = |name: &str| format!("https://{name}.example/feed");
+        for before in [
+            json!({ "RSS": [url("a")] }),
+            json!({ "Feeds": url("a") }),
+            json!({ "URLs": [url("a")], "Label": "X" }),
+        ] {
+            let mut channel = ui::channel_data(&before);
+            assert_eq!(
+                with_sites(&mut channel, &[url("a"), url("b")]),
+                1,
+                "{before}"
+            );
+            assert_eq!(ui::feed_list(&channel), [url("a"), url("b")]);
+            assert!(without_site(&mut channel, &url("a")));
+            assert!(!without_site(&mut channel, &url("a")));
+            assert_eq!(ui::feed_list(&channel), [url("b")]);
+        }
+        // A channel that is nothing but an address.
+        let mut channel = ui::channel_data(&json!(url("a")));
+        assert_eq!(with_sites(&mut channel, &[url("b")]), 1);
+        assert_eq!(ui::feed_list(&channel), [url("a"), url("b")]);
+    }
+
+    #[test]
+    fn words_that_are_nothing_but_words() {
+        let words = |value: Value| plain_words(&json!({ "Include": value }), "Include");
+        assert_eq!(words(Value::Null), Some(vec![]));
+        assert_eq!(words(json!("steam")), Some(vec!["steam".into()]));
+        let two = Some(vec!["GTA 6".to_string(), "a/b".into()]);
+        assert_eq!(words(json!(["GTA 6", "a/b"])), two);
+        for more in [
+            json!(["/gta/i"]),
+            json!([{ "title": "x" }]),
+            json!(["a, b"]),
+            json!(5),
+        ] {
+            assert_eq!(words(more.clone()), None, "{more}");
+        }
+    }
+
+    /// From an empty folder to the first site, and back.
+    #[tokio::test]
+    async fn the_first_channel() {
+        let (dir, server) = folder("first", &Value::Null);
+        let (status, _, page) = call(&server, Method::GET, "/", "", &[ORIGIN]).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(page.contains("<h1>Connect Discord</h1>"), "{page}");
+        let (_, page) = press(&server, "/hello", &[("hook", "https://a.example/")]).await;
+        assert!(
+            page.contains("This is not the address of a webhook."),
+            "{page}"
+        );
+        assert!(!dir.join("config.json").exists());
+        let (to, page) = press(&server, "/hello", &[("hook", HOOK), ("name", "Games")]).await;
+        assert!(to.starts_with("/add?group=channels&key=Games&ok="), "{to}");
+        assert!(page.contains("What do you want to follow?") && !page.contains("/undo"));
+        assert_eq!(
+            saved(&dir),
+            json!({ "channels": { "Games": { "RSS": [], "Webhook": "${DISCORD_WEBHOOK_1}" } } })
+        );
+        let env = std::fs::read_to_string(dir.join(".env")).unwrap();
+        assert_eq!(env, format!("DISCORD_WEBHOOK_1={HOOK}\n"));
+        assert!(!page.contains("Secret_1"));
+        // A site: the worker hears of it before config.json has it.
+        let site = [
+            ("sites", "https://a.example/feed"),
+            ("to", "group=channels&key=Games"),
+            ("first", "1"),
+        ];
+        // (With the worker off nothing comes: to turn it on is next.)
+        let (to, page) = press(&server, "/add/save", &site).await;
+        assert!(to.starts_with("/?undo="), "{to}");
+        assert!(page.contains("Added. It begins as soon as XFeeder is on."));
+        assert!(page.contains("XFeeder is off") && page.contains(">Turn it on<"));
+        let _on = worker(&dir);
+        let rev = undo_of(&page).to_string();
+        let (_, page) = press(&server, "/undo", &[("rev", &rev), ("back", "/")]).await;
+        assert!(!page.contains("XFeeder is off"), "{page}");
+        let (_, page) = press(&server, "/add/save", &site).await;
+        assert!(page.contains("Added. The newest entry comes"), "{page}");
+        assert_eq!(
+            saved(&dir)["channels"]["Games"]["RSS"],
+            json!(["https://a.example/feed"])
+        );
+        let asked = crate::requests::pending(&dir.join("requests"));
+        let asked: Vec<_> = asked.into_iter().map(|(_, request)| request).collect();
+        let feed = "https://a.example/feed".to_string();
+        let added = crate::requests::Request::Added { feed, post: true };
+        assert_eq!(asked, [added.clone(), added]);
+        let (_, page) = press(&server, "/add/save", &site).await;
+        assert!(page.contains("This channel has it already."), "{page}");
+        // The next channel has an address and a name of its own.
+        let next = [
+            ("hook", HOOK),
+            ("name", "Games"),
+            ("sites", "https://b.example/feed"),
+        ];
+        press(&server, "/hello", &next).await;
+        assert_eq!(
+            saved(&dir)["channels"]["Games 2"],
+            json!({ "RSS": ["https://b.example/feed"], "Webhook": "${DISCORD_WEBHOOK_2}" })
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn what_was_pressed_is_taken_back() {
+        let (dir, server) = folder("undo", &games());
+        let place = [("group", "channels"), ("key", "Games")];
+        let with = |more: &[(&'static str, &'static str)]| [&place[..], more].concat();
+        let removed = with(&[("site", "https://a.example/feed")]);
+        let (_, page) = press(&server, "/c/remove", &removed).await;
+        assert!(page.contains("Removed: a.example."), "{page}");
+        assert_eq!(
+            saved(&dir)["channels"]["Games"]["RSS"],
+            json!(["https://b.example/feed"])
+        );
+        let rev = undo_of(&page).to_string();
+        let back = [
+            ("rev", rev.as_str()),
+            ("back", "/c?group=channels&key=Games"),
+        ];
+        let (to, page) = press(&server, "/undo", &back).await;
+        assert!(to.starts_with("/c?group=channels&key=Games&ok="), "{to}");
+        assert!(page.contains("Taken back."));
+        assert_eq!(saved(&dir), games());
+        // Not when something else was changed since.
+        let (_, page) = press(&server, "/c/remove", &removed).await;
+        let rev = undo_of(&page).to_string();
+        press(
+            &server,
+            "/c/switch",
+            &with(&[("what", "Silent"), ("to", "1")]),
+        )
+        .await;
+        let (_, page) = press(&server, "/undo", &[("rev", &rev), ("back", "/channels")]).await;
+        assert!(page.contains("Something was changed since"), "{page}");
+        assert_eq!(saved(&dir)["channels"]["Games"]["Silent"], json!(true));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn each_question_changes_one_thing() {
+        let (dir, server) = folder("one", &games());
+        let mut wanted = games();
+        for (path, form, changed) in [
+            (
+                "/c/on",
+                vec![("to", "0"), ("back", "/channels#c0")],
+                json!({ "Enabled": false }),
+            ),
+            (
+                "/c/on",
+                vec![("to", "1"), ("back", "/channels#c0")],
+                json!({ "Enabled": null }),
+            ),
+            (
+                "/c/switch",
+                vec![("what", "FullText"), ("to", "1")],
+                json!({ "FullText": true }),
+            ),
+            (
+                "/c/switch",
+                vec![("what", "Webhook"), ("to", "1")],
+                json!({}),
+            ),
+            (
+                "/c/quiet",
+                vec![("from", "23:00"), ("to", "07:00")],
+                json!({ "QuietHours": { "Collect": true, "From": "23:00", "To": "07:00" } }),
+            ),
+            ("/c/quiet", vec![("from", "x"), ("to", "07:00")], json!({})),
+            (
+                "/c/quiet",
+                vec![("off", "1")],
+                json!({ "QuietHours": false }),
+            ),
+            (
+                "/c/words",
+                vec![("words", "GTA 6, , steam deck ")],
+                json!({ "Filters": { "Include": ["GTA 6", "steam deck"] } }),
+            ),
+            (
+                "/c/without",
+                vec![("words", "iphone")],
+                json!({ "Filters": { "Include": ["GTA 6", "steam deck"], "Exclude": ["iphone"] } }),
+            ),
+            (
+                "/c/words",
+                vec![("words", "")],
+                json!({ "Filters": { "Exclude": ["iphone"] } }),
+            ),
+            (
+                "/c/without",
+                vec![("words", " ,")],
+                json!({ "Filters": null }),
+            ),
+            (
+                "/c/once",
+                vec![("at", "18:30")],
+                json!({ "DigestAt": "18:30" }),
+            ),
+            ("/c/once", vec![("off", "1")], json!({ "DigestAt": false })),
+            (
+                "/c/often",
+                vec![("minutes", "15")],
+                json!({ "TimeChecker": 15 }),
+            ),
+            ("/c/often", vec![("minutes", "0")], json!({})),
+        ] {
+            let form = [&[("group", "channels"), ("key", "Games")][..], &form].concat();
+            press(&server, path, &form).await;
+            let channel = wanted["channels"]["Games"].as_object_mut().unwrap();
+            for (key, value) in changed.as_object().unwrap() {
+                match value.is_null() {
+                    true => _ = channel.shift_remove(key),
+                    false => _ = channel.insert(key.clone(), value.clone()),
+                }
+            }
+            assert_eq!(saved(&dir), wanted, "{path} {form:?}");
+        }
+        // What a channel does not post at once says when it will.
+        let at = chrono::Local::now() + chrono::TimeDelta::hours(2);
+        let form = [
+            ("group", "channels"),
+            ("key", "Games"),
+            ("at", &at.format("%H:%M").to_string()),
+        ];
+        press(&server, "/c/once", &form).await;
+        let (_, _, page) = call(
+            &server,
+            Method::GET,
+            "/c?group=channels&key=Games",
+            "",
+            &[ORIGIN],
+        )
+        .await;
+        let day = match at.date_naive() == chrono::Local::now().date_naive() {
+            true => "",
+            false => "tomorrow ",
+        };
+        let said = format!(
+            "On. The next message comes {day}at {}.",
+            at.format("%-H:%M")
+        );
+        assert!(page.contains(&said), "{said}: {page}");
+        let _on = worker(&dir);
+        let site = [
+            ("sites", "https://z.example/feed"),
+            ("to", "group=channels&key=Games"),
+            ("first", "1"),
+        ];
+        let (_, page) = press(&server, "/add/save", &site).await;
+        let said = format!(
+            "Added. The newest entry comes {day}at {}.",
+            at.format("%-H:%M")
+        );
+        assert!(page.contains(&said), "{said}: {page}");
+        // Rules that are more than words are not for this page.
+        let query = "/c/words?group=channels&key=News";
+        let (_, _, page) = call(&server, Method::GET, query, "", &[ORIGIN]).await;
+        assert!(
+            page.contains("rules that are more than words") && !page.contains("name=\"words\"")
+        );
+        // And for all channels.
+        press(
+            &server,
+            "/settings/switch",
+            &[("what", "Silent"), ("to", "1")],
+        )
+        .await;
+        press(
+            &server,
+            "/settings/switch",
+            &[("what", "GiveawayEnds"), ("to", "1")],
+        )
+        .await;
+        press(
+            &server,
+            "/settings/quiet",
+            &[("from", "22:00"), ("to", "06:00")],
+        )
+        .await;
+        press(&server, "/settings/language", &[("to", "pl")]).await;
+        let now = saved(&dir);
+        assert_eq!(
+            now["Settings"],
+            json!({ "GiveawayEnds": 3, "Language": "pl" })
+        );
+        let quiet = json!({ "Collect": true, "From": "22:00", "To": "06:00" });
+        assert_eq!(
+            now["ChannelDefaults"],
+            json!({ "Silent": true, "QuietHours": quiet })
+        );
+        // (The channel has none of its own on purpose.)
+        let (_, _, page) = call(
+            &server,
+            Method::GET,
+            "/c?group=channels&key=Games",
+            "",
+            &[ORIGIN],
+        )
+        .await;
+        assert!(
+            page.contains("<b>Quiet at night</b><span>off</span>"),
+            "{page}"
+        );
+        let (_, _, page) = call(
+            &server,
+            Method::GET,
+            "/c?group=channels&key=News",
+            "",
+            &[ORIGIN],
+        )
+        .await;
+        assert!(
+            page.contains("<b>Quiet at night</b><span>22:00–6:00</span>"),
+            "{page}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// In a list a channel has a number: one that was removed since moves the
+    /// others, and its history hangs on where it posts and what it reads.
+    #[tokio::test]
+    async fn channels_in_a_list() {
+        let config = json!({ "channels": [
+            { "RSS": ["https://a.example/feed"], "Webhook": HOOK, "Label": "One" },
+            { "RSS": ["https://b.example/feed"], "Webhook": HOOK, "Label": "Two" }] });
+        let (dir, server) = folder("list", &config);
+        let rev = revision(&config.to_string());
+        let form = [("group", "channels"), ("key", "0"), ("rev", rev.as_str())];
+        let (to, page) = press(&server, "/c/delete", &form).await;
+        assert!(
+            to.starts_with("/channels?undo=") && page.contains("Deleted: One."),
+            "{to}"
+        );
+        let stale = [
+            ("group", "channels"),
+            ("key", "1"),
+            ("rev", rev.as_str()),
+            ("to", "0"),
+            ("back", "/channels"),
+        ];
+        let (_, page) = press(&server, "/c/on", &stale).await;
+        assert!(
+            page.contains("Something else was changed in the meantime."),
+            "{page}"
+        );
+        assert_eq!(saved(&dir)["channels"].as_array().unwrap().len(), 1);
+        let rev = revision(&std::fs::read_to_string(dir.join("config.json")).unwrap());
+        let site = [
+            ("sites", "https://c.example/feed"),
+            ("to", "group=channels&key=0"),
+            ("rev", rev.as_str()),
+        ];
+        press(&server, "/add/save", &site).await;
+        let two = &saved(&dir)["channels"][0];
+        assert_eq!(
+            two["RSS"],
+            json!(["https://b.example/feed", "https://c.example/feed"])
+        );
+        assert!(two["CacheKey"].is_string(), "{two}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A config.json with a mistake stays as it is until somebody mends it.
+    #[tokio::test]
+    async fn a_broken_file_is_not_written_over() {
+        let (dir, server) = folder("broken", &Value::Null);
+        let broken = "{ \"channels\": { \"Games\": ";
+        std::fs::write(dir.join("config.json"), broken).unwrap();
+        let (_, _, page) = call(&server, Method::GET, "/", "", &[ORIGIN]).await;
+        assert!(page.contains("The settings file has a mistake"), "{page}");
+        for (path, form) in [
+            ("/hello", vec![("hook", HOOK), ("name", "X")]),
+            ("/settings/switch", vec![("what", "Silent"), ("to", "1")]),
+            ("/settings/language", vec![("to", "pl")]),
+            (
+                "/add/save",
+                vec![
+                    ("sites", "https://a.example/"),
+                    ("to", "group=channels&key=Games"),
+                ],
+            ),
+            ("/repairs/remove", vec![("url", "https://a.example/")]),
+        ] {
+            press(&server, path, &form).await;
+            let text = std::fs::read_to_string(dir.join("config.json")).unwrap();
+            assert_eq!(text, broken, "{path}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What has to be repaired: a channel that posts nowhere, one that Discord
+    /// does not know any more, a site that is away for days.
+    #[tokio::test]
+    async fn the_start_page_says_what_is_wrong() {
+        let mut config = games();
+        config["channels"]["Lost"] = json!({ "RSS": ["https://d.example/feed"] });
+        let (dir, server) = folder("wrong", &config);
+        std::fs::write(dir.join(".env"), format!("HOOK={HOOK}\n")).unwrap();
+        let now = chrono::Utc::now().timestamp_millis();
+        let away = |ms: i64| {
+            json!({ "items": [], "problem": "Request failed with status code 404",
+            "health": { "consecutiveFailures": 9, "failingSince": now - ms } })
+        };
+        let feeds = json!({ "__xfeeder": { "feedSnapshots": {
+            "https://a.example/feed": away(5 * 24 * 3_600_000 + 60_000),
+            // (An hour is no reason to write to anybody.)
+            "https://b.example/feed": away(3_600_000) } } });
+        std::fs::write(dir.join("cache.feeds.json"), feeds.to_string()).unwrap();
+        let told = json!({ "refused": { "News": { "webhook": "404" } } });
+        let path = crate::telemetry::runtime_path(&dir.join("config.json"));
+        std::fs::write(path, told.to_string()).unwrap();
+        let (_, _, page) = call(&server, Method::GET, "/", "", &[ORIGIN]).await;
+        for said in [
+            "Discord no longer knows the address of this channel",
+            "This channel has no place to send posts to.",
+            "<b>a.example</b> has not answered for 5 days.",
+            "There is nothing at this address. Channel: Games.",
+        ] {
+            assert!(page.contains(said), "{said}: {page}");
+        }
+        assert!(!page.contains("b.example"), "{page}");
+        let (_, _, page) = call(&server, Method::GET, "/", "", &[ORIGIN, POLISH]).await;
+        assert!(
+            page.contains("nie odpowiada od 5 dni.")
+                && page.contains("Pod tym adresem nic nie ma.")
+        );
+        let (_, page) = press(
+            &server,
+            "/repairs/remove",
+            &[("url", "https://a.example/feed")],
+        )
+        .await;
+        assert!(page.contains("Removed: a.example."), "{page}");
+        assert_eq!(
+            saved(&dir)["channels"]["Games"]["RSS"],
+            json!(["https://b.example/feed"])
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Every text of a page between two tags.
+    fn texts(page: &str) -> Vec<String> {
+        let main = page.split_once("<body>").map_or(page, |(_, body)| body);
+        main.split('<')
+            .filter_map(|part| Some(part.split_once('>')?.1.trim().to_string()))
+            .filter(|text| text.chars().filter(|c| c.is_alphabetic()).count() > 1)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn every_page_speaks_both_languages() {
+        let (dir, server) = folder("both", &games());
+        let one = "?group=channels&key=Games";
+        for path in [
+            "/",
+            "/repairs",
+            "/channels",
+            "/posts",
+            "/posts?q=zz",
+            "/settings",
+            "/settings/quiet",
+            "/developer",
+            "/add",
+            "/hello",
+            "/logs",
+            "/dev/settings",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .chain(
+            [
+                "/c",
+                "/c/quiet",
+                "/c/words",
+                "/c/without",
+                "/c/once",
+                "/c/often",
+                "/c/delete",
+                "/hello",
+                "/add",
+            ]
+            .map(|path| format!("{path}{one}")),
+        ) {
+            let (status, _, english) = call(&server, Method::GET, &path, "", &[ORIGIN]).await;
+            assert_eq!(status, StatusCode::OK, "{path}");
+            let (_, _, polish) = call(&server, Method::GET, &path, "", &[ORIGIN, POLISH]).await;
+            let (english, polish) = (texts(&english), texts(&polish));
+            // The same in both: names.
+            const NAMES: [&str; 9] = [
+                "Start",
+                "Developer",
+                "Games",
+                "News",
+                "Discord",
+                "Webhooks",
+                "XFeeder",
+                "a.example",
+                "b.example",
+            ];
+            let same = english.iter().filter(|text| polish.contains(text));
+            let same = same.filter(|text| !NAMES.iter().any(|name| text.contains(name)));
+            let same: Vec<_> = same
+                .filter(|_| !path.contains("dev") && path != "/logs")
+                .collect();
+            assert!(same.is_empty(), "{path}: {same:?}");
+        }
+        // One that was chosen goes before the browser's.
+        let english = [ORIGIN, POLISH, ("cookie", "xf_lang=en")];
+        let (_, _, page) = call(&server, Method::GET, "/channels", "", &english).await;
+        assert!(page.contains("<h1>Channels</h1>"), "{page}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn the_developer_section_is_there_for_who_wants_it() {
+        let (dir, server) = folder("developer", &games());
+        let menu = |page: &str| {
+            page.split("</nav>")
+                .next()
+                .unwrap()
+                .contains("href=\"/developer\"")
+        };
+        let (_, _, page) = call(&server, Method::GET, "/", "", &[ORIGIN]).await;
+        assert!(!menu(&page), "{page}");
+        let on = "what=developer&to=1";
+        let (_, headers, _) = call(&server, Method::POST, "/settings/switch", on, &[ORIGIN]).await;
+        let cookie = headers[header::SET_COOKIE].to_str().unwrap();
+        assert!(cookie.starts_with("xf_developer=1;"), "{cookie}");
+        let cookie = [ORIGIN, ("cookie", "xf_developer=1")];
+        let (_, _, page) = call(&server, Method::GET, "/", "", &cookie).await;
+        assert!(menu(&page));
+        let (_, _, page) = call(
+            &server,
+            Method::GET,
+            "/c?group=channels&key=Games",
+            "",
+            &cookie,
+        )
+        .await;
+        assert!(
+            page.contains("/channels/edit?group=channels&amp;key=Games"),
+            "{page}"
+        );
+        // The pages with the addresses of the simple ones are elsewhere, and
+        // so are the links and the forms of all of them.
+        let (_, _, page) = call(&server, Method::GET, "/dev/channels", "", &[ORIGIN, POLISH]).await;
+        let technical =
+            page.split("</nav>").nth(1).unwrap().to_string() + page.split("</nav>").nth(2).unwrap();
+        assert!(menu(&page) && page.contains("<span>Start</span>"), "{page}");
+        for old in [
+            "href=\"/\"",
+            "href=\"/channels\"",
+            "href=\"/posts\"",
+            "href=\"/settings\"",
+        ] {
+            assert!(!technical.contains(old), "{old}: {technical}");
+        }
+        let rev = revision(&games().to_string());
+        let general = [("rev", rev.as_str()), ("logs", "1")];
+        let (to, _) = press(&server, "/settings/general", &general).await;
+        assert!(to.starts_with("/dev/settings?"), "{to}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Before somebody is let in there is nothing to see but the question.
+    #[tokio::test]
+    async fn the_login() {
+        let (dir, _) = folder("login", &games());
+        let mut server = test_server(&dir, "pw");
+        Arc::get_mut(&mut server).unwrap().classic = false;
+        let (status, _, page) = call(&server, Method::GET, "/login", "", &[POLISH]).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            page.contains("<h1>Zaloguj się</h1>") && !page.contains("<nav"),
+            "{page}"
+        );
+        assert!(
+            page.contains("/simple.css") && !page.contains("Developer"),
+            "{page}"
+        );
+        let wrong = "password=no";
+        let extra = [ORIGIN, POLISH];
+        let (status, _, page) = call(&server, Method::POST, "/login", wrong, &extra).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert!(
+            page.contains("role=\"alert\">To nie jest to hasło."),
+            "{page}"
+        );
+        let (status, headers, _) =
+            call(&server, Method::POST, "/login", "password=pw", &extra).await;
+        assert_eq!(status, StatusCode::SEE_OTHER);
+        let cookie = headers[header::SET_COOKIE].to_str().unwrap();
+        let cookie = [ORIGIN, ("cookie", cookie.split(';').next().unwrap())];
+        let (_, _, page) = call(&server, Method::GET, "/settings", "", &cookie).await;
+        assert!(page.contains("action=\"/logout\""), "{page}");
+        // What was not pressed here does nothing.
+        let foreign = [cookie[1]];
+        let (status, _, page) = call(&server, Method::POST, "/c/delete", "", &foreign).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(page.contains("Nothing was changed"), "{page}");
+        let (status, _, page) = call(&server, Method::GET, "/nowhere", "", &cookie).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(page.contains("There is no such page"), "{page}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The second format of config.json: what there was before these pages.
+    #[tokio::test]
+    async fn the_second_format_has_the_old_pages() {
+        let config =
+            json!({ "schemaVersion": 2, "settings": {}, "integrations": {}, "channels": [] });
+        let (dir, server) = folder("second", &config);
+        for path in ["/", "/channels", "/settings"] {
+            let (_, _, page) = call(&server, Method::GET, path, "", &[ORIGIN]).await;
+            assert!(
+                page.contains("class=\"brand\"") && !page.contains("/nav.css"),
+                "{path}"
+            );
+            // (In the language that they had, too.)
+            let extra = [ORIGIN, POLISH];
+            let (_, _, page) = call(&server, Method::GET, path, "", &extra).await;
+            assert!(page.contains("<html lang=\"en\">"), "{path}");
+            assert!(page.contains(">Overview</a>"), "{path}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `sent.json` has what went to Discord. Of the others the page says what
+    /// it knows, and not that nothing was sent.
+    #[tokio::test]
+    async fn channels_that_post_elsewhere() {
+        let config = json!({ "channels": {
+            "Phone": { "RSS": ["https://a.example/feed"], "Telegram": { "botToken": "1:x", "chatId": "2" } },
+            "Games": { "RSS": ["https://b.example/feed"], "Webhook": HOOK } } });
+        let (dir, server) = folder("elsewhere", &config);
+        let row = |page: &str, name: &str| {
+            let row = page.split(&format!("<b>{name}</b><span>")).nth(1).unwrap();
+            row.split('<').next().unwrap().to_string()
+        };
+        let (_, _, page) = call(&server, Method::GET, "/channels", "", &[ORIGIN]).await;
+        assert_eq!(row(&page, "Phone"), "1 site");
+        assert_eq!(row(&page, "Games"), "1 site, no posts yet");
+        let (_, _, page) = call(&server, Method::GET, "/", "", &[ORIGIN]).await;
+        assert!(page.contains("Nothing sent yet."), "{page}");
+        let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let sent = json!({ "id": 1, "time": now, "type": "delivery.sent", "level": "info",
+            "destination": "telegram", "dryRun": false });
+        let activity =
+            json!({ "schemaVersion": 1, "updatedAt": now, "events": [sent, sent], "metrics": {} });
+        std::fs::write(
+            dir.join("config.json.activity-runtime.json"),
+            activity.to_string(),
+        )
+        .unwrap();
+        let (_, _, page) = call(&server, Method::GET, "/", "", &[ORIGIN]).await;
+        assert!(page.contains("Sent in the last day: 2 posts."), "{page}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn posts_are_found_by_their_words() {
+        let (dir, server) = folder("posts", &games());
+        let now = chrono::Utc::now().timestamp_millis();
+        let post = |title: &str, at: i64| {
+            json!({ "channel": "k", "source": "https://a.example/feed",
+            "identity": title, "messageId": "1", "discordChannel": "2", "sentAt": at,
+            "entry": { "title": title, "link": "https://a.example/1", "content": "x".repeat(50) } })
+        };
+        let day = 24 * 3_600_000;
+        let mut all = vec![
+            post("Old <b>", now - 3 * day),
+            post("Steam Deck 2 is here", now - day),
+            post("GTA", now),
+        ];
+        all[2]["entry"]["link"] = json!("javascript:alert(1)");
+        std::fs::write(dir.join("sent.json"), json!(all).to_string()).unwrap();
+        let titles = |page: &str| -> Vec<String> {
+            let rows = page.split("<li>").skip(1);
+            rows.map(|row| {
+                row.split("<b>")
+                    .nth(1)
+                    .unwrap()
+                    .split("</b>")
+                    .next()
+                    .unwrap()
+                    .into()
+            })
+            .collect()
+        };
+        let (_, _, page) = call(&server, Method::GET, "/posts", "", &[ORIGIN]).await;
+        assert_eq!(
+            titles(&page),
+            ["GTA", "Steam Deck 2 is here", "Old &lt;b&gt;"]
+        );
+        assert!(
+            page.contains("<h2>Today</h2>") && page.contains("<h2>Yesterday</h2>"),
+            "{page}"
+        );
+        assert!(!page.contains("javascript:"));
+        let (_, _, page) = call(&server, Method::GET, "/posts?q=deck+STEAM", "", &[ORIGIN]).await;
+        assert_eq!(titles(&page), ["Steam Deck 2 is here"]);
+        let (_, _, page) = call(&server, Method::GET, "/posts?q=%3Cx", "", &[ORIGIN]).await;
+        assert!(page.contains("There was no such post.") && page.contains("value=\"&lt;x\""));
+        // A file that is damaged is no reason for no page.
+        std::fs::write(dir.join("sent.json"), "[{").unwrap();
+        let (status, _, _) = call(&server, Method::GET, "/posts", "", &[ORIGIN]).await;
+        assert_eq!(status, StatusCode::OK);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The feeds' file is kept in mind until it is another.
+    #[tokio::test]
+    async fn the_state_of_the_feeds_is_read_again_when_it_changed() {
+        let (dir, server) = folder("health", &games());
+        std::fs::write(dir.join(".env"), format!("HOOK={HOOK}\n")).unwrap();
+        let state = |failures: u64| {
+            json!({ "__xfeeder": { "feedSnapshots": { "https://a.example/feed": {
+            "items": [], "health": { "consecutiveFailures": failures, "failingSince": 1 } } } } })
+        };
+        let path = dir.join("cache.feeds.json");
+        for (failures, wrong) in [(0, false), (10, true), (0, false)] {
+            std::fs::write(&path, state(failures).to_string()).unwrap();
+            for _ in 0..2 {
+                let (_, _, page) = call(&server, Method::GET, "/", "", &[ORIGIN]).await;
+                assert_eq!(
+                    page.contains("has not answered for"),
+                    wrong,
+                    "{failures}: {page}"
+                );
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_password_guards_these_pages_too() {
+        let (dir, _) = folder("password", &games());
+        let mut server = test_server(&dir, "pw");
+        Arc::get_mut(&mut server).unwrap().classic = false;
+        for path in [
+            "/",
+            "/channels",
+            "/c",
+            "/posts",
+            "/settings",
+            "/developer",
+            "/dev/overview",
+            "/add",
+        ] {
+            let (status, headers, page) = call(&server, Method::GET, path, "", &[]).await;
+            assert_eq!(status, StatusCode::SEE_OTHER, "{path}");
+            assert_eq!(headers[header::LOCATION], "/login");
+            assert!(page.is_empty());
+        }
+        for path in ["/simple.css", "/nav.css", "/app.webmanifest"] {
+            let (status, _, _) = call(&server, Method::GET, path, "", &[]).await;
+            assert_eq!(status, StatusCode::OK, "{path}");
+        }
+        let (_, headers, _) = call(
+            &server,
+            Method::POST,
+            "/undo",
+            "rev=x&back=//evil.example",
+            &[ORIGIN],
+        )
+        .await;
+        assert_eq!(headers[header::LOCATION], "/login");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

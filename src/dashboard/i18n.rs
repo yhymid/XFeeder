@@ -820,6 +820,7 @@ const EXACT: &[(&str, &str)] = &[
     ),
     ("Posts per day", "Posty dziennie"),
     ("Waits for the next message", "Czeka na następną wiadomość"),
+    ("the last one:", "ostatnia:"),
     (
         "Posts per channel, last 7 days",
         "Posty na kanał, ostatnie 7 dni",

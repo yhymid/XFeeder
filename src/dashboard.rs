@@ -1977,7 +1977,7 @@ mod tests {
         std::fs::write(
             dir.join("cache.feeds.json"),
             r#"{"__xfeeder":{"feedSnapshots":{"https://a.example/":{"items":[],"feed":{"url":"https://a.example/rss.xml","at":1766000000000}},
-                "held:channels:a|https://a.example/":{"items":[{"title":"Entry one","link":"https://a.example/1"},{"title":"Entry two","link":"https://a.example/2"},
+                "digest:channels:a":{"at":1766000000000},"held:channels:a|https://a.example/":{"items":[{"title":"Entry one","link":"https://a.example/1"},{"title":"Entry two","link":"https://a.example/2"},
                 {"title":"Entry three (sponsored)","link":"https://a.example/3"},{"title":"Entry four","link":"https://a.example/4","oldEntry":true}]}}}}"#,
         )
         .unwrap();
@@ -1988,7 +1988,7 @@ mod tests {
         let waits = waits.and_then(|rest| rest.split("</section>").next());
         let waits = waits.expect("what waits");
         assert!(
-            waits.contains(">in ") && waits.contains("1 entries"),
+            waits.contains(">in ") && waits.contains("1 entries") && waits.contains(" days ago"),
             "{waits}"
         );
         for (title, listed) in [

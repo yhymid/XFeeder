@@ -3008,13 +3008,40 @@ fn waiting_html(
         }));
     }
     waiting.sort_by(|a, b| b["isoDate"].as_str().cmp(&a["isoDate"].as_str()));
+    let last = held.get(&crate::digest_at::place(&channel.cache_key));
+    let last = last.and_then(|state| state["at"].as_u64());
+    let last = last.map(|at| {
+        format!(
+            " <small class=\"muted\">(<span>the last one:</span> <span>{}</span>)</small>",
+            esc(&ms_time(at))
+        )
+    });
     let mut out = format!(
-        "<section><h2>Waits for the next message</h2><p><span>{}</span> · <span>{} entries</span></p>",
+        "<section><h2>Waits for the next message</h2><p><span>{}</span>{} · <span>{} entries</span></p>",
         esc(&ms_time(next)),
+        last.unwrap_or_default(),
         waiting.len()
     );
     if !waiting.is_empty() {
-        out.push_str(&entries_table(&waiting, 50));
+        out.push_str("<table><thead><tr><th>Entry</th><th>Date</th></tr></thead><tbody>");
+    }
+    for entry in waiting.iter().take(50) {
+        let link = js::to_string_or_empty(&entry["link"]);
+        let title = esc(&js::to_string_or_empty(&entry["title"]));
+        let _ = write!(
+            out,
+            "<tr><td>{}<br><small class=\"muted\">{}</small></td><td>{}</td></tr>",
+            if link.starts_with("http") {
+                format!("<a href=\"{}\" rel=\"noreferrer\">{title}</a>", esc(&link))
+            } else {
+                title
+            },
+            esc(&crate::things::site(&[entry]).unwrap_or_default()),
+            esc(&entry["isoDate"].as_str().map_or("–".into(), ago)),
+        );
+    }
+    if !waiting.is_empty() {
+        out.push_str("</tbody></table>");
     }
     out + "</section>"
 }

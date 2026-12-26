@@ -25,7 +25,7 @@ Każdy plik ma wersję polską i angielską.
 | [software.pl.md](software.pl.md) | Nowe wersje programów, pakietów, modeli AI i modów: Arch Linux, AUR, Flathub, npm, crates.io, PyPI, endoflife.date, Hugging Face, dodatki Firefoksa, Modrinth, Open VSX, App Store, Warsztat Steam | 101 adresów |
 | [android.pl.md](android.pl.md) | Aplikacje na Androida: gdzie nowa wersja, beta i alpha są najszybciej. Porównanie Google Play, własnych list Discorda i Chrome'a, Uptodown, APKMirror i innych, z godzinami | 80 adresów |
 | [prices.pl.md](prices.pl.md) | Ceny, ogłoszenia, mieszkania, praca, wydarzenia: strony bez feedu, które XFeeder czyta z tego, co mówią wyszukiwarkom. Skąpiec, Morele, PlayStation Store, Xbox, GOG, OLX, Allegro Lokalnie, Gratka, eBilet i inne | 30 adresów |
-| [pages.pl.md](pages.pl.md) | Strony z aktualnościami bez feedu, które XFeeder czyta po linkach: Cyberpunk 2077, Wiedźmin i Wild Rift po polsku, ARC Raiders, Marvel Rivals, Anthropic i inne | 12 stron |
+| [pages.pl.md](pages.pl.md) | Strony z aktualnościami bez feedu, które XFeeder czyta po linkach: Cyberpunk 2077, Wiedźmin i Wild Rift po polsku, ARC Raiders, Marvel Rivals, Anthropic i inne; do tego kanały na Twitchu, post gdy zaczynają nadawać | 12 stron, 7 kanałów |
 | [tracked.pl.md](tracked.pl.md) | Co XFeeder śledzi na produkcji: polskie newsy, darmowe gry, repozytoria, YouTube, Steam (ze SteamDB) | 49 feedów |
 | [reading/polish.pl.md](reading/polish.pl.md) | Strony po polsku: bezpieczeństwo, technologia, gry, przeceny, nauka, ciekawostki | 71 feedów |
 | [reading/tech.pl.md](reading/tech.pl.md) | Wiadomości o technologii, Linux i Steam Deck, sprzęt, bezpieczeństwo, własny serwer | 73 feedy |

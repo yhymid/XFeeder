@@ -71,6 +71,10 @@ struct Targets {
     raw: Value,
     /// Destinations found unreachable during this channel run.
     unreachable: Mutex<Vec<Target>>,
+    /// They had their message at the set time (`DigestAt`), and another one
+    /// that could not be reached is tried again: what is new since then waits
+    /// for their next one.
+    later: Vec<Target>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -101,6 +105,7 @@ impl Targets {
             ping,
             raw: raw.clone(),
             unreachable: Mutex::new(Vec::new()),
+            later: Vec::new(),
         }
     }
 
@@ -149,7 +154,14 @@ impl Targets {
         }
     }
 
+    /// The destinations of this run.
     fn list(&self) -> Vec<Target> {
+        let mut out = self.all();
+        out.retain(|target| !self.later.contains(target));
+        out
+    }
+
+    fn all(&self) -> Vec<Target> {
         let mut out = Vec::new();
         if !self.webhook.trim().is_empty() {
             out.push(Target::Webhook);
@@ -645,8 +657,9 @@ impl App {
 
     /// The channel's next check that posts sends one message.
     fn want_digest(&self, channel: &Channel) {
+        // (For all targets, also while the last one waits for one of them.)
         let mut due = self.digest_due.lock().expect("lock");
-        due.entry(channel.cache_key.clone()).or_default();
+        due.insert(channel.cache_key.clone(), DigestDue::default());
     }
 
     /// The saved state of feeds that are in no channel goes after a month.
@@ -2141,11 +2154,14 @@ impl App {
             "channel.feed.pending",
             json!({ "channel": label, "url": source, "fetched": kept, "pending": pending.len() }),
         );
+        // Something new may wait for the targets that have had their digest.
+        let others = !targets.later.is_empty();
         if pending.is_empty() {
+            let unchanged = self.history_writes.load(Ordering::Relaxed) == history_writes;
             return Ok(Processed {
                 failed: false,
-                settled: self.history_writes.load(Ordering::Relaxed) == history_writes,
-                waits: false,
+                settled: unchanged && !others,
+                waits: others,
             });
         }
         let gather = |gathered: &mut Gathered, pending: &[&(String, Value)]| {
@@ -2344,7 +2360,7 @@ impl App {
         Ok(Processed {
             failed,
             settled: false,
-            waits: failed || later,
+            waits: failed || later || others,
         })
     }
 
@@ -2688,7 +2704,7 @@ impl App {
         };
         // One instance per channel run: an unreachable destination is
         // skipped for every remaining feed of this channel.
-        let targets = Targets::new(
+        let mut targets = Targets::new(
             channel.webhook.clone(),
             channel.thread.clone(),
             channel.telegram.clone(),
@@ -2711,6 +2727,13 @@ impl App {
             .filter(|_| {
                 channel.digest_at.is_some() || channel.quiet.is_some_and(|quiet| quiet.digest())
             });
+        if let Some(due) = &digest
+            && channel.digest_at.is_some()
+            && !due.targets.is_empty()
+        {
+            targets.later = targets.all();
+            targets.later.retain(|target| !due.targets.contains(target));
+        }
         let mut digested = Gathered::default();
         let mut gathered: Vec<(&String, usize, String, Vec<Value>)> = Vec::new();
         let (mut read, mut unread) = (false, false);
@@ -5571,6 +5594,91 @@ mod tests {
             drop(app);
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    /// Discord does not answer at the set time, Telegram does: only Discord's
+    /// message is sent again, and the next one is for both.
+    #[test]
+    fn a_digest_for_one_of_two_targets() {
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let dir = std::env::temp_dir().join(format!("xfeeder-test-two-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // (The feed keeps only its last two.)
+        let feed = |names: &[u32]| {
+            let day = |n: &u32| format!("Fri, 18 Dec 2026 0{n}:00:00 GMT");
+            let entries: Vec<_> = names.iter().map(|n| (format!("a{n}"), day(n))).collect();
+            let entries: Vec<_> = entries
+                .iter()
+                .map(|(n, d)| (n.as_str(), d.as_str()))
+                .collect();
+            rss(&entries)
+        };
+        let feeds = Arc::new(Mutex::new(vec![feed(&[1])]));
+        let posts = Arc::new(Mutex::new(Vec::new()));
+        let site = runtime.block_on(digest_site(feeds.clone(), posts.clone()));
+        let config = dir.join("config.json");
+        let raw = json!({ "Settings": { "Retries": { "WebhookAttempts": 1 } }, "channels": [{
+            "Webhook": format!("{site}/api/webhooks/9/busy-1"),
+            "Telegram": { "BotToken": "1:x", "ChatID": "1", "ApiUrl": site },
+            "RSS": [format!("{site}/feed/0")],
+            "DigestAt": "18:00",
+        }] });
+        std::fs::write(&config, raw.to_string()).unwrap();
+        let app = App::new(&config, &dir.join("cache.json"), false, false).unwrap();
+        let channel = app.config().channels[0].clone();
+        // What a check sent: "T 2 3" to Telegram, "D 2 3" to Discord, whose
+        // webhook is busy for the first post counted.
+        let check = |busy: bool, listed: &[u32], until: Option<u64>, digest: bool| {
+            *posts.lock().unwrap() = vec![Value::Null; usize::from(!busy)];
+            feeds.lock().unwrap()[0] = feed(listed);
+            if digest {
+                app.want_digest(&channel);
+            }
+            runtime.block_on(app.check(&channel, until)).unwrap();
+            let sent = posts.lock().unwrap();
+            let mut sent: Vec<String> = sent
+                .iter()
+                .filter(|post| !post.is_null())
+                .map(|post| {
+                    let text = post.to_string();
+                    let named = (1..10).filter(|n| text.contains(&format!("Post a{n}")));
+                    let named: String = named.map(|n| format!(" {n}")).collect();
+                    let to = if post.get("chat_id").is_some() {
+                        "T"
+                    } else {
+                        "D"
+                    };
+                    format!("{to}{named}")
+                })
+                .collect();
+            sent.sort();
+            sent
+        };
+        let nothing: [&str; 0] = [];
+        assert_eq!(check(true, &[1], Some(u64::MAX), false), nothing);
+        assert_eq!(check(true, &[3, 2], None, true), ["D 2 3", "T 2 3"]);
+        let again = || app.digest_due.lock().unwrap().len();
+        assert_eq!(again(), 1);
+        assert_eq!(check(true, &[5, 4], None, false), ["D 2 3 4 5"]);
+        assert_eq!(again(), 1);
+        // Telegram has waited for 4 and 5, which the feed no longer lists.
+        assert_eq!(
+            check(true, &[7, 6], None, true),
+            ["D 2 3 4 5 6 7", "T 4 5 6 7"]
+        );
+        assert_eq!(check(false, &[9, 8], None, false), ["D 2 3 4 5 6 7 8 9"]);
+        assert_eq!(again(), 0);
+        assert_eq!(check(false, &[9], None, true), ["T 8 9"]);
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// One notification for a digest, however many messages it takes.

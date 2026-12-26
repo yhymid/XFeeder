@@ -40,6 +40,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **Try a channel's filters on what is already there**: `xfeeder preview --channel NAME --saved` takes
+  the entries that the worker has saved of its feeds and says how many pass, of how many feeds and of
+  the last week, why the others do not, and lists the newest with the words that were found. Nobody
+  is asked: 19,167 entries of 946 feeds take a second or two.
 - **Where the word stands** (`Filters.ShowMatch`): a post of a channel that looks for words begins
   with the line of its text that has them, "🔎 Works with laptops, **Steam Deck**, ROG Ally", when the
   title does not. A long article is cut long before the word that brought it. `xfeeder preview

@@ -581,6 +581,9 @@ chyba że mają własne.
 `xfeeder preview --channel Okazje` czyta teraz feedy kanału `Okazje` i mówi o każdym wpisie, czy
 przechodzi, a jeśli nie, to dlaczego: `no Include fits`, `left out by Exclude "sponsorowany"`,
 `older than 48 h`. Nic nie jest wysyłane. Strona feedu w panelu mówi to samo o zapisanych wpisach.
+Z `--saved` bierze to, co worker ma zapisane z tych feedów, zamiast je pytać, także dla kanału, który
+śledzi wszystkie inne, i wypisuje najnowsze wpisy, które przechodzą, ze znalezionymi słowami: tak
+można wypróbować powiadomienie, zanim zacznie działać.
 
 ### 2.4 `Ping`: wzmianki
 

@@ -581,6 +581,9 @@ too, unless they have their own.
 `xfeeder preview --channel Deals` reads the feeds of the channel `Deals` now and says of every entry
 whether it passes, and if not, why: `no Include fits`, `left out by Exclude "sponsored"`, `older than
 48 h`. Nothing is sent. The page of a feed in the dashboard says the same of its saved entries.
+With `--saved` it takes what the worker has saved of these feeds instead of asking them, also of a
+channel that follows all others, and lists the newest entries that pass, with the words that were
+found: the way to try an alert before it runs.
 
 ### 2.4 `Ping`: mentions
 

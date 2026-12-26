@@ -947,9 +947,9 @@ impl Channel {
         self.written.as_deref().unwrap_or(&self.feeds)
     }
     fn is_called(&self, name: &str) -> bool {
-        [&self.name, &self.display]
-            .into_iter()
-            .any(|own| own.as_deref() == Some(name))
+        let name = name.to_lowercase();
+        let own = [&self.name, &self.display].into_iter().flatten();
+        own.into_iter().any(|own| own.to_lowercase() == name)
     }
     pub fn has_webhook(&self) -> bool {
         !self.webhook.trim().is_empty()
@@ -1842,7 +1842,7 @@ mod tests {
                     json!({ "TimeChecker": 20, "Label": "All games" })),
                 "Paused": channel(&["https://p.example"], json!({ "Enabled": false })),
                 "Alerts": channel(&["xfeeder://channels"], json!({})),
-                "Day": channel(&["https://own.example", "xfeeder://channel/News",
+                "Day": channel(&["https://own.example", "xfeeder://channel/news",
                     "xfeeder://channel/All games", "https://c.example", "xfeeder://channel/Paused"],
                     json!({})),
                 "Round": channel(&["xfeeder://channel/Day", "xfeeder://channel/Round"], json!({})),

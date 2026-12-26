@@ -11,6 +11,7 @@
 //! before sending). Delivery history is never read or written: every run is a
 //! full download, as for a feed seen for the first time.
 
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -20,6 +21,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::config;
 use crate::feed::{Circuit, Pipeline};
+use crate::feed_store::{FeedStore, Keep};
 use crate::js::{self, get};
 use crate::state::StateStore;
 
@@ -34,6 +36,10 @@ Options:
   --channel NAME   What the Filters of this channel in config.json leave in and
                    out, entry by entry, and why, and what its Replace changes;
                    of all its feeds, or of the addresses given.
+  --saved          With --channel: the same of the entries that the worker has
+                   saved of these feeds (cache.feeds.json next to config.json).
+                   Nobody is asked, so it takes a moment also for all feeds;
+                   the newest 40 that pass, or --items N.
   --profile NAME   Feeds of a profile: profiles/NAME.json (news, games, dev)
                    or a path to a profile file.
   --items N        Entries shown per feed (default 3, 0 = timings only).
@@ -50,6 +56,7 @@ struct Args {
     urls: Vec<String>,
     channel: Option<String>,
     items: usize,
+    saved: bool,
     pages: bool,
     bench: usize,
     config: Option<PathBuf>,
@@ -62,12 +69,16 @@ fn parse_args(args: Vec<String>) -> Result<Args, String> {
         urls: Vec::new(),
         channel: None,
         items: 3,
+        saved: false,
         pages: false,
         bench: 1,
         config: None,
         json: false,
         payload: false,
     };
+    if args.iter().any(|arg| arg == "--saved") {
+        out.items = 40;
+    }
     let mut iter = args.into_iter();
     while let Some(arg) = iter.next() {
         let mut value = |name: &str| iter.next().ok_or(format!("{name} requires a value"));
@@ -82,6 +93,7 @@ fn parse_args(args: Vec<String>) -> Result<Args, String> {
             "--config" => out.config = Some(PathBuf::from(value("--config")?)),
             "--channel" => out.channel = Some(value("--channel")?),
             "--profile" => out.urls.extend(profile_urls(&value("--profile")?)?),
+            "--saved" => out.saved = true,
             "--pages" => out.pages = true,
             "--json" => out.json = true,
             "--payload" => out.payload = true,
@@ -96,6 +108,9 @@ fn parse_args(args: Vec<String>) -> Result<Args, String> {
     }
     if out.urls.is_empty() && out.channel.is_none() {
         return Err("Give at least one feed URL, --channel or --profile".into());
+    }
+    if out.saved && (out.channel.is_none() || out.json || out.pages) {
+        return Err("--saved goes with --channel, and not with --json or --pages".into());
     }
     Ok(out)
 }
@@ -428,6 +443,88 @@ fn print_filtered(channel: &config::Channel, url: &str, items: &[Value]) {
     }
 }
 
+/// `--saved`: what a channel's filters make of the entries that the worker has
+/// saved of its feeds.
+fn print_saved(
+    channel: &config::Channel,
+    urls: &[String],
+    base: &Path,
+    most: usize,
+) -> Result<(), String> {
+    let path = crate::state::feed_state_path(&base.join("cache.json"));
+    if !path.exists() {
+        return Err(format!(
+            "{} is not there: the worker saves what it reads next to config.json.",
+            path.display()
+        ));
+    }
+    let saved = FeedStore::open(&path, Keep::Packed).map_err(|error| error.0)?;
+    let now = chrono::Utc::now();
+    let (mut all, mut feeds) = (0, 0);
+    let mut seen = HashSet::new();
+    let mut left: BTreeMap<String, usize> = BTreeMap::new();
+    let mut pass = Vec::new();
+    for url in urls {
+        let items = crate::parsers::finish(url, saved.entries(url));
+        feeds += usize::from(!items.is_empty());
+        for item in items {
+            if !seen.insert(crate::text::entry_identity(&item, false)) {
+                continue;
+            }
+            all += 1;
+            let filter = channel.filter.as_ref();
+            match filter.and_then(|filter| filter.why_not(&item, url, now.timestamp_millis())) {
+                Some((why, by)) => {
+                    let by = by.as_str().split(" (").next().unwrap_or_default();
+                    *left.entry(format!("{why} {by}")).or_default() += 1;
+                }
+                None => {
+                    let date = js::to_string_or_empty(get(&item, "isoDate"));
+                    let title = js::collapse_ws(&js::to_string_or_empty(get(&item, "title")));
+                    let found = filter.and_then(|filter| filter.found(&item, url));
+                    pass.push((date, url, title, found.map(|found| found.concat())));
+                }
+            }
+        }
+    }
+    let from: HashSet<&String> = pass.iter().map(|(_, url, ..)| *url).collect();
+    let week = (now - chrono::Duration::days(7)).to_rfc3339();
+    let week = pass.iter().filter(|(date, ..)| *date > week).count();
+    crate::out!(
+        "━━ {}: what the worker has saved of {feeds} feeds",
+        channel.label()
+    );
+    if urls.len() > feeds {
+        crate::out!("  nothing is saved yet of {} more", urls.len() - feeds);
+    }
+    crate::out!(
+        "  {} of {all} entries pass, from {} feeds; {week} of them are of the last 7 days",
+        pass.len(),
+        from.len()
+    );
+    let mut left: Vec<(String, usize)> = left.into_iter().collect();
+    left.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    for (why, count) in left.iter().take(8) {
+        crate::out!("  ✗ {count} {}", why.trim_end());
+    }
+    pass.sort_by(|a, b| b.0.cmp(&a.0));
+    for (date, url, title, found) in pass.iter().take(most) {
+        let title: String = title.chars().take(100).collect();
+        let date = date.get(..16).unwrap_or("–").replace('T', " ");
+        let url = crate::diag::sanitize_url(url);
+        let from = url.split_once("://").map_or(url.as_str(), |(_, rest)| rest);
+        let from = js::prefix16(from.trim_start_matches("www."), 50);
+        crate::out!("  ✓ {date}  {title}  ({from})");
+        if let Some(found) = found {
+            crate::out!("      🔎 {}", js::collapse_ws(found));
+        }
+    }
+    if pass.len() > most {
+        crate::out!("  and {} older ones (--items N)", pass.len() - most);
+    }
+    Ok(())
+}
+
 fn print_text(url: &str, runs: &[Run], items_shown: usize, hints: &[String]) {
     let first = &runs[0];
     let t = &first.timing;
@@ -608,6 +705,20 @@ pub async fn run(args: Vec<String>) -> ExitCode {
     if let Some(channel) = channel.filter(|_| args.urls.is_empty()) {
         args.urls.clone_from(&channel.feeds);
     }
+    let base = config::absolute(&config_path)
+        .parent()
+        .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+    if let Some(channel) = channel.filter(|_| args.saved) {
+        crate::diag::set_verbose(false);
+        crate::app::apply_settings(&config);
+        return match print_saved(channel, &args.urls, &base, args.items) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                crate::err!("{error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     // Quiet first: the network setup logs the proxy, and with --json the
     // standard output must hold only the JSON.
     crate::diag::set_verbose(false);
@@ -621,9 +732,6 @@ pub async fn run(args: Vec<String>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let base = config::absolute(&config_path)
-        .parent()
-        .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
     // Saved clearances are used but never written by a preview.
     crate::clearance::init(crate::clearance::path_for(&base), false);
     let cancel = CancellationToken::new();
@@ -758,6 +866,14 @@ mod tests {
         let args = parse_args(vec!["--channel".into(), "deals".into()]).unwrap();
         assert!(args.urls.is_empty() && args.channel.as_deref() == Some("deals"));
         assert!(parse_args(vec!["--json".into()]).is_err());
+        let args = |more: &[&str]| {
+            let args = ["--channel", "deals", "--saved"].iter().chain(more);
+            parse_args(args.map(|arg| arg.to_string()).collect())
+        };
+        assert!(args(&[]).is_ok_and(|args| args.saved && args.items == 40));
+        assert!(args(&["--items", "5"]).is_ok_and(|args| args.items == 5));
+        assert!(args(&["--json"]).is_err());
+        assert!(parse_args(vec!["--saved".into(), "https://a.example".into()]).is_err());
     }
 
     #[test]

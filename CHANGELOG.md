@@ -79,6 +79,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   the time of the digest cost 12 of 35 entries of such a run before; now all are in the next one,
   none twice, also after four minutes. And a digest that failed more than five times is tried first
   again, before its entries one by one: they failed as well, so it was not the digest.
+- What waits for the next digest or for the end of quiet hours goes with a channel that is renamed or
+  gets another feed, as its history does, and so does the time of its last digest.
 - **When somebody goes live on Twitch** (`src/twitch.rs`): put `https://www.twitch.tv/gamesdonequick`,
   the page of the channel, in `RSS`. "🔴 GamesDoneQuick is live: GDQ Hotfix Yule Log", with the
   category (a game), a still and the time of the start, once for each broadcast; one that breaks and

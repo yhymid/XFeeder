@@ -8,7 +8,7 @@
 //! for each channel, until the first check after the window has posted it.
 use std::collections::HashMap;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::text::entry_identity;
 
@@ -74,10 +74,20 @@ pub fn joined(mut now: Vec<Value>, before: Vec<Value>) -> Vec<Value> {
     now
 }
 
+/// The entries of a feed whose address was corrected: an identity made with
+/// the address (`json_list`) has the new one, as in the history.
+pub fn readdressed(mut entries: Vec<Value>, old: &str, new: &str) -> Vec<Value> {
+    for entry in &mut entries {
+        if let Some(key) = entry.get_mut("identityKey") {
+            *key = crate::histories::readdressed(json!([key]), old, new)[0].take();
+        }
+    }
+    entries
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn what_was_there_is_kept() {
@@ -100,6 +110,17 @@ mod tests {
         let many = |from: u32| (from..from + 800).map(|n| entry(n, "")).collect::<Vec<_>>();
         let all = joined(many(1_000), many(1));
         assert_eq!((all.len(), &all[800]), (MOST, &entry(1, "")));
+    }
+
+    #[test]
+    fn a_feed_at_a_corrected_address() {
+        let entries = vec![
+            json!({ "title": "One", "identityKey": "https://a.example/v1/list#7" }),
+            json!({ "title": "Two", "link": "https://a.example/v1/list/2" }),
+        ];
+        let entries = readdressed(entries, "https://a.example/v1/list", "https://b.example/v2");
+        assert_eq!(entries[0]["identityKey"], "https://b.example/v2#7");
+        assert_eq!(entries[1]["link"], "https://a.example/v1/list/2");
     }
 
     #[test]

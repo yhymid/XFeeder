@@ -918,6 +918,7 @@ impl App {
             }
         }
         crate::sent::rename(&renamed(&moved));
+        self.move_waiting(config, &moved, |moved| moved.renamed || left_over(moved));
         for moved in moved {
             let channel = &config.channels[moved.channel];
             crate::info!(
@@ -933,6 +934,45 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    /// What waits for the end of a channel's quiet hours or for its next digest,
+    /// and when its last one was, goes with its history. `gone`: nobody has
+    /// the old key any more.
+    fn move_waiting(
+        &self,
+        config: &Config,
+        moved: &[histories::Moved],
+        gone: impl Fn(&histories::Moved) -> bool,
+    ) {
+        // All of it is taken first: two channels may have exchanged their keys.
+        let mut entries = Vec::new();
+        let mut times = Vec::new();
+        for moved in moved {
+            let channel = &config.channels[moved.channel];
+            // (Also those of a feed whose address was corrected with it.)
+            let all = crate::held::place(&moved.from, "");
+            for from in self.state.feeds_where(|url, _| url.starts_with(&all)) {
+                let to = crate::held::place(&channel.cache_key, &from[all.len()..]);
+                let waiting = self.state.feed_items(&from);
+                entries.push((to, waiting, gone(moved).then_some(from)));
+            }
+            let from = crate::digest_at::place(&moved.from);
+            let state = self.state.with_feed_state(&from, Value::clone);
+            if state["at"].is_u64() {
+                times.push((crate::digest_at::place(&channel.cache_key), state));
+            }
+        }
+        for from in entries.iter().filter_map(|(.., from)| from.as_ref()) {
+            self.state.hold(from, &[]);
+        }
+        for (to, waiting, _) in entries {
+            let waiting = crate::held::joined(waiting, self.state.feed_items(&to));
+            self.state.hold(&to, &waiting);
+        }
+        for (to, state) in times {
+            self.state.set_feed_state(&to, state);
+        }
     }
 
     /// The names under which the histories of the channel's sources can be.
@@ -1630,6 +1670,13 @@ impl App {
         })?;
         for (old, new) in moves {
             self.state.copy_feed_items(old, new);
+            let place = |url: &String| crate::held::place(&channel.cache_key, url);
+            let waiting = self.state.feed_items(&place(old));
+            if !waiting.is_empty() {
+                self.state.hold(&place(old), &[]);
+                self.state
+                    .hold(&place(new), &crate::held::readdressed(waiting, old, new));
+            }
             crate::sent::readdress(bucket_key, old, new);
             crate::info!(
                 "Channel",
@@ -5028,6 +5075,134 @@ mod tests {
         feeds.lock().unwrap()[1] = entries(&["y", "x", "b"]);
         assert_eq!(run("deals"), 2);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What waits for the next digest goes with a channel whose key changes:
+    /// a feed added to a channel of a list, a new name.
+    #[test]
+    fn what_waits_follows_an_edited_channel() {
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        for (number, edit) in [
+            "a feed more",
+            "another name",
+            "names exchanged",
+            "a corrected address",
+            "a corrected address in a list",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let dir = std::env::temp_dir().join(format!(
+                "xfeeder-test-waits-{number}-{}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let at = |n: u32| format!("Fri, 18 Dec 2026 0{n}:00:00 GMT");
+            let feed = |entries: &[(&str, u32)]| {
+                let entries: Vec<_> = entries.iter().map(|(id, n)| (*id, at(*n))).collect();
+                let entries: Vec<_> = entries.iter().map(|(id, at)| (*id, at.as_str())).collect();
+                rss(&entries)
+            };
+            let feeds = Arc::new(Mutex::new(vec![
+                feed(&[("a1", 1)]),
+                feed(&[("b1", 1)]),
+                feed(&[("c1", 1)]),
+            ]));
+            let posts = Arc::new(Mutex::new(Vec::new()));
+            let site = runtime.block_on(digest_site(feeds.clone(), posts.clone()));
+            let channel = |hook: u32, feeds: &[u32]| {
+                let feeds: Vec<String> = feeds.iter().map(|n| format!("{site}/feed/{n}")).collect();
+                json!({ "Webhook": format!("{site}/api/webhooks/{hook}/x"), "RSS": feeds, "DigestAt": "18:00" })
+            };
+            let (before, after, times) = match number {
+                0 => (
+                    json!([channel(1, &[0])]),
+                    json!([channel(1, &[0, 2])]),
+                    [1_000, 0],
+                ),
+                1 => (
+                    json!({ "x": channel(1, &[0]) }),
+                    json!({ "y": channel(1, &[0]) }),
+                    [1_000, 0],
+                ),
+                3 | 4 => {
+                    let mut corrected = channel(1, &[0]);
+                    corrected["RSS"] = json!([format!("{site}/feed/0/")]);
+                    let list = number == 4;
+                    let channels = |channel: Value| match list {
+                        true => json!([channel]),
+                        false => json!({ "x": channel }),
+                    };
+                    (channels(channel(1, &[0])), channels(corrected), [1_000, 0])
+                }
+                _ => (
+                    json!({ "x": channel(1, &[0]), "y": channel(2, &[1]) }),
+                    json!({ "x": channel(2, &[1]), "y": channel(1, &[0]) }),
+                    [1_001, 1_000],
+                ),
+            };
+            let (config, cache) = (dir.join("config.json"), dir.join("cache.json"));
+            let write = |channels: &Value| {
+                std::fs::write(&config, json!({ "channels": channels }).to_string()).unwrap();
+            };
+            write(&before);
+            let app = App::new(&config, &cache, false, false).unwrap();
+            let last = |app: &App, index: usize| app.last_digest(&app.config().channels[index]);
+            for (index, channel) in app.config().channels.iter().enumerate() {
+                let place = crate::digest_at::place(&channel.cache_key);
+                app.state
+                    .set_feed_state(&place, json!({ "at": 1_000 + index }));
+                runtime
+                    .block_on(app.check(channel, Some(u64::MAX)))
+                    .unwrap();
+            }
+            *feeds.lock().unwrap() = vec![
+                feed(&[("a3", 3), ("a2", 2)]),
+                feed(&[("b3", 3), ("b2", 2)]),
+                feed(&[("c1", 1)]),
+            ];
+            for channel in app.config().channels.clone() {
+                runtime
+                    .block_on(app.check(&channel, Some(u64::MAX)))
+                    .unwrap();
+            }
+            runtime.block_on(app.flush());
+            drop(app);
+            write(&after);
+            *feeds.lock().unwrap() =
+                vec![feed(&[("a4", 4)]), feed(&[("b4", 4)]), feed(&[("c1", 1)])];
+            let app = App::new(&config, &cache, false, false).unwrap();
+            for (index, channel) in app.config().channels.iter().enumerate() {
+                app.bucket_key(channel);
+                assert_eq!(last(&app, index), times[index], "{edit}");
+                app.want_digest(channel);
+                runtime.block_on(app.run_channel(channel)).unwrap();
+            }
+            let sent: Vec<String> = posts.lock().unwrap().iter().map(Value::to_string).collect();
+            let all = sent.concat();
+            for id in ["a2", "a3", "a4"] {
+                assert_eq!(
+                    all.matches(&format!("Post {id}")).count(),
+                    1,
+                    "{edit}: {id} in {sent:?}"
+                );
+            }
+            assert_eq!(
+                sent.len(),
+                after.as_object().map_or(1, serde_json::Map::len),
+                "{edit}"
+            );
+            drop(app);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     /// A webhook of a forum channel: each post opens a thread with the title

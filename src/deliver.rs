@@ -3119,13 +3119,63 @@ impl Heading {
     }
 }
 
+/// Behind the title of a warning: where and when it is in force. An office
+/// warns each district on its own, 48 times "Moderate icing warning": those
+/// that differ in nothing else are one line with all the places.
+fn digest_places(entries: &[&Value], telegram: bool) -> Option<String> {
+    const ALL: usize = 900;
+    let mut places: Vec<String> = Vec::new();
+    for entry in entries {
+        let place = crate::alarms::place(entry)?;
+        if !places.contains(&place) {
+            places.push(place);
+        }
+    }
+    let mut said = String::new();
+    for (index, place) in places.iter().enumerate() {
+        let place = crate::text::cut_text(place, if places.len() > 1 { 60 } else { 200 });
+        let place = format!("{}{place}", if index == 0 { "" } else { ", " });
+        if len16(&said) + len16(&place) > ALL {
+            said += &format!(" (+{})", places.len() - index);
+            break;
+        }
+        said += &place;
+    }
+    let mut said = plain(&said, telegram);
+    let offer = get(entries[0], "offer");
+    let at = |key: &str| crate::text::parse_date_str(js::trimmed_str(get(offer, key))?);
+    let time = |at: chrono::DateTime<chrono::Utc>, day: bool| match (telegram, day) {
+        (false, true) => format!("<t:{}:f>", at.timestamp()),
+        (false, false) => format!("<t:{}:t>", at.timestamp()),
+        (true, true) => telegram_time(&json!(crate::text::iso(at))),
+        (true, false) => format!(
+            r#"<tg-time unix="{}" format="t">{}</tg-time>"#,
+            at.timestamp(),
+            at.format("%H:%M UTC")
+        ),
+    };
+    if let Some(starts) = at("starts") {
+        said += &format!(" · {}", time(starts, true));
+        if let Some(until) = at("until") {
+            let day = until - starts >= chrono::Duration::days(1);
+            said += &format!(" – {}", time(until, day));
+        }
+    }
+    Some(said)
+}
+
+/// Whether two entries say the same of two places.
+fn is_elsewhere(one: &Value, other: &Value) -> bool {
+    let same = |key: &str| get(one, key) == get(other, key);
+    same("title") && same("author") && same("offer") && crate::alarms::place(one).is_some()
+}
+
 /// Digest lines as Discord markdown: the title linked to the entry, then
-/// who it is from.
+/// who it is from (`who`, as markdown).
 fn digest_line_discord(entry: &Value, who: &str) -> String {
     // A bracket in the link text would end the link early.
     let title = digest_title(entry).replace('[', "(").replace(']', ")");
     let title = crate::text::escape_markdown(&title);
-    let who = crate::text::escape_markdown(who);
     let item = match digest_link(entry) {
         Some(link) => format!("[{title}]({})", crate::text::markdown_url(&link)),
         None => title,
@@ -3137,10 +3187,9 @@ fn digest_line_discord(entry: &Value, who: &str) -> String {
     }
 }
 
-/// Digest lines as Telegram HTML.
+/// Digest lines as Telegram HTML (`who`, too).
 fn digest_line_telegram(entry: &Value, who: &str) -> String {
     let title = escape_html(&digest_title(entry));
-    let who = escape_html(who);
     // (Each `&` takes five characters here.)
     let link = digest_link(entry).map(|link| escape_html(&link));
     let item = match link.filter(|link| len16(link) <= 2000) {
@@ -3154,11 +3203,14 @@ fn digest_line_telegram(entry: &Value, who: &str) -> String {
     }
 }
 
+/// A line of a digest and the positions of the entries it stands for.
+type DigestLine = (String, Vec<usize>);
+
 /// The messages of a digest: a heading, then as many lines as fit in `max`
 /// (UTF-16 units, or what `size` says); the rest in more messages. Each
 /// message comes with the positions of the entries it lists.
 fn digest_messages(
-    lines: &[String],
+    lines: &[DigestLine],
     max: usize,
     size: impl Fn(&str) -> usize,
     heading: impl Fn(usize, usize) -> String,
@@ -3167,7 +3219,7 @@ fn digest_messages(
     let room = max.saturating_sub(len16(&heading(99, 99)) + 2);
     let mut groups: Vec<Vec<usize>> = Vec::new();
     let mut used = room;
-    for (index, line) in lines.iter().enumerate() {
+    for (index, (line, _)) in lines.iter().enumerate() {
         let length = size(line).min(room) + 1;
         if used + length > room {
             groups.push(Vec::new());
@@ -3181,10 +3233,14 @@ fn digest_messages(
         .into_iter()
         .enumerate()
         .map(|(part, members)| {
-            let body: Vec<&str> = members.iter().map(|&i| prefix16(&lines[i], room)).collect();
+            let lines: Vec<&DigestLine> = members.iter().map(|&i| &lines[i]).collect();
+            let body: Vec<&str> = lines.iter().map(|(line, _)| prefix16(line, room)).collect();
             (
                 format!("{}\n\n{}", heading(part + 1, total), body.join("\n")),
-                members,
+                lines
+                    .iter()
+                    .flat_map(|(_, entries)| entries.clone())
+                    .collect(),
             )
         })
         .collect()
@@ -3227,30 +3283,56 @@ fn digest_lines(
     entries: &[&Value],
     groups: &[Group],
     from: impl Fn(&Value) -> String,
-    line: impl Fn(&Value, &str) -> String,
-    name: impl Fn(&str) -> String,
-) -> Vec<String> {
-    let mut lines = Vec::new();
-    let mut rest = entries;
-    for (count, feed) in groups {
-        let (group, after) = rest.split_at((*count).min(rest.len()));
-        let above = name(&digest_group(group, feed));
-        for (index, entry) in group.iter().enumerate() {
-            let line = line(entry, "");
-            lines.push(match index {
-                0 if lines.is_empty() => format!("{above}\n{line}"),
-                0 => format!("\n{above}\n{line}"),
-                _ => line,
-            });
+    telegram: bool,
+) -> Vec<DigestLine> {
+    let line = |places: &[usize], from: String| {
+        let all: Vec<&Value> = places.iter().map(|&place| entries[place]).collect();
+        let who = digest_places(&all, telegram).unwrap_or_else(|| plain(&from, telegram));
+        match telegram {
+            true => digest_line_telegram(all[0], &who),
+            false => digest_line_discord(all[0], &who),
         }
-        rest = after;
+    };
+    let together = |places: std::ops::Range<usize>| {
+        let mut lines: Vec<Vec<usize>> = Vec::new();
+        for place in places {
+            let same = lines
+                .iter_mut()
+                .find(|line| is_elsewhere(entries[line[0]], entries[place]));
+            match same {
+                Some(line) => line.push(place),
+                None => lines.push(vec![place]),
+            }
+        }
+        lines
+    };
+    let mut lines: Vec<DigestLine> = Vec::new();
+    let mut at = 0;
+    for (count, feed) in groups {
+        let end = (at + count).min(entries.len());
+        let name = plain(&digest_group(&entries[at..end], feed), telegram);
+        let name = match telegram {
+            true => format!("<b>{name}</b>"),
+            false => format!("**{name}**"),
+        };
+        for (index, places) in together(at..end).into_iter().enumerate() {
+            let line = line(&places, String::new());
+            let line = match index {
+                0 if lines.is_empty() => format!("{name}\n{line}"),
+                0 => format!("\n{name}\n{line}"),
+                _ => line,
+            };
+            lines.push((line, places));
+        }
+        at = end;
     }
-    for (index, entry) in rest.iter().enumerate() {
-        let line = line(entry, &from(entry));
-        lines.push(match index == 0 && !groups.is_empty() {
+    for (index, places) in together(at..entries.len()).into_iter().enumerate() {
+        let line = line(&places, from(entries[places[0]]));
+        let line = match index == 0 && !groups.is_empty() {
             true => format!("\n{line}"),
             false => line,
-        });
+        };
+        lines.push((line, places));
     }
     lines
 }
@@ -3262,12 +3344,11 @@ pub fn digest_discord(
     groups: &[Group],
 ) -> Vec<(String, Vec<usize>)> {
     let (words, who) = heading.words(entries);
-    let name = |name: &str| format!("**{}**", crate::text::escape_markdown(name));
     let from = |entry: &Value| match who {
         Some(_) => String::new(),
         None => heading.from()(entry),
     };
-    let lines = digest_lines(entries, groups, from, digest_line_discord, name);
+    let lines = digest_lines(entries, groups, from, false);
     let words = crate::text::escape_markdown(&words);
     let size = |line: &str| len16(line).max(line.len() * (TOTAL_TEXT - 200) / (TOTAL_BYTES - 200));
     digest_messages(&lines, TOTAL_TEXT - 200, size, |part, parts| {
@@ -3287,12 +3368,11 @@ pub fn digest_telegram(
     groups: &[Group],
 ) -> Vec<(String, Vec<usize>)> {
     let (words, who) = heading.words(entries);
-    let name = |name: &str| format!("<b>{}</b>", escape_html(name));
     let from = |entry: &Value| match who {
         Some(_) => String::new(),
         None => heading.from()(entry),
     };
-    let lines = digest_lines(entries, groups, from, digest_line_telegram, name);
+    let lines = digest_lines(entries, groups, from, true);
     let words = escape_html(&words);
     digest_messages(&lines, TELEGRAM_TEXT_MAX, len16, |part, parts| {
         let heading = format!("{} <b>{words}</b>", heading.sign());
@@ -4274,6 +4354,61 @@ mod tests {
     }
 
     #[test]
+    fn warnings_of_many_districts_are_one_line() {
+        let warning = |place: &str, until: &str| {
+            json!({ "title": "🟡 Moderate icing warning", "author": "SHMU", "link": format!("https://meteoalarm.org/#{}", place.len()),
+                "contentText": format!("We expect icing.\n\n**What to do:**\nBe careful.\n**Where:** {place}"),
+                "offer": { "status": "In force", "starts": "2026-12-27T05:00:00.000Z", "until": until } })
+        };
+        let day = "2026-12-27T21:00:00.000Z";
+        let mut all = vec![
+            warning("Bytča", day),
+            warning("Senica \\*", "2026-12-29T05:00:00.000Z"),
+            warning("Čadca", day),
+            warning("Bytča", day),
+        ];
+        all.push(
+            json!({ "title": "News", "link": "https://meteoalarm.org/news", "author": "SHMU" }),
+        );
+        let refs: Vec<&Value> = all.iter().collect();
+        let digest = digest_discord(&refs, Heading::Many, &[]);
+        assert_eq!(digest.len(), 1);
+        assert_eq!(digest[0].1, [0, 2, 3, 1, 4]);
+        assert_eq!(
+            digest[0].0,
+            "🗂️ **5 new posts · SHMU**\n\n\
+             • [🟡 Moderate icing warning](https://meteoalarm.org/#6) · Bytča, Čadca · <t:1798347600:f> – <t:1798405200:t>\n\
+             • [🟡 Moderate icing warning](https://meteoalarm.org/#9) · Senica \\* · <t:1798347600:f> – <t:1798520400:f>\n\
+             • [News](https://meteoalarm.org/news)"
+        );
+        let telegram = &digest_telegram(&refs[..1], Heading::Day, &[])[0].0;
+        assert!(
+            telegram.ends_with(
+                "</a> · Bytča · <tg-time unix=\"1798347600\" format=\"Dt\">2026-12-27 05:00 UTC</tg-time> – \
+                 <tg-time unix=\"1798405200\" format=\"t\">21:00 UTC</tg-time>"
+            ),
+            "{telegram}"
+        );
+        // Many places: as many as fit in a line, and how many more there are.
+        let many: Vec<Value> = (0..120)
+            .map(|n| warning(&format!("District {n}"), day))
+            .collect();
+        let refs: Vec<&Value> = many.iter().collect();
+        let digest = digest_discord(&refs, Heading::Many, &[]);
+        assert_eq!(digest[0].1.len(), 120, "each counts as sent");
+        assert!(
+            digest[0].0.contains("District 1, District 2,"),
+            "{}",
+            digest[0].0
+        );
+        let left = 120 - digest[0].0.matches("District").count();
+        assert!(
+            left > 0 && digest[0].0.contains(&format!(" (+{left}) · <t:")),
+            "{left}"
+        );
+    }
+
+    #[test]
     fn digest_links_survive_brackets_and_very_long_ones_are_left_out() {
         let wiki =
             json!({ "title": "Foo", "link": "https://en.wikipedia.org/wiki/Foo_(bar)?a=1&b=2" });
@@ -4303,7 +4438,7 @@ mod tests {
         );
         let host = json!({ "title": "T", "link": format!("https://{}/", "a&".repeat(2000)) });
         assert_eq!(
-            digest_line_telegram(&host, &digest_who(&host)),
+            digest_line_telegram(&host, &escape_html(&digest_who(&host))),
             format!("• T · {}", "a&amp;".repeat(30))
         );
         // `[{title}]({link})` in a template keeps its link too.

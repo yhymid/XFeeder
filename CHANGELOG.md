@@ -79,6 +79,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   the time of the digest cost 12 of 35 entries of such a run before; now all are in the next one,
   none twice, also after four minutes. And a digest that failed more than five times is tried first
   again, before its entries one by one: they failed as well, so it was not the digest.
+- **Warnings in one message say where they are in force.** An office may warn each district on its
+  own: "🗂️ 48 new warnings · Slovak Hydrometeorological Institute" (`DigestFrom`) was 48 times
+  "Moderate icing warning". It is one line now for those that differ in nothing but the place:
+  "🟡 Moderate icing warning · Bytča, Čadca, Kysucké Nové Mesto, … · 27 December 06:00 – 22:00".
 - What waits for the next digest or for the end of quiet hours goes with a channel that is renamed or
   gets another feed, as its history does, and so does the time of its last digest.
 - **When somebody goes live on Twitch** (`src/twitch.rs`): put `https://www.twitch.tv/gamesdonequick`,

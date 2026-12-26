@@ -501,6 +501,19 @@ impl Warning {
     }
 }
 
+/// Where a warning is in force, as the last line of its text says it.
+pub fn place(entry: &Value) -> Option<String> {
+    if js::path(entry, &["offer", "status"]) != "In force" {
+        return None;
+    }
+    let text = js::trimmed_str(get(entry, "contentText"))?;
+    let last = text.rsplit('\n').next()?;
+    let place = ["**Where:** ", "**Gdzie:** "]
+        .iter()
+        .find_map(|name| last.strip_prefix(name))?;
+    Some(place.replace('\\', ""))
+}
+
 fn light(level: u8) -> &'static str {
     match level {
         1 => "🟡",

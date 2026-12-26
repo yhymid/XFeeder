@@ -238,7 +238,8 @@ pub fn json_payload(entry: &Value, source: &str, channel: &str) -> Value {
 
 /// `Body` with the values of an entry (`whole`: its [`json_payload`]) and its
 /// short text. A text without a value for any of its names is left out, with
-/// its key; `{categories}` alone is a list.
+/// its key; `{categories}` alone is a list. What a feed says notifies nobody
+/// here either (`@all` in Rocket.Chat, `<users/all>` in Google Chat).
 fn filled(body: &Value, whole: &Value, short: &str) -> Option<Value> {
     fn fill(body: &Value, values: &[(&str, String)], categories: &Value) -> Option<Value> {
         match body {
@@ -269,18 +270,19 @@ fn filled(body: &Value, whole: &Value, short: &str) -> Option<Value> {
     let names = categories.as_array().into_iter().flatten();
     let names: Vec<&str> = names.filter_map(Value::as_str).collect();
     let text = |name: &str| js::to_string_or_empty(get(whole, name));
+    let said = |text: &str| quiet(text).replace("<users/", "<\u{200B}users/");
     let values = [
-        ("title", text("title")),
-        ("text", short.trim().to_string()),
+        ("title", said(&text("title"))),
+        ("text", said(short.trim())),
         ("link", text("link")),
         ("site", crate::sender::site(whole)),
-        ("author", text("author")),
-        ("subject", text("subject")),
+        ("author", said(&text("author"))),
+        ("subject", said(&text("subject"))),
         ("date", text("date")),
         ("image", text("image")),
         ("feed", text("feed")),
         ("channel", text("channel")),
-        ("categories", names.join(", ")),
+        ("categories", said(&names.join(", "))),
     ];
     fill(body, &values, categories)
 }
@@ -543,10 +545,13 @@ mod tests {
         assert_eq!(
             filled(&ntfy, &whole, text).unwrap(),
             json!({ "topic": "games", "title": "Patch 1.2 <beta> & more",
-                "message": "Fixes <script> & crashes, ping @all and <!channel>\nDev Team",
+                "message": "Fixes <script> & crashes, ping @\u{200B}all and <\u{200B}!channel>\nDev Team",
                 "click": "https://example.com/p/1.2", "attach": "https://example.com/i.png",
                 "tags": ["Patch notes"], "priority": 3 })
         );
+        let chat = json!({ "text": "{text}" });
+        let loud = filled(&chat, &whole, "To <users/all>: a@b.example").unwrap();
+        assert_eq!(loud["text"], "To <\u{200B}users/all>: a@b.example");
         // What an entry does not have is left out, with its key.
         let bare = json!({ "title": "One", "link": "https://example.com/1" });
         let bare = json_payload(&bare, "https://example.com/feed.xml", "Games");

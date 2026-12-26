@@ -666,7 +666,8 @@ shows what comes, not with the services.)
   Assistant) and the dashboard shows only the host.
 - Neither Slack nor Mattermost has Discord's `allowed_mentions`, so feed text cannot ping
   anyone: a zero-width space goes after an `@` that starts a word (`@all`, `@channel`,
-  `@here`, `@name`) and inside Slack's `<!channel>` and `<@U…>`. The text looks the same.
+  `@here`, `@name`) and inside Slack's `<!channel>` and `<@U…>`. The text looks the same. In a
+  `Body` of `JsonWebhook`, too, and inside Google Chat's `<users/all>`.
   Slack text is also sent with `&`, `<` and `>` as entities, as Slack asks; Mattermost text as
   written.
 - `Username` and `IconUrl` change the sender's name and picture. Slack app webhooks ignore

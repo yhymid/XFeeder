@@ -669,6 +669,7 @@ pokazuje, co przychodzi, nie z samymi usługami.)
 - Ani Slack, ani Mattermost nie mają `allowed_mentions` z Discorda, więc tekst z feedu nie może
   nikogo oznaczyć: po `@` na początku słowa (`@all`, `@channel`, `@here`, `@nazwa`) i wewnątrz
   `<!channel>` oraz `<@U…>` Slacka idzie spacja o zerowej szerokości. Tekst wygląda tak samo.
+  Tak samo w `Body` od `JsonWebhook` i w `<users/all>` z Google Chatu.
   Do Slacka tekst idzie też z `&`, `<` i `>` jako encjami, jak Slack wymaga; do Mattermosta tak,
   jak jest.
 - `Username` i `IconUrl` zmieniają nazwę i obrazek nadawcy. Webhooki aplikacji Slacka je

@@ -811,6 +811,7 @@ const EXACT: &[(&str, &str)] = &[
         "Wszystkie posty tego kanału →",
     ),
     ("Posts per day", "Posty dziennie"),
+    ("Waits for the next message", "Czeka na następną wiadomość"),
     (
         "Posts per channel, last 7 days",
         "Posty na kanał, ostatnie 7 dni",
@@ -1237,8 +1238,9 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
                 translate_text(&c[1]).unwrap_or_else(|| c[1].to_string())
             )
         }),
-        rule(r"^Paused until (.+)$", |c| {
-            format!("Wstrzymany do {}", &c[1])
+        rule(r"^Paused; asked again (.+)$", |c| {
+            let when = translate_text(&c[1]).unwrap_or_else(|| c[1].to_string());
+            format!("Wstrzymany; znów pytany {when}")
         }),
         rule(r"^Discord takes nothing for another (\d+) min\.$", |c| {
             format!("Discord nic nie przyjmie jeszcze przez {} min.", &c[1])
@@ -1268,12 +1270,19 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         rule(r"^The OPML text is not valid XML \((.+)\)\.$", |c| {
             format!("Tekst OPML nie jest poprawnym XML ({}).", &c[1])
         }),
+        rule(r"^in (\d+) min$", |c| format!("za {} min", &c[1])),
+        rule(r"^in (\d+) h$", |c| format!("za {} h", &c[1])),
+        rule(r"^in (\d+) days$", |c| format!("za {} dni", &c[1])),
         rule(r"^(\d+) s ago$", |c| format!("{} s temu", &c[1])),
         rule(r"^(\d+) min ago$", |c| format!("{} min temu", &c[1])),
         rule(r"^(\d+) h ago$", |c| format!("{} h temu", &c[1])),
         rule(r"^(\d+) days ago$", |c| {
             let n = count(&c[1]);
             format!("{n} {} temu", plural(n, "dzień", "dni", "dni"))
+        }),
+        rule(r"^(\d+) entries$", |c| {
+            let n = count(&c[1]);
+            format!("{n} {}", plural(n, "wpis", "wpisy", "wpisów"))
         }),
         rule(r"^(\d+) feeds$", |c| {
             let n = count(&c[1]);
@@ -2173,6 +2182,10 @@ mod tests {
             Some("Dodano feedy: 2 do Games (już w kanale: 1, bez adresu http(s), rsshub:// ani steampics://: 0).")
         );
         assert_eq!(translate_text("Add feeds").as_deref(), Some("Dodaj feedy"));
+        assert_eq!(
+            translate_text("Paused; asked again in 25 min").as_deref(),
+            Some("Wstrzymany; znów pytany za 25 min")
+        );
         let crate::deliver::SendError::Later(why) = crate::deliver::later("Discord", 100) else {
             unreachable!()
         };

@@ -83,6 +83,7 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   own: "🗂️ 48 new warnings · Slovak Hydrometeorological Institute" (`DigestFrom`) was 48 times
   "Moderate icing warning". It is one line now for those that differ in nothing but the place:
   "🟡 Moderate icing warning · Bytča, Čadca, Kysucké Nové Mesto, … · 27 December 06:00 – 22:00".
+- The page of a channel in the dashboard says what waits for its next message, and when that is.
 - A digest in several messages mentions once (`Ping`), in the first one with an entry that would.
 - A weekly digest lists what was fresh when it came in: `Filters.MaxAgeHours` and `RepostGuard` look
   at the age an entry had then, not at the one it has on Friday.
@@ -1610,6 +1611,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- The dashboard said "Paused until just now" of a feed that waits: times to come are "in 25 min",
+  "in 3 h" now.
 - The example of the guide for games of GOG (`JsonLists` with `https://catalog.gog.com/v1/catalog`)
   also took the source of free games, which has the same address up to the `?`, and that one then
   gave nothing. Found in the live run, whose `config.json` has both. Options written for the whole

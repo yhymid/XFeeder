@@ -438,6 +438,9 @@ fn ago(time: &str) -> String {
     };
     let secs = (chrono::Utc::now().timestamp_millis() - at.timestamp_millis()) / 1000;
     match secs {
+        s if s <= -172_800 => format!("in {} days", -s / 86_400),
+        s if s <= -5400 => format!("in {} h", -s / 3600),
+        s if s <= -60 => format!("in {} min", -s / 60),
         s if s < 0 => "just now".into(),
         s if s < 90 => format!("{s} s ago"),
         s if s < 5400 => format!("{} min ago", s / 60),
@@ -1129,7 +1132,7 @@ fn circuit_state(health: &Value, disable_after: Option<u64>) -> String {
     if disabled > 0 && disable_after.is_some() {
         "Disabled".into()
     } else if retry > chrono::Utc::now().timestamp_millis() as u64 {
-        format!("Paused until {}", ms_time(retry))
+        format!("Paused; asked again {}", ms_time(retry))
     } else {
         "Retried at the next check".into()
     }
@@ -2891,6 +2894,7 @@ async fn channel_page(server: &Server, req: &Req<'_>) -> Response {
         "<section><h2>Posts per day</h2><div class=\"panel\">{}</div></section>",
         days_chart(&posts)
     );
+    body.push_str(&waiting_html(server, &channel, &snapshots, &history));
     body.push_str("<section><h2>Feeds</h2><table><thead><tr><th>Feed</th><th>Checked every</th><th>Why</th><th>Newest entry</th><th class=\"num\">Failures in a row</th><th class=\"num\">Remembered</th></tr></thead><tbody>");
     for (feed, ms) in channel.feeds.iter().zip(&intervals) {
         let snapshot = snapshots.get(feed).unwrap_or(&Value::Null);
@@ -2936,6 +2940,77 @@ async fn channel_page(server: &Server, req: &Req<'_>) -> Response {
         esc(&enc(&channel.cache_key)),
     );
     page(req, StatusCode::OK, &channel.label(), &body)
+}
+
+/// What a channel has collected and not posted yet, and when it will be
+/// (`DigestAt`, `QuietHours.Collect`).
+fn waiting_html(
+    server: &Server,
+    channel: &config::Channel,
+    snapshots: &BTreeMap<String, Value>,
+    history: &Map<String, Value>,
+) -> String {
+    let now = chrono::Utc::now();
+    let next = match (&channel.digest_at, channel.quiet) {
+        (Some(times), _) => times.around(now).1,
+        (None, Some(quiet)) if quiet.collects() => match quiet.ends(now) {
+            Some(end) => end.timestamp_millis() as u64,
+            None => return String::new(),
+        },
+        _ => return String::new(),
+    };
+    let place = |feed: &str| crate::held::place(&channel.cache_key, feed);
+    let places: Vec<String> = channel.feeds.iter().map(|feed| place(feed)).collect();
+    let held = feed_snapshots(
+        server,
+        keep_of(Keep::Plain, places.iter().map(String::as_str)),
+    );
+    let mut waiting: Vec<Value> = Vec::new();
+    for feed in &channel.feeds {
+        let Some(items) = held
+            .get(&place(feed))
+            .and_then(|held| held["items"].as_array())
+        else {
+            continue;
+        };
+        // A page's entries are remembered under the feed it led to.
+        let found = snapshots
+            .get(feed)
+            .and_then(|snapshot| snapshot["feed"]["url"].as_str())
+            .filter(|found| !found.is_empty());
+        let source = found.unwrap_or(feed);
+        let sent: HashSet<&str> = history
+            .iter()
+            .filter(|(name, _)| {
+                name.rsplit_once("::")
+                    .is_some_and(|(feed, _)| feed == source)
+            })
+            .filter_map(|(_, ids)| ids.as_array())
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let entries = crate::parsers::finish(source, items.clone());
+        waiting.extend(entries.into_iter().filter(|entry| {
+            let known = crate::text::entry_identity(entry, false);
+            let mut known =
+                std::iter::once(known.as_str()).chain(crate::moved::former_identities(entry));
+            let passes = channel.filter.as_ref().is_none_or(|filter| {
+                let at = crate::held::looked_at(entry, now.timestamp_millis());
+                filter.accepts(entry, at)
+            });
+            passes && !crate::moved::is_old(entry) && !known.any(|id| sent.contains(id))
+        }));
+    }
+    waiting.sort_by(|a, b| b["isoDate"].as_str().cmp(&a["isoDate"].as_str()));
+    let mut out = format!(
+        "<section><h2>Waits for the next message</h2><p><span>{}</span> · <span>{} entries</span></p>",
+        esc(&ms_time(next)),
+        waiting.len()
+    );
+    if !waiting.is_empty() {
+        out.push_str(&entries_table(&waiting, 50));
+    }
+    out + "</section>"
 }
 
 /// The worker's view of the channel at `group`/`key` (with `.env` resolved).
@@ -5744,6 +5819,32 @@ mod tests {
             esc("<a href=\"x\">'&'</a>"),
             "&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;"
         );
+    }
+
+    #[test]
+    fn times_that_were_and_are_to_come() {
+        let now = chrono::Utc::now();
+        for (minutes, text) in [
+            (-50_i64, "50 min ago"),
+            (-180, "3 h ago"),
+            (-4 * 1440, "4 days ago"),
+            (25, "in 25 min"),
+            (180, "in 3 h"),
+            (4 * 1440, "in 4 days"),
+        ] {
+            // (Half a minute more: the test takes some time.)
+            let at = now + chrono::Duration::seconds(minutes * 60 + minutes.signum() * 30);
+            assert_eq!(ago(&at.to_rfc3339()), text);
+        }
+        assert_eq!(
+            ago(&(now + chrono::Duration::seconds(20)).to_rfc3339()),
+            "just now"
+        );
+        let waits = |minutes: i64| {
+            let retry = (now + chrono::Duration::seconds(minutes * 60 + 30)).timestamp_millis();
+            circuit_state(&json!({ "nextRetryAt": retry }), None)
+        };
+        assert_eq!(waits(25), "Paused; asked again in 25 min");
     }
 
     #[test]

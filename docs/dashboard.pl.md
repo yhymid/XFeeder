@@ -104,6 +104,8 @@ rzeczywistym odstępem sprawdzania i feedami.
   - cel, odstęp, posty z ostatnich 7 dni, liczba zapamiętanych wpisów, sprawdzenie
     webhooka;
   - wykres postów dziennie, tabela feedów i ostatnie posty;
+  - dla kanału, który wysyła o stałych godzinach (`DigestAt`) albo zbiera wpisy w czasie ciszy:
+    co czeka na następną wiadomość i kiedy ona będzie;
   - **Sprawdź teraz**: worker sprawdza wszystkie feedy kanału w następnym cyklu
     (najpóźniej po 30 s);
   - **Wstrzymaj** / **Wznów** (`Enabled` w configu): wstrzymany kanał nie jest sprawdzany, chyba

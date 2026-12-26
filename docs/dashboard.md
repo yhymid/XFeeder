@@ -102,6 +102,8 @@ warning), the real check interval and the feeds.
   - destination, interval, posts in the last 7 days, number of remembered entries,
     webhook check;
   - a posts-per-day chart, the feeds table and recent posts;
+  - for a channel that posts at set times (`DigestAt`) or collects in its quiet hours: what
+    waits for the next message, and when that is;
   - **Check now**: the worker checks all feeds of the channel on its next tick (at most
     30 s);
   - **Pause** / **Resume** (`Enabled` in the config): a paused channel is not checked, but by

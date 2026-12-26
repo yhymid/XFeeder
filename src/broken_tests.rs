@@ -11,6 +11,9 @@
 //! XFEEDER_BROKEN=100 XFEEDER_BROKEN_FEEDS=~/feeds cargo test --release broken
 //! ```
 //!
+//! `XFEEDER_BROKEN_FEEDS` is a folder, or a file with a line for each sample:
+//! its path, a space and the address it came from.
+//!
 //! A finding names its round and sample and leaves the broken text in a file.
 
 use std::io::Write;
@@ -224,6 +227,26 @@ fn telegram(text: &str) -> Result<(), String> {
     }
 }
 
+/// Everything that reads a page for what it is: a list, an article, a head.
+fn page(url: &str, text: &str) -> Vec<Value> {
+    let now = chrono::DateTime::UNIX_EPOCH + chrono::TimeDelta::days(20_800);
+    let plan = crate::find_feed::plan(url, text);
+    let found = [plan.named, plan.linked, plan.usual, plan.others].concat();
+    assert!(found.iter().all(|feed| url::Url::parse(feed).is_ok()));
+    crate::find_feed::is_single_post(text);
+    crate::og_image::metas(text, &["og:title", "og:image"]);
+    crate::og_image::canonical(text);
+    crate::og_image::from_html(text, url);
+    parsers::is_blocked_page(text, 200, &serde_json::Map::new());
+    crate::about::page(text, url);
+    if let Some(article) = crate::full_text::article(text, url, &mut Vec::new(), None) {
+        parsers::rich(&article);
+    }
+    let mut items = crate::page_list::parse(url, url, text, &[]).unwrap_or_default();
+    items.extend(crate::page_links::parse(url, text, now).unwrap_or_default());
+    items
+}
+
 /// Everything from the body of an answer to the messages.
 fn go(url: &str, text: String) -> Result<(), String> {
     let marks = |c: char| ('\u{e010}'..='\u{e022}').contains(&c);
@@ -235,7 +258,11 @@ fn go(url: &str, text: String) -> Result<(), String> {
         .filter_map(read)
         .find(|i| !i.is_empty());
     let items = items.unwrap_or_else(|| parsers::regex_items(&body.text));
-    let items = parsers::finish(url, items);
+    let mut items = parsers::finish(url, items);
+    if !parsers::starts_as_feed(body.text.trim_start()) && body.text.contains("</a>") {
+        items.truncate(4);
+        items.extend(parsers::finish(url, page(url, &body.text)));
+    }
     let template = json!({ "Template": {
         "Discord": "{title} {link}\n{text}\n{site} {author} {date} {categories} {subject}",
         "Telegram": "<b>{title}</b> <a href=\"{link}\">{author}</a>\n{text}\n{date} {categories}",
@@ -332,12 +359,47 @@ fn samples(root: &Path) -> Vec<(String, String)> {
             ),
         ));
     }
+    all.push(("https://news.example/news".to_string(), news()));
     all.sort();
     all
 }
 
-/// Saved feeds of one's own (`XFEEDER_BROKEN_FEEDS`): any files.
+/// A page of news as sites write them: lists with days of several kinds, a
+/// menu, an article, data for search engines.
+fn news() -> String {
+    let card = |n: usize| {
+        let day = ["Dec 21, 2026", "2 days ago", "21 / 12 / 2026", "21 grudnia"][n % 4];
+        format!(
+            "<article class=\"card\"><a href=\"/news/story-number-{n}\"><img src=\"/i/{n}.jpg\" alt=\"Story\"><h3>Story number {n}: żółw &amp; friends</h3></a>
+             <p>By <a href=\"/author/ann\">Ann</a> · <time>{day}</time></p><p>What it is about, in {n} words.</p></article>"
+        )
+    };
+    let cards: String = (1..9).map(card).collect();
+    format!(
+        "<!doctype html><html lang=\"pl\"><head><title>News</title><link rel=canonical href=https://news.example/news>
+         <meta property=\"og:title\" content=\"News > all\"><meta name=description content='All that is new'>
+         <link rel=\"alternate\" type=\"application/rss+xml\" href=\"/feed.xml\">
+         <script type=\"application/ld+json\">{{\"@type\":\"ItemList\",\"itemListElement\":[{{\"@type\":\"ListItem\",\"position\":1,\"item\":{{\"@type\":\"NewsArticle\",\"headline\":\"Story number 1\",\"url\":\"/news/story-number-1\",\"datePublished\":\"2026-12-21\"}}}}]}}</script></head>
+         <body><nav><a href=\"/\">Home</a><a href=\"/news\">News</a></nav><main>{cards}</main>
+         <article><h1>The whole story</h1><p>{}</p><figure><img src=\"/b.jpg\"><figcaption>A caption</figcaption></figure><video controls poster=\"/p.jpg\"><source src=\"/v.mp4\"></video><iframe src=\"https://www.youtube.com/embed/abcdefghijk\"></iframe></article>
+         <footer><a href=\"/about\">About</a></footer></body></html>",
+        "It is long enough to be read. ".repeat(20)
+    )
+}
+
+/// Saved feeds and pages of one's own (`XFEEDER_BROKEN_FEEDS`).
 fn own_samples(dir: &str) -> Vec<(String, String)> {
+    if let Ok(list) = std::fs::read_to_string(dir) {
+        let lines = list.lines().filter_map(|line| line.split_once(' '));
+        let read = |(path, url): (&str, &str)| {
+            let bytes = std::fs::read(path).ok()?;
+            Some((
+                url.to_string(),
+                String::from_utf8_lossy(&bytes).into_owned(),
+            ))
+        };
+        return lines.filter_map(read).collect();
+    }
     let files = std::fs::read_dir(dir).expect("XFEEDER_BROKEN_FEEDS is a folder");
     let mut all: Vec<_> = files
         .flatten()
@@ -382,7 +444,15 @@ fn broken_feeds_make_no_broken_messages() {
             (0..4).for_each(|_| _ = r.next());
             let text = broken(text, &mut r);
             let case = Case(format!("round {round}, sample {number} ({url})"));
-            if let Err(what) = go(url, text.clone()) {
+            let start = std::time::Instant::now();
+            let done = std::panic::catch_unwind(|| go(url, text.clone()));
+            let mut done = done.unwrap_or_else(|_| Err("a panic (above)".into()));
+            // (Large pages take a tenth of a second; twenty seconds are a loop
+            // over and over the same text.)
+            if done.is_ok() && start.elapsed().as_secs() >= 20 {
+                done = Err(format!("{:?}", start.elapsed()));
+            }
+            if let Err(what) = done {
                 let file = std::env::temp_dir().join(format!("xfeeder-broken-{round}-{number}"));
                 let _ = std::fs::write(&file, &text);
                 findings.push(format!(

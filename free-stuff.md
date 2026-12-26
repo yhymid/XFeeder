@@ -15,7 +15,7 @@ Checked **2026-11-23** with anonymous GET requests, market **PL / PLN**. All sou
 | Steam: sales and fests | https://partner.steamgames.com/doc/marketing/upcoming_events (Valve's calendar for developers) | the four sales of the whole store, Next Fest (demos), some 20 fests for one kind of games a year, months ahead | ✅ start + end | ✅ 200 (2026-12-26: 5 entries, Next Fest of February 2027 cancelled) | — |
 | Xbox PC Game Pass | `https://catalog.gamepass.com/sigls/v2?id=<LIST>&language=en-us&market=PL` | id lists (no dates) | ❌ compare lists between polls | ✅ 200 | Xbox Wire RSS https://news.xbox.com/en-us/feed/ |
 | Other stores (itch.io, IndieGala, GOG giveaways, Steam keys, …) | https://www.gamerpower.com/api/giveaways?type=game | active giveaways, worth, claim steps | ✅ `end_date` (or `N/A`) | ✅ 200 | `/api/filter?platform=…&type=game` |
-| Prime Gaming / Luna | none: JS app with a private API | — | — | ❌ | — |
+| Prime Gaming / Luna | none: JS app with a private API | — | — | ❌ | the news about it, as an alert over your other feeds: [alerts.md](alerts.md) |
 | Ubisoft / EA freebies | none public | — | — | ❌ | — |
 
 Community sources: SteamDB returns 403 to bots, and r/FreeGameFindings RSS returns 404 or 429. [GamerPower](https://www.gamerpower.com/api-read) works (checked **2026-11-28**, see below).

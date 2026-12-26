@@ -15,7 +15,7 @@ Sprawdzone **2026-11-23** anonimowymi zapytaniami GET, rynek **PL / PLN**. Wszys
 | Steam: wyprzedaże i festy | https://partner.steamgames.com/doc/marketing/upcoming_events (kalendarz Valve dla twórców) | cztery wyprzedaże całego sklepu, Next Fest (dema), około 20 festów jednego rodzaju gier w roku, na miesiące naprzód | ✅ początek i koniec | ✅ 200 (26.12.2026: 5 wpisów, Next Fest w lutym 2027 odwołany) | — |
 | Xbox PC Game Pass | `https://catalog.gamepass.com/sigls/v2?id=<LIST>&language=en-us&market=PL` | listy id (bez dat) | ❌ porównywać listy między sprawdzeniami | ✅ 200 | RSS Xbox Wire https://news.xbox.com/en-us/feed/ |
 | Inne sklepy (itch.io, IndieGala, rozdawnictwa GOG, klucze Steam, …) | https://www.gamerpower.com/api/giveaways?type=game | aktywne rozdawnictwa, wartość, kroki odbioru | ✅ `end_date` (albo `N/A`) | ✅ 200 | `/api/filter?platform=…&type=game` |
-| Prime Gaming / Luna | brak: aplikacja JS z prywatnym API | — | — | ❌ | — |
+| Prime Gaming / Luna | brak: aplikacja JS z prywatnym API | — | — | ❌ | wiadomości o tym jako powiadomienie z pozostałych feedów: [alerts.pl.md](alerts.pl.md) |
 | Darmowe gry Ubisoftu / EA | brak publicznego | — | — | ❌ | — |
 
 Źródła społeczności: SteamDB zwraca botom 403, a RSS r/FreeGameFindings zwraca 404 albo 429. [GamerPower](https://www.gamerpower.com/api-read) działa (sprawdzone **2026-11-28**, niżej).

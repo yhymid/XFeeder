@@ -211,7 +211,7 @@ Każda gra, narzędzie, sterownik i sklep z tej bazy, od A do Z. Gra może pojaw
 | PEAK | [games/steam.pl.md](games/steam.pl.md) | Steam 3527290 | ✅ JSON wydarzeń / RSS |
 | Phantom Blade Zero | [games/steam.pl.md](games/steam.pl.md) | Steam 4115450 | ✅ JSON wydarzeń / RSS |
 | Phasmophobia | [games/steam.pl.md](games/steam.pl.md) | Steam 739630 | ✅ JSON wydarzeń / RSS |
-| Prime Gaming / Luna | [free-stuff.pl.md](free-stuff.pl.md) | free games | ❌ brak oficjalnego źródła |
+| Prime Gaming / Luna | [free-stuff.pl.md](free-stuff.pl.md) | free games | ❌ brak oficjalnego źródła; wiadomości o tym: [alerts.pl.md](alerts.pl.md) |
 | Project Zomboid | [games/steam.pl.md](games/steam.pl.md) | Steam 108600 | ✅ JSON wydarzeń / RSS |
 | PUBG: BATTLEGROUNDS | [games/steam.pl.md](games/steam.pl.md) | Steam 578080 | ✅ JSON wydarzeń / RSS |
 | R.E.P.O. | [games/steam.pl.md](games/steam.pl.md) | Steam 3241660 | ✅ JSON wydarzeń / RSS |

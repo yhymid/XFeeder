@@ -1099,7 +1099,64 @@ const CHANNEL_EVERY: Duration = Duration::from_secs(2);
 /// webhooks and other programs post there too.
 const CHANNEL_TRIES: u32 = 20;
 
+/// What a webhook takes in one window of its limit, as long as no answer says
+/// otherwise.
+const WINDOW_CALLS: u32 = 5;
+const WINDOW: Duration = Duration::from_secs(2);
+
+/// The calls a webhook still takes in this window of its limit. Those on
+/// their way are taken off: posts of several channels go through one webhook,
+/// and one is sent before the answer to another says how many are left.
+struct Window {
+    /// `None`: the answers do not say.
+    left: Option<u32>,
+    limit: u32,
+    /// When all of them are free again.
+    reset: tokio::time::Instant,
+    on_the_way: u32,
+}
+
+impl Window {
+    /// Takes a place for a call. `Err`: when to ask again.
+    fn take(&mut self, now: tokio::time::Instant) -> Result<(), tokio::time::Instant> {
+        if let Some(left) = &mut self.left {
+            if now >= self.reset {
+                *left = self.limit.saturating_sub(self.on_the_way).max(1);
+                self.reset = now + WINDOW;
+            }
+            match left.checked_sub(1) {
+                Some(fewer) => *left = fewer,
+                None => return Err(self.reset),
+            }
+        }
+        self.on_the_way += 1;
+        Ok(())
+    }
+
+    /// What an answer says (its call is no longer on its way).
+    fn told(&mut self, now: tokio::time::Instant, response: &http::Response) {
+        let number = |name: &str| rate_number(response, name);
+        let (Some(left), Some(reset)) = (
+            number("x-ratelimit-remaining"),
+            number("x-ratelimit-reset-after"),
+        ) else {
+            self.left = None;
+            return;
+        };
+        let (left, reset) = (left as u32, now + Duration::from_secs_f64(reset.min(60.0)));
+        self.limit = number("x-ratelimit-limit").map_or(WINDOW_CALLS, |limit| limit as u32);
+        // Of the window the places were taken in, or of the next one.
+        let same = self.reset + Duration::from_millis(300) >= reset;
+        self.left = Some(match self.left {
+            Some(known) if same => known.min(left),
+            _ => left.saturating_sub(self.on_the_way),
+        });
+        self.reset = if same { self.reset.max(reset) } else { reset };
+    }
+}
+
 struct Pace {
+    window: Window,
     /// When the webhook's next call may go, by its rate-limit headers.
     next: tokio::time::Instant,
     /// When its channel takes [`CHANNEL_POSTS`] at once again. Not known
@@ -1112,6 +1169,12 @@ struct Pace {
 impl Pace {
     fn new(now: tokio::time::Instant) -> Self {
         Self {
+            window: Window {
+                left: Some(WINDOW_CALLS),
+                limit: WINDOW_CALLS,
+                reset: now + WINDOW,
+                on_the_way: 0,
+            },
             next: now,
             whole: None,
             every: CHANNEL_EVERY,
@@ -1167,14 +1230,14 @@ pub fn pacing() -> bool {
     PACING.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+fn rate_number(response: &http::Response, name: &str) -> Option<f64> {
+    let number = response.header(name)?.trim().parse::<f64>().ok()?;
+    (number.is_finite() && number >= 0.0).then_some(number)
+}
+
 /// How long to wait after an answer before the next call to the webhook.
 fn pace_after(response: &http::Response) -> Duration {
-    let number = |name: &str| {
-        response
-            .header(name)
-            .and_then(|v| v.trim().parse::<f64>().ok())
-            .filter(|n| n.is_finite() && *n >= 0.0)
-    };
+    let number = |name: &str| rate_number(response, name);
     match (
         number("x-ratelimit-remaining"),
         number("x-ratelimit-reset-after"),
@@ -1185,20 +1248,47 @@ fn pace_after(response: &http::Response) -> Duration {
     }
 }
 
-async fn wait_turn(key: &str, edit: bool, cancel: &CancellationToken) -> Result<(), SendError> {
-    let at = with_pace(key, |pace, now| pace.turn(now, edit));
-    if at > tokio::time::Instant::now() {
-        tokio::select! {
-            () = tokio::time::sleep_until(at) => {}
-            () = cancel.cancelled() => return Err(SendError::Cancelled),
+/// A call that has its place in the window of the webhook (its path), until
+/// it is answered or given up.
+struct OnTheWay<'a>(&'a str);
+
+impl Drop for OnTheWay<'_> {
+    fn drop(&mut self) {
+        with_pace(self.0, |pace, _| {
+            pace.window.on_the_way = pace.window.on_the_way.saturating_sub(1);
+        });
+    }
+}
+
+async fn wait_turn<'a>(
+    key: &'a str,
+    edit: bool,
+    cancel: &CancellationToken,
+) -> Result<OnTheWay<'a>, SendError> {
+    loop {
+        let turn = with_pace(key, |pace, now| {
+            pace.window.take(now).map(|()| pace.turn(now, edit))
+        });
+        let place = turn.is_ok().then(|| OnTheWay(key));
+        let (Ok(at) | Err(at)) = turn;
+        if at > tokio::time::Instant::now() {
+            tokio::select! {
+                () = tokio::time::sleep_until(at) => {}
+                () = cancel.cancelled() => return Err(SendError::Cancelled),
+            }
+        }
+        if let Some(place) = place {
+            return Ok(place);
         }
     }
-    Ok(())
 }
 
 fn note_turn(key: &str, response: &http::Response) {
     let gap = pace_after(response);
-    with_pace(key, |pace, now| pace.next = now + gap);
+    with_pace(key, |pace, now| {
+        pace.next = now + gap;
+        pace.window.told(now, response);
+    });
 }
 
 /// How long until a full channel takes its next post, when that is what a 429
@@ -1349,15 +1439,17 @@ async fn webhook_call(
     let (mut attempt, mut full, mut kinds) = (0, 0, 0);
     while attempt <= MAX_429_RETRIES {
         may_call(url)?;
-        if pacing {
-            wait_turn(url.path(), edit, cancel).await?;
-        }
+        let place = match pacing {
+            true => Some(wait_turn(url.path(), edit, cancel).await?),
+            false => None,
+        };
         let result = if edit {
             http::patch_json(url.as_str(), payload, None, cancel).await
         } else {
             let payload = crate::sender::outgoing(crate::forum::outgoing(payload, url));
             http::post_json(url.as_str(), &payload, None, cancel).await
         };
+        drop(place);
         if pacing {
             match &result {
                 Ok(response) => note_turn(url.path(), response),
@@ -5092,6 +5184,52 @@ mod pacing_tests {
             body: String::new(),
             redirect: None,
         }
+    }
+
+    #[test]
+    fn posts_on_their_way_have_their_places() {
+        let start = tokio::time::Instant::now();
+        let after = |ms: u64| start + Duration::from_millis(ms);
+        let says = |left: &str, reset: &str| {
+            answer(&[
+                ("x-ratelimit-limit", "5"),
+                ("x-ratelimit-remaining", left),
+                ("x-ratelimit-reset-after", reset),
+            ])
+        };
+        let mut window = Pace::new(start).window;
+        let answered = |window: &mut Window, ms: u64, left: &str, reset: &str| {
+            window.on_the_way -= 1;
+            window.told(after(ms), &says(left, reset));
+        };
+        // Six channels post at once: the sixth waits, before any answer.
+        for _ in 0..5 {
+            assert_eq!(window.take(start), Ok(()));
+        }
+        assert_eq!(window.take(start), Err(after(2_000)));
+        // Four are left, says the first answer, and all four are on their way.
+        answered(&mut window, 250, "4", "1.8");
+        assert_eq!(window.take(after(250)), Err(after(2_050)));
+        for (ms, left) in [(260, "3"), (270, "2"), (280, "0")] {
+            answered(&mut window, ms, left, "1.77");
+        }
+        assert_eq!(window.take(after(300)), Err(after(2_050)));
+        // The next window: one post is still on its way.
+        let free = (0..9).take_while(|_| window.take(after(2_100)).is_ok());
+        assert_eq!(free.count(), 4);
+        // Its answer is of the new window, and so is its reset.
+        answered(&mut window, 2_200, "4", "1.95");
+        assert_eq!(window.take(after(2_200)), Err(after(4_150)));
+        // Another limit than Discord's.
+        let mut window = Pace::new(start).window;
+        assert!(window.take(start).is_ok());
+        answered(&mut window, 100, "1", "30");
+        assert!(window.take(after(5_000)).is_ok());
+        assert_eq!(window.take(after(5_000)), Err(after(30_100)));
+        // A server that says nothing of a limit.
+        window.on_the_way = 0;
+        window.told(after(6_000), &answer(&[]));
+        assert!((0..50).all(|_| window.take(after(6_000)).is_ok()));
     }
 
     #[test]

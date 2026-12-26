@@ -1115,6 +1115,11 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Changed
 
+- Posts of several channels through one webhook keep to its limit together (`Settings.DiscordPacing`).
+  Each looked at what the last answer had left, and those already on their way were not counted: five
+  channels with 30 new entries each and one webhook that takes five posts in two seconds had 76 of
+  them refused (HTTP 429, and sent again) with `MaxConcurrentChannels: 5`, and none now. They take as
+  long as before, 65 seconds.
 - The link to the discussion of a story on Hacker News is a button next to "Open" ("Comments", with
   their number when there are some; "Komentarze" in Polish posts), and on Telegram one of the links
   at the end. It was the first line of the text, before the article. (`TidyPosts: false` = as before.)

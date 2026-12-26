@@ -2008,9 +2008,19 @@ fn without_captions(html: &str) -> Option<String> {
     if !html.contains("caption") {
         return None;
     }
-    const NAMES: [&str; 4] = ["figure", "figcaption", "p", "dd"];
-    let is_caption = |name: &str, tag: &str| {
-        name.starts_with("fig") || tag.contains("wp-caption-text") || tag.contains("wp-caption-dd")
+    // (Wikipedia's main page has it in a `<div>`.)
+    const NAMES: [&str; 5] = ["figure", "figcaption", "p", "dd", "div"];
+    let names = match html.contains("thumbcaption") {
+        true => &NAMES[..],
+        false => &NAMES[..4],
+    };
+    let is_caption = |name: &str, tag: &str| match name {
+        "div" => tag.contains("\"thumbcaption"),
+        _ => {
+            name.starts_with("fig")
+                || tag.contains("wp-caption-text")
+                || tag.contains("wp-caption-dd")
+        }
     };
     let shown = |html: &str| -> usize {
         let text = strip_html(html);
@@ -2022,7 +2032,7 @@ fn without_captions(html: &str) -> Option<String> {
         bold && caption.contains("<a ")
     };
     let mut captions = 0;
-    let rest = replace_named(html, &NAMES, &[], is_caption, |name, element| {
+    let rest = replace_named(html, names, &[], is_caption, |name, element| {
         let whole = &html[element.whole.clone()];
         let lower = whole.to_ascii_lowercase();
         // (chip.pl has it after the `</figure>`.)
@@ -5312,6 +5322,11 @@ pub(crate) mod tests {
         };
         assert!(!outside("<figure><img src=\"/a.jpg\"></figure>"));
         assert!(outside("<blockquote>Said.</blockquote>\n"));
+        let wiki = r#"<div id="mp-tfa-img"><div class="thumbinner mp-thumb"><span typeof="mw:File"><a href="https://en.wikipedia.org/wiki/File:X.jpg" class="mw-file-description"><img src="https://upload.wikimedia.org/x.jpg"/></a></span><div class="thumbcaption">DTL platform at <a href="https://en.wikipedia.org/wiki/S">Stevens MRT station</a></div></div></div>"#;
+        assert_eq!(
+            rich_from(&format!("{wiki}<p>{text}</p>"), true),
+            text.trim()
+        );
         let gallery = picture("The first picture of the day.") + &picture("And the second one.");
         assert_eq!(
             rich_from(&format!("<p>Today:</p>{gallery}"), true),

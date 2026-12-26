@@ -585,8 +585,9 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   - a heading's `¶`, footnote numbers ("Python1", and "a factor of 1000" with its footnote 2 read
     "10002") and "Your browser does not support the video tag";
   - captions of pictures that do not stand there in a post ("Booster 23 during its catch. (Credit:
-    …)", 2,230 of them in 57 of the feeds). One under a quote or a table, one that sells something
-    and the captions of a post that has little else stay;
+    …)", 2,230 of them in 57 of the feeds), and the lines of a wiki that only name one ("Gerald
+    Ford", with a link to `File:Gerald_Ford.jpg`). One under a quote or a table, one that sells
+    something and the captions of a post that has little else stay;
   - menus, buttons and drawings: the table of contents before every article of android.com.pl, the
     navigation of NASA's blogs, "Wrap text", "Copy to clipboard" (fly.io), "Pokaż wideo", the
     letters of a diagram one by one. A button in a sentence and one with a link stay;

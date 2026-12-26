@@ -2,7 +2,8 @@
 //! (`Settings.TidyPosts`): "[Subscribe now](…)" and "[Share](…)" of a
 //! newsletter at Substack, "[History](…) ⋅ [Edit](…) ⋅ [JSON (OSV)](…)" above
 //! every advisory of RustSec, the same notice in other languages
-//! ("[한국어](…) · [日本語](…) · [Deutsch](…)", Throne and Liberty).
+//! ("[한국어](…) · [日本語](…) · [Deutsch](…)", Throne and Liberty), the name of
+//! a picture that Wikipedia has there ("[Gerald Ford](…/wiki/File:…)").
 
 const BUTTONS: [&str; 11] = [
     "subscribe",
@@ -67,6 +68,9 @@ const LANGUAGES: [&str; 30] = [
     "português (brasil)",
 ];
 
+/// The page of a picture in a wiki, and the picture itself.
+const PICTURES: [&str; 3] = ["/wiki/File:", "/wiki/Plik:", "//upload.wikimedia.org/"];
+
 /// Leaves such lines out. A text that has nothing else keeps them.
 pub fn leave_out(lines: &mut Vec<String>) {
     let some = lines.iter().any(|line| is_buttons(line));
@@ -88,6 +92,7 @@ fn is_buttons(line: &str) -> bool {
         return false;
     }
     let mut labels = Vec::new();
+    let mut pictures = true;
     let mut rest = line;
     while let Some(link) = rest.strip_prefix('[') {
         let Some((label, address)) = link.split_once("](") else {
@@ -100,12 +105,14 @@ fn is_buttons(line: &str) -> bool {
             return false;
         }
         labels.push(label.trim().to_lowercase());
+        pictures &= PICTURES.iter().any(|picture| address.contains(picture));
         rest = after.trim_start_matches([' ', '·', '⋅', '•', '|', '/', '\\', ',']);
     }
     let known = |names: &[&str], label: &String| names.contains(&label.as_str());
     let all = |known: &dyn Fn(&String) -> bool| labels.iter().all(known);
     rest.is_empty()
         && match labels.len() {
+            _ if pictures => true,
             1 => known(&BUTTONS, &labels[0]),
             _ => {
                 all(&|label| known(&BUTTONS, label) || known(&TOOLS, label))
@@ -122,6 +129,19 @@ mod tests {
         let mut lines: Vec<String> = text.split('\n').map(String::from).collect();
         leave_out(&mut lines);
         lines.join("\n")
+    }
+
+    #[test]
+    fn names_of_pictures_that_are_not_there_go() {
+        let ford = "[Gerald Ford](https://commons.wikimedia.org/wiki/File:Gerald_Ford.jpg)";
+        let film = "[Film](https://upload.wikimedia.org/wikipedia/commons/d/d7/The_Castle.webm)";
+        let year = "• [1606](https://pl.wikipedia.org/wiki/1606) – premiera tragedii";
+        let text = format!("Rocznice:\n{film}\n{ford}\n{year}");
+        assert_eq!(left(&text), format!("Rocznice:\n{year}"));
+        // Nothing else, or a part of a sentence.
+        assert_eq!(left(ford), ford);
+        let said = format!("{ford} was president.\nText.");
+        assert_eq!(left(&said), said);
     }
 
     #[test]

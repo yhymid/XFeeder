@@ -11,7 +11,11 @@
 //! The address of a link is the entry's identity: a new design changes the
 //! groups, not the addresses. Every address that the page ever had is kept,
 //! so what comes back ("most read") is no news, and neither is what is old
-//! by its day or its number, or comes in at the end of a long page.
+//! by its day, or comes in at the end of a long page.
+//!
+//! What the list does not say of a new article (the day, a picture, the first
+//! lines) its own page does, in the head: it is asked once, right before the
+//! post. An old one that the site shows again is known by it.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -20,6 +24,7 @@ use chrono::{DateTime, Datelike, TimeDelta, Utc};
 use regex::Regex;
 use scraper::{ElementRef, Html, Node, Selector};
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::js;
@@ -845,6 +850,9 @@ pub fn since(before: &[Value], mut items: Vec<Value>, now: &str) -> Vec<Value> {
         if let Some(last) = had.get(&link(item)) {
             if item["isoDate"].is_null() {
                 item["isoDate"] = last["isoDate"].clone();
+                if is_undated(last) {
+                    item[DAY] = json!(SEEN);
+                }
             }
             if crate::moved::is_old(last) {
                 item["oldEntry"] = json!(true);
@@ -856,6 +864,7 @@ pub fn since(before: &[Value], mut items: Vec<Value>, now: &str) -> Vec<Value> {
         }
         if item["isoDate"].is_null() {
             item["isoDate"] = json!(now);
+            item[DAY] = json!(SEEN);
         }
     }
     let listed: HashSet<String> = items.iter().map(link).collect();
@@ -875,6 +884,72 @@ pub fn since(before: &[Value], mut items: Vec<Value>, now: &str) -> Vec<Value> {
     items
 }
 
+/// Pages that a check of a channel asks for the day of their article.
+pub const ASKED: usize = 10;
+
+/// How the day of an entry is known: from the time when it was first seen.
+const DAY: &str = "dayFrom";
+const SEEN: &str = "seen";
+
+/// Whether the page did not say when an article came out.
+pub fn is_undated(entry: &Value) -> bool {
+    entry[DAY] == SEEN
+}
+
+/// Whether an article without a day is an old one that the site shows again:
+/// its own page says when it came out.
+pub async fn is_old(entry: &Value, cancel: &CancellationToken) -> bool {
+    let link = js::trimmed_str(&entry["link"]).filter(|link| crate::whole::may_ask(link));
+    let Some(link) = link.filter(|_| is_undated(entry)) else {
+        return false;
+    };
+    let published = crate::og_image::lookup(link, true, cancel).await.published;
+    published.is_some_and(|day| day < Utc::now() - TimeDelta::days(OLD_DAYS))
+}
+
+/// An article with what its own page says and the list did not: when it came
+/// out, a picture, the first lines, a title that was cut.
+pub async fn from_its_page(entry: &Value, cancel: &CancellationToken) -> Option<Value> {
+    if entry["way"] != WAY {
+        return None;
+    }
+    let has = |field: &str| js::trimmed_str(&entry[field]).is_some();
+    if !is_undated(entry) && has("enclosure") && has("contentSnippet") {
+        return None;
+    }
+    let link = js::trimmed_str(&entry["link"]).filter(|link| crate::whole::may_ask(link))?;
+    let head = crate::og_image::lookup(link, true, cancel).await;
+    Some(with_head(entry, head, Utc::now()))
+}
+
+fn with_head(entry: &Value, head: crate::og_image::Head, now: DateTime<Utc>) -> Value {
+    let mut entry = entry.clone();
+    let title = js::to_string_or_empty(&entry["title"]);
+    let link = js::to_string_or_empty(&entry["link"]);
+    let has = |entry: &Value, field: &str| js::trimmed_str(&entry[field]).is_some();
+    if is_undated(&entry)
+        && let Some(day) = head.published.filter(|day| *day <= now)
+    {
+        entry["isoDate"] = json!(crate::text::iso(day));
+    }
+    if let Some(image) = head.image.filter(|_| !has(&entry, "enclosure")) {
+        entry["enclosure"] = json!(image);
+    }
+    if let Some(about) = head.about.filter(|_| !has(&entry, "contentSnippet"))
+        && crate::about::fits(&title, &about, &link)
+    {
+        entry["contentSnippet"] = json!(crate::parsers::snippet(&about, 500));
+        entry["contentText"] = json!(crate::parsers::rich(&about));
+    }
+    let cut = title.trim_end_matches(['…', '.', ' ']);
+    if (title.ends_with('…') || title.ends_with("..."))
+        && let Some(whole) = head.title.filter(|whole| whole.starts_with(cut))
+    {
+        entry["title"] = json!(whole);
+    }
+    entry
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -892,6 +967,65 @@ mod tests {
     fn titles(entries: &[Value]) -> Vec<&str> {
         let titles = entries.iter().map(|entry| entry["title"].as_str().unwrap());
         titles.collect()
+    }
+
+    #[test]
+    fn what_the_page_of_an_article_adds() {
+        let entry = |more: &[(&str, Value)]| {
+            let mut entry = json!({ "title": "Patch 21.0 is out now…", "link": format!("{AT}/21-patch"),
+                "isoDate": "2026-12-25T12:00:00.000Z", "enclosure": null, "contentSnippet": "",
+                "way": WAY, DAY: SEEN });
+            for (field, value) in more {
+                entry[*field] = value.clone();
+            }
+            entry
+        };
+        let head = || crate::og_image::Head {
+            image: Some("https://studio.example/21.jpg".into()),
+            title: Some("Patch 21.0 is out now, with a new world".into()),
+            about: Some("<p>The patch 21.0 adds three maps &amp; two guns to the game.</p>".into()),
+            published: crate::text::parse_date_str("2026-12-25T07:00:00Z"),
+        };
+        let told = with_head(&entry(&[]), head(), now());
+        assert_eq!(told["title"], "Patch 21.0 is out now, with a new world");
+        assert_eq!(told["isoDate"], "2026-12-25T07:00:00.000Z");
+        assert_eq!(told["enclosure"], "https://studio.example/21.jpg");
+        let text = "The patch 21.0 adds three maps & two guns to the game.";
+        assert_eq!(
+            (&told["contentSnippet"], &told["contentText"]),
+            (&json!(text), &json!(text))
+        );
+        // The identity is the link, and what the list says stays.
+        assert_eq!(told["link"], entry(&[])["link"]);
+        let own = [
+            ("title", json!("Patch 21.0 is out")),
+            ("enclosure", json!("https://studio.example/card.jpg")),
+            ("contentSnippet", json!("From the card.")),
+            (DAY, Value::Null),
+        ];
+        assert_eq!(with_head(&entry(&own), head(), now()), entry(&own));
+        // A description of the whole site, a day to come, nothing at all.
+        let site = crate::og_image::Head {
+            about: Some("<p>Studio makes games for people who like them a lot.</p>".into()),
+            published: crate::text::parse_date_str("2027-03-01"),
+            ..Default::default()
+        };
+        assert_eq!(with_head(&entry(&[]), site, now()), entry(&[]));
+    }
+
+    #[test]
+    fn an_article_without_a_day_is_known_as_one() {
+        let items = |links: &[u32]| -> Vec<Value> {
+            let item = |n: &u32| json!({ "title": "x", "link": format!("{AT}/{n}"), "isoDate": null, "way": WAY });
+            links.iter().map(item).collect()
+        };
+        let first = since(&[], items(&[1, 2, 3]), "2026-12-25T12:00:00.000Z");
+        assert!(!first.iter().any(is_undated));
+        let next = since(&first, items(&[4, 1, 2, 3]), "2026-12-25T13:00:00.000Z");
+        assert!(is_undated(&next[0]) && !is_undated(&next[1]));
+        // Also on the next visit, with the time of the first one.
+        let later = since(&next, items(&[4, 1, 2, 3]), "2026-12-25T14:00:00.000Z");
+        assert_eq!(later[0], next[0]);
     }
 
     /// Around the news of a site: a menu, what is read most, a footer.

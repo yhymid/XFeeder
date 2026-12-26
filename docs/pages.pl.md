@@ -38,7 +38,9 @@ Sprawdzone 2026-12-25, za każdym razem samym adresem:
 | `https://www.nintendo.com/us/whatsnew/` | 30 | 0 / 30 |
 | `https://www.projektpulsar.pl/` | 60 | 5 / 58 |
 
-Z `"FullText": true` post ma cały artykuł, a z `"OgImage": true` obrazek z jego strony.
+Czego o nowym artykule nie mówi lista, to mówi jego własna strona: XFeeder pyta ją raz, tuż przed
+postem, o dzień, obrazek, pierwsze zdania i tytuł, który był ucięty. Nic nie trzeba ustawiać.
+Z `"FullText": true` post ma cały artykuł.
 
 ## Co jest nowe, a co nie
 
@@ -47,9 +49,11 @@ Z `"FullText": true` post ma cały artykuł, a z `"OgImage": true` obrazek z jeg
   zapamiętanych.
 - Wpis z dniem sprzed ponad tygodnia nie wychodzi, tak samo jak ten, który pojawia się na końcu długiej
   strony: przesunął się z następnej.
+- Dzień wpisu, przy którym go nie ma, XFeeder sprawdza na stronie artykułu (najwyżej dziesięć przy jednym
+  sprawdzeniu). Po nim poznaje stary artykuł, który serwis pokazuje znowu, i go nie wysyła. Gdy i ta
+  strona nic nie mówi, liczy się godzina, o której link został znaleziony.
 - Gdy na stronie nie ma nic z ostatniej listy (przerwa techniczna, inny serwis), to, co na niej teraz jest,
   nie jest nowością.
-- Wpis bez dnia dostaje godzinę, o której został znaleziony.
 
 Ten sam adres z `#links` na końcu (`https://example.com/news#links`) czyta linki także wtedy, gdy strona
 podaje feed: dla działu serwisu, którego feed ma wszystko, albo gdy feed się spóźnia.

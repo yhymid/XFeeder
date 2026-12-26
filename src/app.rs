@@ -1945,6 +1945,21 @@ impl App {
         {
             self.persist(&bucket_key, cache).await?;
         }
+        // What a page without a feed shows anew may be old (`page_links`).
+        let mut old = Vec::new();
+        let undated = pending
+            .iter()
+            .filter(|(_, entry)| !self.dry_run && crate::page_links::is_undated(entry));
+        for one in undated.take(crate::page_links::ASKED) {
+            if crate::page_links::is_old(&one.1, &self.cancel).await {
+                old.push(*one);
+            }
+        }
+        if !old.is_empty() {
+            Self::record_seen(cache, source, &kinds, &old, keep);
+            pending.retain(|e| !old.iter().any(|o| std::ptr::eq(*o, *e)));
+            self.persist(&bucket_key, cache).await?;
+        }
         if let Some(guard) = RepostGuard::from_root(&self.config().root) {
             let stale = stale_pending(&guard, &pending, kept, now);
             if !stale.is_empty() {
@@ -2038,6 +2053,13 @@ impl App {
                 crate::og_image::with_page_title(entry, &self.cancel).await
             };
             let entry = page_title.as_ref().unwrap_or(entry);
+            // An article of a page without a feed: what the list did not say.
+            let page_head = if self.dry_run {
+                None
+            } else {
+                crate::page_links::from_its_page(entry, &self.cancel).await
+            };
+            let entry = page_head.as_ref().unwrap_or(entry);
             // `OgImage`: the article page's preview image for an entry
             // without one.
             let page_image = if self.dry_run {

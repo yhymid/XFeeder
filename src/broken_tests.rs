@@ -236,7 +236,7 @@ fn page(url: &str, text: &str) -> Vec<Value> {
     crate::find_feed::is_single_post(text);
     crate::og_image::metas(text, &["og:title", "og:image"]);
     crate::og_image::canonical(text);
-    crate::og_image::from_html(text, url);
+    crate::og_image::Head::of(text, url, true);
     parsers::is_blocked_page(text, 200, &serde_json::Map::new());
     crate::about::page(text, url);
     if let Some(article) = crate::full_text::article(text, url, &mut Vec::new(), None) {

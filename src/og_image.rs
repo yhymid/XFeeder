@@ -8,7 +8,8 @@
 //! to several channels, or retried, is fetched once.
 //!
 //! The same head has the name of a page that a sitemap only gives the address
-//! of ([`with_page_title`]).
+//! of ([`with_page_title`]), and what a page without a feed does not say about
+//! the articles it leads to (`page_links::from_its_page`).
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -35,9 +36,24 @@ const KEYS: [&str; 5] = [
 
 /// What the head of a page names.
 #[derive(Clone, Default)]
-struct Head {
-    image: Option<String>,
-    title: Option<String>,
+pub struct Head {
+    pub image: Option<String>,
+    pub title: Option<String>,
+    /// Its description, as HTML, and the day of its article: only when they
+    /// were asked for.
+    pub about: Option<String>,
+    pub published: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+impl Head {
+    pub fn of(html: &str, page: &str, all: bool) -> Head {
+        Head {
+            image: from_html(html, page),
+            title: title(html),
+            about: all.then(|| crate::about::page(html, page)).flatten(),
+            published: all.then(|| published(html)).flatten(),
+        }
+    }
 }
 
 type Remembered = (Head, Instant);
@@ -153,8 +169,44 @@ fn is_of(title: &str, link: &str) -> bool {
     words(&last).is_empty() || named.is_empty() || named.iter().any(|word| last.contains(word))
 }
 
-/// The preview image and the name of a page (fetched once per 6 hours).
-async fn lookup(link: &str, cancel: &CancellationToken) -> Head {
+/// When the article of a page came out, as it says for programs.
+fn published(html: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    const DAYS: [&str; 7] = [
+        "article:published_time",
+        "og:article:published_time",
+        "article:published",
+        "datepublished",
+        "parsely-pub-date",
+        "dc.date.issued",
+        "date",
+    ];
+    let named = metas(html, &DAYS);
+    let named = named
+        .iter()
+        .find_map(|day| crate::text::parse_date_str(day));
+    // (schema.org; the article is the first thing it has with a day.)
+    let data = || {
+        let mut found = html.match_indices("\"datePublished\"").take(5);
+        found.find_map(|(at, name)| {
+            let rest = html[at + name.len()..].trim_start().strip_prefix(':')?;
+            let day = rest.trim_start().strip_prefix('"')?;
+            crate::text::parse_date_str(&day[..day.find('"').filter(|end| *end < 50)?])
+        })
+    };
+    // The only time on the page.
+    let shown = || {
+        let times = tags(html, &["time"]).map(|time| time.get("datetime"));
+        let mut times = times.filter(|time| !time.is_empty());
+        let first = times.next()?;
+        let only = times.all(|time| time == first);
+        crate::text::parse_date_str(&first).filter(|_| only)
+    };
+    named.or_else(data).or_else(shown)
+}
+
+/// What the head of a page says (fetched once per 6 hours).
+/// `all`: also what it says about the article.
+pub async fn lookup(link: &str, all: bool, cancel: &CancellationToken) -> Head {
     if !(link.starts_with("https://") || link.starts_with("http://")) {
         return Head::default();
     }
@@ -181,10 +233,8 @@ async fn lookup(link: &str, cancel: &CancellationToken) -> Head {
                 let t = t.trim_start().to_ascii_lowercase();
                 t.starts_with("text/html") || t.starts_with("application/xhtml")
             });
-            let head = ((200..300).contains(&page.status) && html).then(|| Head {
-                image: from_html(&page.body, page.address(link)),
-                title: title(&page.body),
-            });
+            let head = ((200..300).contains(&page.status) && html)
+                .then(|| Head::of(&page.body, page.address(link), all));
             (head.unwrap_or_default(), true)
         }
         // A page that answers with an error has no image either; a network
@@ -220,7 +270,7 @@ pub async fn with_page_title(entry: &Value, cancel: &CancellationToken) -> Optio
     if !crate::whole::may_ask(link) {
         return None;
     }
-    let title = lookup(link, cancel).await.title?;
+    let title = lookup(link, false, cancel).await.title?;
     if !is_of(&title, link) {
         return None;
     }
@@ -244,7 +294,7 @@ pub async fn with_page_image(
     if !crate::whole::may_ask(link) {
         return None;
     }
-    let image = lookup(link, cancel).await.image?;
+    let image = lookup(link, false, cancel).await.image?;
     let mut entry = entry.clone();
     entry["enclosure"] = Value::String(image);
     Some(entry)
@@ -321,6 +371,38 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn when_the_article_of_a_page_came_out() {
+        let day = |html: &str| published(html).map(crate::text::iso);
+        for (html, says) in [
+            (
+                r#"<head><meta property="article:published_time" content="2026-12-24T09:30:00+01:00"></head>"#,
+                Some("2026-12-24T08:30:00.000Z"),
+            ),
+            (
+                r#"<head><meta name="date" content="2026-12-24"></head>"#,
+                Some("2026-12-24T00:00:00.000Z"),
+            ),
+            (
+                r#"<head></head><script type="application/ld+json">{"@type":"NewsArticle", "datePublished" : "2025-05-05T10:00:00Z", "dateModified":"2026-12-24T10:00:00Z"}</script>"#,
+                Some("2025-05-05T10:00:00.000Z"),
+            ),
+            (
+                r#"<p><time datetime="2026-12-24T10:00:00Z">Dec 24</time> <time datetime="2026-12-24T10:00:00Z">2 days ago</time></p>"#,
+                Some("2026-12-24T10:00:00.000Z"),
+            ),
+            (
+                r#"<time datetime="2026-12-24">Dec 24</time><time datetime="2026-12-20">Another one</time>"#,
+                None,
+            ),
+            (r#"<script>{"datePublished":null}{"datePublished":""#, None),
+            (r#"<head><meta name="date" content="soon"></head>"#, None),
+            ("", None),
+        ] {
+            assert_eq!(day(html).as_deref(), says, "{html}");
+        }
     }
 
     #[test]

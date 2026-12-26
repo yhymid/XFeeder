@@ -37,7 +37,9 @@ Tried on 2026-12-25, each with the address alone:
 | `https://www.nintendo.com/us/whatsnew/` | 30 | 0 / 30 |
 | `https://www.projektpulsar.pl/` | 60 | 5 / 58 |
 
-With `"FullText": true` the post has the article, with `"OgImage": true` the picture of its page.
+What the list does not say of a new article, the article's own page does: XFeeder asks it once, right
+before the post, for the day, the picture, the first lines and a title that was cut. Nothing to set.
+With `"FullText": true` the post has the article.
 
 ## What is news, and what is not
 
@@ -45,8 +47,10 @@ With `"FullText": true` the post has the article, with `"OgImage": true` the pic
 - What was on the page once is never new again: up to 200 addresses that are gone are kept.
 - An entry with a day of more than a week ago is not posted, and neither is one that comes in at the end
   of a long page: it moved up from the next one.
+- One without a day is looked up on its own page (at most ten in a check). An old article that the site
+  shows again is known by it and not posted. When that page does not say it either, the time at which the
+  link was found counts.
 - When nothing of the last list is on the page (a break, another site), what it has now is no news.
-- One without a day gets the time at which it was found.
 
 The same address with `#links` behind it (`https://example.com/news#links`) reads the links also where the
 page names a feed: for a section of a site whose feed has everything, or a feed that is late.

@@ -78,6 +78,14 @@ Jak pokazać, że zmiana w XFeederze nie zmienia niczego, czego nie powinna.
   czytane jest jednocześnie).
 - Pełny dysk i nieudany `fsync` przez `LD_PRELOAD` ([wątek](https://users.rust-lang.org/t/140017));
   biblioteka, która psuje jedno wywołanie po nazwie pliku, nie wymaga zmian w programie.
+- **Psuj w najgorszej chwili.** Webhook, który nie działa przez minutę, w południe nie szkodzi, a o
+  18:00, gdy wszystko, co czekało, wychodzi jedną wiadomością, już tak. Przebieg z restartami nie
+  zgubił niczego; ten, w którym serwer przestał działać osiem sekund przed godziną wiadomości,
+  zgubił 12 z 35 wpisów. Gdy program czeka na jakąś chwilę, właśnie wtedy trzeba wyciągnąć wtyczkę:
+  na minutę i na dłużej, niż on próbuje.
+- **Nowa rzecz spotyka każde stare ustawienie.** Reguła o wieku wpisu powstała, gdy wpisy wychodziły
+  zaraz po przyjściu; w liście wysyłanej raz w tygodniu wyrzucała pięć dni z siedmiu. Dla każdego
+  ustawienia, które mówi „jak stary”, „ile” albo „od kiedy”: co ono znaczy tutaj?
 
 ## Liczby
 
@@ -85,6 +93,10 @@ Jak pokazać, że zmiana w XFeederze nie zmienia niczego, czego nie powinna.
   przebiegów, wersje na zmianę.
 - Mierz działającego workera i to z plikiem stanu, który zapisała ta sama wersja: pierwsze
   sprawdzenie po aktualizacji parsuje wszystko jeden raz.
+- `as` z liczby zmiennoprzecinkowej nigdy nie panikuje: zatrzymuje się na końcach typu, a z NaN robi
+  0 (od Rusta 1.45). Dlatego cena, która wynosiła 0, a wynosi 5, wzrosła o 9223372036854775807%, bo
+  tym jest nieskończoność jako `i64`. Najpierw sprawdź, przez co dzielisz, i zaokrąglaj dopiero po
+  porównaniu: grosz zamiast 20 € to po zaokrągleniu „−100%”.
 - `--release`, ten sam cel co na produkcji (musl i glibc różnią się alokatorem) i `black_box` wokół
   danych wejściowych ([wątek](https://users.rust-lang.org/t/140697)).
 - Dwie kopie repozytorium nie mogą dzielić katalogu `target` przy testach: cargo poznaje, co świeże, po

@@ -73,6 +73,14 @@ How a change to XFeeder is shown to change nothing it should not.
 - Full disks and failing `fsync` with `LD_PRELOAD`
   ([topic](https://users.rust-lang.org/t/140017)); a library that fails one call by its file name
   needs no change in the program.
+- **Break it at the worst moment.** A webhook that fails for a minute is harmless at noon and not at
+  18:00, when everything that waited goes out as one message. The run with restarts lost nothing;
+  the one whose server failed from eight seconds before the time of the message lost 12 of 35
+  entries. Where a program waits for a moment, that is the moment to pull the plug, for a minute and
+  for longer than it tries.
+- **Something new meets every old setting.** A rule about the age of an entry was written when
+  entries went out as they came in; in a list sent once a week it threw five days of seven away. For
+  each setting that says how old, how many or since when: what does it mean for this?
 
 ## Numbers
 
@@ -80,6 +88,10 @@ How a change to XFeeder is shown to change nothing it should not.
   runs, the versions taken in turns.
 - Measure a running worker, and with a state file its own build wrote: the first check after an
   update parses everything once.
+- `as` from a float never panics: it stops at the ends of the type and makes 0 of NaN (since Rust
+  1.45). So a price that was 0 and is 5 had risen by 9223372036854775807%, which is what infinity is
+  as an `i64`. Ask what you divide by, and round after you have compared: a cent instead of 20 € is
+  "−100%" when it is rounded first.
 - `--release`, the same target as in production (musl and glibc differ in the allocator), and
   `black_box` around the inputs ([topic](https://users.rust-lang.org/t/140697)).
 - Two checkouts must not share a target folder for tests: cargo tells what is fresh by the time of

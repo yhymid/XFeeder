@@ -1836,8 +1836,13 @@ impl Pipeline<'_> {
                 .or_else(|| crate::github_api::count_comments(url))
                 .unwrap_or_else(|| url.to_string()),
         };
+        // The page itself is asked for (`#links`, `#prices`), whatever feed
+        // it names or led to.
+        let page_only = crate::page_list::enabled(&self.config.root)
+            && crate::page_list::asked(url)
+            && !self.reads_page(url);
         // The feed that this page led to at an earlier check.
-        let finds = crate::find_feed::enabled(&self.config.root);
+        let finds = !page_only && crate::find_feed::enabled(&self.config.root);
         let named_page = crate::youtube::is_named_page(&fetch_url);
         let known_page = (finds && !self.reads_page(url))
             .then(|| crate::pages::feed_url(&fetch_url))
@@ -1933,7 +1938,7 @@ impl Pipeline<'_> {
         // The page is a section's, whose feed fails today: the whole site's
         // is no stand-in for it.
         let mut section_fails = false;
-        if via.is_none() && dl.ok && !dl.is_feed() {
+        if via.is_none() && dl.ok && !page_only && !dl.is_feed() {
             let ended = dl.address.as_deref().unwrap_or(&fetch_url);
             let own = finds
                 .then(|| parsers::section_feed(&fetch_url, ended, &dl.data))
@@ -3044,6 +3049,41 @@ mod tests {
                     assert_eq!(checked.items[4]["title"], "What is new in version 1.0");
                 }
             }
+            std::fs::remove_dir_all(&dir).ok();
+        }
+    }
+
+    /// A page that names a feed is read itself when that is asked for. The
+    /// feed is not even tried, so the page is skipped while it stays the same.
+    #[tokio::test]
+    async fn the_page_itself_is_asked_for() {
+        const PAGE: &str = r#"<!doctype html><html><head><title>News</title>
+            <link rel="alternate" type="application/rss+xml" href="/rss.xml"></head><body><ul>
+            <li><h3><a href="/news/what-is-new-in-1">What is new in version 1.0</a></h3></li>
+            <li><h3><a href="/news/what-is-new-in-2">What is new in version 2.0</a></h3></li>
+            <li><h3><a href="/news/what-is-new-in-3">What is new in version 3.0</a></h3></li>
+            <li><h3><a href="/news/what-is-new-in-4">What is new in version 4.0</a></h3></li>
+            </ul></body></html>"#;
+        for (asked, settled) in [("", false), ("#links", true)] {
+            let url = serve(vec![PAGE, PAGE, PAGE]).await;
+            let url = url.replace("/feed.xml", &format!("/news{asked}"));
+            let dir = std::env::temp_dir()
+                .join(format!("xfeeder-itself-{settled}-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let config = crate::config::from_value(&json!({}), &crate::config::Env::new()).unwrap();
+            let state = StateStore::open(&dir.join("cache.json"), true).unwrap();
+            let (circuit, cancel) = (Circuit::new(), CancellationToken::new());
+            let pipeline = Pipeline {
+                config: &config,
+                state: &state,
+                circuit: &circuit,
+                base: &dir,
+                cancel: &cancel,
+                browser: None,
+            };
+            let first = pipeline.fetch(&url, None).await.unwrap();
+            let second = pipeline.fetch(&url, first.body).await.unwrap();
+            assert_eq!((first.items.len(), second.settled), (4, settled), "{url}");
             std::fs::remove_dir_all(&dir).ok();
         }
     }

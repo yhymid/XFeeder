@@ -92,9 +92,9 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   391 of the 424 articles of the feed that the page shows. 23 pages of 10.4 MB are read in 74 ms.
   Eight visits to a page in four channels, with articles added, one deleted, another page for once
   in between and a new design: every new article was posted once, and nothing else. `#links` behind
-  an address reads the links also where the page names a feed. An address that says it is a feed
-  (`/feed.xml`) is not read so, and neither is a source that had a feed. `false` = such pages give
-  nothing, as before.
+  an address reads the links also where the page names a feed, which is then not asked for. An
+  address that says it is a feed (`/feed.xml`) is not read so, and neither is a source that had a
+  feed. `false` = such pages give nothing, as before.
 - **When Steam has a sale** (`src/steam_calendar.rs`):
   `https://partner.steamgames.com/doc/marketing/upcoming_events`, the calendar that Valve keeps for
   developers. "🏷️ Steam Winter Sale 2026 · On sale now · until 4 January 2027, 19:00" when it begins,

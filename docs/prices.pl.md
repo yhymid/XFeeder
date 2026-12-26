@@ -60,6 +60,7 @@ Stoją na końcu adresu, oddzielone przecinkami, i zostają w XFeederze: strona 
 |---|---|
 | `#max=1500` | Tylko to, co kosztuje najwyżej 1500. Przy stronie jednej rzeczy: post, gdy cena tam spadnie. |
 | `#min=200` | Tylko to, co kosztuje co najmniej 200. |
+| `#step=5` | Tylko zmiany o co najmniej 5 %, licząc od ceny z ostatniego posta. Bez tego 1 %: sklepy z kluczami zmieniają swoje o grosze przez cały dzień. `#step=0`: każda zmiana. |
 | `#prices` | Rzecz z listy wychodzi jeszcze raz, gdy zmieni się jej cena. |
 | `#list` | Lista ze strony, która jest o jednej rzeczy. |
 | `#links` | Linki strony z aktualnościami, a nie jej dane ([pages.pl.md](pages.pl.md)). |

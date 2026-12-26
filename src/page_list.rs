@@ -61,6 +61,8 @@ pub fn enabled(root: &Value) -> bool {
 struct Asked {
     max: Option<f64>,
     min: Option<f64>,
+    /// The smallest change of a price that is news, in per cent.
+    step: Option<f64>,
     prices: bool,
     list: bool,
     links: bool,
@@ -75,6 +77,7 @@ impl Asked {
             match word.split_once('=') {
                 Some(("max", said)) => asked.max = price(said),
                 Some(("min", said)) => asked.min = price(said),
+                Some(("step", said)) => asked.step = price(said),
                 None if word == "prices" => asked.prices = true,
                 None if word == "list" => asked.list = true,
                 None if word == "links" => asked.links = true,
@@ -85,7 +88,20 @@ impl Asked {
     }
 
     fn any(&self) -> bool {
-        self.max.is_some() || self.min.is_some() || self.prices || self.list || self.links
+        let numbers = [self.max, self.min, self.step];
+        numbers.iter().any(Option::is_some) || self.prices || self.list || self.links
+    }
+
+    /// Notes of an entry at this price what the address wants.
+    fn mark(&self, entry: &mut Value, amount: Option<f64>) {
+        if let Some(step) = self.step {
+            entry[price::STEP] = json!(step / 100.0);
+        }
+        // Too dear: seen, but not posted before it is cheap enough.
+        if !self.wants(amount) {
+            entry[price::BEYOND] = json!(true);
+            entry["oldEntry"] = json!(true);
+        }
     }
 
     /// Whether something at this price is wanted.
@@ -534,13 +550,10 @@ pub fn parse(url: &str, page: &str, source: &str, before: &[Value]) -> Option<Ve
             price::of(thing, None).or_else(|| price::of(&json!({ "offers": **thing }), None));
         let amount = price.as_ref().and_then(|price| price.amount);
         // (With `prices` it is watched until it is cheap enough.)
-        let wanted = asked.wants(amount);
-        (wanted || asked.prices).then(|| {
+        (asked.wants(amount) || asked.prices).then(|| {
             let mut entry = entry(link, thing, price.as_ref(), asked.prices, &now);
             entry["enclosure"] = json!(picture(thing, &base));
-            if !wanted {
-                entry["oldEntry"] = json!(true);
-            }
+            asked.mark(&mut entry, amount);
             entry
         })
     });
@@ -610,10 +623,7 @@ fn about(
         if let Some(sale) = price::sale(price) {
             entry["offer"] = sale;
         }
-        // Too dear: seen, but not posted before it is cheap enough.
-        if !asked.wants(price.amount) {
-            entry["oldEntry"] = json!(true);
-        }
+        asked.mark(&mut entry, price.amount);
     }
     watch(&mut entry, link, &value);
     Some(entry)
@@ -742,6 +752,8 @@ mod tests {
     fn words_after_the_address() {
         let asked = Asked::of("https://a.example/x?b=1#max=1%20500,00 zł,min=200, prices");
         assert_eq!((asked.max, asked.min), (Some(1500.0), Some(200.0)));
+        assert_eq!(asked.step, None);
+        assert_eq!(Asked::of("https://a.example/x#step=5%").step, Some(5.0));
         assert!(asked.prices && !asked.list && asked.any());
         assert!(asked.wants(Some(1500.0)) && !asked.wants(Some(199.9)) && !asked.wants(None));
         for plain in [

@@ -566,7 +566,7 @@ pub fn since(before: &[Value], mut items: Vec<Value>, now: &str) -> Vec<Value> {
             continue;
         };
         let (value, had) = (part(item, 1), part(last, 1));
-        let told = crate::price::told(last, &had, &value, now);
+        let told = crate::price::told(last, item, &had, &value, now);
         let news = told.as_ref().map_or(value != had, |told| told.news);
         if value.is_empty() || value == had && !news {
             for field in ["watched", "was", "guid", "identityKey", "told", "held"] {

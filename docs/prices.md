@@ -62,6 +62,7 @@ them.
 |---|---|
 | `#max=1500` | Only what costs 1500 or less. For the page of one thing: a post when the price gets there. |
 | `#min=200` | Only what costs 200 or more. |
+| `#step=5` | Only changes of 5 % or more, counted from the price of the last post. Without it 1 %: shops of keys change theirs by cents all day. `#step=0`: every change. |
 | `#prices` | A thing on a list comes again when its price changes. |
 | `#list` | The list of a page that is about one thing. |
 | `#links` | The links of a page of news, not its data ([pages.md](pages.md)). |

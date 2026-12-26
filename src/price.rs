@@ -324,17 +324,53 @@ pub struct Told {
     pub news: bool,
 }
 
+/// What readers are not told of: a change of less than one part in a hundred
+/// (keys change by cents all day), unless the address asks for another step
+/// (`#step=5`), kept in [`STEP`].
+const SMALL: f64 = 0.01;
+/// The field of an entry with the step that its address asks for.
+pub const STEP: &str = "step";
+/// The field of an entry that is dearer or cheaper than its address wants.
+pub const BEYOND: &str = "beyond";
+
+/// Whether the price of `item` is as good as the one that readers know.
+/// Within the limit (`#max=`) for the first time it never is.
+fn is_small(last: &Value, item: &Value, known: &Price, price: &Price) -> bool {
+    let beyond = |entry: &Value| get(entry, BEYOND) == &json!(true);
+    let (Some(known_amount), Some(amount)) = (known.amount, price.amount) else {
+        return false;
+    };
+    let step = get(item, STEP).as_f64().unwrap_or(SMALL);
+    known.money == price.money
+        && known.state == price.state
+        && (!beyond(last) || beyond(item))
+        && (amount - known_amount).abs() < step * known_amount
+}
+
 /// The servers of some shops do not agree (allkeyshop: €12.39, €12.77, €12.39,
 /// €12.77 within two hours), and others try prices. A price that was said
 /// within the last day waits until it is there for six hours; "sold out" and
 /// "available again" are said twice a day, and then wait for one. `None`: what
 /// is watched is no price.
-pub fn told(last: &Value, had: &str, value: &str, now: &str) -> Option<Told> {
-    Price::read(value)?;
+pub fn told(last: &Value, item: &Value, had: &str, value: &str, now: &str) -> Option<Told> {
+    let price = Price::read(value)?;
     let said = last["told"].as_array().into_iter().flatten();
     let mut said: Vec<[String; 2]> = said.map(|one| [text(&one[0]), text(&one[1])]).collect();
     let known = said.last().map_or(had, |one| one[0].as_str()).to_string();
     if value == known {
+        let (held, news) = (None, false);
+        return Some(Told {
+            said,
+            known,
+            held,
+            news,
+        });
+    }
+    if Price::read(&known).is_some_and(|known| is_small(last, item, &known, &price)) {
+        // (Small steps add up: they are counted from the price that was told.)
+        if said.is_empty() {
+            said.push([known.clone(), now.to_string()]);
+        }
         let (held, news) = (None, false);
         return Some(Told {
             said,
@@ -717,5 +753,54 @@ mod tests {
         ] {
             assert_eq!(look(value, now).as_deref(), said, "{value} {now}");
         }
+    }
+
+    #[test]
+    fn a_change_that_is_none() {
+        let looks = |more: Value, looks: &[(f64, Option<&str>)]| {
+            let mut list: Vec<Value> = Vec::new();
+            for (hour, (amount, said)) in looks.iter().enumerate() {
+                let value = format!("{amount} EUR");
+                let mut item = json!({ "watched": ["a", value], "identityKey": format!("a#{value}"), "way": "x" });
+                item[STEP] = more[STEP].clone();
+                if more["max"].as_f64().is_some_and(|max| *amount > max) {
+                    (item[BEYOND], item["oldEntry"]) = (json!(true), json!(true));
+                }
+                let before = text(get(list.first().unwrap_or(&Value::Null), "identityKey"));
+                list = crate::json_list::since(
+                    &list,
+                    vec![item],
+                    &format!("2026-12-25T{hour:02}:00:00Z"),
+                );
+                let new =
+                    text(&list[0]["identityKey"]) != before && !crate::moved::is_old(&list[0]);
+                let new = new.then(|| text(&list[0]["was"]));
+                assert_eq!(new.as_deref(), *said, "{amount} at {hour}, {more}");
+            }
+        };
+        // Cents, also many times: from the price that was told.
+        let known = Some("100 EUR");
+        looks(
+            json!({}),
+            &[
+                (100.0, Some("")),
+                (99.6, None),
+                (99.2, None),
+                (99.6, None),
+                (98.9, known),
+                (99.5, None),
+            ],
+        );
+        looks(json!({}), &[(100.0, Some("")), (101.0, known)]);
+        looks(
+            json!({ STEP: 0.05 }),
+            &[(100.0, Some("")), (96.0, None), (95.0, known)],
+        );
+        looks(json!({ STEP: 0.0 }), &[(100.0, Some("")), (99.99, known)]);
+        // Cheap enough now, by a cent.
+        looks(
+            json!({ "max": 100.0 }),
+            &[(100.4, None), (100.0, Some("100.4 EUR")), (99.9, None)],
+        );
     }
 }

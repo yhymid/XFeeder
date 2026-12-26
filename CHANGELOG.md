@@ -59,7 +59,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   feed's newest entries have a round time, its checks fall 45 to 65 seconds behind those times
   instead of anywhere between them. Counted on the saved dates of 196 feeds, with the delays that the
   live run saw: an entry of a full or half hour is found after 3.7 minutes instead of 17 (median,
-  `TimeChecker: 30`), after 1.6 instead of 5 with `AdaptivePolling`; 0.1 to 0.4% more checks.
+  `TimeChecker: 30`), after 1.6 instead of 5 with `AdaptivePolling`; 0.1 to 0.4% more checks. And
+  tried with ten workers started a minute apart, on a feed with an entry every five minutes and
+  `TimeChecker: 5`: each entry was posted 47 to 64 seconds after its time, and without the setting 3
+  to 243 (59 and 128 on average).
 - **What a channel's filters leave out, and why** (`xfeeder preview --channel NAME`): reads the
   channel's feeds, or the addresses given, and says of every entry `✓` or `✗` with the reason: "no
   Include fits", "left out by Exclude /\bused\b/", "older than 48 h". Nothing is sent. The page of a

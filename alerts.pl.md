@@ -10,13 +10,14 @@ MMO, które się zamykają, darmowe gry z Amazon Prime. Feedy, które śledzisz,
 "Powiadomienia": {
   "Webhook": "${DISCORD_WEBHOOK}",
   "RSS": ["xfeeder://channels"],
-  "Filters": { "Include": ["steam deck", "/\\bgta ?(6|vi)\\b/"] }
+  "Filters": { "Include": ["steam deck", "/\\bgta ?(6|vi)\\b/"], "ShowMatch": true }
 }
 ```
 
 `xfeeder://channels` to feedy wszystkich twoich pozostałych kanałów, `xfeeder://channel/Okazje` to feedy kanału
 `Okazje`. Żadna strona nie jest o to pytana drugi raz: ten kanał bierze to, co przeczytały inne, w kilka sekund od
-chwili, gdy jest coś nowego. Pierwsze sprawdzenie nic nie wysyła.
+chwili, gdy jest coś nowego. Pierwsze sprawdzenie nic nie wysyła. Z `ShowMatch` post zaczyna się od słów wokół
+tego znalezionego, jeśli nie ma go w tytule: „🔎 Działa z laptopami, **Steam Deckiem**, ROG Ally”.
 
 ## Sprawdzone na tym, co strony naprawdę napisały
 
@@ -46,6 +47,7 @@ to posty, które taki kanał wysłałby od 19 do 26 grudnia.
   "Filters": { "Include": ["/rx ?9060 ?xt/"], "MaxPrice": 1500 }` wysyła kartę, gdy okazja podaje ją do 1500.
 - **Jeden feed za głośny**: `"Feeds": { "olx.pl": { "Include": ["oled"] } }` wewnątrz `Filters` to dodatkowy filtr
   tylko dla tego feedu.
-- `xfeeder preview --channel Powiadomienia` pokazuje, co teraz by przeszło, a co nie i dlaczego. Czyta wszystkie
-  feedy od nowa, więc przy `xfeeder://channels` trwa to kilka minut.
+- **Najpierw wypróbuj**: `xfeeder preview --channel Powiadomienia --saved` mówi, ile z zapisanych przez XFeedera
+  wpisów przechodzi, z ilu feedów i ile z ostatniego tygodnia, i wypisuje najnowsze ze znalezionymi słowami. Nikogo
+  nie pyta. Tak powstała tabela powyżej.
 - Wzmianka z dźwiękiem: `"Ping": "ID roli"` w kanale.

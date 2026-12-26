@@ -10,13 +10,14 @@ Since Beta 278a5ca (26 December 2026) one channel can look over the shoulders of
 "Alerts": {
   "Webhook": "${DISCORD_WEBHOOK}",
   "RSS": ["xfeeder://channels"],
-  "Filters": { "Include": ["steam deck", "/\\bgta ?(6|vi)\\b/"] }
+  "Filters": { "Include": ["steam deck", "/\\bgta ?(6|vi)\\b/"], "ShowMatch": true }
 }
 ```
 
 `xfeeder://channels` stands for the feeds of all your other channels, `xfeeder://channel/Deals` for those of
 the channel `Deals`. No site is asked again for it: this channel takes what the others have read, within seconds
-of something new. Its first check posts nothing.
+of something new. Its first check posts nothing. With `ShowMatch` a post begins with the words around the one
+that was found, when its title does not have it: "🔎 Works with laptops, **Steam Deck**, ROG Ally".
 
 ## Tried on what the sites really wrote
 
@@ -46,6 +47,7 @@ what such a channel would have posted from 19 to 26 December.
   "Filters": { "Include": ["/rx ?9060 ?xt/"], "MaxPrice": 1500 }` posts the card when a deal names it for up to 1500.
 - **One feed too loud**: `"Feeds": { "olx.pl": { "Include": ["oled"] } }` inside `Filters` is a further filter
   for that feed alone.
-- `xfeeder preview --channel Alerts` shows what would pass now and what not, and why. It reads all the feeds
-  anew, so with `xfeeder://channels` it takes minutes.
+- **Try it first**: `xfeeder preview --channel Alerts --saved` says how many of the entries that XFeeder has saved
+  pass, of how many feeds and of the last week, and lists the newest with the words that were found. It asks
+  nobody. This is how the table above was made.
 - A mention with a sound: `"Ping": "ID of a role"` in the channel.

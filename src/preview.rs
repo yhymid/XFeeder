@@ -290,6 +290,16 @@ fn hints(url: &str, items: &[Value]) -> Vec<String> {
     let mut out = Vec::new();
     let count = |field: &str| items.iter().filter(|i| js::truthy(get(i, field))).count();
     let n = items.len();
+    let dates = crate::adaptive::dates(items);
+    match crate::adaptive::round(&dates, chrono::Utc::now().timestamp_millis()) {
+        Some(crate::adaptive::Round::HalfHour) => {
+            out.push("published at full and half hours: checked right after them".into());
+        }
+        Some(crate::adaptive::Round::FiveMinutes) => {
+            out.push("published at times like 14:05: checked right after them".into());
+        }
+        None => {}
+    }
     if n == 0 {
         out.push("no entries".into());
         out.extend(crate::pages::no_feed(url));

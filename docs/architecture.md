@@ -78,7 +78,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `dashboard/i18n.rs` | English → Polish translation of finished HTML (exact strings and patterns), chosen by the `xf_lang` cookie. |
 | `opml.rs` | The feeds of all channels as one OPML file, and those of such a file into a channel. |
 | `requests.rs` | Dashboard → worker requests: one JSON file per request in `requests/`, applied by the scheduler on each tick (`Check`, `Forget`). |
-| `adaptive.rs` | Optional per-feed check interval from entry dates (`Settings.AdaptivePolling`), never longer than `TimeChecker`. |
+| `adaptive.rs` | When a feed is checked next: right after the round times at which it publishes (`Settings.RoundTimes`); an optional interval of its own from entry dates (`Settings.AdaptivePolling`), never longer than `TimeChecker`. |
 | `clearance.rs` | Temporary, optional reuse of a Cloudflare clearance cookie from the browser (`Scrapling.ReuseClearance`). |
 | `github_api.rs` | GitHub REST API list endpoints as feeds; token only for api.github.com. |
 | `markdown.rs` | GitHub's Markdown (issues, releases, comments of its API) as HTML, for the text path of every feed. |

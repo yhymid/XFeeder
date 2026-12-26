@@ -344,6 +344,10 @@ const EXACT: &[(&str, &str)] = &[
         "Sprawdzaj szybciej, czy feed po kilku godzinach awarii wrócił",
     ),
     (
+        "Check right after the full and half hours at which a feed publishes",
+        "Sprawdzaj zaraz po pełnych godzinach i połówkach, o których feed publikuje",
+    ),
+    (
         "Post again when no answer came (it can then be there twice)",
         "Wysyłaj ponownie, gdy nie przyszła odpowiedź (post może wtedy być dwa razy)",
     ),

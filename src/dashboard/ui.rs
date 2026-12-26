@@ -60,7 +60,7 @@ const SWITCHES: [(&str, &str, &str); 4] = [
 
 /// Switches of the whole installation the settings page shows: key, field,
 /// default, label.
-const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 14] = [
+const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 15] = [
     (
         "TidyPosts",
         "tidy_posts",
@@ -96,6 +96,12 @@ const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 14] = [
         "quick_recovery",
         true,
         "Look sooner whether a feed that was down for hours is back",
+    ),
+    (
+        "RoundTimes",
+        "round_times",
+        true,
+        "Check right after the full and half hours at which a feed publishes",
     ),
     (
         "HonestUserAgent",

@@ -246,6 +246,7 @@ const SETTINGS: &[&str] = &[
     "SkipUnchangedBody",
     "SkipUnchangedTelemetry",
     "QuickRecovery",
+    "RoundTimes",
     "DisableAfterFailures",
     "SkipCrashingFeeds",
     "SteamMerge",

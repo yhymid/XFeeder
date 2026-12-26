@@ -78,7 +78,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `dashboard/i18n.rs` | Tłumaczenie gotowego HTML z angielskiego na polski (dokładne teksty i wzorce), wybierane ciasteczkiem `xf_lang`. |
 | `opml.rs` | Feedy wszystkich kanałów jako jeden plik OPML i feedy z takiego pliku w kanale. |
 | `requests.rs` | Prośby dashboardu do workera: jeden plik JSON na prośbę w `requests/`, wykonywany przez harmonogram w każdym takcie (`Check`, `Forget`). |
-| `adaptive.rs` | Opcjonalny interwał na feed liczony z dat wpisów (`Settings.AdaptivePolling`), nigdy dłuższy niż `TimeChecker`. |
+| `adaptive.rs` | Kiedy feed jest znów sprawdzany: zaraz po okrągłych godzinach, o których publikuje (`Settings.RoundTimes`); opcjonalny własny interwał liczony z dat wpisów (`Settings.AdaptivePolling`), nigdy dłuższy niż `TimeChecker`. |
 | `clearance.rs` | Tymczasowe, opcjonalne ponowne użycie ciasteczka Cloudflare z przeglądarki (`Scrapling.ReuseClearance`). |
 | `github_api.rs` | Listy z REST API GitHuba jako feedy; token tylko dla api.github.com. |
 | `markdown.rs` | Markdown GitHuba (issue, wydania, komentarze z API) jako HTML, dla wspólnej ścieżki tekstu wszystkich feedów. |

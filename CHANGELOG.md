@@ -29,7 +29,7 @@ fifth to the disk.
 **What changes without a setting.** Each of these is on, and `false` in `Settings` is as in 3.1:
 `TidyPosts`, `FindFeeds`, `OncePerChannel`, `MovedEntries`, `SkipOldEntries`, `SendJournal`,
 `SkipCrashingFeeds`, `QuickRecovery`, `HonestUserAgent`, `DropBrokenImages`, `PostVideos`,
-`PostSubject`, `ForumPosts`, `CompactFeeds`, `PageLists`. Four feeds of a channel are read at once
+`PostSubject`, `ForumPosts`, `CompactFeeds`, `PageLists`, `RoundTimes`. Four feeds of a channel are read at once
 (`MaxConcurrentFeeds: 1` as before), and a post that nobody confirmed counts as sent
 (`RetryUnconfirmed: true` as before).
 
@@ -40,6 +40,13 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **Sooner, with as many checks: right after the full and half hours** (`Settings.RoundTimes`, on;
+  `false` = as before). Sites plan their articles for 6:00 or 14:30: 24% of 7,695 entries of 438 feeds
+  had such a time, 28% one of five minutes, and most feeds show them within a minute. When half of a
+  feed's newest entries have a round time, its checks fall 45 to 65 seconds behind those times
+  instead of anywhere between them. Counted on the saved dates of 196 feeds, with the delays that the
+  live run saw: an entry of a full or half hour is found after 3.7 minutes instead of 17 (median,
+  `TimeChecker: 30`), after 1.6 instead of 5 with `AdaptivePolling`; 0.1 to 0.4% more checks.
 - **What a channel's filters leave out, and why** (`xfeeder preview --channel NAME`): reads the
   channel's feeds, or the addresses given, and says of every entry `✓` or `✗` with the reason: "no
   Include fits", "left out by Exclude /\bused\b/", "older than 48 h". Nothing is sent. The page of a

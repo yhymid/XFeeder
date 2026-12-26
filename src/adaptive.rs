@@ -18,6 +18,9 @@
 //!
 //! A channel (or `ChannelDefaults`) can override it with its own object or
 //! `"AdaptivePolling": false`. `false` everywhere = the previous scheduler.
+//!
+//! With and without it, checks are planned for the moment right after the
+//! round times at which many sites publish ([`due`], `Settings.RoundTimes`).
 
 use serde_json::Value;
 
@@ -142,6 +145,74 @@ pub fn interval_from(
     (interval, reason)
 }
 
+const MINUTE: u64 = 60_000;
+const DAY: i64 = 86_400_000;
+/// So long after a round time: of 23 entries of a full or half hour that a
+/// check looked for 40 to 60 seconds later 18 were there. (Up to twenty
+/// seconds more, a different time for each feed.)
+const AFTER: u64 = 45_000;
+
+/// The round times at which a feed publishes: sites plan their articles for
+/// 6:00 or 14:30. Of 7,695 entries of 438 feeds (a month before 26 December
+/// 2026) 24% had such a time, 28% one of five minutes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Round {
+    /// 14:05, 14:10, …
+    FiveMinutes,
+    /// 14:00, 14:30, …
+    HalfHour,
+}
+
+/// `Settings.RoundTimes`, on unless `false` (the check when it is due, as
+/// before).
+pub fn follows_round_times(root: &Value) -> bool {
+    js::get(js::get(root, "Settings"), "RoundTimes") != &Value::Bool(false)
+}
+
+/// The round times of a feed: those of half of its newest entries, when it has
+/// some. (Midnight says a day and no time.)
+pub fn round(dates: &[i64], fetched_at_ms: i64) -> Option<Round> {
+    let mut newest: Vec<i64> = dates
+        .iter()
+        .copied()
+        .filter(|ms| *ms <= fetched_at_ms && ms % DAY != 0)
+        .collect();
+    newest.sort_unstable_by(|a, b| b.cmp(a));
+    newest.truncate(20);
+    let of = |minutes: i64| {
+        let of = newest.iter().filter(|ms| *ms % (minutes * 60_000) == 0);
+        newest.len() >= 5 && of.count() * 2 >= newest.len()
+    };
+    if of(30) {
+        return Some(Round::HalfHour);
+    }
+    of(5).then_some(Round::FiveMinutes)
+}
+
+/// When to check again: after `interval_ms`, or somewhat sooner when a round
+/// time lies in it, right after the last one. So the checks keep their number
+/// and fall behind those times: every 30 minutes at 14:00:50, 14:30:50, not at
+/// 14:20, 14:50. A half hour goes before five minutes, as most of the round
+/// times are one. `whose`: the feed or the channel.
+pub fn due(now_ms: u64, interval_ms: u64, round: Option<Round>, whose: &str) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let plain = now_ms + interval_ms;
+    let Some(round) = round.filter(|_| interval_ms >= 3 * MINUTE) else {
+        return plain;
+    };
+    let mut hasher = DefaultHasher::new();
+    whose.hash(&mut hasher);
+    let after = AFTER + hasher.finish() % 20_000;
+    let last = |minutes: u64| {
+        let step = minutes * MINUTE;
+        let at = plain.saturating_sub(after) / step * step + after;
+        (at > now_ms + 20_000).then_some(at)
+    };
+    last(30)
+        .or_else(|| last(5).filter(|_| round == Round::FiveMinutes))
+        .unwrap_or(plain)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,6 +247,56 @@ mod tests {
         // 7 hours later the burst is over: back to TimeChecker.
         let later = items(now, &[7.0, 24.0 * 180.0, 24.0 * 210.0]);
         assert_eq!(interval_ms(&later, now, MAX, &a).0, MAX);
+    }
+
+    #[test]
+    fn sites_that_publish_at_round_times() {
+        // 2027-01-15T08:00:00Z
+        let now = 1_800_000_000_000;
+        let minutes = |ago: &[i64]| -> Vec<i64> { ago.iter().map(|m| now - m * 60_000).collect() };
+        let half = minutes(&[30, 90, 121, 210, 600, 777]);
+        assert_eq!(round(&half, now), Some(Round::HalfHour));
+        let five = minutes(&[5, 35, 61, 125, 30, 777]);
+        assert_eq!(round(&five, now), Some(Round::FiveMinutes));
+        assert_eq!(round(&minutes(&[7, 33, 61, 122, 30, 777]), now), None);
+        assert_eq!(round(&minutes(&[30, 60, 90, 120]), now), None, "too few");
+        // Days without a time say nothing.
+        let days: Vec<i64> = (1..9).map(|n| now / DAY * DAY - n * DAY).collect();
+        assert_eq!(round(&days, now), None);
+        let on = |settings: Value| follows_round_times(&json!({ "Settings": settings }));
+        assert!(on(json!({})) && !on(json!({ "RoundTimes": false })));
+    }
+
+    #[test]
+    fn a_check_comes_right_after_a_round_time() {
+        let eight = 1_800_000_000_000_u64;
+        let at = |minute: u64, second: u64| eight + (minute * 60 + second) * 1_000;
+        let feed = "https://a.example/feed";
+        let half = Some(Round::HalfHour);
+        let offset = due(at(0, 0), 30 * MINUTE, half, feed) - at(0, 0);
+        assert!((45_000..65_000).contains(&offset), "{offset}");
+        let round = |minute: u64| at(minute, 0) + offset;
+        for (now, interval, then) in [
+            // The first time sooner, then half an hour each.
+            (at(20, 0), 30, round(30)),
+            (round(30) + 2_000, 30, round(60)),
+            (at(28, 0), 5, round(30)),
+            // None in the interval.
+            (at(20, 0), 5, at(25, 0)),
+            (at(40, 0), 60, round(90)),
+            // Just checked, or often enough.
+            (round(30) - 10_000, 5, round(30) - 10_000 + 5 * MINUTE),
+            (at(29, 30), 2, at(31, 30)),
+        ] {
+            assert_eq!(due(now, interval * MINUTE, half, feed), then);
+        }
+        let five = Some(Round::FiveMinutes);
+        assert_eq!(due(at(12, 0), 5 * MINUTE, five, feed), round(15));
+        assert_eq!(due(at(27, 0), 5 * MINUTE, five, feed), round(30));
+        assert_eq!(due(at(12, 0), 5 * MINUTE, None, feed), at(17, 0));
+        // Not all at the same moment.
+        let other = due(at(0, 0), 30 * MINUTE, half, "https://b.example/feed");
+        assert_ne!(other, at(0, 0) + offset);
     }
 
     #[test]

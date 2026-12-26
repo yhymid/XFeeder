@@ -216,6 +216,8 @@ pub struct App {
     first_seen: Mutex<HashMap<u64, i64>>,
     /// `AdaptivePolling`: when each feed (channel key + URL) is due again.
     feed_due: Mutex<HashMap<String, u64>>,
+    /// The feeds that publish at round times (`adaptive::round`).
+    round_times: Mutex<HashMap<String, crate::adaptive::Round>>,
     /// Channels held by their quiet hours: their next run is the first after
     /// the window (`QuietHours.Digest`).
     digest_due: Mutex<HashMap<String, DigestDue>>,
@@ -358,6 +360,9 @@ pub struct ChannelResult {
     /// The channel keeps what it could not send, and collects until it tries
     /// again.
     pub collects: bool,
+    /// Round times at which a feed of the channel publishes (none with
+    /// `AdaptivePolling`, where each feed has its own next check).
+    round: Option<crate::adaptive::Round>,
 }
 
 /// The settings read far from the config (requests, post texts, parsers),
@@ -444,6 +449,7 @@ impl App {
             problems: Mutex::new(Vec::new()),
             first_seen: Mutex::new(HashMap::new()),
             feed_due: Mutex::new(HashMap::new()),
+            round_times: Mutex::new(HashMap::new()),
             digest_due: Mutex::new(HashMap::new()),
             dry_digested: Mutex::new(std::collections::HashSet::new()),
             settled: Mutex::new(HashMap::new()),
@@ -614,6 +620,13 @@ impl App {
             _ if waited > 0 && !done.waits => self.state.hold(place, &[]),
             _ => {}
         }
+    }
+
+    /// The round times at which one of the channel's feeds publishes.
+    fn round_of(&self, channel: &Channel) -> Option<crate::adaptive::Round> {
+        let known = self.round_times.lock().expect("lock");
+        let feeds = channel.feeds.iter();
+        feeds.filter_map(|feed| known.get(feed)).max().copied()
     }
 
     /// When the channel's last digest was (`DigestAt`); a new one begins now.
@@ -2585,6 +2598,7 @@ impl App {
                 next_due_ms: None,
                 collected: until.is_some(),
                 collects: channel.collects(),
+                round: None,
             });
         };
         let bucket_key = self.bucket_key(channel);
@@ -2731,6 +2745,10 @@ impl App {
                 (url, known, outcome, now_ms())
             })
         });
+        let follows_round_times = crate::adaptive::follows_round_times(&config.root);
+        if !follows_round_times {
+            self.round_times.lock().expect("lock").clear();
+        }
         let mut ahead = Ahead::new(readings, config.max_concurrent_feeds(), ahead::PATIENCE);
         while let Some((url, known, outcome, fetched_at)) = ahead.next().await {
             if self.cancel.is_cancelled() || self.stopping() {
@@ -2739,6 +2757,15 @@ impl App {
             let outcome = outcome?;
             let feed_key = format!("{}|{url}", channel.index);
             let take = async {
+                if follows_round_times && !outcome.settled && !outcome.items.is_empty() {
+                    let dates = crate::adaptive::dates(&outcome.items);
+                    let round = crate::adaptive::round(&dates, fetched_at as i64);
+                    let mut known = self.round_times.lock().expect("lock");
+                    match round {
+                        Some(round) => known.insert(url.clone(), round),
+                        None => known.remove(url),
+                    };
+                }
                 if let Some(adaptive) = &channel.adaptive {
                     let (interval, reason) = if outcome.failure.is_some() {
                         (max_ms, "failed")
@@ -2757,7 +2784,10 @@ impl App {
                             adaptive,
                         )
                     };
-                    let due = (fetched_at + interval).min(until.unwrap_or(u64::MAX));
+                    let round = self.round_times.lock().expect("lock").get(url).copied();
+                    let round = round.filter(|_| outcome.failure.is_none());
+                    let due = crate::adaptive::due(fetched_at, interval, round, url);
+                    let due = due.min(until.unwrap_or(u64::MAX));
                     let due_key = format!("{}|{url}", channel.cache_key);
                     self.feed_due.lock().expect("lock").insert(due_key, due);
                     next_due.fetch_min(due, Ordering::Relaxed);
@@ -2966,6 +2996,11 @@ impl App {
             next_due_ms: Some(next_due.into_inner()).filter(|due| *due < u64::MAX),
             collected: !posts,
             collects: channel.collects(),
+            round: channel
+                .adaptive
+                .is_none()
+                .then(|| self.round_of(channel))
+                .flatten(),
         })
     }
 
@@ -3595,6 +3630,10 @@ fn handle_done(
     let schedule = schedules.entry(key.clone()).or_default();
     if let Ok(result) = &result {
         schedule.done(minutes, result);
+        if result.failure.is_none() {
+            let due = crate::adaptive::due(now_ms(), minutes * 60_000, result.round, &key);
+            schedule.next_run_at = schedule.next_run_at.min(due);
+        }
     }
     match result {
         Ok(ChannelResult {
@@ -5552,6 +5591,7 @@ mod tests {
             next_due_ms: None,
             collected,
             collects,
+            round: None,
         };
         let minutes = |at: u64| (at.saturating_sub(now_ms()) as f64 / 60_000.0).round();
         let mut schedule = Schedule::default();

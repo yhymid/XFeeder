@@ -587,7 +587,9 @@ The full form limits which posts ping:
 | `Text` | Text before the mentions. |
 
 A role is pinged only when it is *mentionable* (Server settings → Roles) or the webhook may
-mention everyone. Only the mentions set here notify anyone: `@everyone`, `<@&…>` or
+mention everyone. A digest (`DigestAt`, `DigestFrom`,
+`QuietHours.Digest`) mentions once when one of its entries would, however many messages it takes.
+Only the mentions set here notify anyone: `@everyone`, `<@&…>` or
 `<@…>` written in a feed entry are shown as text and never ping. Edits (`xfeeder rerender`,
 `SteamMerge`) never ping again. `--dry-run` shows `(ping …)` next to entries that would ping.
 

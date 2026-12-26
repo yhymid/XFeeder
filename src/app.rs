@@ -2385,6 +2385,8 @@ impl App {
                 Target::Webhook => deliver::digest_discord(&entries, heading, &groups),
                 _ => deliver::digest_telegram(&entries, heading, &groups),
             };
+            // Once for all of its messages.
+            let mut mentioned = false;
             for (index, (text, members)) in messages.iter().enumerate() {
                 if self.cancel.is_cancelled() {
                     return Err(Stop::Cancelled);
@@ -2420,10 +2422,12 @@ impl App {
                         }
                         Ok(())
                     } else if target == Target::Webhook {
-                        let mention = targets.ping.as_ref().and_then(|p| {
+                        let ping = targets.ping.as_ref().filter(|_| !mentioned);
+                        let mention = ping.and_then(|p| {
                             let mut listed = members.iter().copied().flatten();
                             listed.find_map(|item| p.mention(&item.entry, &item.source))
                         });
+                        mentioned |= mention.is_some();
                         deliver::send_webhook_digest(
                             &targets.webhook,
                             targets.thread.as_deref(),
@@ -5427,6 +5431,55 @@ mod tests {
             drop(app);
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    /// One notification for a digest, however many messages it takes.
+    #[test]
+    fn a_long_digest_mentions_once() {
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let dir = std::env::temp_dir().join(format!("xfeeder-test-once-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = ("a0", "Thu, 17 Dec 2026 10:00:00 GMT");
+        let feeds = Arc::new(Mutex::new(vec![rss(&[old])]));
+        let posts = Arc::new(Mutex::new(Vec::new()));
+        let site = runtime.block_on(digest_site(feeds.clone(), posts.clone()));
+        let config = dir.join("config.json");
+        let raw = json!({ "channels": [{
+            "Webhook": format!("{site}/api/webhooks/5/x"), "RSS": [format!("{site}/feed/0")],
+            "DigestAt": "18:00", "Ping": "123456789012345678",
+        }] });
+        std::fs::write(&config, raw.to_string()).unwrap();
+        let app = App::new(&config, &dir.join("cache.json"), false, false).unwrap();
+        let channel = app.config().channels[0].clone();
+        runtime
+            .block_on(app.check(&channel, Some(u64::MAX)))
+            .unwrap();
+        let ids: Vec<String> = (1..=150).map(|n| format!("a{n}")).collect();
+        let new = "Fri, 18 Dec 2026 03:00:00 GMT";
+        let entries: Vec<(&str, &str)> = ids.iter().map(|id| (id.as_str(), new)).collect();
+        feeds.lock().unwrap()[0] = rss(&entries);
+        app.want_digest(&channel);
+        runtime.block_on(app.run_channel(&channel)).unwrap();
+        let sent = std::mem::take(&mut *posts.lock().unwrap());
+        assert!(sent.len() > 1);
+        let mentions: Vec<bool> = sent
+            .iter()
+            .map(|post| post["allowed_mentions"]["roles"].is_array())
+            .collect();
+        assert!(
+            mentions[0] && !mentions[1..].contains(&true),
+            "{mentions:?}"
+        );
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// How old an entry may be is about the time when it came in.

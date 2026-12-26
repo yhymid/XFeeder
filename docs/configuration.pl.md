@@ -588,7 +588,9 @@ ogranicza, które posty pingują:
 | `Text` | Tekst przed wzmiankami. |
 
 Rola dostaje ping tylko wtedy, gdy jest *wzmiankowalna* (Ustawienia serwera → Role) albo
-webhook może wspominać wszystkich. Powiadamiają wyłącznie wzmianki ustawione tutaj:
+webhook może wspominać wszystkich. Zbiorcza wiadomość (`DigestAt`, `DigestFrom`,
+`QuietHours.Digest`) wspomina raz, gdy zrobiłby to któryś z jej wpisów, choćby zajęła kilka
+wiadomości. Powiadamiają wyłącznie wzmianki ustawione tutaj:
 `@everyone`, `<@&…>` czy `<@…>` wpisane w treści feedu są pokazywane jako tekst i nigdy
 nie pingują. Edycje (`xfeeder rerender`, `SteamMerge`) nie pingują ponownie. `--dry-run`
 pokazuje `(ping …)` przy wpisach, które by pingowały.

@@ -353,6 +353,11 @@ pub struct ChannelResult {
     pub failure: Option<String>,
     /// With `AdaptivePolling`: when the channel's earliest feed is due.
     pub next_due_ms: Option<u64>,
+    /// The check only collected what came in (`held.rs`): nothing was sent.
+    pub collected: bool,
+    /// The channel keeps what it could not send, and collects until it tries
+    /// again.
+    pub collects: bool,
 }
 
 /// The settings read far from the config (requests, post texts, parsers),
@@ -594,6 +599,17 @@ impl App {
                 crate::trouble::config_broken(Some(&error));
                 false
             }
+        }
+    }
+
+    /// After a check that sent: what waited is gone, or stays when it could
+    /// not all be sent, together with what the feed lists now (`kept`, for a
+    /// channel that collects).
+    fn keep_waiting(&self, place: &str, waited: usize, done: &Processed, kept: Option<Vec<Value>>) {
+        match kept {
+            Some(kept) if done.waits => self.state.hold(place, &kept),
+            _ if waited > 0 && !done.waits => self.state.hold(place, &[]),
+            _ => {}
         }
     }
 
@@ -2474,13 +2490,16 @@ impl App {
                                     "{label}: digest to {} failed; its entries are posted one by one",
                                     target.kind()
                                 );
+                                // (And when they fail, too, it was not the
+                                // digest: it is what is sent in the end.)
+                                if !matches!(error, Some(SendError::Refused(_))) {
+                                    again.push(target);
+                                }
                                 break;
                             }
                         }
                         targets.mark_unreachable(target);
-                        if !tried {
-                            again.push(target);
-                        }
+                        again.push(target);
                         break;
                     }
                 }
@@ -2507,6 +2526,8 @@ impl App {
             return Ok(ChannelResult {
                 failure: None,
                 next_due_ms: None,
+                collected: until.is_some(),
+                collects: channel.collects(),
             });
         };
         let bucket_key = self.bucket_key(channel);
@@ -2783,6 +2804,7 @@ impl App {
                     Some(_) => crate::adaptive::dates(&items),
                     None => Vec::new(),
                 };
+                let kept = channel.collects().then(|| items.clone());
                 let done = self
                     .process(
                         channel,
@@ -2797,9 +2819,7 @@ impl App {
                 if done.failed {
                     failure.get_or_insert_with(|| "Delivery failed".into());
                 }
-                if waits > 0 && !done.waits {
-                    self.state.hold(&place, &[]);
-                }
+                self.keep_waiting(&place, waits, &done, kept);
                 let mut settled = self.settled.lock().expect("lock");
                 match outcome.body.filter(|_| done.settled) {
                     Some(body) => settled.insert(
@@ -2839,7 +2859,7 @@ impl App {
                 Some(due)
             } else {
                 (!again.is_empty()).then(|| DigestDue {
-                    tries: due.tries + 1,
+                    tries: due.tries.saturating_add(1),
                     targets: again,
                 })
             };
@@ -2848,6 +2868,7 @@ impl App {
                 waiting.insert(channel.cache_key.clone(), next);
             }
             for (url, waits, source, items) in gathered {
+                let kept = channel.collects().then(|| items.clone());
                 let done = self
                     .process(
                         &with_room(channel, waits),
@@ -2862,10 +2883,8 @@ impl App {
                 if done.failed {
                     failure.get_or_insert_with(|| "Delivery failed".into());
                 }
-                if waits > 0 && !done.waits {
-                    let place = crate::held::place(&channel.cache_key, url);
-                    self.state.hold(&place, &[]);
-                }
+                let place = crate::held::place(&channel.cache_key, url);
+                self.keep_waiting(&place, waits, &done, kept);
             }
         }
         if posts && channel.digest_at.is_some() {
@@ -2887,6 +2906,8 @@ impl App {
         Ok(ChannelResult {
             failure,
             next_due_ms: Some(next_due.into_inner()).filter(|due| *due < u64::MAX),
+            collected: !posts,
+            collects: channel.collects(),
         })
     }
 
@@ -2966,6 +2987,30 @@ struct Schedule {
     quiet_until: u64,
     /// The time of `DigestAt` that a check was planned for last.
     digest_for: u64,
+    /// When a channel that collects tries again to send what it could not
+    /// (0 = now); the checks before that only collect.
+    send_at: u64,
+}
+
+impl Schedule {
+    /// After a check. What was only collected says nothing about whether the
+    /// channel's targets answer again. A channel that collects goes on with it
+    /// while it backs off from them.
+    fn done(&mut self, minutes: u64, result: &ChannelResult) {
+        let failed = result.failure.is_some();
+        if result.collected && self.send_at > 0 {
+            let failures = self.failures;
+            reschedule(self, minutes, false);
+            self.failures = failures;
+            return;
+        }
+        reschedule(self, minutes, failed);
+        self.send_at = 0;
+        if failed && result.collects && !result.collected {
+            self.send_at = self.next_run_at;
+            self.next_run_at = self.next_run_at.min(now_ms() + minutes * 60_000);
+        }
+    }
 }
 
 /// A channel that has just entered its quiet hours (see [`hold_quiet`]).
@@ -3033,6 +3078,7 @@ fn keep_times(
         } else if schedule.digest_for != due {
             schedule.digest_for = due;
             schedule.next_run_at = 0;
+            schedule.send_at = 0;
             app.want_digest(channel);
         }
     }
@@ -3368,8 +3414,12 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
         active.push(key.clone());
         let worker = app.clone();
         // ("Check now" posts, too.)
+        let send_at = schedules.get(&key).map_or(0, |s| s.send_at);
         let until = (!asked)
-            .then(|| collects_until(&channel, chrono::Utc::now(), || app.last_digest(&channel)))
+            .then(|| {
+                collects_until(&channel, chrono::Utc::now(), || app.last_digest(&channel))
+                    .or_else(|| Some(send_at).filter(|at| channel.collects() && *at > now_ms()))
+            })
             .flatten();
         if asked && channel.digest_at.is_some() {
             app.want_digest(&channel);
@@ -3485,12 +3535,15 @@ fn handle_done(
     };
     active.retain(|k| k != &key);
     let schedule = schedules.entry(key.clone()).or_default();
+    if let Ok(result) = &result {
+        schedule.done(minutes, result);
+    }
     match result {
         Ok(ChannelResult {
             failure: None,
             next_due_ms,
+            ..
         }) => {
-            reschedule(schedule, minutes, false);
             // AdaptivePolling: wake up for the earliest due feed (never later
             // than TimeChecker, never sooner than a minute).
             if let Some(due) = next_due_ms {
@@ -3502,7 +3555,6 @@ fn handle_done(
             failure: Some(message),
             ..
         }) => {
-            reschedule(schedule, minutes, true);
             crate::warn!(
                 "Scheduler",
                 "Channel {label} finished with errors: {}",
@@ -4515,10 +4567,12 @@ mod tests {
         assert!(posts.lock().unwrap().is_empty());
         // Its time comes: once, however often the queue looks.
         let tomorrow = now + chrono::Duration::days(1);
+        // (Also when it waits for a webhook that did not answer.)
+        schedules.get_mut(&channel.cache_key).unwrap().send_at = u64::MAX;
         for _ in 0..2 {
             keep_times(&app, &channels, &mut schedules, &[], tomorrow);
-            let schedule = schedules.get_mut(&channel.cache_key).unwrap();
-            assert_eq!(schedule.next_run_at, 0);
+            let schedule = &schedules[&channel.cache_key];
+            assert_eq!((schedule.next_run_at, schedule.send_at), (0, 0));
         }
         assert!(
             app.digest_due
@@ -5059,9 +5113,11 @@ mod tests {
         ];
         // The path of the webhook, and what is asked of it at each check:
         // a digest (`D`) or the post of an entry.
-        let cases: [(&str, &[&str]); 3] = [
+        let cases: [(&str, &[&str]); 4] = [
             ("busy-2", &["D", "D", "D", ""]),
-            ("busy-99", &["D", "D", "D", "D", "D", "D 2 3", "2 3"]),
+            // (The posts fail, too: it is not the digest.)
+            ("busy-8", &["D", "D", "D", "D", "D", "D 2 3", "D", ""]),
+            ("busy-99", &["D", "D", "D", "D", "D", "D 2 3", "D 2 3"]),
             ("picky", &["D 2 3", ""]),
         ];
         for (number, (webhook, checks)) in cases.into_iter().enumerate() {
@@ -5107,6 +5163,116 @@ mod tests {
             }
             drop(app);
             let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// A channel that collects misses nothing while its webhook is down: what
+    /// the feed listed then is in the digest that gets through.
+    #[test]
+    fn what_a_digest_could_not_send_is_kept() {
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let entry = |n: u32| (format!("a{n}"), format!("Fri, 18 Dec 2026 0{n}:00:00 GMT"));
+        let feed = |numbers: &[u32]| {
+            let entries: Vec<_> = numbers.iter().map(|n| entry(*n)).collect();
+            let entries: Vec<_> = entries
+                .iter()
+                .map(|(name, date)| (name.as_str(), date.as_str()))
+                .collect();
+            rss(&entries)
+        };
+        for (number, setting) in [
+            json!({ "DigestAt": "18:00" }),
+            json!({ "QuietHours": { "From": "23:00", "To": "07:00", "Collect": true, "Digest": true } }),
+            json!({ "QuietHours": { "From": "23:00", "To": "07:00", "Collect": true } }),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let dir = std::env::temp_dir()
+                .join(format!("xfeeder-test-kept-{number}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let feeds = Arc::new(Mutex::new(vec![feed(&[1])]));
+            let posts = Arc::new(Mutex::new(Vec::new()));
+            let site = runtime.block_on(digest_site(feeds.clone(), posts.clone()));
+            let config = dir.join("config.json");
+            let mut channel = setting;
+            channel["Webhook"] = json!(format!("{site}/api/webhooks/{number}/busy-1"));
+            channel["RSS"] = json!([format!("{site}/feed/0")]);
+            let raw = json!({ "Settings": { "Retries": { "WebhookAttempts": 1 } }, "channels": [channel] });
+            std::fs::write(&config, raw.to_string()).unwrap();
+            let app = App::new(&config, &dir.join("cache.json"), false, false).unwrap();
+            let channel = app.config().channels[0].clone();
+            assert!(channel.collects());
+            let check = |feed: String, until: Option<u64>, digest: bool| {
+                feeds.lock().unwrap()[0] = feed;
+                if digest {
+                    app.want_digest(&channel);
+                }
+                runtime.block_on(app.check(&channel, until)).unwrap()
+            };
+            let later = Some(u64::MAX);
+            check(feed(&[1]), later, false);
+            check(feed(&[3, 2]), later, false);
+            let digest = number < 2;
+            // The webhook is down when the time comes; then only collected.
+            let result = check(feed(&[4, 3]), None, digest);
+            assert!(result.failure.is_some() && !result.collected, "{number}");
+            let result = check(feed(&[6, 5]), later, false);
+            assert!(result.failure.is_none() && result.collected, "{number}");
+            check(feed(&[7]), None, false);
+            // (All but the first one, which failed.)
+            let sent: Vec<String> = posts.lock().unwrap()[1..]
+                .iter()
+                .map(Value::to_string)
+                .collect();
+            for n in 1..8 {
+                let times = sent.concat().matches(&format!("Post a{n}")).count();
+                assert_eq!(times, usize::from(n > 1), "{number}: a{n} in {sent:?}");
+            }
+            assert_eq!(sent.len(), if digest { 1 } else { 6 }, "{number}");
+            let count = posts.lock().unwrap().len();
+            // Nothing is left to send.
+            check(feed(&[7]), None, false);
+            assert_eq!(posts.lock().unwrap().len(), count);
+            drop(app);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn a_channel_that_collects_goes_on_while_its_webhook_is_down() {
+        let result = |failed: bool, collected: bool, collects: bool| ChannelResult {
+            failure: failed.then(|| "Digest delivery failed".into()),
+            next_due_ms: None,
+            collected,
+            collects,
+        };
+        let minutes = |at: u64| (at.saturating_sub(now_ms()) as f64 / 60_000.0).round();
+        let mut schedule = Schedule::default();
+        // It backs off from the webhook, not from the feeds.
+        for (send, check) in [(10.0, 10.0), (20.0, 10.0), (40.0, 10.0)] {
+            schedule.done(10, &result(true, false, true));
+            assert_eq!(minutes(schedule.send_at), send);
+            assert_eq!(minutes(schedule.next_run_at), check);
+        }
+        let (send_at, failures) = (schedule.send_at, schedule.failures);
+        schedule.done(10, &result(false, true, true));
+        assert_eq!((schedule.send_at, schedule.failures), (send_at, failures));
+        assert_eq!(minutes(schedule.next_run_at), 10.0);
+        schedule.done(10, &result(false, false, true));
+        assert_eq!((schedule.send_at, schedule.failures), (0, 0));
+        // Any other channel waits with everything.
+        for wait in [10.0, 20.0] {
+            schedule.done(10, &result(true, false, false));
+            assert_eq!((schedule.send_at, minutes(schedule.next_run_at)), (0, wait));
         }
     }
 

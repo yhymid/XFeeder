@@ -211,8 +211,8 @@ pub struct App {
     loaded_from: Mutex<Option<ConfigFiles>>,
     /// What the log said about the config last (`config::check`).
     problems: Mutex<Vec<String>>,
-    /// Diagnostics: when each entry (source + identity) was first fetched.
-    first_seen: Mutex<HashMap<String, i64>>,
+    /// Diagnostics: when each entry (`seen_key`) was first fetched.
+    first_seen: Mutex<HashMap<u64, i64>>,
     /// `AdaptivePolling`: when each feed (channel key + URL) is due again.
     feed_due: Mutex<HashMap<String, u64>>,
     /// Channels held by their quiet hours: their next run is the first after
@@ -279,6 +279,15 @@ impl Digested {
 struct Gathered {
     entries: Vec<Digested>,
     keep: HashMap<String, std::collections::HashSet<String>>,
+}
+
+/// An entry of a source in `App::first_seen`: 100,000 of them as text would
+/// take 20 MB.
+fn seen_key(source: &str, identity: &str) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    (source, identity).hash(&mut hasher);
+    hasher.finish()
 }
 
 /// Digest entries in the order they were published (undated last).
@@ -1234,8 +1243,7 @@ impl App {
                         json!({ "id": sanitize_url(identity) }),
                     );
                 }
-                seen.entry(format!("{source}\u{1}{identity}"))
-                    .or_insert(now);
+                seen.entry(seen_key(source, identity)).or_insert(now);
                 if let Some(date) = crate::js::get(entry, "isoDate")
                     .as_str()
                     .and_then(|d| chrono::DateTime::parse_from_rfc3339(d).ok())
@@ -1364,7 +1372,7 @@ impl App {
             .first_seen
             .lock()
             .expect("lock")
-            .get(&format!("{source}\u{1}{identity}"))
+            .get(&seen_key(source, identity))
             .copied();
         let published = crate::js::get(entry, "isoDate")
             .as_str()

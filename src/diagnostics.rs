@@ -17,8 +17,8 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
@@ -26,6 +26,7 @@ use serde_json::{Map, Value, json};
 
 use crate::js;
 
+/// Records that may wait for the writer.
 const QUEUE: usize = 50_000;
 const MAX_SAMPLES: usize = 20_000;
 /// Entries first seen more than this after publication are backlog (first
@@ -87,9 +88,13 @@ struct Record {
 }
 
 struct Recorder {
-    tx: SyncSender<Record>,
+    tx: Sender<Record>,
     dropped: AtomicU64,
 }
+
+/// How many records wait. (A channel with a limit of its own has all of its
+/// places from the start, 5.9 MB of memory.)
+static WAITING: AtomicUsize = AtomicUsize::new(0);
 
 static RECORDER: OnceLock<Recorder> = OnceLock::new();
 
@@ -101,7 +106,7 @@ pub fn enabled() -> bool {
 pub fn init(options: Options) -> Result<(), String> {
     fs::create_dir_all(&options.dir)
         .map_err(|e| format!("cannot create {}: {e}", options.dir.display()))?;
-    let (tx, rx) = mpsc::sync_channel(QUEUE);
+    let (tx, rx) = mpsc::channel();
     if RECORDER
         .set(Recorder {
             tx,
@@ -140,8 +145,9 @@ fn push(event: &str, payload: Value, flush: bool) {
         payload,
         flush,
     };
-    if let Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) = recorder.tx.try_send(record)
-    {
+    let full = WAITING.fetch_add(1, Ordering::Relaxed) >= QUEUE;
+    if full || recorder.tx.send(record).is_err() {
+        WAITING.fetch_sub(1, Ordering::Relaxed);
         recorder.dropped.fetch_add(1, Ordering::Relaxed);
     }
 }
@@ -332,11 +338,14 @@ impl Writer {
                 Ok(record) => {
                     let mut flush = record.flush;
                     self.handle(record);
+                    let mut handled = 1;
                     // Drain what is queued before flushing.
                     while let Ok(next) = rx.try_recv() {
                         flush |= next.flush;
                         self.handle(next);
+                        handled += 1;
                     }
+                    WAITING.fetch_sub(handled, Ordering::Relaxed);
                     if flush {
                         self.flush_file();
                         self.write_summary();

@@ -986,6 +986,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Changed
 
+- **10 MB less memory with `Settings.Diagnostics`.** The queue of its writer had all of its 50,000
+  places from the start (5.9 MB of memory for a handful of records); it grows with what waits now.
+  And when each entry was seen first is remembered by a number instead of its feed and its address:
+  4.0 MB for the 750 sources of the live run, now 0.4 MB.
 - **Half the work for the texts of feeds, same output.** Reading all 526 saved feeds and making the
   posts of their 13,322 entries, instructions counted by callgrind; every text is the same byte for
   byte:

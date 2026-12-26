@@ -18,8 +18,40 @@ enum Things {
     Games,
     FreeGames,
     Deals,
+    Ads,
+    Products,
+    Events,
+    Jobs,
     Warnings,
     Problems,
+}
+
+/// Sites that only have deals. (Not all of them have a price or an end.)
+const DEALS: [&str; 9] = [
+    "pepper.pl",
+    "pepper.com",
+    "nl.pepper.com",
+    "mydealz.de",
+    "preisjaeger.at",
+    "dealabs.com",
+    "hotukdeals.com",
+    "slickdeals.net",
+    "gg.deals",
+];
+
+/// What a page says about the things on its list (`page_list.rs`).
+fn on_a_page(entry: &Value) -> Option<Things> {
+    let kinds = get(entry, "categories").as_array()?;
+    kinds.iter().filter_map(Value::as_str).find_map(|kind| {
+        Some(match kind {
+            "Offer" => Things::Ads,
+            "JobPosting" => Things::Jobs,
+            "Product" => Things::Products,
+            "Festival" => Things::Events,
+            _ if kind.ends_with("Event") => Things::Events,
+            _ => return None,
+        })
+    })
 }
 
 /// The parts of an address that say what it is.
@@ -46,10 +78,18 @@ fn thing(entry: &Value) -> Things {
     if get(entry, "trouble").is_object() {
         return Things::Problems;
     }
+    if crate::page_list::is_of_list(entry)
+        && let Some(what) = on_a_page(entry)
+    {
+        return what;
+    }
     let link = get(entry, "link").as_str().unwrap_or("");
     let Some((host, parts)) = parts(link) else {
         return Things::Posts;
     };
+    if DEALS.contains(&host.as_str()) {
+        return Things::Deals;
+    }
     let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
     let what = match (host.as_str(), parts.as_slice()) {
         (_, [_, _, .., "commit", _]) => Things::Commits,
@@ -59,7 +99,8 @@ fn thing(entry: &Value) -> Things {
         ("store.steampowered.com", ["app" | "sub" | "bundle", ..])
         | ("xbox.com", [_, "games", "store", ..])
         | ("store.epicgames.com", [_, "p" | "bundles", _])
-        | ("gog.com", [_, "game", _] | ["game", _]) => Things::Games,
+        | ("gog.com", [_, "game", _] | ["game", _])
+        | ("gamerpower.com", [_]) => Things::Games,
         _ => Things::Posts,
     };
     match (what, offer) {
@@ -109,6 +150,30 @@ fn name(what: Things, count: usize) -> String {
             "nowe promocje",
             "nowych promocji",
         ),
+        Things::Ads => (
+            "new ads",
+            "nowe ogłoszenie",
+            "nowe ogłoszenia",
+            "nowych ogłoszeń",
+        ),
+        Things::Products => (
+            "new products",
+            "nowy produkt",
+            "nowe produkty",
+            "nowych produktów",
+        ),
+        Things::Events => (
+            "new events",
+            "nowe wydarzenie",
+            "nowe wydarzenia",
+            "nowych wydarzeń",
+        ),
+        Things::Jobs => (
+            "new jobs",
+            "nowa oferta pracy",
+            "nowe oferty pracy",
+            "nowych ofert pracy",
+        ),
         Things::Warnings => (
             "new warnings",
             "nowe ostrzeżenie",
@@ -137,6 +202,7 @@ pub fn site(entries: &[&Value]) -> Option<String> {
         "store.steampowered.com" => "Steam".into(),
         "store.epicgames.com" => "Epic Games".into(),
         "gog.com" => "GOG".into(),
+        "gamerpower.com" => "GamerPower".into(),
         "xbox.com" => "Xbox".into(),
         "meteo.imgw.pl" | "hydro.imgw.pl" => "IMGW".into(),
         "komunikaty.tvp.pl" => "RSO".into(),
@@ -204,6 +270,31 @@ mod tests {
                 game,
                 json!({ "offer": { "status": "Out now" } }),
                 "5 new games | 2 nowe gry | Steam",
+            ),
+            (
+                "https://www.gamerpower.com/memoria-gog-giveaway",
+                json!({ "offer": { "status": "Free now" } }),
+                "5 free games | 2 darmowe gry | GamerPower",
+            ),
+            (
+                "https://www.pepper.pl/promocje/mysz-123",
+                json!({}),
+                "5 new deals | 2 nowe promocje | pepper.pl",
+            ),
+            (
+                "https://sprzedajemy.pl/iphone-7-nr73615247",
+                json!({ "way": "page", "categories": ["Offer"] }),
+                "5 new ads | 2 nowe ogłoszenia | sprzedajemy.pl",
+            ),
+            (
+                "https://www.meetup.com/a/events/1/",
+                json!({ "way": "page", "categories": ["EducationEvent"] }),
+                "5 new events | 2 nowe wydarzenia | meetup.com",
+            ),
+            (
+                "https://a.example/blog/1",
+                json!({ "categories": ["Offer"] }),
+                "5 new posts | 2 nowe posty | a.example",
             ),
             (
                 "https://meteo.imgw.pl/dyn/?osmet=true#Sk2026",

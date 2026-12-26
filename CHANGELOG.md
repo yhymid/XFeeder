@@ -288,7 +288,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   `ChannelDefaults` and the dashboard's form): a check that finds four or more new entries of one
   feed sends one message with their linked titles instead of a post for each. Its first line says
   what came and from where: "🗂️ 15 new commits · yhymid/XFeeder · Beta", "11 new games · Xbox",
-  "6 new videos · …". For lists that change all at once (Game Pass, a studio's add-ons), sites that
+  "6 new videos · …", "8 free games · GamerPower", "12 new ads · olx.pl", "5 new deals · pepper.pl".
+  For lists that change all at once (Game Pass, a studio's add-ons), sites that
   publish a whole day at noon and the first check after XFeeder was off. Each entry is recorded as sent; a
   message that Discord refuses becomes the usual posts at the same check.
 - **The log says when all entries of a feed lost something**: "none of its 30 entries has a date

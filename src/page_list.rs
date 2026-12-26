@@ -127,6 +127,11 @@ fn way(entries: &[Value]) -> Option<&str> {
     [LIST, PRODUCT].contains(&way).then_some(way)
 }
 
+/// Whether an entry is one of the things on a page's list.
+pub fn is_of_list(entry: &Value) -> bool {
+    entry["way"] == LIST
+}
+
 /// Whether these are entries of a page: each has an address and no two ads
 /// are the same for having one title (`MovedEntries`).
 pub fn are_read(entries: &[Value]) -> bool {

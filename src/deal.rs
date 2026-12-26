@@ -57,9 +57,9 @@ pub fn of(html: &str, address: &str) -> Option<Deal> {
     let until = end.and_then(|end| chrono::DateTime::from_timestamp(end, 0));
     let less = price
         .zip(next)
-        .map(|(price, next)| (1.0 - price / next) * 100.0);
+        .map(|(price, next)| crate::price::percent_off(price, next));
     let offer = (less.is_some() || until.is_some()).then(|| {
-        let status = match less.map(f64::round) {
+        let status = match less {
             Some(percent) if percent >= 1.0 => format!("Sale −{percent}%"),
             _ => "On sale now".to_string(),
         };

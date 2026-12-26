@@ -1592,6 +1592,9 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- "−100%" stood under a deal that cost a cent instead of 20 € (dealabs, 26 December 2026): it is 99%
+  unless the thing is free. And a watched price that was 0 and rose said "Before: 0 zł
+  (+9223372036854775807%)": it says no percent now.
 - **`FullText` takes no reader's comment for the article.** Bruce Schneier's notes of a sentence came
   with "Sidebar photo by …", "Powered by WordPress", or with a comment instead of the note: each of
   them is an `<article>` there. What is called a comment is left out, also in the middle of a page,

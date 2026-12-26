@@ -301,11 +301,21 @@ fn is_money(code: &str) -> bool {
     code.len() == 3 && code.bytes().all(|b| b.is_ascii_uppercase())
 }
 
+/// How many percent less than `normal`; 100 only of what is free ("−100%" stood
+/// under something for a cent instead of 20 €), and none of what was free.
+pub fn percent_off(amount: f64, normal: f64) -> f64 {
+    if normal <= 0.0 {
+        return 0.0;
+    }
+    let off = ((normal - amount) / normal * 100.0).round();
+    if amount > 0.0 { off.min(99.0) } else { off }
+}
+
 /// The normal price of something on sale, as the line of a post
 /// (`deliver::offer_line`).
 pub fn sale(price: &Price) -> Option<Value> {
     let (amount, normal) = (price.amount?, price.normal?);
-    let off = ((normal - amount) / normal * 100.0).round();
+    let off = percent_off(amount, normal);
     (off >= 1.0 && price.state != "SoldOut")
         .then(|| json!({ "status": format!("Sale −{off}%"), "price": cost(normal, &price.money) }))
 }
@@ -469,7 +479,7 @@ pub fn changed(last: &Value, item: &mut Value, now: &str) -> Option<String> {
         _ => {}
     }
     if was.amount != price.amount || was.money != price.money {
-        let percent = both.map_or(0, |(was, now)| ((now - was) / was * 100.0).round() as i64);
+        let percent = both.map_or(0, |(was, now)| -percent_off(now, was) as i64);
         let percent = match percent {
             0 => String::new(),
             up @ 1.. => format!(" (+{up}%)"),
@@ -615,6 +625,20 @@ mod tests {
     }
 
     #[test]
+    fn a_hundred_percent_off_is_free() {
+        for (now, normal, off) in [
+            (0.01, 20.0, 99.0),
+            (0.0, 20.0, 100.0),
+            (15.0, 20.0, 25.0),
+            (19.99, 20.0, 0.0),
+            (30.0, 20.0, -50.0),
+            (5.0, 0.0, 0.0),
+        ] {
+            assert_eq!(percent_off(now, normal), off, "{now} of {normal}");
+        }
+    }
+
+    #[test]
     fn a_variant_and_a_sale() {
         let dock = |name: &str, price: f64, variant: u32| {
             json!({ "@type": "Offer", "name": name, "price": price, "priceCurrency": "USD",
@@ -702,6 +726,11 @@ mod tests {
             "Znów dostępne\n**Było:** 1 700 zł (−12%)\nNajniższa cena od 25.12.2026"
         );
         assert_eq!(back["sign"], "✅");
+        // What was free costs something, and the way back.
+        let (_, said) = look(&Value::Null, "5 PLN", Some("0 PLN"), "2027-02-01T10:00:00Z");
+        assert_eq!(said.unwrap(), "**Było:** 0 zł");
+        let (_, said) = look(&Value::Null, "0 PLN", Some("5 PLN"), "2027-02-01T10:00:00Z");
+        assert_eq!(said.unwrap(), "**Było:** 5 zł (−100%)");
         // The shop has another currency now: nothing to compare.
         let (euro, said) = look(&back, "350 EUR", Some("1500 PLN"), "2027-02-02T10:00:00Z");
         assert_eq!(said.unwrap(), "**Było:** 1 500 zł");

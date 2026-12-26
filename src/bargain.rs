@@ -1,5 +1,5 @@
-//! What an entry says it costs, and how much less that is than usual, for
-//! `Filters.MaxPrice` and `Filters.MinDiscount`.
+//! What an entry says it costs, how much less that is than usual, and whether
+//! the offer is over, for `Filters.MaxPrice`, `MinDiscount` and `SkipExpired`.
 //!
 //! The sources say it in their own places: a giveaway or a sale of a store in
 //! its `offer`, a watched price in `watched`, the feeds of Pepper and its
@@ -207,6 +207,23 @@ pub fn of(entry: &Value) -> Said {
     Said { price, off }
 }
 
+/// The `offer.status` of a deal whose page says that it is over (`deal.rs`).
+pub const ENDED: &str = "Ended";
+
+/// Whether what an entry offers is over: its page says so, or its end has
+/// passed while it waited for its post.
+pub fn is_over(entry: &Value, now_ms: i64) -> bool {
+    let offer = get(entry, "offer");
+    let until = js::trimmed_str(get(offer, "until")).and_then(crate::text::parse_date_str);
+    // (Of some only the day is known: they end with it.)
+    let day = match get(offer, "day") == true {
+        true => 24 * 3_600_000,
+        false => 0,
+    };
+    get(offer, "status") == ENDED
+        || until.is_some_and(|until| until.timestamp_millis() + day <= now_ms)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -256,6 +273,32 @@ ipacta: A Lightweight Certificate Authority for FreeIPA ¦ ~ ¦ ¦";
             assert_eq!(said.off, off.parse().ok(), "{title}");
         }
         assert_eq!(REAL.lines().count(), 29);
+    }
+
+    #[test]
+    fn an_offer_that_is_over() {
+        let offer = |offer: Value| json!({ "title": "X", "offer": offer });
+        let at = |time: &str| {
+            crate::text::parse_date_str(time)
+                .unwrap()
+                .timestamp_millis()
+        };
+        let until = offer(json!({ "status": "Free now", "until": "2026-12-26T16:00:00.000Z" }));
+        assert!(!is_over(&until, at("2026-12-26T15:59:00Z")));
+        assert!(is_over(&until, at("2026-12-26T16:00:00Z")));
+        let day =
+            offer(json!({ "status": "When", "until": "2026-12-26T00:00:00.000Z", "day": true }));
+        assert!(!is_over(&day, at("2026-12-26T20:00:00Z")));
+        assert!(is_over(&day, at("2026-12-27T00:00:00Z")));
+        assert!(is_over(
+            &offer(json!({ "status": ENDED, "until": null })),
+            0
+        ));
+        assert!(!is_over(
+            &offer(json!({ "status": "Sale −9%", "until": null })),
+            i64::MAX
+        ));
+        assert!(!is_over(&json!({ "title": "X" }), i64::MAX));
     }
 
     #[test]

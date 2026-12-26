@@ -58,14 +58,16 @@ pub fn of(html: &str, address: &str) -> Option<Deal> {
     let less = price
         .zip(next)
         .map(|(price, next)| crate::price::percent_off(price, next));
-    let offer = (less.is_some() || until.is_some()).then(|| {
+    let over = get(&deal, "isExpired").as_bool() == Some(true);
+    let offer = (less.is_some() || until.is_some() || over).then(|| {
         let status = match less {
+            _ if over => crate::bargain::ENDED.to_string(),
             Some(percent) if percent >= 1.0 => format!("Sale −{percent}%"),
             _ => "On sale now".to_string(),
         };
         json!({
             "status": status,
-            "until": until.map(crate::text::iso),
+            "until": until.filter(|_| !over).map(crate::text::iso),
             "now": price.map(money),
             "price": next.map(money),
         })
@@ -98,9 +100,7 @@ pub fn of(html: &str, address: &str) -> Option<Deal> {
     let delivery = get(get(&deal, "shipping"), "price").as_f64();
     let delivery = delivery.filter(|sum| *sum > 0.0).map(money);
     let delivery = delivery.map(|sum| format!("{} {sum}", pick("delivery", "dostawa")));
-    let over = get(&deal, "isExpired").as_bool() == Some(true);
-    let over = over.then(|| pick("expired", "nieaktualne").to_string());
-    let more: Vec<String> = [code, delivery, over].into_iter().flatten().collect();
+    let more: Vec<String> = [code, delivery].into_iter().flatten().collect();
     let line = match (first, more.is_empty()) {
         (None, true) => return Some(Deal { html: text, offer }),
         (None, false) => more.join(" · "),
@@ -338,8 +338,8 @@ mod tests {
             (
                 json!({ "price": 0, "merchant": shop, "threadDetails": about, "isExpired": true,
                         "endDate": { "timestamp": 0 }, "nextBestPrice": 0.01 }),
-                "**Free - Goldsmiths** · expired\nA watch.",
-                Value::Null,
+                "**Free - Goldsmiths**\nA watch.",
+                json!({ "status": "Ended", "until": null, "now": null, "price": null }),
             ),
             // Nothing here is free: the author had to write some price.
             (

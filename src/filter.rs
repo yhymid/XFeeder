@@ -8,7 +8,8 @@
 //!   "CaseSensitive": false,
 //!   "MaxAgeHours": 72,
 //!   "MaxPrice": 50,
-//!   "MinDiscount": 60
+//!   "MinDiscount": 60,
+//!   "SkipExpired": true
 //! }
 //! ```
 //!
@@ -50,6 +51,7 @@ pub struct Filter {
     max_age_hours: Option<f64>,
     max_price: Option<f64>,
     min_discount: Option<f64>,
+    skip_expired: bool,
 }
 
 fn strings(value: &Value) -> Vec<String> {
@@ -136,7 +138,8 @@ impl Filter {
         let max_price = positive("MaxPrice", f64::MAX, "a positive number");
         let min_discount = positive("MinDiscount", 100.0, "a number of percent, 1 to 100");
         let numbers = [max_age_hours, max_price, min_discount];
-        if include.is_empty() && exclude.is_empty() && numbers == [None; 3] {
+        let skip_expired = js::get(raw, "SkipExpired") == &Value::Bool(true);
+        if include.is_empty() && exclude.is_empty() && numbers == [None; 3] && !skip_expired {
             return (None, problems);
         }
         (
@@ -148,6 +151,7 @@ impl Filter {
                 max_age_hours,
                 max_price,
                 min_discount,
+                skip_expired,
             }),
             problems,
         )
@@ -196,6 +200,9 @@ impl Filter {
         if let Some(reason) = self.costs_too_much(entry) {
             return Some(reason);
         }
+        if self.is_over(entry, now_ms) {
+            return Some(Reason::Over);
+        }
         if self.include.is_empty() && self.exclude.is_empty() {
             return None;
         }
@@ -221,10 +228,15 @@ impl Filter {
         Some(Reason::Little(off, least))
     }
 
+    /// `SkipExpired`: by the clock, not by the time an entry came in.
+    pub fn is_over(&self, entry: &Value, now_ms: i64) -> bool {
+        self.skip_expired && crate::bargain::is_over(entry, now_ms)
+    }
+
     /// Whether the page of a deal, read with `FullText`, says what the feed
-    /// did not: that it costs too much, or is too little off.
-    pub fn is_too_dear(&self, entry: &Value) -> bool {
-        self.costs_too_much(entry).is_some()
+    /// did not: that it costs too much, is too little off, or over.
+    pub fn turns_down(&self, entry: &Value, now_ms: i64) -> bool {
+        self.costs_too_much(entry).is_some() || self.is_over(entry, now_ms)
     }
 
     pub fn accepts(&self, entry: &Value, now_ms: i64) -> bool {
@@ -238,6 +250,7 @@ impl Filter {
             Reason::Old(hours) => ("older than", format!("{hours} h")),
             Reason::Dear(price, most) => ("costs more than", format!("{most} ({price})")),
             Reason::Little(off, least) => ("less off than", format!("{least}% ({off}%)")),
+            Reason::Over => ("is over", String::new()),
             Reason::NotIncluded => ("no Include fits", String::new()),
             Reason::Excluded(Pattern::Text(text)) => ("left out by Exclude", format!("\"{text}\"")),
             Reason::Excluded(Pattern::Regex(regex)) => {
@@ -254,6 +267,7 @@ enum Reason<'a> {
     Dear(f64, f64),
     /// The discount, and the least it may be.
     Little(f64, f64),
+    Over,
     NotIncluded,
     Excluded(&'a Pattern),
 }
@@ -365,6 +379,15 @@ mod tests {
         assert_eq!(why("Patch 1.2", Value::Null), None);
         assert_eq!(why("Thyria: 2,79 zł", Value::Null), None);
         assert!(why("Thyria key: 2,79 zł", Value::Null).is_some());
+        let (filter, _) = Filter::parse(&json!({ "SkipExpired": true }));
+        let filter = filter.unwrap();
+        let ended = json!({ "title": "X", "offer": { "status": "Ended" } });
+        assert_eq!(
+            filter.why_not(&ended, NOW),
+            Some(("is over", String::new()))
+        );
+        assert!(filter.turns_down(&ended, NOW) && filter.accepts(&json!({ "title": "X" }), NOW));
+        assert!(Filter::parse(&json!({ "SkipExpired": false })).0.is_none());
         for (raw, problem) in [
             (
                 json!({ "MaxPrice": "50" }),

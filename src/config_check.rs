@@ -281,6 +281,7 @@ const FILTERS: &[&str] = &[
     "MaxAgeHours",
     "MaxPrice",
     "MinDiscount",
+    "SkipExpired",
 ];
 
 const PING: &[&str] = &[

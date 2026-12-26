@@ -1056,6 +1056,7 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
             // An upcoming offer cannot be claimed yet, a free weekend, a
             // discounted game and Steam's news (`steam_lists`) at all.
             && get(get(entry, "offer"), "status").as_str().is_none_or(|status| status == "Free now")
+            && !is_over(entry)
         {
             c.button(pick("Claim", "Odbierz"), link);
         } else {
@@ -2441,6 +2442,17 @@ pub fn on_sale(status: &str) -> bool {
     status.starts_with("Sale") || status.ends_with("deal") || status == "On sale now"
 }
 
+/// Whether an offer ended before its post, which waited for the end of quiet
+/// hours or for a stopped worker.
+fn is_over(entry: &Value) -> bool {
+    // (The offers in the tests end some day: there it is 2001.)
+    let now = match cfg!(test) {
+        true => 1_000_000_000_000,
+        false => chrono::Utc::now().timestamp_millis(),
+    };
+    crate::text::tidy() && crate::bargain::is_over(entry, now)
+}
+
 /// The "Free until …" line of a free game (`offer`, see `free_games.rs`):
 /// Discord timestamps (every reader's own time zone, plus "in 5 days") or
 /// Telegram's `<tg-time>`, and the normal price struck through.
@@ -2454,6 +2466,12 @@ fn offer_said(entry: &Value, telegram: bool, brief: bool) -> Option<String> {
     let offer = get(entry, "offer");
     let short = |key: &str| js::trimmed_str(get(offer, key)).map(|text| js::prefix16(text, 60));
     let status = short("status")?;
+    let over = is_over(entry);
+    let status = match status {
+        "When" | "Upcoming" => status,
+        _ if over => crate::bargain::ENDED,
+        _ => status,
+    };
     // (An event of which only the day is known.)
     let day_only = get(offer, "day") == &json!(true);
     let discord = |at: i64, form: &str| match brief {
@@ -2498,6 +2516,14 @@ fn offer_said(entry: &Value, telegram: bool, brief: bool) -> Option<String> {
         ),
         "Coming soon" | "Release date" | "New release date" => ("📅", words().or_else(day)),
         "Out now" | "Early Access" | "Out of Early Access" => ("🚀", None),
+        // (What was in force has a beginning too.)
+        crate::bargain::ENDED => (
+            "⌛",
+            match (time("starts"), time("until")) {
+                (Some(starts), Some(until)) => Some(format!("{starts} – {until}")),
+                (_, until) => until,
+            },
+        ),
         "Maintenance" | "In force" | "Not working" => (
             if status == "Maintenance" {
                 "🔧"
@@ -2554,7 +2580,7 @@ fn offer_said(entry: &Value, telegram: bool, brief: bool) -> Option<String> {
         let parts: Vec<String> = [said, when, costs].into_iter().flatten().collect();
         return Some(parts.join(" · ")).filter(|said| !said.is_empty());
     }
-    let status = match get(offer, "ending") == true {
+    let status = match get(offer, "ending") == true && !over {
         true => pick("Last hours", "Ostatnie godziny").into(),
         false => crate::words::status(status),
     };
@@ -4980,6 +5006,19 @@ mod tests {
         assert!(
             text.contains("⏳ **Upcoming** · from <t:1796313600:f>"),
             "{text}"
+        );
+        // It was over before the post could go out.
+        let late = json!({ "title": "X", "link": "https://a.example/x", "offer":
+            { "status": "Free now", "until": "2001-09-01T16:00:00.000Z", "price": "PLN 63.00" } });
+        let post = webhook_payload(&late).0.to_string();
+        let said = "⌛ **Ended** · <t:999360000:f> (<t:999360000:R>) · ~~PLN 63.00~~";
+        assert!(
+            post.contains(said) && post.contains(r#""label":"Open""#),
+            "{post}"
+        );
+        assert_eq!(
+            offer_said(&late, false, true).unwrap(),
+            "Ended · <t:999360000:f>"
         );
         // Not claimable before it starts.
         assert!(

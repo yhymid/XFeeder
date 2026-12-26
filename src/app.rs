@@ -2056,7 +2056,9 @@ impl App {
             .iter()
             .map(|(_, e)| {
                 let filter = channel.filter.as_ref();
-                filter.is_none_or(|f| f.accepts(e, crate::held::looked_at(e, now)))
+                filter.is_none_or(|f| {
+                    f.accepts(e, crate::held::looked_at(e, now)) && !f.is_over(e, now)
+                })
             })
             .collect();
         let kept = accepted.iter().filter(|a| **a).count();
@@ -2262,10 +2264,11 @@ impl App {
                     .await
             };
             let entry = page_text.as_ref().unwrap_or(entry);
-            // `Filters.MaxPrice`, `MinDiscount`: the feeds of deals seldom
-            // say how much less it is, their pages do.
+            // `Filters.MinDiscount`, `SkipExpired`: the feeds of deals seldom
+            // say how much less it is and never that it is over, their pages
+            // do.
             let filter = channel.filter.as_ref().filter(|_| page_text.is_some());
-            if filter.is_some_and(|filter| filter.is_too_dear(entry)) {
+            if filter.is_some_and(|filter| filter.turns_down(entry, now)) {
                 if Self::record_seen(cache, source, &kinds, &[*one], keep) {
                     self.persist(&bucket_key, cache).await?;
                 }

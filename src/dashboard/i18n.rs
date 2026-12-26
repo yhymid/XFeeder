@@ -365,6 +365,10 @@ const EXACT: &[(&str, &str)] = &[
     ("Exclude", "Wyklucz"),
     ("Fields", "Pola"),
     ("Case-sensitive", "Rozróżniaj wielkość liter"),
+    (
+        "Skip offers that are over",
+        "Pomijaj oferty, które się skończyły",
+    ),
     ("Max age (hours)", "Maks. wiek (godziny)"),
     ("Max price", "Maks. cena"),
     ("Min discount (%)", "Min. zniżka (%)"),
@@ -1184,6 +1188,7 @@ const EXACT: &[(&str, &str)] = &[
     ("What the filters leave out", "Co pomijają filtry"),
     ("entries pass.", "wpisów przechodzi."),
     ("no Include fits", "żadne Include nie pasuje"),
+    ("is over", "już się skończyło"),
     ("older than", "starszy niż"),
     ("costs more than", "kosztuje więcej niż"),
     ("less off than", "mniejsza zniżka niż"),

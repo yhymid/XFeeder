@@ -117,6 +117,7 @@ pub fn status(english: &str) -> Cow<'_, str> {
         "Early Access" => "Wczesny dostęp",
         "Out of Early Access" => "Koniec wczesnego dostępu",
         "On sale now" => "Trwa promocja",
+        "Ended" => "Zakończone",
         "Daily deal" => "Okazja dnia",
         "Midweek deal" => "Okazja w środku tygodnia",
         "Weekend deal" => "Okazja weekendowa",

@@ -49,6 +49,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   saved deals of six sites 391 name a price, and 40 a discount: with `FullText` the page of a deal is
   asked before the post, and one that does not fit then is not posted. `xfeeder preview --channel
   NAME` and the dashboard say why: `costs more than 50 (99.99)`.
+- **An offer that ended before its post says so**: "⌛ **Ended**" with the time, instead of "Free now ·
+  until" with a time that has passed, and a button "Open" instead of "Claim" (`TidyPosts: false` =
+  as before). It happens after quiet hours, a stop of the worker, or when the page of a deal says
+  that it has expired. `Filters.SkipExpired: true` leaves such entries out.
 - **Your own corrections of what posts show** (channel `Replace`, also in `ChannelDefaults`): what a
   site writes into every entry goes, or gets other words, in the title, the text or both:
   `"Replace": ["czytaj całość w gsmManiaK.pl", { "Find": "/^Thumb Score: .*$/", "In": "text" }]`. A

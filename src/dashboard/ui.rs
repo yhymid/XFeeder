@@ -3476,6 +3476,7 @@ struct ChannelForm {
     exclude: String,
     fields: String,
     case_sensitive: bool,
+    skip_expired: bool,
     /// [`LIMITS`].
     limits: [String; LIMITS.len()],
     /// [`SWITCHES`]: "" (as in `ChannelDefaults`), "1" (on), "0" (off) or,
@@ -3607,7 +3608,14 @@ impl ChannelForm {
             extra.shift_remove(*k);
         }
         let known_filter = |key: &str| {
-            ["Include", "Exclude", "Fields", "CaseSensitive"].contains(&key)
+            [
+                "Include",
+                "Exclude",
+                "Fields",
+                "CaseSensitive",
+                "SkipExpired",
+            ]
+            .contains(&key)
                 || LIMITS.iter().any(|(limit, ..)| *limit == key)
         };
         let filter_extra = filters
@@ -3675,6 +3683,7 @@ impl ChannelForm {
             exclude: lines(js::get(&filters, "Exclude")),
             fields: lines(js::get(&filters, "Fields")).replace('\n', ", "),
             case_sensitive: js::get(&filters, "CaseSensitive") == &Value::Bool(true),
+            skip_expired: js::get(&filters, "SkipExpired") == &Value::Bool(true),
             limits: LIMITS.map(|(key, ..)| js::to_string_or_empty(js::get(&filters, key))),
             switches,
             quiet: quiet.unwrap_or_default(),
@@ -3709,6 +3718,7 @@ impl ChannelForm {
             exclude: req.f("exclude").into(),
             fields: f("fields"),
             case_sensitive: req.checked("case_sensitive"),
+            skip_expired: req.checked("skip_expired"),
             limits: LIMITS.map(|(_, field, ..)| f(field)),
             switches: SWITCHES.map(|(_, field, _)| f(field)),
             quiet: QuietForm {
@@ -3850,6 +3860,9 @@ impl ChannelForm {
             let limit = limit.ok().filter(|n| n.as_f64().is_some_and(|n| n > 0.0));
             let limit = limit.ok_or_else(|| format!("{label} must be a number above 0."))?;
             filters.insert((*key).into(), Value::Number(limit));
+        }
+        if self.skip_expired {
+            filters.insert("SkipExpired".into(), json!(true));
         }
         if !filters.is_empty() {
             if extra.contains_key("Filters") {
@@ -4065,7 +4078,12 @@ fn channel_form_html(form: &ChannelForm, rev: &str, groups: &[String], notice: &
             .zip(&form.limits)
             .map(|((_, field, label, hint), value)| text_input(label, field, value, hint, "text"))
             .collect::<String>(),
-        checkbox("Case-sensitive", "case_sensitive", form.case_sensitive),
+        checkbox("Case-sensitive", "case_sensitive", form.case_sensitive)
+            + &checkbox(
+                "Skip offers that are over",
+                "skip_expired",
+                form.skip_expired
+            ),
     );
     let hints = [
         "No push and no sound on Discord and Telegram.",
@@ -5966,7 +5984,7 @@ mod tests {
         let raw = json!({
             "Webhook": "${HOOK}", "Thread": "42", "RSS": ["https://a.example/feed"],
             "Telegram": { "ChatID": "@x" }, "TimeChecker": 60,
-            "Filters": { "Include": ["patch"], "MaxAgeHours": 24, "MaxPrice": 49.99 }
+            "Filters": { "Include": ["patch"], "MaxAgeHours": 24, "MaxPrice": 49.99, "SkipExpired": true }
         });
         let form = ChannelForm::from_value("channels", "0", &raw);
         assert_eq!(form.sources, "https://a.example/feed");

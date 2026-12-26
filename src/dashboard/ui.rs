@@ -3311,6 +3311,8 @@ struct ChannelForm {
     request_send: String,
     first_run_send: String,
     digest_from: String,
+    /// `DigestAt`, parted by commas.
+    digest_at: String,
     include: String,
     exclude: String,
     fields: String,
@@ -3457,6 +3459,15 @@ impl ChannelForm {
         if !forum_tags.is_empty() {
             extra.shift_remove("ForumTags");
         }
+        // With an offset, or not valid: in the JSON box.
+        let set = extra.get("DigestAt").filter(|set| {
+            let one = |time: &Value| time.is_string();
+            one(set) || set.as_array().is_some_and(|times| times.iter().all(one))
+        });
+        let digest_at = set.map(lines).unwrap_or_default().replace('\n', ", ");
+        if !digest_at.is_empty() {
+            extra.shift_remove("DigestAt");
+        }
         let sender = SENDER.map(|(key, _)| match extra.get(key) {
             Some(Value::String(text)) => {
                 let text = text.clone();
@@ -3480,6 +3491,7 @@ impl ChannelForm {
             request_send: get("RequestSend"),
             first_run_send: get("FirstRunSend"),
             digest_from: get("DigestFrom"),
+            digest_at,
             include: lines(js::get(&filters, "Include")),
             exclude: lines(js::get(&filters, "Exclude")),
             fields: lines(js::get(&filters, "Fields")).replace('\n', ", "),
@@ -3513,6 +3525,7 @@ impl ChannelForm {
             request_send: f("request_send"),
             first_run_send: f("first_run_send"),
             digest_from: f("digest_from"),
+            digest_at: f("digest_at"),
             include: req.f("include").into(),
             exclude: req.f("exclude").into(),
             fields: f("fields"),
@@ -3613,6 +3626,19 @@ impl ChannelForm {
             if let Some(v) = number(label, text)? {
                 handled.insert(key.into(), v);
             }
+        }
+        let times: Vec<&str> = self.digest_at.split(',').map(str::trim).collect();
+        let times: Vec<&str> = times.into_iter().filter(|t| !t.is_empty()).collect();
+        if !times.is_empty() {
+            let set = match times.as_slice() {
+                [one] => json!(one),
+                many => json!(many),
+            };
+            let raw = json!({ "DigestAt": set });
+            if crate::digest_at::Times::from_channel(&raw).is_none() {
+                return Err("“One message at” takes times like 18:00 or Fri 18:00.".into());
+            }
+            handled.insert("DigestAt".into(), set);
         }
         let mut filters = Map::new();
         let include = split_lines(&self.include);
@@ -3787,7 +3813,7 @@ fn channel_form_html(form: &ChannelForm, rev: &str, groups: &[String], notice: &
     );
     let _ = write!(
         out,
-        "<fieldset><legend>Schedule</legend><div class=\"grid2\">{}{}{}{}</div></fieldset>",
+        "<fieldset><legend>Schedule</legend><div class=\"grid2\">{}{}{}{}{}</div></fieldset>",
         text_input(
             "Check every (minutes)",
             "time_checker",
@@ -3815,6 +3841,13 @@ fn channel_form_html(form: &ChannelForm, rev: &str, groups: &[String], notice: &
             &form.digest_from,
             "That many new entries of a feed at once are one message that lists them. Empty = a post for each.",
             "number"
+        ),
+        text_input(
+            "One message at",
+            "digest_at",
+            &form.digest_at,
+            "Everything new as one list at these times, like 08:00, 18:00 or Fri 18:00. Empty = posts at once.",
+            "text"
         ),
     );
     let _ = write!(
@@ -5741,6 +5774,26 @@ mod tests {
         let of_odd = ChannelForm::from_value("channels", "0", &odd);
         assert!(of_odd.extra.contains("Username"));
         assert_eq!(of_odd.build(Some(&odd)).unwrap(), odd);
+        // Times of a digest: one, some, or what stays in the box.
+        for set in [json!("18:00"), json!(["08:00", "Fri 18:00"])] {
+            let raw = json!({ "RSS": ["https://a.example/feed"], "DigestAt": set });
+            let form = ChannelForm::from_value("channels", "0", &raw);
+            assert!(form.extra.is_empty() && !form.digest_at.is_empty());
+            assert_eq!(form.build(Some(&raw)).unwrap(), raw);
+        }
+        let zone = json!({ "RSS": ["https://a.example/feed"],
+                           "DigestAt": { "At": "18:00", "UtcOffset": "+01:00" } });
+        let mut of_zone = ChannelForm::from_value("channels", "0", &zone);
+        assert!(of_zone.extra.contains("UtcOffset"));
+        assert_eq!(of_zone.build(Some(&zone)).unwrap(), zone);
+        of_zone.extra = String::new();
+        of_zone.digest_at = "at six".into();
+        assert!(
+            of_zone
+                .build(Some(&zone))
+                .unwrap_err()
+                .contains("Fri 18:00")
+        );
         // Tags of a forum: as they were written, or as a list.
         form.forum_tags = "12, 34".into();
         let built = form.build(Some(&raw)).unwrap();

@@ -32,7 +32,8 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `moved.rs` | Co ostatnia lista feedu mówi o nowej, zanim ta ją zastąpi: wpisy, których adres się zmienił (`Settings.MovedEntries`), stare wpisy listy, która się wydłużyła albo którą pamięć podręczna oddała w starej wersji (`Settings.SkipOldEntries`). |
 | `ahead.rs` | Czyta kilka feedów kanału naraz (`Settings.MaxConcurrentFeeds`) i oddaje je w ich kolejności; czytanie trwa dalej, gdy wychodzą posty jednego feedu. |
 | `quiet.rs` | Cisza nocna (`QuietHours`): kiedy kanał nie jest sprawdzany i jak to, co przyszło w tym czasie, idzie jedną wiadomością. |
-| `held.rs` | Co przychodzi w czasie ciszy nocnej kanału (`QuietHours.Collect`): czeka do jej końca, potem idzie do posta. |
+| `held.rs` | Co przychodzi w czasie ciszy nocnej kanału (`QuietHours.Collect`) albo przed jego następną listą (`DigestAt`): czeka do tej chwili. |
+| `digest_at.rs` | Godziny, o których kanał wysyła jedną wiadomość ze wszystkim, co przyszło (`DigestAt`). |
 | `ping.rs`, `sender.rs`, `forum.rs`, `template.rs` | Jak wychodzą posty kanału: kogo wołają (`Ping`), pod jaką nazwą i obrazkiem (`Username`, `AvatarUrl`), jako wątek na forum (`ForumPosts`, `ForumTags`), własnymi słowami kanału (`Template`). |
 | `once.rs` | Wpis, który mają dwa feedy kanału, albo darmowa gra, którą podają dwa źródła (`free_games::giveaway`), jest wysyłany raz (`Settings.OncePerChannel`): który feed co wysłał, z pamięci, z `__xfeeder.posted` w `cache.json` (100 ostatnich postów, zapisywane z każdym postem) i z `sent.json`. |
 | `whole.rs` | Czy wpis ma już wszystko, co jest do przeczytania, dla `FullText`: co parsery mówią o swoich listach (`whole`), wpisy ze wspólną stroną. |

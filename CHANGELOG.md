@@ -40,6 +40,15 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **One message a day, or a week, with everything new** (`DigestAt`, not set by default;
+  `src/digest_at.rs`): `"DigestAt": "18:00"`, `["08:00", "18:00"]` or `"Fri 18:00"` for a channel or
+  in `ChannelDefaults`. The feeds are checked as always, nothing is posted in between, and at that
+  time Discord and Telegram get one list: "🗂️ 35 new posts", feeds with several entries under their
+  name in the order of the channel, then the rest, each title linked. All of them, in several messages
+  when it is long. When XFeeder was off at that time, the list comes after its start. "Check now" and
+  `--once` send it at once. A run with three feeds, three times, a restart and one time missed: 30 of
+  30 entries, none twice, two lists on the second and the missed one at the start. Also in the form
+  of the dashboard.
 - **Quiet hours that miss nothing** (`QuietHours.Collect`, off by default; `src/held.rs`): a channel
   is not checked in its quiet hours, and a feed that keeps only its last entries has dropped some by
   the morning. Of 758 feeds of the live run 17 went back less than eight hours, most of them lists of

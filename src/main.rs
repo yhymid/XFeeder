@@ -30,6 +30,7 @@ mod deal;
 mod deliver;
 mod diag;
 mod diagnostics;
+mod digest_at;
 mod discussion;
 #[cfg(test)]
 mod docs_tests;

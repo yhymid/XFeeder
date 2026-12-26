@@ -44,7 +44,7 @@ pub fn silent(raw: &Value, now: DateTime<Utc>) -> bool {
 }
 
 /// `+01:00`, `-05:30`, `+0100`, `Z` or `UTC`.
-fn parse_offset(text: &str) -> Option<FixedOffset> {
+pub fn parse_offset(text: &str) -> Option<FixedOffset> {
     if matches!(text, "Z" | "UTC" | "utc") {
         return FixedOffset::east_opt(0);
     }

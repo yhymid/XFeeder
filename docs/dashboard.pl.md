@@ -90,8 +90,8 @@ sprawdzane zapytaniem tylko do odczytu; usunięty webhook jest pokazany jako ost
 rzeczywistym odstępem sprawdzania i feedami.
 
 - **Edytuj**: wszystkie ustawienia kanału w jednym formularzu (`Label`, cel, feedy,
-  odstęp, `Filters`, `FirstRunSend`, ciche posty, obrazek i tekst ze strony artykułu,
-  godziny ciszy); reszta jako JSON w **Innych ustawieniach**. Zapis kanału z grupy-listy przypina jego obecny
+  odstęp, `Filters`, `FirstRunSend`, jedna wiadomość o stałych godzinach (`DigestAt`), ciche posty,
+  obrazek i tekst ze strony artykułu, godziny ciszy); reszta jako JSON w **Innych ustawieniach**. Zapis kanału z grupy-listy przypina jego obecny
   klucz historii (`CacheKey`), więc edycja nie wyśle ponownie starych wpisów.
 - **Duplikuj** i **Usuń** (ze stroną potwierdzenia).
 - **OPML** (pod listą): **Eksportuj OPML** pobiera feedy wszystkich kanałów jako jeden plik

@@ -190,6 +190,7 @@ const CHANNEL: &[&str] = &[
     "TimeChecker",
     "RequestSend",
     "FirstRunSend",
+    "DigestAt",
     "DigestFrom",
     "Filters",
     "Ping",

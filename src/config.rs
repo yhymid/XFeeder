@@ -879,6 +879,8 @@ pub struct Channel {
     pub first_run_send: usize,
     /// `DigestFrom`: that many new entries of a feed at once are one message.
     pub digest_from: Option<usize>,
+    /// `DigestAt`: everything as one message at these times.
+    pub digest_at: Option<crate::digest_at::Times>,
     /// Entry filter (`Filters`), if configured.
     pub filter: Option<crate::filter::Filter>,
     /// Mentions above Discord posts (`Ping`), if configured.
@@ -917,6 +919,11 @@ impl Channel {
     }
     pub fn has_webhook(&self) -> bool {
         !self.webhook.trim().is_empty()
+    }
+    /// Whether what comes in waits for a set time (`QuietHours.Collect`,
+    /// `DigestAt`).
+    pub fn collects(&self) -> bool {
+        self.digest_at.is_some() || self.quiet.is_some_and(|quiet| quiet.collects())
     }
     /// What the channel is, whatever its name and place are: a hash of where
     /// its posts go, `-`, and one of what it reads.
@@ -1264,6 +1271,7 @@ pub fn collect_channels(root: &Value) -> Vec<Channel> {
                 request_send: positive_floor(js::get(&raw, "RequestSend"), 5) as usize,
                 first_run_send: first_run_send(&raw, root),
                 digest_from: non_negative(js::get(&raw, "DigestFrom")).filter(|from| *from >= 2),
+                digest_at: crate::digest_at::Times::from_channel(&raw),
                 filter: crate::filter::Filter::parse(js::get(&raw, "Filters")).0,
                 ping: crate::ping::Ping::parse(js::get(&raw, "Ping")).0,
                 adaptive: crate::adaptive::from_config(&raw, root),
@@ -1275,7 +1283,10 @@ pub fn collect_channels(root: &Value) -> Vec<Channel> {
                     crate::hooks::Chat::Mattermost,
                 ),
                 json_webhook: crate::hooks::json_webhook(&raw),
-                quiet: crate::quiet::QuietHours::from_channel(&raw),
+                // (`DigestAt` says when the channel posts.)
+                quiet: crate::quiet::QuietHours::from_channel(&raw).filter(|quiet| {
+                    !quiet.holds() || crate::digest_at::Times::from_channel(&raw).is_none()
+                }),
                 source_key,
                 enabled: js::get(&raw, "Enabled") != &Value::Bool(false),
                 cache_key: String::new(),
@@ -1329,6 +1340,9 @@ pub fn validate_channels(channels: &[Channel]) -> Vec<String> {
             warnings.push(format!("{label}: missing feed sources or Discord source."));
         }
         if let Some(problem) = crate::quiet::QuietHours::problem(&channel.raw) {
+            warnings.push(format!("{label}: {problem}"));
+        }
+        if let Some(problem) = crate::digest_at::Times::problem(&channel.raw) {
             warnings.push(format!("{label}: {problem}"));
         }
         if let Some(problem) = crate::template::problem(&channel.raw) {

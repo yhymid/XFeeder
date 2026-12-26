@@ -88,8 +88,8 @@ and Discord channel, checked by a read-only request; a deleted webhook is shown 
 warning), the real check interval and the feeds.
 
 - **Edit**: all channel settings in one form (`Label`, destination, feeds, interval,
-  `Filters`, `FirstRunSend`, silent posts, picture and text from the article page, quiet
-  hours); the rest as JSON under **Other settings**. Saving a channel of a list group pins its current history
+  `Filters`, `FirstRunSend`, one message at set times (`DigestAt`), silent posts, picture and text
+  from the article page, quiet hours); the rest as JSON under **Other settings**. Saving a channel of a list group pins its current history
   key (`CacheKey`), so editing it does not post old entries again.
 - **Duplicate** and **Delete** (with a confirmation page).
 - **OPML** (under the list): **Export OPML** downloads every channel's feeds as one OPML

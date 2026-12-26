@@ -286,10 +286,11 @@ fn go(url: &str, text: String) -> Result<(), String> {
     }
     let list: Vec<&Value> = items.iter().collect();
     if !list.is_empty() {
-        for (text, _) in crate::deliver::digest_telegram(&list, crate::deliver::Heading::Many) {
+        for (text, _) in crate::deliver::digest_telegram(&list, crate::deliver::Heading::Many, &[])
+        {
             telegram(&text).map_err(|e| format!("Telegram's digest: {e}"))?;
         }
-        crate::deliver::digest_discord(&list, crate::deliver::Heading::Many);
+        crate::deliver::digest_discord(&list, crate::deliver::Heading::Many, &[]);
     }
     Ok(())
 }

@@ -62,7 +62,7 @@ in `RSS`.
 | Any page, any API | Lists of cards (`Settings.HtmlLists`), the JSON of any API (`Settings.JsonLists`), prices, ads, flats and events that a page tells search engines, the links of a page of news without a feed (`Settings.PageLists`, [pages.md](pages.md)), sitemaps; the page of a category, a tag, a forum, a package, a game or a GitLab project leads to its feed (`Settings.FindFeeds`) | `HtmlLists`, `JsonLists` off, `PageLists`, `FindFeeds` on |
 | Steam | Builds without SteamCMD (`SteamPics.Direct`), within seconds (`Live`), of hidden games (`Tokens`), with their changes in words (`Details`) | off |
 | | Every giveaway and free weekend (`steampics://free`), discounts of chosen games (`#sales`), wishlists, new games of a studio, achievements, best sellers, most played games, the deals of the front page, what changed in builds of CS2, Dota 2 and Deadlock | sources |
-| Posts | A name and a picture for each channel (`Username`, `AvatarUrl`), posts in Polish (`Settings.Language`), silent posts (`Silent`), many entries as one message (`DigestFrom`) | off |
+| Posts | A name and a picture for each channel (`Username`, `AvatarUrl`), posts in Polish (`Settings.Language`), silent posts (`Silent`), many entries as one message (`DigestFrom`), all of a day or a week as one (`DigestAt`) | off |
 | | Videos that play in the post (`PostVideos`), a button for podcasts, the game or repository a post is about (`PostSubject`), larger pictures and no broken ones (`DropBrokenImages`) | on |
 | Texts | Without menus, buttons, tables of contents, captions and repeated titles; lists, tables, code and headings as on the page (`TidyPosts`) | on |
 | | `FullText` also takes the articles of feeds that give excerpts, with their videos | with `FullText` |

@@ -32,7 +32,8 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `moved.rs` | What a feed's last list says about the new one, before that replaces it: entries whose address changed (`Settings.MovedEntries`), old ones of a list that got longer or that a cache gave in an old version (`Settings.SkipOldEntries`). |
 | `ahead.rs` | Reads a channel's feeds a few at a time (`Settings.MaxConcurrentFeeds`) and hands them over in their order; the reading goes on while the posts of one feed go out. |
 | `quiet.rs` | Quiet hours (`QuietHours`): when a channel is not checked, and what comes in meanwhile as one message. |
-| `held.rs` | What comes in during a channel's quiet hours (`QuietHours.Collect`): kept until they end, then posted. |
+| `held.rs` | What comes in during a channel's quiet hours (`QuietHours.Collect`) or before its next digest (`DigestAt`): kept until then. |
+| `digest_at.rs` | The times at which a channel sends one message with all that came in (`DigestAt`). |
 | `ping.rs`, `sender.rs`, `forum.rs`, `template.rs` | How a channel's posts go out: whom they mention (`Ping`), under which name and picture (`Username`, `AvatarUrl`), as a thread of a forum (`ForumPosts`, `ForumTags`), in the channel's own words (`Template`). |
 | `once.rs` | An entry that two feeds of a channel have, or a giveaway that two sources list (`free_games::giveaway`), is posted once (`Settings.OncePerChannel`): which feed posted what, from memory, `__xfeeder.posted` in `cache.json` (the last 100 posts, written with every post) and `sent.json`. |
 | `whole.rs` | Whether an entry has all there is to read, for `FullText`: what the parsers say about their lists (`whole`), entries that share a page. |

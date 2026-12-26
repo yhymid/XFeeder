@@ -248,6 +248,15 @@ const EXACT: &[(&str, &str)] = &[
         "That many new entries of a feed at once are one message that lists them. Empty = a post for each.",
         "Tyle nowych wpisów feedu naraz idzie jedną wiadomością z ich listą. Puste = osobny post na każdy wpis.",
     ),
+    ("One message at", "Jedna wiadomość o"),
+    (
+        "Everything new as one list at these times, like 08:00, 18:00 or Fri 18:00. Empty = posts at once.",
+        "Wszystko nowe jedną listą o tych godzinach, na przykład 08:00, 18:00 albo Fri 18:00. Puste = posty od razu.",
+    ),
+    (
+        "“One message at” takes times like 18:00 or Fri 18:00.",
+        "„Jedna wiadomość o” przyjmuje godziny jak 18:00 albo Fri 18:00.",
+    ),
     ("Quiet hours", "Godziny ciszy"),
     ("From", "Od"),
     ("To", "Do"),

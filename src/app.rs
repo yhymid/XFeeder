@@ -308,6 +308,29 @@ fn digest_order(entries: &mut [Digested]) {
     });
 }
 
+/// Puts the entries of a feed that has several next to each other, the feeds
+/// as the channel lists them, and what is left behind them. Returns how many
+/// each of those feeds has.
+fn by_feed(wanted: &mut Vec<Vec<&Digested>>, feeds: &[String]) -> Vec<usize> {
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    for listed in wanted.iter() {
+        *counts.entry(&listed[0].source).or_default() += 1;
+    }
+    let place = |source: &str| {
+        let feed = feeds.iter().position(|feed| feed == source);
+        feed.unwrap_or(feeds.len())
+    };
+    let mut groups: Vec<(&str, usize)> = counts.into_iter().filter(|(_, n)| *n >= 2).collect();
+    groups.sort_by_key(|(source, _)| (place(source), *source));
+    let group = |listed: &Vec<&Digested>| {
+        let source = listed[0].source.as_str();
+        let group = groups.iter().position(|(other, _)| *other == source);
+        group.unwrap_or(groups.len())
+    };
+    wanted.sort_by_key(group);
+    groups.into_iter().map(|(_, count)| count).collect()
+}
+
 /// A digest to send (`App::digest_due`).
 #[derive(Clone, Default)]
 struct DigestDue {
@@ -573,17 +596,37 @@ impl App {
         }
     }
 
+    /// When the channel's last digest was (`DigestAt`); a new one begins now.
+    fn last_digest(&self, channel: &Channel) -> u64 {
+        let place = crate::digest_at::place(&channel.cache_key);
+        let last = self
+            .state
+            .with_feed_state(&place, |state| state["at"].as_u64());
+        last.unwrap_or_else(|| {
+            let now = now_ms();
+            self.state.set_feed_state(&place, json!({ "at": now }));
+            now
+        })
+    }
+
+    /// The channel's next check that posts sends one message.
+    fn want_digest(&self, channel: &Channel) {
+        let mut due = self.digest_due.lock().expect("lock");
+        due.entry(channel.cache_key.clone()).or_default();
+    }
+
     /// The saved state of feeds that are in no channel goes after a month.
     fn keep_feeds(&self, config: &Config) {
         let feeds = config.channels.iter().flat_map(|c| &c.feeds);
-        let collects = |c: &&Channel| c.quiet.is_some_and(|quiet| quiet.collects());
-        let held = config.channels.iter().filter(collects);
+        let held = config.channels.iter().filter(|c| c.collects());
         let held = held.flat_map(|c| {
             c.feeds
                 .iter()
                 .map(|url| crate::held::place(&c.cache_key, url))
         });
-        let held: Vec<String> = held.collect();
+        let times = config.channels.iter().filter(|c| c.digest_at.is_some());
+        let times = times.map(|c| crate::digest_at::place(&c.cache_key));
+        let held: Vec<String> = held.chain(times).collect();
         let used = feeds.chain(&held).map(String::as_str).collect();
         self.state.keep_feeds(&used, now_ms());
     }
@@ -2255,6 +2298,10 @@ impl App {
             if wanted.len() < 2 {
                 continue;
             }
+            let groups = match heading {
+                Heading::Day => by_feed(&mut wanted, &channel.feeds),
+                _ => Vec::new(),
+            };
             let mut entries: Vec<Cow<Value>> = Vec::new();
             for listed in &wanted {
                 let entry = &listed[0].entry;
@@ -2263,8 +2310,8 @@ impl App {
             }
             let entries: Vec<&Value> = entries.iter().map(AsRef::as_ref).collect();
             let messages = match target {
-                Target::Webhook => deliver::digest_discord(&entries, heading),
-                _ => deliver::digest_telegram(&entries, heading),
+                Target::Webhook => deliver::digest_discord(&entries, heading, &groups),
+                _ => deliver::digest_telegram(&entries, heading, &groups),
             };
             for (index, (text, members)) in messages.iter().enumerate() {
                 if self.cancel.is_cancelled() {
@@ -2553,7 +2600,9 @@ impl App {
                 due.remove(&channel.cache_key)
             })
             .flatten()
-            .filter(|_| channel.quiet.is_some_and(|q| q.digest()));
+            .filter(|_| {
+                channel.digest_at.is_some() || channel.quiet.is_some_and(|quiet| quiet.digest())
+            });
         let mut digested = Gathered::default();
         let mut gathered: Vec<(&String, usize, String, Vec<Value>)> = Vec::new();
         let (mut read, mut unread) = (false, false);
@@ -2660,14 +2709,6 @@ impl App {
                 let waiting = self.state.feed_items(&place);
                 let waits = waiting.len();
                 let channel = &*with_room(channel, waits);
-                if !posts {
-                    if !crate::page_list::tells_prices(url, &outcome.items) {
-                        let all = crate::held::joined(outcome.items, waiting);
-                        self.state.hold(&place, &all);
-                        self.settled.lock().expect("lock").remove(&feed_key);
-                    }
-                    return Ok(());
-                }
                 let items = crate::held::joined(outcome.items, waiting);
                 if items.is_empty() {
                     if outcome.empty {
@@ -2698,6 +2739,28 @@ impl App {
                     );
                     self.follow_feed(channel, &bucket_key, url, source, &items)
                         .await?;
+                }
+                if !posts {
+                    if crate::page_list::tells_prices(url, &items) {
+                        return Ok(());
+                    }
+                    // What a feed lists at its very first check is history.
+                    let mut history = self.source_history(&bucket_key, source)?;
+                    if history.is_empty() {
+                        self.process(
+                            channel,
+                            &mut history,
+                            source,
+                            items.clone(),
+                            &targets,
+                            false,
+                            Some(&mut Gathered::default()),
+                        )
+                        .await?;
+                    }
+                    self.state.hold(&place, &items);
+                    self.settled.lock().expect("lock").remove(&feed_key);
+                    return Ok(());
                 }
                 if digest.is_some() {
                     self.process(
@@ -2753,18 +2816,15 @@ impl App {
         }
         if let Some(due) = digest {
             digest_order(&mut digested.entries);
-            if !channel.quiet.is_some_and(|quiet| quiet.collects()) {
+            if !channel.collects() {
                 digested.entries.truncate(DIGEST_MAX);
             }
+            let heading = match channel.digest_at {
+                Some(_) => Heading::Day,
+                None => Heading::Quiet,
+            };
             let (failed, again) = self
-                .send_digest(
-                    channel,
-                    &bucket_key,
-                    &targets,
-                    &digested,
-                    &due,
-                    Heading::Quiet,
-                )
+                .send_digest(channel, &bucket_key, &targets, &digested, &due, heading)
                 .await?;
             if failed {
                 failure.get_or_insert_with(|| "Digest delivery failed".into());
@@ -2803,6 +2863,13 @@ impl App {
                     let place = crate::held::place(&channel.cache_key, url);
                     self.state.hold(&place, &[]);
                 }
+            }
+        }
+        if posts && channel.digest_at.is_some() {
+            let waiting = self.digest_due.lock().expect("lock");
+            if !waiting.contains_key(&channel.cache_key) {
+                let place = crate::digest_at::place(&channel.cache_key);
+                self.state.set_feed_state(&place, json!({ "at": now_ms() }));
             }
         }
         if self.dry_run {
@@ -2851,6 +2918,9 @@ impl App {
                     config.channels.len()
                 );
                 let app = self.clone();
+                if channel.digest_at.is_some() {
+                    app.want_digest(&channel);
+                }
                 running.spawn(async move { app.run_channel(&channel).await.map(|_| ()) });
             }
             // (A panic ends the program: there is no other join error.)
@@ -2891,6 +2961,8 @@ struct Schedule {
     forced: bool,
     /// The end of the quiet window the channel was last seen in (0 = none).
     quiet_until: u64,
+    /// The time of `DigestAt` that a check was planned for last.
+    digest_for: u64,
 }
 
 /// A channel that has just entered its quiet hours (see [`hold_quiet`]).
@@ -2921,9 +2993,46 @@ fn with_room(channel: &Channel, more: usize) -> Cow<'_, Channel> {
 }
 
 /// The end of the window in which a channel only collects what comes in.
-fn collects_until(channel: &Channel, now: chrono::DateTime<chrono::Utc>) -> Option<u64> {
+/// `last`: when its last digest was (`DigestAt`).
+fn collects_until(
+    channel: &Channel,
+    now: chrono::DateTime<chrono::Utc>,
+    last: impl FnOnce() -> u64,
+) -> Option<u64> {
+    if let Some(times) = &channel.digest_at {
+        let (due, next) = times.around(now);
+        return (last() >= due).then_some(next);
+    }
     let quiet = channel.quiet.filter(crate::quiet::QuietHours::collects)?;
     u64::try_from(quiet.ends(now)?.timestamp_millis()).ok()
+}
+
+/// A channel with `DigestAt` is checked at these times, with a digest. One
+/// that could not be sent is tried again as any check that failed.
+fn keep_times(
+    app: &App,
+    channels: &[Channel],
+    schedules: &mut HashMap<String, Schedule>,
+    active: &[String],
+    now: chrono::DateTime<chrono::Utc>,
+) {
+    for channel in channels {
+        let Some(times) = &channel.digest_at else {
+            continue;
+        };
+        if !channel.enabled || active.contains(&channel.cache_key) {
+            continue;
+        }
+        let (due, next) = times.around(now);
+        let schedule = schedules.entry(channel.cache_key.clone()).or_default();
+        if app.last_digest(channel) >= due {
+            schedule.next_run_at = schedule.next_run_at.min(next);
+        } else if schedule.digest_for != due {
+            schedule.digest_for = due;
+            schedule.next_run_at = 0;
+            app.want_digest(channel);
+        }
+    }
 }
 
 /// Channels in their quiet hours wait for the window's end (`QuietHours`);
@@ -3166,6 +3275,7 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
                 apply_interval(schedule, channel.time_checker);
             }
         }
+        keep_times(&app, channels, &mut schedules, &active, chrono::Utc::now());
         for quiet in hold_quiet(channels, &mut schedules, &active, chrono::Utc::now()) {
             if quiet.digest {
                 let mut due = app.digest_due.lock().expect("lock");
@@ -3256,8 +3366,11 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
         let worker = app.clone();
         // ("Check now" posts, too.)
         let until = (!asked)
-            .then(|| collects_until(&channel, chrono::Utc::now()))
+            .then(|| collects_until(&channel, chrono::Utc::now(), || app.last_digest(&channel)))
             .flatten();
+        if asked && channel.digest_at.is_some() {
+            app.want_digest(&channel);
+        }
         running.spawn(async move {
             let minutes = channel.time_checker;
             let result = worker.check(&channel, until).await;
@@ -4334,6 +4447,114 @@ mod tests {
             assert!(!sent[0].to_string().contains("new posts"));
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    /// `DigestAt`: one message at a set time with all that came in, the feeds
+    /// with several entries under their names.
+    #[test]
+    fn everything_comes_as_one_message_at_a_set_time() {
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let dir = std::env::temp_dir().join(format!("xfeeder-test-day-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let day = |hour: u32| format!("Fri, 18 Dec 2026 {hour:02}:00:00 GMT");
+        let list = |name: &str, hours: &[u32]| {
+            let entries: Vec<(String, String)> = hours
+                .iter()
+                .map(|h| (format!("{name}{h}"), day(*h)))
+                .collect();
+            let entries: Vec<(&str, &str)> = entries
+                .iter()
+                .map(|(n, d)| (n.as_str(), d.as_str()))
+                .collect();
+            rss(&entries)
+        };
+        let feeds = Arc::new(Mutex::new(vec![
+            list("a", &[1]),
+            list("b", &[2]),
+            list("c", &[3]),
+        ]));
+        let posts = Arc::new(Mutex::new(Vec::new()));
+        let site = runtime.block_on(digest_site(feeds.clone(), posts.clone()));
+        let (config, cache) = (dir.join("config.json"), dir.join("cache.json"));
+        let raw = json!({ "channels": [{
+            "Webhook": format!("{site}/api/webhooks/9/day"), "DigestAt": "18:00",
+            "RSS": (0..3).map(|n| format!("{site}/feed/{n}")).collect::<Vec<_>>(),
+        }] });
+        std::fs::write(&config, raw.to_string()).unwrap();
+        let app = App::new(&config, &cache, false, false).unwrap();
+        let channels = app.config().channels.clone();
+        let channel = &channels[0];
+        let mut schedules: HashMap<String, Schedule> = HashMap::new();
+        let now = chrono::Utc::now();
+        // New: it waits for the next time.
+        keep_times(&app, &channels, &mut schedules, &[], now);
+        assert!(app.digest_due.lock().unwrap().is_empty());
+        let until = collects_until(channel, now, || app.last_digest(channel));
+        assert!(until.is_some_and(|until| until > now_ms()));
+        // The first check: what the feeds list now is history.
+        runtime.block_on(app.check(channel, until)).unwrap();
+        *feeds.lock().unwrap() = vec![
+            list("a", &[7, 1]),
+            list("b", &[9, 5, 2]),
+            list("c", &[8, 6, 4, 3]),
+        ];
+        runtime.block_on(app.check(channel, until)).unwrap();
+        *feeds.lock().unwrap() = vec![list("a", &[7]), list("b", &[9]), list("c", &[8])];
+        runtime.block_on(app.check(channel, until)).unwrap();
+        assert!(posts.lock().unwrap().is_empty());
+        // Its time comes: once, however often the queue looks.
+        let tomorrow = now + chrono::Duration::days(1);
+        for _ in 0..2 {
+            keep_times(&app, &channels, &mut schedules, &[], tomorrow);
+            let schedule = schedules.get_mut(&channel.cache_key).unwrap();
+            assert_eq!(schedule.next_run_at, 0);
+        }
+        assert!(
+            app.digest_due
+                .lock()
+                .unwrap()
+                .contains_key(&channel.cache_key)
+        );
+        assert_eq!(
+            collects_until(channel, tomorrow, || app.last_digest(channel)),
+            None
+        );
+        runtime.block_on(app.check(channel, None)).unwrap();
+        let sent = std::mem::take(&mut *posts.lock().unwrap());
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        let text = sent[0]["components"][0]["components"][0]["content"].as_str();
+        let link = |name: &str| format!("• [Post {name}](https://site.example/{name})");
+        let lines = [
+            "🗂️ **6 new posts**".to_string(),
+            String::new(),
+            "**site.example**".into(),
+            link("b5"),
+            link("b9"),
+            String::new(),
+            "**site.example**".into(),
+            link("c4"),
+            link("c6"),
+            link("c8"),
+            String::new(),
+            format!("{} · site.example", link("a7")),
+        ];
+        assert_eq!(text.unwrap(), lines.join("\n"));
+        // Done until the next time.
+        assert!(app.last_digest(channel) >= u64::try_from(now.timestamp_millis()).unwrap());
+        let until = collects_until(channel, chrono::Utc::now(), || app.last_digest(channel));
+        assert!(until.is_some());
+        runtime.block_on(app.check(channel, until)).unwrap();
+        assert!(posts.lock().unwrap().is_empty());
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// `QuietHours.Collect`: what a short feed had at night and dropped is
@@ -5756,14 +5977,24 @@ mod tests {
             assert!(hold_quiet(&channels, &mut schedules, &[], night).is_empty());
             assert_eq!(schedules[&channel.cache_key].next_run_at, then);
         }
-        assert_eq!(collects_until(channel, night), Some(end));
+        assert_eq!(collects_until(channel, night, || 0), Some(end));
         let day = night + chrono::Duration::hours(8);
-        assert_eq!(collects_until(channel, day), None);
+        assert_eq!(collects_until(channel, day, || 0), None);
         // With `Silent` nothing waits.
         let mut silent = root.clone();
         silent["channels"][0]["QuietHours"]["Silent"] = json!(true);
         let silent = config::collect_channels(&silent);
-        assert_eq!(collects_until(&silent[0], night), None);
+        assert_eq!(collects_until(&silent[0], night, || 0), None);
+        // `DigestAt`: until the next time, unless the last one was missed.
+        let mut times = root.clone();
+        times["channels"][0]["DigestAt"] = json!({ "At": "18:00", "UtcOffset": "+01:00" });
+        let times = config::collect_channels(&times);
+        assert!(times[0].collects() && times[0].quiet.is_none());
+        let hour = 3_600_000;
+        let next = end + 11 * hour; // 2026-12-19T17:00:00Z
+        let last = next - 24 * hour;
+        assert_eq!(collects_until(&times[0], night, || last), Some(next));
+        assert_eq!(collects_until(&times[0], night, || last - 1), None);
     }
 
     #[test]

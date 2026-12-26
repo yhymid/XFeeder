@@ -3055,6 +3055,8 @@ pub enum Heading {
     Quiet,
     /// Many entries of one feed at once (`DigestFrom`).
     Many,
+    /// All since the last set time (`DigestAt`).
+    Day,
 }
 
 impl Heading {
@@ -3065,6 +3067,9 @@ impl Heading {
         if self == Heading::Quiet {
             let quiet = pick("Quiet hours", "Godziny ciszy");
             return (format!("{quiet}: {posts}"), None);
+        }
+        if self == Heading::Day {
+            return (posts, None);
         }
         let who = entries.first().map(|entry| digest_who(entry));
         let who = who
@@ -3078,7 +3083,7 @@ impl Heading {
     fn sign(self) -> &'static str {
         match self {
             Heading::Quiet => "🌙",
-            Heading::Many => "🗂️",
+            Heading::Many | Heading::Day => "🗂️",
         }
     }
 }
@@ -3160,13 +3165,66 @@ fn digest_messages(
         .collect()
 }
 
-/// A digest of `entries` as Discord messages.
-pub fn digest_discord(entries: &[&Value], heading: Heading) -> Vec<(String, Vec<usize>)> {
+/// The name above the entries of one feed in a digest: what they are all
+/// about, or by; else their site.
+fn digest_group(entries: &[&Value]) -> String {
+    let who = entries.first().map(|entry| digest_who(entry));
+    let who = who.unwrap_or_default();
+    if !who.is_empty() && entries.iter().all(|entry| digest_who(entry) == who) {
+        return who;
+    }
+    let site = |entry: &Value| {
+        let link = url::Url::parse(&http_url(get(entry, "link"))?).ok()?;
+        Some(link.host_str()?.trim_start_matches("www.").to_string())
+    };
+    let site = entries.iter().find_map(|entry| site(entry));
+    site.unwrap_or(who)
+}
+
+/// The lines of a digest. `groups`: how many entries of one feed follow each
+/// other, from the first on; each such group stands under its name, which its
+/// lines need not say.
+fn digest_lines(
+    entries: &[&Value],
+    named: bool,
+    groups: &[usize],
+    line: impl Fn(&Value, bool) -> String,
+    name: impl Fn(&str) -> String,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut rest = entries;
+    for count in groups {
+        let (group, after) = rest.split_at((*count).min(rest.len()));
+        let above = name(&digest_group(group));
+        for (index, entry) in group.iter().enumerate() {
+            let line = line(entry, true);
+            lines.push(match index {
+                0 if lines.is_empty() => format!("{above}\n{line}"),
+                0 => format!("\n{above}\n{line}"),
+                _ => line,
+            });
+        }
+        rest = after;
+    }
+    for (index, entry) in rest.iter().enumerate() {
+        let line = line(entry, named);
+        lines.push(match index == 0 && !groups.is_empty() {
+            true => format!("\n{line}"),
+            false => line,
+        });
+    }
+    lines
+}
+
+/// A digest of `entries` as Discord messages (`groups`: [`digest_lines`]).
+pub fn digest_discord(
+    entries: &[&Value],
+    heading: Heading,
+    groups: &[usize],
+) -> Vec<(String, Vec<usize>)> {
     let (words, who) = heading.words(entries);
-    let lines = entries.iter();
-    let lines: Vec<String> = lines
-        .map(|e| digest_line_discord(e, who.is_some()))
-        .collect();
+    let name = |name: &str| format!("**{}**", crate::text::escape_markdown(name));
+    let lines = digest_lines(entries, who.is_some(), groups, digest_line_discord, name);
     let words = crate::text::escape_markdown(&words);
     let size = |line: &str| len16(line).max(line.len() * (TOTAL_TEXT - 200) / (TOTAL_BYTES - 200));
     digest_messages(&lines, TOTAL_TEXT - 200, size, |part, parts| {
@@ -3179,13 +3237,15 @@ pub fn digest_discord(entries: &[&Value], heading: Heading) -> Vec<(String, Vec<
     })
 }
 
-/// A digest of `entries` as Telegram messages.
-pub fn digest_telegram(entries: &[&Value], heading: Heading) -> Vec<(String, Vec<usize>)> {
+/// A digest of `entries` as Telegram messages (`groups`: [`digest_lines`]).
+pub fn digest_telegram(
+    entries: &[&Value],
+    heading: Heading,
+    groups: &[usize],
+) -> Vec<(String, Vec<usize>)> {
     let (words, who) = heading.words(entries);
-    let lines = entries.iter();
-    let lines: Vec<String> = lines
-        .map(|e| digest_line_telegram(e, who.is_some()))
-        .collect();
+    let name = |name: &str| format!("<b>{}</b>", escape_html(name));
+    let lines = digest_lines(entries, who.is_some(), groups, digest_line_telegram, name);
     let words = escape_html(&words);
     digest_messages(&lines, TELEGRAM_TEXT_MAX, len16, |part, parts| {
         let heading = format!("{} <b>{words}</b>", heading.sign());
@@ -3716,12 +3776,12 @@ mod tests {
                 "{telegram}"
             );
             let many = [&sale, &soon, &free, &sale, &sale];
-            let digest = &digest_discord(&many, Heading::Many)[0].0;
+            let digest = &digest_discord(&many, Heading::Many, &[])[0].0;
             assert!(
                 digest.starts_with("🗂️ **5 nowych odcinków · a.example"),
                 "{digest}"
             );
-            let quiet = &digest_discord(&many[..2], Heading::Quiet)[0].0;
+            let quiet = &digest_discord(&many[..2], Heading::Quiet, &[])[0].0;
             assert!(
                 quiet.starts_with("🌙 **Godziny ciszy: 2 nowe odcinki"),
                 "{quiet}"
@@ -4011,14 +4071,14 @@ mod tests {
             json!({ "title": "No link" }),
         ];
         let refs: Vec<&Value> = entries.iter().collect();
-        let discord = digest_discord(&refs, Heading::Quiet);
+        let discord = digest_discord(&refs, Heading::Quiet, &[]);
         assert_eq!(discord.len(), 1);
         assert_eq!(discord[0].1, [0, 1, 2]);
         assert_eq!(
             discord[0].0,
             "🌙 **Quiet hours: 3 new posts**\n\n• [Patch \\*1.2\\* (beta)](https://example.com/a) · Dev Team\n• [News & more](https://www.site.example/n?a=1&b=2) · site.example\n• No link"
         );
-        let telegram = digest_telegram(&refs, Heading::Quiet);
+        let telegram = digest_telegram(&refs, Heading::Quiet, &[]);
         assert_eq!(
             telegram[0].0,
             "🌙 <b>Quiet hours: 3 new posts</b>\n\n• <a href=\"https://example.com/a\">Patch *1.2* [beta]</a> · Dev Team\n• <a href=\"https://www.site.example/n?a=1&amp;b=2\">News &amp; more</a> · site.example\n• No link"
@@ -4028,11 +4088,11 @@ mod tests {
         let games = [game("One"), game("Two")];
         let refs_of_games: Vec<&Value> = games.iter().collect();
         assert_eq!(
-            digest_discord(&refs_of_games, Heading::Many)[0].0,
+            digest_discord(&refs_of_games, Heading::Many, &[])[0].0,
             "🗂️ **2 new posts · Half-Life \\*3\\***\n\n• [One](https://store.example/1)\n• [Two](https://store.example/1)"
         );
         assert_eq!(
-            digest_telegram(&refs, Heading::Many)[0].0,
+            digest_telegram(&refs, Heading::Many, &[])[0].0,
             "🗂️ <b>3 new posts</b>\n\n• <a href=\"https://example.com/a\">Patch *1.2* [beta]</a> · Dev Team\n• <a href=\"https://www.site.example/n?a=1&amp;b=2\">News &amp; more</a> · site.example\n• No link"
         );
         // Many entries: several messages, each within the limit, every entry once.
@@ -4041,8 +4101,11 @@ mod tests {
             .collect();
         let refs: Vec<&Value> = many.iter().collect();
         for (messages, max) in [
-            (digest_discord(&refs, Heading::Quiet), TOTAL_TEXT - 200),
-            (digest_telegram(&refs, Heading::Quiet), TELEGRAM_TEXT_MAX),
+            (digest_discord(&refs, Heading::Quiet, &[]), TOTAL_TEXT - 200),
+            (
+                digest_telegram(&refs, Heading::Quiet, &[]),
+                TELEGRAM_TEXT_MAX,
+            ),
         ] {
             assert!(messages.len() > 1);
             assert!(messages.iter().all(|(text, _)| len16(text) <= max));
@@ -4368,7 +4431,7 @@ mod tests {
                 .unwrap()
                 .contains("Ann · yhymid/XFeeder · Beta · ")
         );
-        let (list, _) = &digest_discord(&[&commit, &commit], Heading::Many)[0];
+        let (list, _) = &digest_discord(&[&commit, &commit], Heading::Many, &[])[0];
         assert!(
             list.starts_with("🗂️ **2 new commits · yhymid/XFeeder · Beta**\n\n• [Update 2.11.0]"),
             "{list}"

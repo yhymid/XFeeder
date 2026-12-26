@@ -40,6 +40,12 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **A site that was just added is looked at at once.** The dashboard tells the worker, which does not
+  wait for the next check of the channel (up to `TimeChecker` minutes), and posts the newest entry of
+  the site when that is wanted, whatever `FirstRunSend` is. Until now there was nothing to see before
+  the site wrote something. With `"TimeChecker": 30` the post was there 21 seconds after the press. A
+  request of its own in `requests/` (`added`), written before `config.json` is; it waits up to ten
+  minutes for a channel with the feed. What a channel knows already is not posted again for it.
 - **Try a channel's filters on what is already there**: `xfeeder preview --channel NAME --saved` takes
   the entries that the worker has saved of its feeds and says how many pass, of how many feeds and of
   the last week, why the others do not, and lists the newest with the words that were found. Nobody

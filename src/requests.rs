@@ -5,7 +5,7 @@
 //! file per request into `requests/` next to `config.json`; the worker picks
 //! them up on its next scheduler tick, applies them to its own state and
 //! deletes them. One file per request means no read-modify-write races, and
-//! both kinds of request are idempotent.
+//! all kinds of request are idempotent.
 
 use std::path::{Path, PathBuf};
 
@@ -24,6 +24,12 @@ pub enum Request {
         feed: String,
         id: String,
     },
+    /// Somebody has just added a feed: its channel looks at it now, not at its
+    /// next check. With `post` its newest entry is posted although the channel
+    /// sees the feed for the first time, whatever its `FirstRunSend` is, to
+    /// show that it works. Written before `config.json` is, and kept until a
+    /// channel has the feed.
+    Added { feed: String, post: bool },
     /// Fetch the feed (`url`) again: clears what
     /// `Settings.DisableAfterFailures` or the retry pause set.
     Enable { feed: String },
@@ -88,6 +94,12 @@ pub fn pending(dir: &Path) -> Vec<(PathBuf, Request)> {
             }
         })
         .collect()
+}
+
+/// Whether a request has waited for longer than this.
+pub fn is_older(path: &Path, than: std::time::Duration) -> bool {
+    let written = std::fs::metadata(path).and_then(|file| file.modified());
+    written.is_ok_and(|at| at.elapsed().is_ok_and(|age| age > than))
 }
 
 pub fn done(path: &Path) {

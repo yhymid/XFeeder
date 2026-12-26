@@ -231,6 +231,9 @@ pub struct App {
     feed_due: Mutex<HashMap<String, u64>>,
     /// The feeds that publish at round times (`adaptive::round`).
     round_times: Mutex<HashMap<String, crate::adaptive::Round>>,
+    /// Feeds whose newest entry is posted when a channel sees them for the
+    /// first time (`requests::Request::Added`), and until when that holds.
+    first_posts: Mutex<HashMap<String, u64>>,
     /// When the feeds of several channels were read last, by any of them.
     reads: crate::shared::Reads,
     started_ms: u64,
@@ -488,6 +491,7 @@ impl App {
             first_seen: Mutex::new(HashMap::new()),
             feed_due: Mutex::new(HashMap::new()),
             round_times: Mutex::new(HashMap::new()),
+            first_posts: Mutex::default(),
             reads: Default::default(),
             started_ms: now_ms(),
             sooner: Mutex::default(),
@@ -1963,6 +1967,20 @@ impl App {
         })?)
     }
 
+    /// The channel with a `FirstRunSend` of one, at least, for a feed that
+    /// somebody has just added and wants to see at work.
+    fn with_first<'a>(&self, channel: &'a Channel, feed: &str) -> Cow<'a, Channel> {
+        let mut wanted = self.first_posts.lock().expect("lock");
+        wanted.retain(|_, until| *until > now_ms());
+        if channel.first_run_send > 0 || !wanted.contains_key(feed) {
+            return Cow::Borrowed(channel);
+        }
+        Cow::Owned(Channel {
+            first_run_send: 1,
+            ..channel.clone()
+        })
+    }
+
     /// What was posted lately (`once`), for the next run.
     fn keep_posted(&self, root: &mut Map<String, Value>) {
         let posted = self.posted.kept();
@@ -3041,6 +3059,7 @@ impl App {
                 let waiting = self.state.feed_items(&place);
                 let waits = waiting.len();
                 let channel = &*with_room(channel, waits);
+                let channel = &*self.with_first(channel, url);
                 let items = crate::held::joined(outcome.items, waiting);
                 if items.is_empty() {
                     if outcome.empty {
@@ -3571,6 +3590,11 @@ fn apply_interval(schedule: &mut Schedule, minutes: u64) {
     }
 }
 
+/// So long a [`crate::requests::Request::Added`] waits for a channel with its
+/// feed, and the newest entry of that for the first check that works.
+const ADDED_WAITS: Duration = Duration::from_secs(10 * 60);
+const FIRST_POST_MS: u64 = 30 * 60_000;
+
 fn now_ms() -> u64 {
     chrono::Utc::now().timestamp_millis() as u64
 }
@@ -3915,6 +3939,23 @@ async fn apply_requests(
                         crate::requests::done(&path);
                     }
                     Err(error) => crate::error!("Requests", "Cannot forget the entry: {error}"),
+                }
+            }
+            crate::requests::Request::Added { feed, post } => {
+                let mut there = false;
+                for channel in channels.iter().filter(|c| c.feeds.contains(&feed)) {
+                    let schedule = schedules.entry(channel.cache_key.clone()).or_default();
+                    schedule.next_run_at = 0;
+                    let due = format!("{}|{feed}", channel.cache_key);
+                    app.feed_due.lock().expect("lock").remove(&due);
+                    there = true;
+                }
+                if post {
+                    let until = now_ms() + FIRST_POST_MS;
+                    app.first_posts.lock().expect("lock").insert(feed, until);
+                }
+                if there || crate::requests::is_older(&path, ADDED_WAITS) {
+                    crate::requests::done(&path);
                 }
             }
             crate::requests::Request::Enable { feed } => {
@@ -4897,6 +4938,117 @@ mod tests {
         *feeds.lock().unwrap() = vec![feed(&["e", "d", "c", "b", "a"])];
         check(1, &["d", "e"]);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A site that somebody has just added in the dashboard: its channel looks
+    /// at once, and posts the newest entry once when that is wanted.
+    #[test]
+    fn an_added_site_shows_that_it_works() {
+        use crate::requests::Request;
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let dir = std::env::temp_dir().join(format!("xfeeder-test-added-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let feed = |name: &str, days: &[u32]| {
+            let items: Vec<(String, String)> = days
+                .iter()
+                .map(|day| {
+                    (
+                        format!("{name}{day}"),
+                        format!("{day:02} Dec 2026 10:00:00 GMT"),
+                    )
+                })
+                .collect();
+            let items: Vec<(&str, &str)> = items.iter().map(|(a, b)| (&**a, &**b)).collect();
+            rss(&items)
+        };
+        let feeds = Arc::new(Mutex::new(vec![
+            feed("old", &[2, 1]),
+            feed("wanted", &[3, 2, 1]),
+            feed("quiet", &[3, 2, 1]),
+        ]));
+        let posts = Arc::new(Mutex::new(Vec::new()));
+        let site = runtime.block_on(digest_site(feeds.clone(), posts.clone()));
+        let config = dir.join("config.json");
+        let url = |n: usize| format!("{site}/feed/{n}");
+        let write = |sites: &[usize]| {
+            let raw = json!({ "channels": { "a": {
+                "Webhook": format!("{site}/api/webhooks/9/added-test"), "TimeChecker": 60,
+                "RSS": sites.iter().map(|n| url(*n)).collect::<Vec<_>>(),
+            } } });
+            std::fs::write(&config, raw.to_string()).unwrap();
+        };
+        write(&[0]);
+        let app = App::new(&config, &dir.join("cache.json"), false, false).unwrap();
+        let requests = crate::requests::dir_for(&config);
+        let mut schedules = HashMap::new();
+        let later = now_ms() + 3_600_000;
+        // What the scheduler does in a round: is the channel due?
+        let mut round = |posted: &[&str]| -> bool {
+            app.refresh();
+            let channel = app.config().channels[0].clone();
+            let key = channel.cache_key.clone();
+            runtime.block_on(apply_requests(
+                &app,
+                std::slice::from_ref(&channel),
+                &mut schedules,
+                &[],
+            ));
+            let schedule: &mut Schedule = schedules.get_mut(&key).unwrap();
+            let due = std::mem::replace(&mut schedule.next_run_at, later) == 0;
+            if due {
+                runtime.block_on(app.run_channel(&channel)).unwrap();
+            }
+            let sent = std::mem::take(&mut *posts.lock().unwrap());
+            let sent: Vec<String> = sent.iter().map(|post| post.to_string()).collect();
+            assert_eq!(sent.len(), posted.len(), "{sent:?}");
+            for (sent, title) in sent.iter().zip(posted) {
+                assert!(sent.contains(&format!("Post {title}")), "{sent}");
+            }
+            due
+        };
+        let left = || crate::requests::pending(&requests).len();
+        let ask = |n: usize, post: bool| {
+            let feed = url(n);
+            crate::requests::submit(&requests, &Request::Added { feed, post }).unwrap();
+        };
+        let check = |app: &App| {
+            let channel = app.config().channels[0].cache_key.clone();
+            crate::requests::submit(&requests, &Request::Check { channel }).unwrap();
+        };
+        check(&app);
+        assert!(round(&[]));
+        assert!(!round(&[]), "an hour to go");
+        // The request is there before config.json is: it waits.
+        ask(1, true);
+        assert!(!round(&[]));
+        assert_eq!(left(), 1);
+        write(&[0, 1]);
+        assert!(round(&["wanted3"]));
+        assert_eq!(left(), 0);
+        // Once, and what comes then as always.
+        check(&app);
+        assert!(round(&[]));
+        feeds.lock().unwrap()[1] = feed("wanted", &[4, 3, 2, 1]);
+        check(&app);
+        assert!(round(&["wanted4"]));
+        // Without the wish: looked at, nothing posted.
+        ask(2, false);
+        write(&[0, 1, 2]);
+        assert!(round(&[]));
+        assert!(!round(&[]));
+        // One that the channel knows is not posted again for it.
+        ask(0, true);
+        assert!(round(&[]));
+        assert_eq!(left(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Feeds whose entries have nothing but a title, or all the same link

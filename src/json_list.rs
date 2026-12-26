@@ -69,12 +69,15 @@ fn lists(root: &Value) -> &Value {
 }
 
 /// The options for `url`: those of the longest beginning of it in the config,
-/// else those of an API that is known.
+/// else those of an API that is known. (Options for a whole catalog, without a
+/// `?`, are not meant for its free games and discounts, which have a reader.)
 pub fn options<'a>(root: &'a Value, url: &str) -> Option<Cow<'a, Map<String, Value>>> {
     let written = lists(root).as_object().and_then(|lists| {
+        let read = crate::free_games::is_one_of_many(url);
         let ours = lists
             .iter()
-            .filter(|(prefix, _)| !prefix.is_empty() && url.starts_with(prefix.as_str()));
+            .filter(|(prefix, _)| !prefix.is_empty() && url.starts_with(prefix.as_str()))
+            .filter(|(prefix, _)| !read || prefix.contains('?'));
         ours.max_by_key(|(prefix, _)| prefix.len())
     });
     match written {
@@ -652,6 +655,30 @@ mod tests {
               "mission": { "description": "27 satellites & a <cake>.\nSecond line.", "agencies": [{ "name": "SpaceX" }, { "name": "NASA" }] } },
             { "id": 7, "name": "Long March", "status": {}, "net": 1798285200 },
             { "id": "a3", "status": { "abbrev": "TBD" } } ] })
+    }
+
+    #[test]
+    fn a_rule_for_a_catalog_leaves_its_free_games_alone() {
+        let gog = "https://catalog.gog.com/v1/catalog";
+        let free = format!("{gog}?limit=48&price=between:0,0&discounted=eq:true&countryCode=PL");
+        let query = "https://api.steampowered.com/IStoreQueryService/Query/v1/?input_json=";
+        let config = |key: &str| json!({ "Settings": { "JsonLists": { key: { "title": "t" } } } });
+        let has = |key: &str, url: &str| options(&config(key), url).is_some();
+        assert!(has(gog, &format!("{gog}?query=like:witcher")));
+        assert!(!has(gog, &free));
+        assert!(has(&format!("{gog}?limit=48&price"), &free), "meant for it");
+        let steam = "https://api.steampowered.com/IStoreQueryService/";
+        assert!(!has(
+            steam,
+            &format!("{query}%7B%22min_discount_percent%22%3A100%7D")
+        ));
+        assert!(has(
+            steam,
+            &format!("{query}%7B%22coming_soon_only%22%3Atrue%7D")
+        ));
+        // An address with one list: the rule is meant for it.
+        let gamerpower = "https://www.gamerpower.com/api/giveaways";
+        assert!(has(gamerpower, &format!("{gamerpower}?type=game")));
     }
 
     #[test]

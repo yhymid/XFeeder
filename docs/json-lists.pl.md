@@ -22,7 +22,8 @@ Wpisz adres w `RSS` kanału i nic więcej.
 | `https://api.nbp.pl/api/cenyzlota/last/5/?format=json` | w każdy dzień roboczy, cena złota w NBP |
 | `https://api.gios.gov.pl/pjp-api/v1/rest/aqindex/getIndex/729` | gdy powietrze na stacji zrobi się lepsze albo gorsze. Numery są na [mapie GIOŚ](https://powietrze.gios.gov.pl/pjp/current) |
 
-To, co wpiszesz dla któregoś z nich w `JsonLists`, ma pierwszeństwo.
+To, co wpiszesz dla któregoś z nich w `JsonLists`, ma pierwszeństwo. (Nie dotyczy to list darmowych
+gier i przecen GOG i Steama, gdy wpiszesz ich adres bez `?…`: to adres całego katalogu.)
 
 ## Jak to napisać
 

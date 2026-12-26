@@ -22,7 +22,9 @@ Put the address in the `RSS` of a channel, nothing else.
 | `https://api.nbp.pl/api/cenyzlota/last/5/?format=json` | on each working day, the price of gold there |
 | `https://api.gios.gov.pl/pjp-api/v1/rest/aqindex/getIndex/729` | when the air at a station in Poland gets better or worse. The numbers are on [the inspectorate's map](https://powietrze.gios.gov.pl/pjp/current) |
 
-What you write in `JsonLists` for one of these goes before what XFeeder knows.
+What you write in `JsonLists` for one of these goes before what XFeeder knows. (Not for the lists of
+free games and discounts of GOG and Steam, when you write their address without the `?…`: it is the
+address of the whole catalog.)
 
 ## How to write one
 

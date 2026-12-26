@@ -1592,6 +1592,10 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- The example of the guide for games of GOG (`JsonLists` with `https://catalog.gog.com/v1/catalog`)
+  also took the source of free games, which has the same address up to the `?`, and that one then
+  gave nothing. Found in the live run, whose `config.json` has both. Options written for the whole
+  catalog of GOG or Steam no longer apply to its lists of free games and discounts.
 - Slickdeals' feed cuts a text off where it wants, now and then right behind the mark of a list:
   "Details:[LIST]" stood at the end of 4 posts of the live run. The mark is left out.
 - "−100%" stood under a deal that cost a cent instead of 20 € (dealabs, 26 December 2026): it is 99%

@@ -126,6 +126,16 @@ pub fn is_api(url: &str) -> bool {
     store(url).is_some()
 }
 
+/// Whether an address asks for discounts, where the store has other lists at
+/// the same one, told apart by what follows the `?` (GOG's catalog, Steam's
+/// store).
+pub fn is_one_of_many(url: &str) -> bool {
+    matches!(store(url), Some(Store::Steam | Store::Gog))
+        && url
+            .split_once('?')
+            .is_some_and(|(_, query)| query.contains("discount"))
+}
+
 /// A valid store answer, even when it holds no free game today.
 pub fn answered(url: &str, body: &Body) -> bool {
     let Some(json) = body.json.as_ref() else {

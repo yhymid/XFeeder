@@ -29,9 +29,9 @@ fifth to the disk.
 **What changes without a setting.** Each of these is on, and `false` in `Settings` is as in 3.1:
 `TidyPosts`, `FindFeeds`, `OncePerChannel`, `MovedEntries`, `SkipOldEntries`, `SendJournal`,
 `SkipCrashingFeeds`, `QuickRecovery`, `HonestUserAgent`, `DropBrokenImages`, `PostVideos`,
-`PostSubject`, `ForumPosts`, `CompactFeeds`, `PageLists`, `RoundTimes`, `OvertakeSlow`. Four feeds of
-a channel are read at once (`MaxConcurrentFeeds: 1` as before), and a post that nobody confirmed
-counts as sent (`RetryUnconfirmed: true` as before).
+`PostSubject`, `ForumPosts`, `CompactFeeds`, `PageLists`, `RoundTimes`, `OvertakeSlow`, `ShareFeeds`.
+Four feeds of a channel are read at once (`MaxConcurrentFeeds: 1` as before), and a post that nobody
+confirmed counts as sent (`RetryUnconfirmed: true` as before).
 
 **Updating from 3.1.** Replace the binary and restart; `config.json`, `.env`, `cache.json` and the
 feed state are read as they are. Tried with 445 RSS and Atom feeds on the same files: nothing was
@@ -40,6 +40,13 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Added
 
+- **A feed of several channels is asked once** (`Settings.ShareFeeds`, on; `false` = as before). Each
+  channel checked its feeds on its own, so one that stands in the channel of its articles and in the
+  one with the daily list was asked twice, often within two minutes. What the check of one channel has
+  read in the last two minutes (at most a quarter of `TimeChecker`) now does for the others, as after
+  an answer "not modified", and a channel that only collects makes do with half of its `TimeChecker`.
+  When one channel finds something new, the others with that feed look at once (`AdaptivePolling`),
+  so an entry comes to all of them together. "Check now" in the dashboard always asks.
 - **Filters by price and discount** (`Filters.MaxPrice`, `Filters.MinDiscount`, also in the
   dashboard's form): `"Filters": { "MaxPrice": 50, "MinDiscount": 60 }` leaves out what says that it
   costs more than 50, in its own currency, or is less than 60% off. Read from what the sources know

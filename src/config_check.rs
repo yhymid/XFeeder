@@ -250,6 +250,7 @@ const SETTINGS: &[&str] = &[
     "QuickRecovery",
     "RoundTimes",
     "OvertakeSlow",
+    "ShareFeeds",
     "DisableAfterFailures",
     "SkipCrashingFeeds",
     "SteamMerge",

@@ -356,6 +356,10 @@ const EXACT: &[(&str, &str)] = &[
         "Sprawdzaj inne kanały, gdy jeden czeka na powolną stronę",
     ),
     (
+        "Ask for a feed of several channels once",
+        "Pytaj raz o feed kilku kanałów",
+    ),
+    (
         "Post again when no answer came (it can then be there twice)",
         "Wysyłaj ponownie, gdy nie przyszła odpowiedź (post może wtedy być dwa razy)",
     ),

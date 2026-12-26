@@ -49,6 +49,8 @@ pub struct Outcome {
     pub settled: bool,
     /// The feed was read and lists nothing.
     pub empty: bool,
+    /// Nobody asked: another channel had just read it (`shared`).
+    pub shared: bool,
 }
 
 #[derive(Debug, Default)]
@@ -1416,6 +1418,36 @@ impl Pipeline<'_> {
             }
         }
         Ok(outcome)
+    }
+
+    /// What another channel's check has just read and saved (`shared`), as
+    /// after an answer "not modified". `None`: that is no longer what is saved.
+    pub fn read_before(
+        &self,
+        url: &str,
+        read: crate::shared::Read,
+        settled: Option<BodyKey>,
+    ) -> Option<Outcome> {
+        if self.state.saved_body(url) != Some(read.body) {
+            return None;
+        }
+        let settled = settled == Some(read.body);
+        let mut source = read.source;
+        let items = match settled {
+            true => Vec::new(),
+            false => self.state.feed_items(url),
+        };
+        if source.is_none() && !settled {
+            source = self.state.found_feed(url).map(|found| found.url);
+        }
+        Some(Outcome {
+            items,
+            body: Some(read.body),
+            settled,
+            source,
+            shared: true,
+            ..Default::default()
+        })
     }
 
     /// Whether the config has the page itself read as entries: a feed that a

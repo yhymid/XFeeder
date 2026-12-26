@@ -31,6 +31,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `histories.rs` | Which bucket of `cache.json` belongs to which channel, also after a hand edit that changed its key: channels renamed, moved, merged, split. |
 | `moved.rs` | What a feed's last list says about the new one, before that replaces it: entries whose address changed (`Settings.MovedEntries`), old ones of a list that got longer or that a cache gave in an old version (`Settings.SkipOldEntries`). |
 | `ahead.rs` | Reads a channel's feeds a few at a time (`Settings.MaxConcurrentFeeds`) and hands them over in their order; the reading goes on while the posts of one feed go out. |
+| `shared.rs` | What one channel's check has just read of a feed that several channels have, for the others (`Settings.ShareFeeds`). |
 | `quiet.rs` | Quiet hours (`QuietHours`): when a channel is not checked, and what comes in meanwhile as one message. |
 | `held.rs` | What comes in during a channel's quiet hours (`QuietHours.Collect`) or before its next digest (`DigestAt`): kept until then. |
 | `digest_at.rs` | The times at which a channel sends one message with all that came in (`DigestAt`). |
@@ -171,6 +172,8 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
   10 s is not counted (`Settings.OvertakeSlow`), up to three of them. Within a channel
   `MaxConcurrentFeeds` feeds are read at once (`ahead.rs`), one per site, and posted in the order
   of the config.
+- A feed of several channels is asked once (`shared.rs`, `Settings.ShareFeeds`): a channel takes the
+  saved entries, as after a 304, when another one read the feed up to two minutes ago.
 - On SIGTERM/SIGINT no new channel starts; running ones get
   `network.shutdownGraceMs` to finish, then are cancelled. A second signal
   cancels immediately.

@@ -676,6 +676,8 @@ pub struct Config {
     pub digest: String,
     /// SHA-1 of `digest`: part of keys that must change with the config.
     pub fingerprint: [u8; 20],
+    /// The feeds of more than one channel (`shared`).
+    pub in_several: HashSet<String>,
 }
 
 impl Config {
@@ -749,7 +751,16 @@ pub fn from_value(raw: &Value, env: &Env) -> Result<Config, String> {
     let channels = collect_channels(&root);
     let digest = root.to_string();
     let fingerprint = Sha1::digest(digest.as_bytes()).into();
+    let mut listed = HashSet::new();
+    let in_several = channels
+        .iter()
+        .filter(|channel| channel.enabled && crate::shared::enabled(&root))
+        .flat_map(|channel| &channel.feeds)
+        .filter(|feed| !listed.insert(feed.as_str()))
+        .cloned()
+        .collect();
     Ok(Config {
+        in_several,
         root,
         network,
         channels,

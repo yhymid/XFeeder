@@ -16,7 +16,7 @@ use crate::ahead::{self, Ahead, Sites};
 use crate::config::{self, Channel, Config};
 use crate::deliver::{self, Heading, SendError};
 use crate::diag::{expert, sanitize_text, sanitize_url};
-use crate::feed::{Circuit, Pipeline, Stop};
+use crate::feed::{Circuit, Outcome, Pipeline, Stop};
 use crate::feed_store::Keep;
 use crate::histories;
 use crate::http::net;
@@ -230,6 +230,10 @@ pub struct App {
     feed_due: Mutex<HashMap<String, u64>>,
     /// The feeds that publish at round times (`adaptive::round`).
     round_times: Mutex<HashMap<String, crate::adaptive::Round>>,
+    /// When the feeds of several channels were read last, by any of them.
+    reads: crate::shared::Reads,
+    /// Channels in whose feeds the check of another one found something new.
+    sooner: Mutex<std::collections::HashSet<String>>,
     /// The places for a solver's browser, as many of them in use as
     /// `MaxConcurrentChannels` says: slow channels that go on next to the
     /// others (`OvertakeSlow`) start no more browsers than before.
@@ -471,6 +475,8 @@ impl App {
             first_seen: Mutex::new(HashMap::new()),
             feed_due: Mutex::new(HashMap::new()),
             round_times: Mutex::new(HashMap::new()),
+            reads: Default::default(),
+            sooner: Mutex::default(),
             browsers: Default::default(),
             runs: AtomicUsize::new(0),
             digest_due: Mutex::new(HashMap::new()),
@@ -601,6 +607,7 @@ impl App {
                 );
                 self.report_problems(&next);
                 self.settled.lock().expect("lock").clear();
+                self.reads.clear();
                 expert(
                     "config.loaded",
                     json!({ "channelCount": next.channels.len() }),
@@ -880,6 +887,41 @@ impl App {
             .lock()
             .expect("lock")
             .retain(|k, _| !k.starts_with(&prefix));
+    }
+
+    /// Notes what this channel has just read, for the others that have the feed
+    /// (`Settings.ShareFeeds`). When it has something new, those that ask for
+    /// each feed on its own (`AdaptivePolling`) look at once.
+    fn share(&self, config: &Config, channel: &Channel, url: &str, outcome: &Outcome, at: u64) {
+        if outcome.shared || !config.in_several.contains(url) {
+            return;
+        }
+        // Only what is saved can be read again.
+        let saved = self.state.saved_body(url);
+        let body = outcome.body.filter(|body| saved == Some(*body));
+        let Some(body) = body.filter(|_| outcome.failure.is_none()) else {
+            return self.reads.forget(url);
+        };
+        let source = outcome.source.clone();
+        if !self
+            .reads
+            .note(url, crate::shared::Read { at, body, source })
+        {
+            return;
+        }
+        let others = config.channels.iter().filter(|other| {
+            other.enabled
+                && other.cache_key != channel.cache_key
+                && other.adaptive.is_some()
+                && other.digest_at.is_none()
+                && other.feeds.iter().any(|feed| feed == url)
+        });
+        for other in others {
+            let due_key = format!("{}|{url}", other.cache_key);
+            self.feed_due.lock().expect("lock").insert(due_key, at);
+            let key = other.cache_key.clone();
+            self.sooner.lock().expect("lock").insert(key);
+        }
     }
 
     /// The key of the channel's history in `cache.json`.
@@ -2817,7 +2859,17 @@ impl App {
                 .filter(|s| may_skip && s.config == config.fingerprint && s.bucket == bucket_key)
                 .cloned();
             let (sites, pipeline, label) = (&sites, &pipeline, &label);
+            let read = config.in_several.contains(url).then(|| {
+                let fresh = crate::shared::fresh_for(max_ms, !posts);
+                self.reads.fresh(url, now_ms(), fresh)
+            });
+            let settled = known.as_ref().map(|s| s.body);
+            let read = read.flatten();
+            let read = read.and_then(|read| pipeline.read_before(url, read, settled));
             Some(async move {
+                if let Some(outcome) = read {
+                    return (url, known, Ok(outcome), now_ms());
+                }
                 let _turn = sites.turn(url).await;
                 if self.cancel.is_cancelled() || self.stopping() {
                     return (url, known, Err(Stop::Cancelled), now_ms());
@@ -2826,7 +2878,6 @@ impl App {
                     "channel.feed.begin",
                     json!({ "channel": label, "url": url }),
                 );
-                let settled = known.as_ref().map(|s| s.body);
                 let outcome = crate::stopper::on(url, pipeline.fetch(url, settled)).await;
                 (url, known, outcome, now_ms())
             })
@@ -2841,6 +2892,7 @@ impl App {
                 return Err(Stop::Cancelled);
             }
             let outcome = outcome?;
+            self.share(&config, channel, url, &outcome, fetched_at);
             let feed_key = format!("{}|{url}", channel.index);
             let take = async {
                 if follows_round_times && !outcome.settled && !outcome.items.is_empty() {
@@ -3462,6 +3514,9 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
     // Channels live mode woke while they were running: checked again as soon
     // as that run ends (its reschedule would otherwise push the wake back).
     let mut rewake: std::collections::HashSet<String> = std::collections::HashSet::new();
+    // Channels with something new by another one's check; a running check may
+    // have read that feed already.
+    let mut sooner: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut first = true;
     // How long to wait when nothing is due: until the next channel is due,
     // at most `delay`.
@@ -3542,6 +3597,14 @@ pub async fn run_queue(app: Arc<App>, delay: Duration) {
                 );
             }
             false
+        });
+        sooner.extend(app.sooner.lock().expect("lock").drain());
+        sooner.retain(|key| {
+            let runs = active.contains(key);
+            if let Some(schedule) = schedules.get_mut(key).filter(|_| !runs) {
+                schedule.next_run_at = schedule.next_run_at.min(now_ms());
+            }
+            runs
         });
         for channel in channels {
             if let Some(schedule) = schedules.get_mut(&channel.cache_key) {
@@ -3711,6 +3774,9 @@ async fn apply_requests(
                         schedule.next_run_at = 0;
                         schedule.forced = true;
                         app.clear_feed_due(&channel);
+                        for feed in &found.feeds {
+                            app.reads.forget(feed);
+                        }
                         crate::info!("Requests", "Checking {} now (dashboard)", found.label());
                     }
                     None => crate::warn!("Requests", "Check requested for an unknown channel"),
@@ -4564,6 +4630,94 @@ mod tests {
             ["x"]
         );
         assert!(seen(json!([CHECKED]), &listed).is_empty());
+    }
+
+    /// Two channels have one feed: the second reads what the first has saved,
+    /// and looks at once when that was something new.
+    #[test]
+    fn a_feed_of_two_channels_is_asked_once() {
+        let _stores = crate::GLOBAL_STORES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let dir = std::env::temp_dir().join(format!("xfeeder-test-shared-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let feed = |titles: &[&str]| {
+            let item = |title: &&str| {
+                format!(
+                    "<item><title>Post {title}</title><link>https://site.example/{title}</link></item>"
+                )
+            };
+            let items: String = titles.iter().map(item).collect();
+            format!("<rss version=\"2.0\"><channel><title>T</title>{items}</channel></rss>")
+        };
+        let feeds = Arc::new(Mutex::new(vec![feed(&["a"])]));
+        let posts = Arc::new(Mutex::new(Vec::new()));
+        let site = runtime.block_on(digest_site(feeds.clone(), posts.clone()));
+        let config = dir.join("config.json");
+        let write = |shares: bool| {
+            let channel = |name: &str| {
+                json!({ "RSS": [format!("{site}/feed/0")], "AdaptivePolling": true,
+                    "Webhook": format!("{site}/api/webhooks/9/shared-{name}") })
+            };
+            let raw = json!({ "Settings": { "ShareFeeds": shares },
+                "channels": { "one": channel("one"), "two": channel("two") } });
+            std::fs::write(&config, raw.to_string()).unwrap();
+        };
+        write(true);
+        let app = App::new(&config, &dir.join("cache.json"), false, false).unwrap();
+        let check = |number: usize, new: &[&str]| {
+            let channel = app.config().channels[number].clone();
+            app.clear_feed_due(&channel.cache_key);
+            runtime.block_on(app.run_channel(&channel)).unwrap();
+            let sent = std::mem::take(&mut *posts.lock().unwrap());
+            let sent: Vec<String> = sent.iter().map(Value::to_string).collect();
+            assert_eq!(sent.len(), new.len(), "{sent:?}");
+            for (post, title) in sent.iter().zip(new) {
+                assert!(post.contains(&format!("Post {title}")), "{post}");
+            }
+        };
+        // As if more than two minutes went by.
+        let url = format!("{site}/feed/0");
+        let later = || {
+            let body = app.state.saved_body(&url).unwrap();
+            let long_ago = crate::shared::Read {
+                at: 1,
+                body,
+                source: None,
+            };
+            app.reads.note(&url, long_ago);
+        };
+        let woken = || std::mem::take(&mut *app.sooner.lock().unwrap());
+        check(0, &[]);
+        check(1, &[]);
+        later();
+        check(1, &[]);
+        assert!(woken().is_empty(), "nothing was new");
+        *feeds.lock().unwrap() = vec![feed(&["b", "a"])];
+        later();
+        check(0, &["b"]);
+        assert_eq!(woken(), ["channels:two".to_string()].into());
+        *feeds.lock().unwrap() = vec![feed(&["c", "b", "a"])];
+        // The second channel gets what the first one saw, and nobody asks.
+        check(1, &["b"]);
+        later();
+        check(1, &["c"]);
+        assert_eq!(woken(), ["channels:one".to_string()].into());
+        check(0, &["c"]);
+        // Switched off, each asks for itself.
+        write(false);
+        assert!(app.refresh());
+        *feeds.lock().unwrap() = vec![feed(&["d", "c", "b", "a"])];
+        check(0, &["d"]);
+        *feeds.lock().unwrap() = vec![feed(&["e", "d", "c", "b", "a"])];
+        check(1, &["d", "e"]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Feeds whose entries have nothing but a title, or all the same link

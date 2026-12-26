@@ -31,6 +31,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `histories.rs` | Który kubełek `cache.json` należy do którego kanału, także po ręcznej edycji, która zmieniła jego klucz: zmiana nazwy, przestawienie, połączenie, podział kanałów. |
 | `moved.rs` | Co ostatnia lista feedu mówi o nowej, zanim ta ją zastąpi: wpisy, których adres się zmienił (`Settings.MovedEntries`), stare wpisy listy, która się wydłużyła albo którą pamięć podręczna oddała w starej wersji (`Settings.SkipOldEntries`). |
 | `ahead.rs` | Czyta kilka feedów kanału naraz (`Settings.MaxConcurrentFeeds`) i oddaje je w ich kolejności; czytanie trwa dalej, gdy wychodzą posty jednego feedu. |
+| `shared.rs` | Co sprawdzenie jednego kanału właśnie przeczytało z feedu, który ma kilka kanałów, dla pozostałych (`Settings.ShareFeeds`). |
 | `quiet.rs` | Cisza nocna (`QuietHours`): kiedy kanał nie jest sprawdzany i jak to, co przyszło w tym czasie, idzie jedną wiadomością. |
 | `held.rs` | Co przychodzi w czasie ciszy nocnej kanału (`QuietHours.Collect`) albo przed jego następną listą (`DigestAt`): czeka do tej chwili. |
 | `digest_at.rs` | Godziny, o których kanał wysyła jedną wiadomość ze wszystkim, co przyszło (`DigestAt`). |
@@ -169,6 +170,8 @@ Układ `cache.json` (bez zmian od 2.x):
   jest liczony (`Settings.OvertakeSlow`), najwyżej trzy takie. W kanale naraz czytanych jest
   `MaxConcurrentFeeds` feedów (`ahead.rs`), po jednym z każdej strony, a posty wychodzą w kolejności
   z configu.
+- O feed kilku kanałów XFeeder pyta raz (`shared.rs`, `Settings.ShareFeeds`): kanał bierze zapisane
+  wpisy, jak po 304, gdy inny czytał ten feed najwyżej dwie minuty wcześniej.
 - Po SIGTERM/SIGINT żaden nowy kanał nie startuje; trwające dostają
   `network.shutdownGraceMs` na dokończenie, potem są przerywane. Drugi sygnał przerywa
   od razu.

@@ -3,7 +3,7 @@
 //! "Points: 205", "# Comments: 125"), and a post for a link has nothing else;
 //! Hacker News' own feed has the one word "Comments". A post shows the four
 //! as a line before the text, `▲ 205 · [💬 125](…)`, and with `FullText` the
-//! article comes after it.
+//! article comes after it. The one word is a button of the post ([`button`]).
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -79,6 +79,60 @@ pub fn lead(text: &str) -> Option<(&str, &str)> {
     WORD.is_match(text).then_some((text, ""))
 }
 
+/// A link to the discussion that has a line of its own, at the start or the
+/// end of a post's text, as a button.
+pub struct Button<'a> {
+    /// The text without it.
+    pub text: &'a str,
+    pub label: String,
+    pub page: &'a str,
+    /// What the line says.
+    said: &'a str,
+}
+
+impl Button<'_> {
+    /// The same text without markdown, and without the line.
+    pub fn out_of<'a>(&self, plain: &'a str) -> &'a str {
+        let is_it = |line: &str| {
+            let after = line.trim().strip_prefix(self.said);
+            after.is_some_and(|after| ["", self.page].contains(&after.trim()))
+        };
+        let plain = plain.trim();
+        let (first, rest) = plain.split_once('\n').unwrap_or((plain, ""));
+        match plain.rsplit_once('\n') {
+            _ if is_it(first) => rest.trim(),
+            Some((rest, last)) if is_it(last) => rest.trim(),
+            _ => plain,
+        }
+    }
+}
+
+pub fn button(text: &str) -> Option<Button<'_>> {
+    static WORD: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"^\[((Comments?|Discuss(?:ion)?|Komentarze|Dyskusja)(?: \(([0-9]+)\))?)\]\((https?://[^()\s]+)\)$",
+        )
+        .expect("static")
+    });
+    let text = text.trim();
+    let first = text.split_once('\n').unwrap_or((text, ""));
+    let last = text.rsplit_once('\n').map(|(rest, line)| (line, rest));
+    let (found, rest) = std::iter::once(first)
+        .chain(last)
+        .find_map(|(line, rest)| Some((WORD.captures(line.trim())?, rest)))?;
+    let part = |n: usize| found.get(n).map_or("", |part| part.as_str());
+    let label = match part(3) {
+        "" | "0" => part(2).to_string(),
+        many => format!("{} ({many})", part(2)),
+    };
+    Some(Button {
+        text: rest.trim(),
+        label,
+        page: part(4),
+        said: part(1),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -113,6 +167,47 @@ mod tests {
             "",
         ] {
             assert!(score(other).is_none(), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_line_of_its_own_is_a_button() {
+        let found = |text: &str| {
+            let found = button(text)?;
+            Some((found.text.to_string(), found.label, found.page.to_string()))
+        };
+        let is = |text: &str, label: &str| Some((text.into(), label.into(), PAGE.into()));
+        let line = format!("[Comments]({PAGE})");
+        assert_eq!(found(&line), is("", "Comments"));
+        assert_eq!(
+            found(&format!("{line}\nText.\n\nMore.")),
+            is("Text.\n\nMore.", "Comments")
+        );
+        let last = |many: u32| format!("Text.\n[Komentarze ({many})]({PAGE})");
+        assert_eq!(found(&last(12)), is("Text.", "Komentarze (12)"));
+        assert_eq!(found(&last(0)), is("Text.", "Komentarze"));
+        // The short text of the same entry.
+        for (text, plain, left) in [
+            (line.clone(), "Comments", ""),
+            (format!("{line}\nText."), "Comments\nText.", "Text."),
+            (
+                format!("{line}\nText."),
+                &format!("Comments {PAGE}\nText."),
+                "Text.",
+            ),
+            (last(12), "Text.\nKomentarze (12)", "Text."),
+            (last(12), "Text, cut…", "Text, cut…"),
+            (line.clone(), "Comments are open.", "Comments are open."),
+        ] {
+            assert_eq!(button(&text).unwrap().out_of(plain), left, "{plain}");
+        }
+        for other in [
+            &format!("Text.\n{line}\nMore."),
+            &format!("{line} and more"),
+            "[A post](https://a.example/1)",
+            "",
+        ] {
+            assert_eq!(found(other), None, "{other}");
         }
     }
 

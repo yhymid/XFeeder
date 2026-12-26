@@ -1009,6 +1009,13 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
                 )
             })
             .filter(|text| !text.is_empty());
+        let talk = crate::discussion::button(&body)
+            .filter(|_| templated.is_none() && crate::text::tidy())
+            .map(|talk| (talk.text.to_string(), talk.label, json!(talk.page)));
+        let (body, talk) = match talk {
+            Some((text, label, page)) => (text, Some((label, page))),
+            None => (body, None),
+        };
         let texts = match &templated {
             Some(text) => vec![text.clone()],
             None if says_title(title, &body) => vec![news(body, entry)],
@@ -1049,6 +1056,9 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
             c.button(pick("Claim", "Odbierz"), link);
         } else {
             c.button(open, link);
+        }
+        if let Some((label, page)) = talk.filter(|(_, page)| page != link) {
+            c.next_button(&label, &page);
         }
         if let Some((label, file)) = crate::video::listen(entry) {
             c.next_button(&label, file);
@@ -2218,6 +2228,23 @@ fn shown_text(html: &str) -> String {
     text
 }
 
+/// The link to the discussion of an entry that has a line of its own in the
+/// text: one of the links of a post.
+fn talk_of(entry: &Value) -> Option<crate::discussion::Button<'_>> {
+    let text = get(entry, "contentText").as_str()?;
+    crate::discussion::button(text).filter(|_| crate::text::tidy())
+}
+
+/// The short text of an entry; the link to its discussion is among those at
+/// the end of the message.
+fn telegram_snippet(entry: &Value) -> String {
+    let text = with_summary(entry);
+    match talk_of(entry) {
+        Some(talk) => talk.out_of(&text).to_string(),
+        None => text,
+    }
+}
+
 /// The messages of a long post (`Telegram.LongPosts`), or `None` when the
 /// entry has no text (`contentText`) longer than the usual message shows:
 /// a short post (Bluesky, a news ticker) stays one message with its photo.
@@ -2226,10 +2253,11 @@ fn telegram_long(entry: &Value) -> Option<Vec<String>> {
     // links written out in the snippet).
     const SLACK: usize = 50;
     let text = js::trimmed_str(get(entry, "contentText"))?;
+    let text = talk_of(entry).map_or(text, |talk| talk.text);
     let blocks = rich_to_telegram(&crate::text::compact_lists(text));
     let plain = blocks.iter().map(|b| shown_text(b)).collect::<Vec<_>>();
     let plain = plain.join("\n");
-    let mut shown = len16(&with_summary(entry)).min(TELEGRAM_SNIPPET_MAX);
+    let mut shown = len16(&telegram_snippet(entry)).min(TELEGRAM_SNIPPET_MAX);
     // A text that starts with the title (Bluesky makes its first line the
     // title, and the snippet the rest) shows the title in the usual message.
     let title = js::to_string_or_empty(get(entry, "title"));
@@ -2261,9 +2289,11 @@ fn telegram_links(entry: &Value) -> Option<String> {
     let link = |url: &str, label: &str| format!("<a href=\"{}\">{label}</a>", escape_html(url));
     let article =
         http_url(get(entry, "link")).map(|url| link(&url, pick("Open article", "Otwórz artykuł")));
+    let talk = talk_of(entry).filter(|talk| get(entry, "link") != talk.page);
+    let talk = talk.map(|talk| link(talk.page, &talk.label));
     let sound = crate::video::listen(entry);
     let sound = sound.and_then(|(label, file)| Some(link(&http_url(file)?, &label)));
-    let links: Vec<String> = [article, sound].into_iter().flatten().collect();
+    let links: Vec<String> = [article, talk, sound].into_iter().flatten().collect();
     (!links.is_empty()).then(|| links.join(" · "))
 }
 
@@ -2504,7 +2534,9 @@ pub fn telegram_text(entry: &Value) -> Result<String, String> {
         js::or(&[get(entry, "title"), &json!(pick("New entry", "Nowy wpis"))]),
         480,
     );
-    let snippet = escape_limited_lines(&json!(with_summary(entry)), TELEGRAM_SNIPPET_MAX);
+    let snippet = telegram_snippet(entry);
+    let title_is_said = says_title(get(entry, "title"), &snippet);
+    let snippet = escape_limited_lines(&json!(snippet), TELEGRAM_SNIPPET_MAX);
     let author = escape_limited(&json!(author_name(get(entry, "author"))), 300);
     let meta = telegram_meta(author, entry);
     let mut attachments: Vec<String> = get(entry, "attachments")
@@ -2522,7 +2554,7 @@ pub fn telegram_text(entry: &Value) -> Result<String, String> {
         attachments.push(enclosure);
     }
     let offer = offer_line(entry, true).unwrap_or_default();
-    let title = match says_title(get(entry, "title"), &with_summary(entry)) {
+    let title = match title_is_said {
         true => String::new(),
         false => format!("<b>{title}</b>"),
     };
@@ -5258,6 +5290,58 @@ mod pacing_tests {
         }
         assert!(takes(&long(2048), MAX_MEDIA_URL).is_some());
         assert!(takes(&long(2049), MAX_MEDIA_URL).is_none());
+    }
+
+    /// Hacker News' own feed, also with the article of `FullText`.
+    #[test]
+    fn the_link_to_the_comments_is_a_button() {
+        let page = "https://news.ycombinator.com/item?id=51055600";
+        let entry = |text: &str, short: &str| {
+            json!({ "title": "Bash is the only tool", "link": "https://a.example/bash",
+                "contentText": text.replace("LINE", &format!("[Comments]({page})")),
+                "contentSnippet": short })
+        };
+        let shown = |entry: &Value| {
+            let (payload, _) = webhook_payload(entry);
+            let all = payload["components"][0]["components"].as_array().unwrap();
+            let texts = all.iter().filter_map(|c| c["content"].as_str());
+            let texts: Vec<String> = texts.map(str::to_string).collect();
+            let row = all.iter().find(|c| c["type"] == 1).unwrap();
+            let buttons = row["components"].as_array().unwrap().iter();
+            let buttons = buttons.map(|b| (b["label"].clone(), b["url"].clone()));
+            (texts, buttons.collect::<Vec<_>>())
+        };
+        let both = vec![
+            (json!("Open"), json!("https://a.example/bash")),
+            (json!("Comments"), json!(page)),
+        ];
+        let (texts, buttons) = shown(&entry("LINE", "Comments"));
+        assert_eq!(texts[0], "📰 **Bash is the only tool**");
+        assert!(!texts.concat().contains("Comments"), "{texts:?}");
+        assert_eq!(buttons, both);
+        let whole = entry(
+            "LINE\nMost agents have four tools.",
+            "Comments\nMost agents have four tools.",
+        );
+        let (texts, buttons) = shown(&whole);
+        assert_eq!(texts[1], "Most agents have four tools.");
+        assert_eq!(buttons, both);
+        assert_eq!(
+            telegram_text(&whole).unwrap(),
+            format!(
+                "<b>Bash is the only tool</b>\n\nMost agents have four tools.\n\n<a href=\"https://a.example/bash\">Open article</a> · <a href=\"{page}\">Comments</a>"
+            )
+        );
+        // A question there: its page is what the post leads to.
+        let mut question = entry("LINE", "Comments");
+        question["link"] = json!(page);
+        let (texts, buttons) = shown(&question);
+        assert!(!texts.concat().contains("Comments"), "{texts:?}");
+        assert_eq!(buttons, [(json!("Open"), json!(page))]);
+        assert_eq!(
+            telegram_text(&question).unwrap(),
+            format!("<b>Bash is the only tool</b>\n\n<a href=\"{page}\">Open article</a>")
+        );
     }
 
     #[test]

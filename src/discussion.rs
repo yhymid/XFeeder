@@ -8,6 +8,8 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use crate::words::pick;
+
 /// The four lines at the end of `text`.
 pub struct Score<'a> {
     /// The text before them.
@@ -121,9 +123,14 @@ pub fn button(text: &str) -> Option<Button<'_>> {
         .chain(last)
         .find_map(|(line, rest)| Some((WORD.captures(line.trim())?, rest)))?;
     let part = |n: usize| found.get(n).map_or("", |part| part.as_str());
+    let word = match part(2) {
+        said if said.starts_with('C') => pick(said, "Komentarze"),
+        said if said.starts_with("Discuss") => pick(said, "Dyskusja"),
+        said => said,
+    };
     let label = match part(3) {
-        "" | "0" => part(2).to_string(),
-        many => format!("{} ({many})", part(2)),
+        "" | "0" => word.to_string(),
+        many => format!("{word} ({many})"),
     };
     Some(Button {
         text: rest.trim(),
@@ -209,6 +216,21 @@ mod tests {
         ] {
             assert_eq!(found(other), None, "{other}");
         }
+    }
+
+    #[test]
+    fn the_button_in_polish() {
+        crate::words::in_polish(|| {
+            for (said, label) in [
+                ("Comments", "Komentarze"),
+                ("Comment (1)", "Komentarze (1)"),
+                ("Discuss", "Dyskusja"),
+                ("Dyskusja (12)", "Dyskusja (12)"),
+            ] {
+                let text = format!("[{said}](https://a.example/1)");
+                assert_eq!(button(&text).unwrap().label, label);
+            }
+        });
     }
 
     #[test]

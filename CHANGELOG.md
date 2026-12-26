@@ -1027,8 +1027,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 ### Changed
 
 - The link to the discussion of a story on Hacker News is a button next to "Open" ("Comments", with
-  their number when there are some), and on Telegram one of the links at the end. It was the first
-  line of the text, before the article. (`TidyPosts: false` = as before.)
+  their number when there are some; "Komentarze" in Polish posts), and on Telegram one of the links
+  at the end. It was the first line of the text, before the article. (`TidyPosts: false` = as before.)
 - **The addresses of links no longer take the place of text.** `PostText.Length` (1500 characters)
   counted them too, so a post full of links ended early: Wikipedia's anniversaries after three of
   them. What a reader sees counts now, up to 3500 characters with the addresses. Of 11,346 entries of

@@ -99,9 +99,13 @@ The download pipeline (`src/feed.rs`):
   - `blockWebrtc`, `solveCloudflare`, `allowWebgl`, `hideCanvas` (for `stealthy-fetch`)
 - Mode choice: `extractMode` (`get|fetch|stealthy-fetch`), with `mode` as an alias.
 - `pageAction` / `pageSetup` can be a string of Python code or an object
-  `{path|file|code, function}`.
-- Browser modes use a process kept between requests; sessions are separated by host and
-  configuration, the pool keeps at most four sessions (LRU) and closes them on shutdown.
+  `{path|file|code, function}`. **This code runs as ordinary Python in the worker process;
+  it is not sandboxed and has the service account's file and environment access. Only trusted
+  config authors should be allowed to set it.**
+- The current worker keeps one live browser session at a time (`MAX_SESSIONS = 1`). A request
+  with different host/options replaces that session. Rust serializes exchanges through one
+  worker mutex, so configured Scrapling concurrency does not currently mean parallel browser
+  requests. This is a conservative implementation limit, not a four-session LRU pool.
 - `proxyRotator` cannot be combined with `proxy`/`proxies`.
 
 ## MCP

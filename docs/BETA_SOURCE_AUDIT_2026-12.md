@@ -713,7 +713,7 @@ This does **not** establish that the current configuration contains such a secre
 **External references:**
 - [OWASP Logging Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html) — session identifiers, access tokens, passwords, URL userinfo and sensitive query values should be masked, removed, hashed or encrypted; logging systems should not become a resource-depletion path.
 - [OWASP Session Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) — do not log raw session IDs; use a salted hash if session correlation is necessary.
-- [OWASP WSTG — API Rate Limiting and Resource Consumption](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/06-Testing_for_HTTP_Methods) — apply resource limits to operations and inputs that can multiply server-side work. (General resource-control principle; this finding concerns local diagnostic aggregation, not an HTTP API endpoint.)
+- [OWASP OAT-015 — Denial of Service](https://owasp.github.io/www-project-automated-threats-to-web-applications/assets/oats/EN/OAT-015_Denial_of_Service) — apply resource limits to operations and inputs that can multiply server-side work. (General resource-control principle; this finding concerns local diagnostic aggregation, not an HTTP API endpoint.)
 
 ### SENT-001 — malformed sent-message history silently becomes an empty store
 

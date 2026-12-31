@@ -69,6 +69,10 @@ pub(super) fn safe_back(back: &str) -> &str {
 const EXACT: &[(&str, &str)] = &[
     // Navigation, layout
     ("Full settings of channels", "Pełne ustawienia kanałów"),
+    (
+        "config.json was changed at the same moment. Look at it and save again.",
+        "config.json zmienił się w tej samej chwili. Zobacz go i zapisz jeszcze raz.",
+    ),
     ("Rebuild posts", "Przebudowa postów"),
     ("Full settings", "Pełne ustawienia"),
     ("Overview", "Przegląd"),

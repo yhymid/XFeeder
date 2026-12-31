@@ -602,14 +602,28 @@ impl Server {
         if original.contains("\r\n") {
             text = text.replace('\n', "\r\n");
         }
+        let failed = |error: String| Problems {
+            errors: vec![error],
+            warnings: Vec::new(),
+        };
+        // Two forms sent at the same moment: the second one does not know
+        // what the first one changed.
+        let _alone = self.alone();
+        if read_text(&self.paths.config) != original {
+            let text = "config.json was changed at the same moment. Look at it and save again.";
+            return Err(failed(text.into()));
+        }
         // One step back is always available: config.json.bak.
         if !original.is_empty() {
             let _ = write_private(&self.paths.config.with_extension("json.bak"), original);
         }
-        write_private(&self.paths.config, &text).map_err(|e| Problems {
-            errors: vec![sanitize_text(&e.to_string())],
-            warnings: Vec::new(),
-        })
+        write_private(&self.paths.config, &text).map_err(|e| failed(sanitize_text(&e.to_string())))
+    }
+
+    /// Nobody else writes config.json while this is held.
+    pub(super) fn alone(&self) -> std::sync::MutexGuard<'_, ()> {
+        let writing = self.writing.lock();
+        writing.unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn diagnostics_dir(&self, config: &Value) -> PathBuf {

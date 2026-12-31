@@ -1752,6 +1752,9 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- Dashboard: two forms sent at the same moment could write over each other; a new webhook could get
+  the name of a variable that the process has already, which went before it; and "connected" was said
+  also when Discord had not answered.
 - `cache.steampics.json` that could not be saved is tried again at the end of the run.
 - Feeds under `.com.pl`, `.co.uk` and the like were read ahead one after another, as if all of them
   were one site.

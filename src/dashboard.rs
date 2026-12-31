@@ -75,6 +75,8 @@ struct Server {
     worker_control: bool,
     classic: bool,
     health: simple::Health,
+    /// Held while config.json is written.
+    writing: std::sync::Mutex<()>,
 }
 
 fn is_loopback(host: &str) -> bool {
@@ -1632,6 +1634,7 @@ pub async fn serve(options: Options) -> Result<(), String> {
         worker_control: options.worker_control,
         classic: options.classic,
         health: simple::Health::default(),
+        writing: std::sync::Mutex::default(),
     });
     crate::out!(
         "[Dashboard] XFeeder dashboard running at http://{}:{port} ({})",
@@ -1786,6 +1789,7 @@ mod tests {
             worker_control: true,
             classic: true,
             health: simple::Health::default(),
+            writing: std::sync::Mutex::default(),
         })
     }
 

@@ -541,6 +541,7 @@ fn undo(server: &Server, req: &Req) -> Response {
     let say = Say::of(req);
     let back = i18n::safe_back(req.f("back"));
     let kept = server.paths.config.with_extension("json.bak");
+    let _alone = server.alone();
     let (now, before) = (read_text(&server.paths.config), read_text(&kept));
     if revision(&now) != req.f("rev") || serde_json::from_str::<Value>(&before).is_err() {
         let text = say.s(
@@ -3182,9 +3183,12 @@ fn hello(server: &Server, req: &Req, wrong: &str) -> Response {
 
 /// The name in `.env` under which a pasted address is kept: the next free one.
 fn next_name(env: &str) -> String {
+    // (A variable of the process goes before one of the file.)
     let taken = |name: &str| {
-        env.lines()
-            .any(|line| line.trim_start().split('=').next().map(str::trim) == Some(name))
+        std::env::var_os(name).is_some()
+            || env
+                .lines()
+                .any(|line| line.trim_start().split('=').next().map(str::trim) == Some(name))
     };
     (1..)
         .map(|number| format!("DISCORD_WEBHOOK_{number}"))
@@ -3206,6 +3210,7 @@ async fn connect(server: &Server, req: &Req<'_>) -> Response {
         );
         return hello(server, req, text);
     }
+    let mut asked = true;
     let called = match ui::webhook_info(hook.clone()).await {
         ui::Hook::Gone => {
             let text = say.s(
@@ -3215,8 +3220,15 @@ async fn connect(server: &Server, req: &Req<'_>) -> Response {
             return hello(server, req, text);
         }
         ui::Hook::Ok { name, .. } => name,
-        ui::Hook::Failed(_) => String::new(),
+        ui::Hook::Failed(_) => {
+            asked = false;
+            String::new()
+        }
     };
+    let unsure = say.s(
+        "Saved. Discord did not answer just now: whether the address works, the first post will show.",
+        "Zapisane. Discord teraz nie odpowiedział: czy adres działa, pokaże pierwszy post.",
+    );
     let loaded = Loaded::of(server);
     if loaded.broken {
         return changed_meanwhile("/", say);
@@ -3239,6 +3251,7 @@ async fn connect(server: &Server, req: &Req<'_>) -> Response {
             "Connected. Posts go there now.",
             "Podłączone. Posty idą teraz tam.",
         );
+        let done = if asked { done } else { unsure };
         return change(server, req, &to, done, true, |channel| {
             // (An older form of the same.)
             if let Some(Value::Object(discord)) = channel.get_mut("Discord") {
@@ -3288,6 +3301,7 @@ async fn connect(server: &Server, req: &Req<'_>) -> Response {
             "Discord is connected. Now add the first site.",
             "Discord podłączony. Teraz dodaj pierwszą stronę.",
         );
+        let done = if asked { done } else { unsure };
         return save(server, &loaded, &next, &format!("/add?{query}"), done);
     }
     announce(server, &urls, first);
@@ -3702,6 +3716,27 @@ mod tests {
             page.contains("<b>Quiet at night</b><span>22:00–6:00</span>"),
             "{page}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The one that is saved last does not know what the first one changed.
+    #[tokio::test]
+    async fn two_forms_at_the_same_moment() {
+        let (dir, server) = folder("moment", &games());
+        let loaded = Loaded::of(&server);
+        let mut next = loaded.value.clone();
+        next["Settings"] = json!({ "Logs": true });
+        press(
+            &server,
+            "/settings/switch",
+            &[("what", "Silent"), ("to", "1")],
+        )
+        .await;
+        let answer = save(&server, &loaded, &next, "/settings", "Saved.");
+        let to = answer.headers()[header::LOCATION].to_str().unwrap();
+        assert!(to.contains("error=config.json+was+changed"), "{to}");
+        assert_eq!(saved(&dir)["ChannelDefaults"], json!({ "Silent": true }));
+        assert!(saved(&dir).get("Settings").is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

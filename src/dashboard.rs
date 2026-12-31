@@ -28,6 +28,8 @@ use crate::js;
 use crate::telemetry::{self, COUNTERS, DURATIONS, read_activity};
 
 const MAX_BODY: usize = 2 * 1024 * 1024;
+/// What somebody who has not logged in may send: a password.
+const MAX_LOGIN: usize = 16 * 1024;
 const COOKIE: &str = "xfeeder_session";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -965,7 +967,8 @@ impl Server {
         if mutating && !same_origin && path.starts_with("/api/") {
             return err(StatusCode::FORBIDDEN, "Origin mismatch.");
         }
-        let body = match to_bytes(body, MAX_BODY).await {
+        let most = if authorized { MAX_BODY } else { MAX_LOGIN };
+        let body = match to_bytes(body, most).await {
             Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
             Err(_) => return err(StatusCode::PAYLOAD_TOO_LARGE, "Payload too large"),
         };
@@ -2281,6 +2284,10 @@ mod tests {
             call(&server, Method::POST, "/login", "password=bad", &origin).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         assert!(body.contains("Invalid dashboard password"));
+        // Who has not logged in cannot send much.
+        let long = format!("password={}", "x".repeat(MAX_LOGIN));
+        let (status, _, _) = call(&server, Method::POST, "/login", &long, &origin).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
         // Origin: null (privacy mode) is accepted with Sec-Fetch-Site.
         let (status, headers, _) = call(
             &server,

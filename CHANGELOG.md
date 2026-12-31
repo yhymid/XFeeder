@@ -1756,6 +1756,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- A dashboard with a password reads at most 16 KB of what somebody sends before the login (2 MB
+  before).
 - A very long OPML list (tens of thousands of feeds) kept the dashboard busy for a long time.
 - The log hides `session`, `sid`, `jwt`, `code`, `pass` and `pwd` in the addresses of feeds, as it
   does `token` and `key`.

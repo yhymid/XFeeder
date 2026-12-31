@@ -70,7 +70,7 @@ pub fn parts<'a>(url: &str, body: &'a str, keep: &mut impl FnMut(&'a str)) {
         // The image host: one of several with the same files.
         let hosts = re(&STEAM, r"(?:akamai|cloudflare|fastly)\.steamstatic\.com");
         without(entries, hosts, keep);
-    } else if host.ends_with("youtube.com") {
+    } else if host == "youtube.com" || host.ends_with(".youtube.com") {
         // A video's `<updated>` follows its views; `<published>` is read.
         let views = re(
             &YOUTUBE,

@@ -1752,6 +1752,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- `<updated>` was left out of the comparison of two versions of a feed on hosts that only end like
+  youtube.com.
 - A page that Scrapling's browser brings can no longer fill the memory: at 64 MB the worker is
   stopped.
 - When Discord closed a whole channel for more than a minute (429 with the scope `shared`), its

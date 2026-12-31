@@ -23,4 +23,13 @@ if ((${#notes} > limit)); then
     fi
     notes="$short"$'\n\n'"All changes: [CHANGELOG.md](https://github.com/yhymid/XFeeder/blob/$version/CHANGELOG.md)"
 fi
-printf '%s\n' "$notes"
+# A description keeps every line break, unlike a file: on a phone each line of a
+# paragraph would end in the middle. A paragraph or an item is one line here.
+awk '
+    function flush() { if (line != "") print line; line = "" }
+    /^ *```/ { flush(); print; code = !code; next }
+    code || /^ *$/ || /^ *[#|]/ { flush(); print; next }
+    /^ *- / || line == "" { flush(); line = $0; next }
+    { sub(/^ +/, ""); line = line " " $0 }
+    END { flush() }
+' <<< "$notes"

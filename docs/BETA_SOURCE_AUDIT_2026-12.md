@@ -1620,3 +1620,70 @@ RSS 2.0 defines `guid` as a publisher-provided item identifier and explicitly le
 - `src/once.rs`: `TITLE`, `words`, `same_entry`, `Posted::by_another`.
 - `src/app.rs`: `Digested::same`, `leave_out_posted`, `count_as_sent`.
 - `src/sent.rs`: persisted delivery records used by the webhook fallback in `Posted::by_another`.
+
+
+
+## 29. Cross-feed deduplication can ignore distinct publisher GUIDs when a link is shared (2026-12-31)
+
+### ONCE-002 — title containment plus link-first identity can suppress a different syndicated item (P2)
+
+**Severity:** P2 · **Confidence:** source-confirmed identity precedence, parser-local disambiguation, title matcher and delivery-history suppression; the concrete false-positive requires separate feeds to expose distinct entries at the same normalized link and titles with a shared phrase of at least ten normalized characters. Not runtime reproduced.
+
+**Affected path:** `src/text.rs::entry_identity` → `src/parsers.rs::finish` / `mark_shared_links` → per-feed identity → `src/once.rs::same_entry` / `same` → `Posted::by_another` → `App::leave_out_posted` → `count_as_sent`.
+
+**Source evidence:**
+
+1. `entry_identity` prefers `identityKey`; absent that, it chooses `sourceLink` or `link` before it considers `guid`. When a link exists, the GUID is not part of the resulting identity.
+2. `parsers::finish` calls `mark_shared_links` and `mark_same_link_and_guid` on the entries in one parsed feed. These functions can distinguish multiple entries with a shared link inside that one feed by assigning an `identityKey`.
+3. That disambiguation is feed-local. If feed A contains one item at a landing-page URL and feed B contains a different item at that same URL, neither parser invocation sees a repeated link within its own list. Both entries can therefore retain the same link-derived identity even when their GUIDs differ.
+4. `once::same_entry` accepts equal non-empty identities when `same(words(title_a), words(title_b))` succeeds.
+5. The `same` helper does more than allow a feed-name prefix: it accepts equality, or any shorter normalized title of at least ten characters that appears as a whole-word phrase anywhere inside the longer normalized title. It does not require the phrase to be at the beginning, nor compare GUIDs, publication dates, authors or body content.
+6. `Posted::by_another` applies this comparison to posts remembered from another feed. For webhook destinations, its persisted-history fallback calls the same `same_entry` predicate.
+7. `App::leave_out_posted` converts a positive match into history with `count_as_sent`, then removes that target from the pending delivery list. This can suppress delivery of the second item rather than merely group its display.
+
+**Concrete scenario:**
+
+- Feed A is a vendor's “latest updates” feed and emits an item whose `link` is a general changelog landing page. Its GUID identifies release 4.2 and its title is “Security advisory”.
+- Feed B is a separate section feed that also links to that same changelog landing page, but its GUID identifies a different advisory or release. Its title is “Security advisory: Product X remote code execution fixed”.
+- Each feed contains only one item with that landing-page link, so the parser's per-feed duplicate-link pass does not create an `identityKey` for either item.
+- Both delivery identities are now the normalized landing-page URL. The normalized title “security advisory” is at least ten characters and occurs as a whole-word phrase inside the longer title.
+- If the first feed has already posted to the target, `OncePerChannel` can treat the other item as the same post and record it as sent without sending it.
+
+The example is intentionally conditional: the publisher must reuse the same normalized link for distinct entries, and the titles must satisfy the current phrase rule. This is a plausible RSS pattern because `link` can identify a related article/page rather than uniquely identify the syndicated item; RSS explicitly recommends a separate `guid` for unique item identity and says the relationship between `link` and `guid` varies by publisher.
+
+**Standards context:**
+
+- RSS 2.0 defines `guid` as a string that uniquely identifies the item, with uniqueness established by the feed publisher. It explicitly says that `guid` need not be a URL when `isPermaLink="false"`, and that `link` and `guid` are not always the same: in some systems, `link` points to a longer article while `guid` identifies the feed entry. See [RSS 2.0 specification — guid](https://www.rssboard.org/rss-2-0-11). 
+- Atom RFC 4287 defines `atom:id` as a permanent, universally unique identifier for an entry and says it remains unchanged when an entry is syndicated, relocated or republished. See [RFC 4287 §4.2.6](https://www.rfc-editor.org/rfc/rfc4287#section-4.2.6).
+
+**Why current safeguards are insufficient:**
+
+- `mark_shared_links` and `mark_same_link_and_guid` are valuable for repeated links within one fetched feed. They do not provide cross-feed identity reconciliation.
+- The current `OncePerChannel` title comparison deliberately tolerates source-added title prefixes, but its “phrase anywhere” rule is broader than a prefix rule.
+- The delivery matcher does not use a distinct non-empty GUID as a contradiction to equal link-derived identities.
+- Existing tests cover title similarity and per-channel suppression, but do not cover two separate parser invocations where each has a single item at the same link with different GUIDs and a title phrase collision.
+
+**Recommendation:**
+
+1. Preserve a publisher's non-empty GUID/Atom ID as an independent identity signal even when a link exists. Do not silently discard it at the cross-feed deduplication boundary.
+2. Keep the delivery identity and the display/navigation link as separate concepts. A shared landing page must not automatically mean shared entry identity.
+3. When both records have distinct non-empty publisher IDs, treat them as different unless a deliberate source-specific alias rule establishes equivalence.
+4. If GUIDs are absent, use a conservative combination of normalized link, full title, date and/or bounded content fingerprint. Do not use a short phrase anywhere in a longer title as sufficient proof of sameness.
+5. Narrow the title-prefix accommodation to a genuine leading source prefix, or require stronger independent evidence before title containment can suppress delivery.
+6. Make the parser's duplicate-link disambiguation contract explicit across feeds, not just within a single `finish` invocation. If cross-feed reconciliation is needed, retain the original GUID in the normalized entry model and compare it at the `OncePerChannel` layer.
+7. Add tests for: (a) same link, different GUIDs, one item per feed; (b) same link, same GUID, title with a site prefix; (c) same link, distinct GUIDs, one title phrase embedded mid-title; (d) same link and GUID with genuinely equivalent titles; (e) same link but empty GUID; and (f) the webhook persisted-history fallback.
+8. Add an end-to-end assertion that a distinct-GUID item remains pending and is delivered to a target even after the first feed's related item was posted.
+
+**Validation status:** static source review only. No tests, builds, live feed requests or delivery targets were exercised. The source path is confirmed; the example is a constructed scenario, not an observed publisher incident.
+
+**Implementation references:**
+
+- `src/text.rs`: `entry_identity`.
+- `src/parsers.rs`: `finish`, `mark_shared_links`, `mark_same_link_and_guid`.
+- `src/once.rs`: `same_entry`, `same`, `Posted::by_another`.
+- `src/app.rs`: `leave_out_posted`, `count_as_sent`.
+
+**External references:**
+
+- [RSS 2.0.11 specification](https://www.rssboard.org/rss-2-0-11) — GUID uniqueness and distinction between GUID and link. 
+- [RFC 4287, Atom Syndication Format](https://www.rfc-editor.org/rfc/rfc4287#section-4.2.6) — persistent entry identifier semantics. 

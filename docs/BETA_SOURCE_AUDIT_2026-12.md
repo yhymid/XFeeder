@@ -28,6 +28,7 @@ The most important findings:
 5. **Scrapling output has no explicit byte cap.** A full browser response is emitted as one JSON line and read into an unbounded Rust string, bypassing the normal HTTP body cap.
 6. **Dashboard writes have correctness gaps.** Webhook name allocation ignores process-environment overrides; config save/Undo are not one serialized transaction; failed webhook verification is treated as success.
 7. **Feed normalization and scheduler grouping have edge cases.** A suffix-only YouTube host test can match unrelated domains, raw JSON regexes can alter text values, and all `*.co.uk` domains share one scheduler site key.
+8. **Steam PICS has two persistence failure paths.** An unreadable or malformed state file is silently treated as a fresh baseline, and a failed state save clears its dirty flag before the write succeeds.
 
 These do not make every deployment unsafe. Some findings depend on optional settings (notably `Proxy.Content`), and the sections below separate source-confirmed behavior from unverified runtime impact.
 
@@ -935,3 +936,56 @@ Evidence:
 5. Add fault-injection tests for: PATCH applied + response lost; PATCH not applied + response lost; retry succeeds; retry also unanswered; definitive 404; cancellation. Assert that an ambiguous edit never automatically causes a second POST.
 
 **Validation status:** static source review only. No Discord request was made, no Steam merge was triggered, and no tests/build/CLI/CI command was run.
+
+
+## 20. Steam PICS persistent-state recovery
+
+### STEAMPICS-001 — unreadable or malformed Steam PICS state is treated as a fresh install
+
+**Severity:** P2 · **Confidence:** source-confirmed fallback and overwrite path; missed-event outcome follows from the baseline/diff algorithm. Not runtime reproduced.
+
+**Affected state:** `steam_pics.json`, which stores the per-AppID change number, flattened Steam app metadata, branch/build state and retained events, as well as the free-package change cursor and entries.
+
+Evidence:
+- `Runner::load` reads the file with `std::fs::read(path).ok()`, parses it with `serde_json::from_slice(...).ok()`, and applies `unwrap_or_default()` to the entire chain. This treats NotFound, permission/I/O errors, truncated JSON and malformed JSON identically.
+- On that fallback, `self.apps` and `self.free` become empty maps, `free_since` becomes zero, and no damaged-file quarantine or operator-visible unsafe state is produced.
+- The method still records `self.path = Some(path)`, so the same Runner does not retry loading the file on later calls for that path.
+- `Runner::apply` then sees known AppIDs without an old `flat` snapshot. It creates a `current_build` baseline rather than diffing against the previous saved build. This is intentional for a genuinely new installation, but is incorrect when a previously populated state file was merely unreadable or corrupt.
+- The normal fetch path calls `runner.take(...)` and, when persistence is enabled, `runner.save_or_warn()`. The save serializes the now-reset state and writes it through `state::write_atomic`, potentially replacing the original malformed file with the new baseline.
+- The live path also calls `runner.load` before applying new Steam data and may save the reset state after processing.
+
+**Impact:** if a previously populated `steam_pics.json` is malformed or temporarily unreadable, XFeeder can silently forget the last known Steam change numbers and branch metadata. The next successful Steam response is treated as a first observation, not a change from the previous snapshot. Builds or branch changes that occurred since the last good save can therefore be omitted from the generated Steam PICS feed. If the subsequent save succeeds, the previous state file is overwritten, removing the opportunity for manual recovery. The free-package cursor can also reset and change the range of Steam package history queried.
+
+This is separate from the main delivery cache and in-flight journal: those stores protect already-generated entry identities and uncertain outbound posts, but cannot recreate Steam PICS events that were never generated because the old Steam state was discarded.
+
+**Recommendation:**
+1. Distinguish `NotFound` (valid first-run state) from all other read errors.
+2. On permission/I/O errors, refuse to replace the existing state and surface a persistent warning or disabled Steam PICS state until the operator can recover it.
+3. On malformed JSON, preserve the original using the same quarantine/restore discipline used by the delivery cache; do not silently substitute an empty object.
+4. Only mark a path loaded after its state has been read and validated, or explicitly retain a failed-load state so the same process cannot proceed as if it were a new install.
+5. Add fault-injection tests for missing, unreadable, truncated and malformed files, including a subsequent successful Steam response and attempted save. Assert that the original file is preserved and that the previous change cursor is not silently discarded.
+
+**Validation status:** static source review only. No Steam connection, state-file mutation, corruption injection or test/build/CLI/CI command was performed.
+
+### STEAMPICS-002 — failed Steam PICS state save clears the dirty flag before durability is confirmed
+
+**Severity:** P2 · **Confidence:** source-confirmed flag ordering and shutdown path; lost-intermediate-event impact is inferred from restart recovery. Not runtime reproduced.
+
+Evidence:
+- `Runner::save` sets `last_saved = Some(Instant::now())` and `unsaved = false` before it serializes the state and calls `state::write_atomic`.
+- If serialization or the atomic filesystem write fails, `save` returns the error, but it does not restore `unsaved = true`.
+- `save_or_warn` only logs the error; it does not re-mark the Runner dirty.
+- `save_sometimes` chooses `SAVE_EVERY` only while `unsaved` is true. After the failed save, it instead uses the normal `MinIntervalMinutes` interval, while `last_saved` has just been advanced despite the failed write.
+- The shutdown `flush` writes only when `runner.unsaved && watch().is_some_and(|watch| watch.persist)`. Because the failed save already cleared the flag, a graceful shutdown can skip the final retry entirely.
+- The normal Steam PICS fetch path attempts to save after `runner.take`; live mode saves through `save_sometimes`. Both paths share the same premature dirty-flag clear.
+
+**Impact:** a failed write can leave newer Steam PICS state only in memory while the on-disk file remains older. A later successful periodic save may recover it, but a shutdown before that retry can discard the in-memory state. On restart, XFeeder compares current Steam data with the older persisted snapshot; it may recover the net latest change, but intermediate build/branch transitions that were observed only in the lost in-memory state may no longer be reconstructible. This is a persistence-retry defect, not evidence that the main delivery cache has the same behavior.
+
+**Recommendation:**
+1. Keep `unsaved` true until the complete atomic write returns success.
+2. Update `last_saved` only after a successful write; on failure, preserve the previous successful timestamp.
+3. Make shutdown flush attempt a write whenever state is dirty, independent of the normal periodic interval.
+4. Add a deterministic write-failure test: mutate Runner state, force the first save to fail, assert it remains dirty, then call flush with a working destination and verify the state is persisted.
+5. Add a restart-oriented test with multiple Steam change transitions between the last successful save and the failed-save shutdown, verifying that the recovery behavior is explicit and does not silently lose transitions.
+
+**Validation status:** static source review only. No filesystem write failure was induced, no Steam state was modified, and no tests/build/CLI/CI command was run.

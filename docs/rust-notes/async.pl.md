@@ -55,7 +55,7 @@ Co psuje się między dwoma `.await` i jakich zasad trzyma się przez to XFeeder
   naraz; gdy w jednym było 20 feedów strony, która przyjmuje zapytania i nigdy nie odpowiada (trzy
   próby po 15 sekund każda), kanał za nim nie został sprawdzony ani razu przez dziesięć minut. Drugie
   miejsce zapełni drugi taki kanał.
-- Pomogło to: kto czeka już dziesięć sekund, nie liczy się do limitu, a drugi, mały limit dla takich
+- Pomogło to: kto czeka już trzy sekundy, nie liczy się do limitu, a drugi, mały limit dla takich
   pilnuje pamięci. Wpisy zza wolnego kanału przychodziły po 35 sekundach (mediana), jak bez kłopotów.
 - Ponawianie od razu jest na przypadkowe wpadki. Gdy strona zawiodła dwa razy z rzędu we wszystkich
   próbach, kolejne adresy dostają po jednej, dopóki znów nie odpowie: 154 zapytania zamiast 450 przy

@@ -341,3 +341,75 @@ This audit did not run `cargo test`, `cargo check`, `cargo clippy`, release buil
 ---
 
 **Bottom line:** Beta has a strong architecture and many thoughtful safety mechanisms, but the send journal, public-only address policy and Discord 429 handling deserve immediate attention. Dashboard and Scrapling findings are the next tier. No code was changed and no project command or CI workflow was run during this audit.
+
+
+---
+
+## 10. Research addendum — 2026-12-31
+
+This addendum extends the static findings above after comparing the current `Beta` implementation with the live IANA special-purpose registries and current protocol guidance. It does not represent runtime reproduction.
+
+### NET-002 refinement — IPv6 classification misses additional non-global prefixes
+
+**Severity:** P1 · **Confidence:** confirmed from source and registry.
+
+The current `is_public_ip()` implementation in `src/http.rs` accepts nearly every IPv6 address whose first segment falls inside `2000::/3`, except `2002::/16`, `2001:0000::/32`, and `2001:db8::/32`.
+
+That heuristic is too broad. The current IANA IPv6 registry explicitly marks several prefixes inside that accepted range as not globally reachable, including:
+
+- `2001:2::/48` — benchmarking.
+- `2001::/23` — IETF protocol assignments, with more-specific exceptions that must be handled carefully.
+- `3fff::/20` — documentation (RFC 9637).
+- `5f00::/16` — Segment Routing SIDs.
+
+The code's current exclusions do not reject these prefixes. The `2001::/23` entry is especially important: IANA marks the aggregate as not globally reachable unless a more-specific allocation applies. A correct implementation must use longest-prefix semantics and preserve the explicit globally-reachable exceptions; simply rejecting the whole aggregate would also block valid exceptions.
+
+There are also conservative false positives in IPv4: the implementation rejects all of `192.0.0.0/24`, while IANA lists `192.0.0.9/32` and `192.0.0.10/32` as globally reachable exceptions. This is an availability/compatibility issue rather than an SSRF bypass.
+
+**Recommendation:** generate or maintain a table from the IANA IPv4 and IPv6 special-purpose registries, apply longest-prefix matching, and add tests for both non-global entries and more-specific global exceptions. Make registry updates reviewable and versioned; do not infer public reachability from the broad `2000::/3` allocation alone.
+
+### NET-003 refinement — proxy-backed DNS validation is a TOCTOU boundary
+
+**Severity:** P1 when `Proxy.Content` is enabled for untrusted feed-derived URLs · **Confidence:** source-confirmed mechanism; exploitability depends on proxy behavior.
+
+The direct `Way::Public` path uses `PublicResolver`, which resolves the name, rejects the whole answer set if any address is non-public, and returns those checked socket addresses to reqwest.
+
+The `Way::Checked` path is materially different:
+
+1. `ask_checked()` calls `check_public()`, which resolves the hostname locally and checks the returned addresses.
+2. The request is then sent using a reqwest client configured with the proxy.
+3. The proxy receives the hostname and may perform its own DNS resolution when it opens the upstream connection.
+
+The source comment in `Way::Checked` explicitly acknowledges that the proxy looks up the name by itself. Therefore the locally validated DNS answer is not necessarily the address the proxy connects to. If the proxy's resolver sees a changed answer, local validation alone does not pin the destination.
+
+This is the DNS time-of-check/time-of-use pattern described by OWASP. The concern is conditional: a proxy that independently enforces the same destination policy can mitigate it; an unrestricted proxy may not.
+
+**Recommendation:** enforce the public-address policy at the proxy's actual upstream connection point, or connect to a pinned validated IP while preserving the original Host header and TLS SNI. Reapply the policy on every redirect and retry. If the proxy cannot provide that guarantee, disable `Proxy.Content` for untrusted feed-derived URLs rather than describing the path as fully protected.
+
+### DISCORD-001 refinement — shared 429 example demonstrates the shortened retry
+
+**Severity:** P1 · **Confidence:** confirmed from source and official Discord example.
+
+The official Discord rate-limit documentation includes a shared-resource 429 with:
+
+- `X-RateLimit-Scope: shared`
+- `Retry-After: 1337`
+- JSON `retry_after: 1336.57` seconds
+- `X-RateLimit-Reset-After: 64.57` seconds for the webhook's own bucket.
+
+In the current code, `channel_full()` sees the shared wait exceeds the 60-second in-request limit and declines to handle it. `discord_wait()` then checks `X-RateLimit-Reset-After` first and returns 64.57 seconds, without considering that the shared resource's required retry delay is over 22 minutes. The caller consequently records a much shorter path-level cooldown and may retry while the shared resource is still limited.
+
+The body-only fallback is also capped at 15 seconds, although Discord documents `retry_after` as seconds. The shared-resource case must not be reduced to the webhook bucket's reset time.
+
+**Recommendation:** parse 429s by scope before selecting a delay. For `shared`, use the shared resource's `Retry-After` / body `retry_after` deadline and do not replace it with a shorter route-bucket reset. For `user` and `global`, apply the corresponding route/global rules. Treat the documented values as seconds and retain a bounded maximum wait by deferring the destination, not by retrying earlier than requested.
+
+### Evidence and external references added
+
+- [IANA IPv6 Special-Purpose Address Registry](https://www.iana.org/assignments/iana-ipv6-special-registry) — current entries and the `Globally Reachable` column; updated 2025-10-09.
+- [IANA IPv4 Special-Purpose Address Registry](https://www.iana.org/assignments/iana-ipv4-special-registry) — globally reachable exceptions in `192.0.0.0/24`; updated 2026-12-08.
+- [RFC 9637](https://www.rfc-editor.org/rfc/rfc9637.html) — IPv6 documentation prefix `3fff::/20`.
+- [Discord rate limits](https://docs.discord.com/developers/topics/rate-limits) — the official shared-resource 429 example and the meaning/units of `Retry-After`, `retry_after`, `X-RateLimit-Reset-After`, and `X-RateLimit-Scope`.
+- [OWASP SSRF Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html) — validation must be bound to the address actually used for the connection; a second DNS lookup can bypass validation.
+- [Rust `BufRead` documentation](https://doc.rust-lang.org/stable/std/io/trait.BufRead.html) — unbounded `read_until`/line-oriented reads can accumulate attacker-controlled input until delimiter or EOF.
+
+**Validation status:** source and documentation review only. No project command, test, build, CI workflow, proxy exploit, or live Discord request was run.

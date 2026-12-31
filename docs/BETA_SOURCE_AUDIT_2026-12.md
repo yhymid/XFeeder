@@ -1076,3 +1076,41 @@ Evidence:
 6. Add tests for an append just below the limit, an append that crosses it, a single oversized record, multiple AppIDs in one batch, and repeated rotation. Assert the total on-disk budget and memory behavior.
 
 **Validation status:** static source review only. RawLog was not enabled or exercised, no log file was created, and no tests/build/CLI/CI command was run.
+
+
+
+## 22. Claude Code implementation handoff and audit contract
+
+This document is the implementation handoff for a separate coding agent (Claude Code). The audit author is responsible for static research, evidence collection, prioritization and documentation only. No Rust implementation changes are authorized by this audit workflow.
+
+### Required implementation workflow
+
+1. **Use the Beta branch as the source of truth.** Re-read the current branch before implementing each finding. Line numbers and control flow can change after earlier fixes; do not blindly apply this report to a newer tree.
+2. **Implement one coherent finding or tightly related group at a time.** Keep changes small enough to review and bisect. Avoid broad refactors mixed with correctness/security fixes.
+3. **Preserve existing behavior unless a finding explicitly calls for a behavior change.** In particular, preserve delivery idempotency, cancellation semantics, mention suppression, provider-specific rate-limit handling, atomic persistence and existing CI supply-chain controls.
+4. **Add regression tests before or alongside each fix.** Use the scenarios in each finding and Section 8. Include fault injection for filesystem and ambiguous network outcomes where practical. Tests proposed in this report have not been run.
+5. **Do not convert uncertainty into a security claim.** Several items are resource-boundary gaps, race possibilities or inferred failure outcomes, not demonstrated exploits. Keep confidence and impact language proportional to evidence.
+6. **Re-check cross-component invariants.** Changes to the delivery journal, sent history, Steam PICS snapshots, request spool, scheduler active set and config persistence can affect one another. Review startup recovery, graceful shutdown, cancellation and repeated execution, not only the immediate function.
+7. **Document every intentional trade-off.** Examples include preserving historical AppIDs, whether ambiguous provider operations are retried, and how corrupt state is quarantined or recovered.
+8. **Run validation only in the implementation workflow.** This static audit did not execute builds, tests, CLI commands, Docker, systemd, CI or live provider/API requests. Claude Code should report exactly which checks it runs and their outcomes; do not describe proposed tests as passing.
+9. **Keep the audit synchronized.** After a fix is merged or otherwise verified, update the corresponding finding with the commit/reference, changed behavior, tests actually run and any residual limitation. Do not mark an item fixed solely because code was edited.
+
+### Suggested implementation order
+
+| Order | Findings / area | Rationale |
+|---|---|---|
+| 1 | P1 delivery journal corruption; ambiguous journal commit (DELIVERY-005); DNS validation boundary; IPv6 public-address policy; Discord shared 429; Scrapling output cap | Highest potential for lost/duplicate delivery, SSRF policy bypass, incorrect address classification, rate-limit violations or memory exhaustion. |
+| 2 | Steam PICS load/save recovery (STEAMPICS-001/002); request starvation (REQUEST-002); scheduler panic lifecycle (SCHED-001); ambiguous Steam merge edit (DELIVERY-006); sent history corruption (SENT-001) | Persistent-state correctness, queue liveness and duplicate/omitted notifications. |
+| 3 | Request spool admission (REQUEST-001); diagnostics aggregate cardinality and URL redaction; parser/JSON-LD/XML/OPML budgets; protobuf field amplification; Steam RawLog and AppID retention | Resource ceilings, privacy hygiene and long-running stability. |
+| 4 | Dashboard config transaction/environment/verification/auth behavior; SteamCMD temp credentials/output; deployment hardening; Docker reproducibility; release-tag validation; documentation alignment | Defense in depth, operator experience and supply-chain/release consistency. |
+
+This order is a triage suggestion, not a claim that every P2 has equal impact or that the implementation sequence is dependency-free. Re-evaluate dependencies and current code before each change.
+
+### Audit status and interpretation
+
+- Findings in this report are based on static source inspection unless a section explicitly cites an external contract or states otherwise.
+- No runtime exploit, production incident, provider request, filesystem fault, performance benchmark or test failure was reproduced as part of this audit.
+- A recommendation is not an implemented fix. A proposed regression test is not a test result.
+- STATE-002 is explicitly **withdrawn as a standalone defect** because the delivery state store latches itself unsafe after write failure; do not reintroduce it as an independent P2 without new evidence.
+- Positive controls in Section 5 and later addenda are intentional invariants to preserve, not a list of defects.
+- The report is a handoff and review aid, not permission for the audit author to modify application source code.

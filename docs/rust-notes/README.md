@@ -24,3 +24,8 @@ what was measured here. Numbers without a source are XFeeder's own (see also the
 | [Testing and measuring](testing.md) | Two versions side by side on real data, damaged copies of real feeds, a replayed internet, disk errors on demand | claim that nothing changed |
 | [What new Rust brought](rust-releases.md) | 1.89 to 1.100: what is worth having, and what XFeeder's minimum version (1.88) keeps out | raise the minimum version |
 | [Feeds in 2026](feeds-2026.md) | What changes in a feed without news, when feeds publish, what became of Reddit, YouTube and others, what a good feed does | add a source |
+
+
+## Current branch review
+
+- [XFeeder Beta source audit](../BETA_SOURCE_AUDIT_2026-12.md) — static findings for delivery recovery, public-only networking, Discord rate limits, Scrapling, dashboard writes, feed identity and deployment hardening.

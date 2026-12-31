@@ -48,8 +48,13 @@ fn every_module_has_a_row() {
 
 #[test]
 fn every_page_is_in_both_languages() {
+    // (A report is of a day and stays as it was written.)
+    let reports = ["BETA_SOURCE_AUDIT_", "RESEARCH_"];
     for page in files("docs", ".md") {
         let name = page.to_string_lossy().to_string();
+        if reports.iter().any(|report| name.contains(report)) {
+            continue;
+        }
         let other = match name.strip_suffix(".pl.md") {
             Some(english) => format!("{english}.md"),
             None => format!("{}.pl.md", name.trim_end_matches(".md")),

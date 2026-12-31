@@ -22,8 +22,8 @@ titles, whole articles for feeds that give an excerpt (`FullText`), posts in for
 Polish (`Settings.Language`), under a name and a picture for each channel (`Username`, `AvatarUrl`),
 quiet hours, digests, templates. Slack, Mattermost and any JSON webhook as destinations.
 
-**A dashboard for everybody.** Connect Discord, paste the address of a site, done: black, light, made
-for a phone, in the language of the browser. Everything technical is behind one switch.
+**A dashboard for everybody.** Connect Discord, paste the address of a site, done: black, light, for
+a phone and for a computer, in the language of the browser. Everything technical is behind one switch.
 
 **Lighter.** 526 saved feeds in 27 channels, checked every minute for seven minutes, a tenth of them
 with news each time: 56 MB of memory instead of 241, and 9 s of CPU instead of 50. 100 feeds write a
@@ -57,6 +57,17 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   instead of 385 and is made in 9 ms instead of 45, with 445 sites in 42 ms instead of 249; a channel
   asks eight things, one on a page, instead of 34 in one form. Whether a worker runs is also known by
   its lock, and `config.json.network-runtime.json` says which destinations are gone (`refused`).
+- **The dashboard on a computer: two pages at once.** From 1200 pixels on, what is one press away on a
+  phone stands beside it: the list of channels next to the one that is open, also while something of
+  it is being set; the last posts next to the state, and there the box for a new address; the posts as
+  a table (what, where, when) with the channels next to it (`/posts?channel=NAME`); from 1800 pixels
+  also what the open channel sent. Smaller things to press for a mouse. The pages of a phone are as
+  they were, and a phone is not sent what only a wide screen shows (known by the word "Mobi" in its
+  name). What people with computers say of pages made for phones is in
+  [docs/dashboard-design.md](docs/dashboard-design.md).
+- **Something to follow without an address**: the page that asks for one has a list to choose from,
+  free games, Minecraft, Fortnite, GTA Online, sales on Steam, a picture of the day and others,
+  partly different in English and Polish. Each was tried on 31.12.2026.
 - **A site that was just added is looked at at once.** The dashboard tells the worker, which does not
   wait for the next check of the channel (up to `TimeChecker` minutes), and posts the newest entry of
   the site when that is wanted, whatever `FirstRunSend` is. Until now there was nothing to see before

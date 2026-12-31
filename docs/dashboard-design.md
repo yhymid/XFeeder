@@ -53,6 +53,20 @@ things aren't immediately apparent, they go
 away"](https://mailman.yale.edu/pipermail/eas-info/2005/000578.html). Short texts, nothing that
 blinks, simple but not childish.
 
+**On a computer the page of a phone annoys.** Nielsen Norman Group [watched 13
+people](https://www.nngroup.com/articles/content-dispersion/) with pages made for a phone first, on a
+computer: spread out, they made things harder to find, needed more scrolling and had to be kept in
+mind; the same things side by side were compared at a glance. [484
+comments](https://news.ycombinator.com/item?id=38025767) on it say what annoys most: [giant buttons,
+hidden menus and thin columns](https://news.ycombinator.com/item?id=38026869), [a narrow strip in the
+middle of nothing](https://news.ycombinator.com/item?id=38034153), [more
+clicks](https://news.ycombinator.com/item?id=38030057) for the same, [zooming out to
+80%](https://news.ycombinator.com/item?id=38026703) on a small laptop, and pages that somebody tried
+[only on a 4K screen](https://news.ycombinator.com/item?id=38026875). For going through a list and
+changing what is in it, the usual answer is the list on the left and [the chosen one on the
+right](https://www.patternfly.org/patterns/primary-detail/design-guidelines), as in mail and in
+Discord itself.
+
 **Black is wanted, white on it is not.** People ask for true black on AMOLED screens. Those who
 tried it with pure white text found it tiring: it glows, most of all for the many with some
 astigmatism. The cure is text that is a little darker and not thin, and not a grey page.
@@ -64,19 +78,24 @@ astigmatism. The cure is text that is a little darker and not thin, and not a gr
 2. **Four places**: Start, Channels, Posts, Settings; under the thumb on a phone. **One switch**
    adds a fifth, Developer, with everything the dashboard had before, unchanged. No second level of
    hiding, and one place to look.
-3. **One line says how it goes**, and what is to repair stands below it with the button that does
+3. **A wide screen shows two pages at once, and nothing new.** The same words and the same order;
+   what is one press away on a phone stands beside it. With a mouse things to press are 44 pixels
+   high instead of 52 and the letters 16 instead of 17. The columns begin at 1200 pixels, so that a
+   laptop with 1280 has them, and lines do not get longer than they are good to read.
+4. **One line says how it goes**, and what is to repair stands below it with the button that does
    it. Only what needs somebody: a site that was away for an hour is not there.
-4. **One white button on a page**, for what most people came for.
-5. **One question on a page** in place of a form, eight for a channel and seven for all.
-6. **Undo in place of "Are you sure?"** People in a hurry press first. Only deleting a channel asks.
-7. **It shows that it works.** A new site posts its newest entry at once; before, nothing came until
+5. **One white button on a page**, for what most people came for.
+6. **One question on a page** in place of a form, eight for a channel and seven for all.
+7. **Undo in place of "Are you sure?"** People in a hurry press first. Only deleting a channel asks.
+8. **It shows that it works.** A new site posts its newest entry at once; before, nothing came until
    the site wrote something, and that looked broken. From an empty folder to the first post on Discord
    it takes four pages and no file: connect, address, channel, on.
-8. **The words of the reader**: a site, not a feed; "quiet at night", not `QuietHours`; "there is
+9. **The words of the reader**: a site, not a feed; "quiet at night", not `QuietHours`; "there is
    nothing at this address", not 404. In the language of the browser.
-9. **#000, text #dedede, headings #f2f2f2**, 17 pixels, nothing to press under 44. Green works,
+10. **#000, text #dedede, headings #f2f2f2**, 17 pixels, nothing to press under 44. Green works,
    yellow needs somebody, red is stopped, and nothing else has a colour.
-10. **Light**: no scripts, fonts or pictures; the look is in 12 KB of CSS.
+11. **Light**: no scripts, fonts or pictures; the look is in 16 KB of CSS. A phone is not sent what
+    only a wide screen shows.
 
 ## In numbers
 

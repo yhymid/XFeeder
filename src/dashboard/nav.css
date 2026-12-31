@@ -33,6 +33,7 @@ body { padding-bottom: calc(4.5 * var(--u) + env(safe-area-inset-bottom)); }
 .technical header nav { display: none; }
 
 @media (min-width: 60rem) {
+  body.technical { --u: calc(16rem / 15); }
   .places {
     inset: 0 auto 0 0; width: calc(14 * var(--u)); flex-direction: column; gap: calc(0.25 * var(--u));
     border: 0; padding: calc(2.75 * var(--u)) calc(0.875 * var(--u));

@@ -36,6 +36,8 @@ const AWAY_MS: i64 = 24 * 3_600_000;
 /// So many things to repair on Start, and so many of the last posts.
 const REPAIRS: usize = 3;
 const LAST_POSTS: usize = 8;
+/// On a wide screen, where they are beside the rest.
+const LAST_POSTS_WIDE: usize = 11;
 /// Of a channel with hundreds of sites these are there at once.
 const SITES: usize = 40;
 
@@ -168,9 +170,9 @@ pub(super) fn places(req: &Req) -> String {
         rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
     };
     let here = match req.path {
-        "/" | "/repairs" | "/hello" => "/",
+        "/" | "/repairs" => "/",
         _ if within("/add") => "/",
-        "/channels" => "/channels",
+        "/channels" | "/hello" => "/channels",
         _ if within("/c") => "/channels",
         "/posts" => "/posts",
         "/settings" | "/settings/quiet" => "/settings",
@@ -324,6 +326,25 @@ fn nowhere(req: &Req, status: StatusCode, title: &str, why: &str) -> Response {
 
 /// For the home screen of a phone: black, without the browser around it.
 const MANIFEST: &str = r##"{"name":"XFeeder","short_name":"XFeeder","start_url":"/","display":"standalone","background_color":"#000000","theme_color":"#000000","icons":[{"src":"/favicon.svg","sizes":"any","type":"image/svg+xml"}]}"##;
+
+/// A phone gets no parts that only a wide screen shows: they would be hidden,
+/// and still be made and sent. (Every browser of a phone has the word.)
+fn is_phone(req: &Req) -> bool {
+    let agent = req.headers.get(header::USER_AGENT);
+    agent.is_some_and(|agent| agent.to_str().is_ok_and(|agent| agent.contains("Mobi")))
+}
+
+/// Two parts of a page: one below the other, and on a wide screen side by side.
+fn halves(one: &str, other: &str) -> String {
+    format!("<div class=\"halves\"><div>{one}</div><div>{other}</div></div>")
+}
+
+/// A list and what was chosen in it. A narrow screen has only the latter.
+fn beside(list: &str, chosen: &str) -> String {
+    format!(
+        "<div class=\"beside\"><div class=\"list wide\">{list}</div><div class=\"one\">{chosen}</div></div>"
+    )
+}
 
 fn back(to: &str, name: &str) -> String {
     format!("<a class=\"back\" href=\"{}\">{}</a>", esc(to), esc(name))
@@ -549,7 +570,7 @@ pub(super) async fn handle(server: &Server, req: &Req<'_>) -> Option<Response> {
         (true, "/repairs/remove") => remove_everywhere(server, req),
         (true, "/start") => turn_on(server, req).await,
         (true, "/undo") => undo(server, req),
-        (false, "/channels") => channels(server, req),
+        (false, "/channels") => channels(server, req).await,
         (false, "/c") => channel(server, req).await,
         (true, "/c/on") => channel_on(server, req),
         (true, "/c/switch") => channel_switch(server, req),
@@ -849,9 +870,14 @@ fn post_row(say: Say, post: &Listed, labels: &HashMap<String, String>, when: &st
         .filter(|part| !part.is_empty())
         .collect();
     let said = format!(
-        "<b>{}</b><span>{}</span>",
+        "<b>{}</b><span><i>{}</i></span>",
         esc(title),
-        esc(&below.join(", "))
+        // (The comma is the style sheet's: a table has none.)
+        below
+            .iter()
+            .map(|part| esc(part))
+            .collect::<Vec<_>>()
+            .join("</i><i>")
     );
     match link.starts_with("https://") || link.starts_with("http://") {
         true => format!(
@@ -862,20 +888,26 @@ fn post_row(say: Say, post: &Listed, labels: &HashMap<String, String>, when: &st
     }
 }
 
+/// config.json cannot be read: nothing on these pages can go on from it.
+fn broken(req: &Req) -> Response {
+    let say = Say::of(req);
+    let body = format!(
+        "<h1 class=\"state stop\">{}</h1><p>{}</p><p><a class=\"button main\" href=\"/advanced\">{}</a></p>",
+        say.s("The settings file has a mistake", "Plik ustawień ma błąd"),
+        say.s(
+            "XFeeder goes on with the settings from before. Somebody edited config.json, and it can no longer be read.",
+            "XFeeder działa na ustawieniach sprzed zmiany. Ktoś edytował config.json i nie da się go już odczytać.",
+        ),
+        say.s("Open the file", "Otwórz plik"),
+    );
+    page(req, StatusCode::OK, "XFeeder", &body)
+}
+
 async fn start(server: &Server, req: &Req<'_>) -> Response {
     let say = Say::of(req);
     let loaded = Loaded::of(server);
     if loaded.broken {
-        let body = format!(
-            "<h1 class=\"state stop\">{}</h1><p>{}</p><p><a class=\"button main\" href=\"/advanced\">{}</a></p>",
-            say.s("The settings file has a mistake", "Plik ustawień ma błąd"),
-            say.s(
-                "XFeeder goes on with the settings from before. Somebody edited config.json, and it can no longer be read.",
-                "XFeeder działa na ustawieniach sprzed zmiany. Ktoś edytował config.json i nie da się go już odczytać.",
-            ),
-            say.s("Open the file", "Otwórz plik"),
-        );
-        return page(req, StatusCode::OK, "XFeeder", &body);
+        return broken(req);
     }
     let sends = loaded
         .channels()
@@ -958,12 +990,27 @@ async fn start(server: &Server, req: &Req<'_>) -> Response {
             ),
         });
     }
+    let main = if ready { " main" } else { "" };
     let _ = write!(
         body,
-        "<p><a class=\"button{}\" href=\"/add\">{}</a></p>",
-        if ready { " main" } else { "" },
+        "<p{}><a class=\"button{main}\" href=\"/add\">{}</a></p>",
+        if is_phone(req) {
+            ""
+        } else {
+            " class=\"narrow\""
+        },
         say.s("Add a site", "Dodaj stronę")
     );
+    if !is_phone(req) {
+        // With a mouse the address goes in on the first page.
+        let _ = write!(
+            body,
+            "<form class=\"ask inline\" method=\"post\" action=\"/add\"><label>{}{}</label><button class=\"button{main}\">{}</button></form>",
+            say.s("A new site, game or channel", "Nowa strona, gra albo kanał"),
+            address_field(say, ""),
+            say.s("Add", "Dodaj")
+        );
+    }
     if !sends {
         let _ = write!(
             body,
@@ -993,19 +1040,23 @@ async fn start(server: &Server, req: &Req<'_>) -> Response {
     }
     if !posts.is_empty() {
         let labels = ui::channel_labels(server, &loaded.value);
-        let _ = write!(
-            body,
+        let mut sent = format!(
             "<h2>{}</h2><ul class=\"rows posts\">",
             say.s("Sent lately", "Ostatnio wysłane")
         );
-        for post in posts.iter().take(LAST_POSTS) {
-            body.push_str(&post_row(say, post, &labels, &say.ago(post.sent_at)));
+        let count = match is_phone(req) {
+            true => LAST_POSTS,
+            false => LAST_POSTS_WIDE,
+        };
+        for post in posts.iter().take(count) {
+            sent.push_str(&post_row(say, post, &labels, &say.ago(post.sent_at)));
         }
         let _ = write!(
-            body,
+            sent,
             "</ul><p><a class=\"button\" href=\"/posts\">{}</a></p>",
             say.s("All posts", "Wszystkie posty")
         );
+        body = halves(&body, &sent);
     }
     page(req, StatusCode::OK, "XFeeder", &body)
 }
@@ -1122,35 +1173,53 @@ async fn turn_on(server: &Server, req: &Req<'_>) -> Response {
 
 // --------------------------------------------------------------- channels --
 
-fn channels(server: &Server, req: &Req) -> Response {
+async fn channels(server: &Server, req: &Req<'_>) -> Response {
     let say = Say::of(req);
     let loaded = Loaded::of(server);
-    let places = loaded.places();
-    if places.is_empty() && !loaded.broken {
-        return hello(server, req, "");
+    if loaded.broken {
+        return broken(req);
     }
+    let places = loaded.places();
+    let Some(first) = places.first() else {
+        return hello(server, req, "");
+    };
+    let posts = last_posts(server);
+    let title = say.s("Channels", "Kanały");
+    if is_phone(req) {
+        let list = channel_list(say, &loaded, &posts, None);
+        return page(req, StatusCode::OK, title, &list);
+    }
+    // On a wide screen the first one is open.
+    let one = one_channel(server, req, &loaded, first, &posts).await;
+    let body = format!(
+        "<div class=\"beside three\"><div class=\"list\">{}</div><div class=\"one wide\">{one}</div><div class=\"wide\">{}</div></div>",
+        channel_list(say, &loaded, &posts, Some(first)),
+        sent_there(say, first, &posts)
+    );
+    page(req, StatusCode::OK, title, &body)
+}
+
+/// All channels. `open`: the one that stands beside the list.
+fn channel_list(say: Say, loaded: &Loaded, posts: &[Listed], open: Option<&Place>) -> String {
     let rev = loaded.rev();
     let mut last: HashMap<&str, i64> = HashMap::new();
-    let posts = last_posts(server);
     for post in posts.iter().rev() {
         last.insert(&post.channel, post.sent_at);
     }
-    let title = say.s("Channels", "Kanały");
     let mut body = format!(
-        "<h1>{title}</h1><p class=\"quiet\">{}</p><ul class=\"rows\">",
+        "<h1>{}</h1><p class=\"quiet narrow\">{}</p><ul class=\"rows\">",
+        say.s("Channels", "Kanały"),
         say.s(
             "Here you decide what goes to Discord.",
             "Tu decydujesz, co trafia na Discorda.",
         )
     );
-    for (number, place) in places.iter().enumerate() {
+    for (number, place) in loaded.places().iter().enumerate() {
         let enabled = place.channel.is_none_or(|channel| channel.enabled);
         let sites = place.channel.map_or(0, |channel| channel.feeds.len());
         let posted = place.channel.and_then(|channel| {
-            let keys = [Some(&channel.cache_key), channel.legacy_cache_key.as_ref()];
-            keys.into_iter()
-                .flatten()
-                .find_map(|key| last.get(key.as_str()))
+            let mut keys = keys_of(channel);
+            keys.find_map(|key| last.get(key))
         });
         let when = match (enabled, posted) {
             (false, _) => say.s("off", "wyłączony").to_string(),
@@ -1163,15 +1232,26 @@ fn channels(server: &Server, req: &Req) -> Response {
         };
         let about = [say.sites(sites), when].into_iter();
         let about: Vec<String> = about.filter(|part| !part.is_empty()).collect();
+        let is_open =
+            open.is_some_and(|open| (&open.group, &open.key) == (&place.group, &place.key));
+        let back = match open {
+            Some(open) => format!("/c?{}#c{number}", open.query()),
+            None => format!("/channels#c{number}"),
+        };
         let _ = write!(
             body,
-            "<li id=\"c{number}\"><a class=\"row\" href=\"/c?{}\"><b>{}</b><span>{}</span></a>\
+            "<li id=\"c{number}\"><a class=\"row\" href=\"/c?{}#c{number}\"{}><b>{}</b><span>{}</span></a>\
              <form method=\"post\" action=\"/c/on\">{}{}{}{}</form></li>",
             esc(&place.query()),
+            if is_open {
+                " aria-current=\"true\""
+            } else {
+                ""
+            },
             esc(&place.name),
             esc(&about.join(", ")),
             place.fields(&rev),
-            hidden("back", &format!("/channels#c{number}")),
+            hidden("back", &back),
             hidden("to", if enabled { "0" } else { "1" }),
             switch(
                 &format!("{} {}", say.s("Channel", "Kanał"), place.name),
@@ -1184,7 +1264,35 @@ fn channels(server: &Server, req: &Req) -> Response {
         "</ul><p><a class=\"button\" href=\"/hello\">{}</a></p>",
         say.s("Add a channel", "Dodaj kanał")
     );
-    page(req, StatusCode::OK, title, &body)
+    body
+}
+
+/// The names that the posts of a channel have.
+fn keys_of(channel: &Channel) -> impl Iterator<Item = &str> {
+    let keys = [Some(&channel.cache_key), channel.legacy_cache_key.as_ref()];
+    keys.into_iter().flatten().map(String::as_str)
+}
+
+/// What a channel sent lately, for the third column.
+fn sent_there(say: Say, place: &Place, posts: &[Listed]) -> String {
+    let Some(channel) = place.channel.filter(|channel| channel.has_webhook()) else {
+        return String::new();
+    };
+    let its = |post: &&Listed| keys_of(channel).any(|key| key == post.channel);
+    let mut its = posts.iter().filter(its).take(LAST_POSTS).peekable();
+    let title = say.s("Sent lately", "Ostatnio wysłane");
+    if its.peek().is_none() {
+        let none = say.s("Nothing yet.", "Jeszcze nic.");
+        return format!("<h2>{title}</h2><p class=\"quiet\">{none}</p>");
+    }
+    let nobody = HashMap::new();
+    let rows = its.map(|post| post_row(say, post, &nobody, &say.ago(post.sent_at)));
+    format!(
+        "<h2>{title}</h2><ul class=\"rows posts\">{}</ul><p><a class=\"button\" href=\"/posts?channel={}\">{}</a></p>",
+        rows.collect::<String>(),
+        esc(&enc(&place.name)),
+        say.s("All of this channel", "Wszystkie z tego kanału")
+    )
 }
 
 /// Where a channel sends its posts, in words.
@@ -1266,14 +1374,37 @@ async fn channel(server: &Server, req: &Req<'_>) -> Response {
     let Some(place) = loaded.asked(req.q("group"), req.q("key")) else {
         return gone(say);
     };
-    let Some(channel) = place.channel else {
+    if place.channel.is_none() {
         return gone(say);
+    }
+    let posts = last_posts(server);
+    let mut body = one_channel(server, req, &loaded, &place, &posts).await;
+    if !is_phone(req) {
+        body = format!(
+            "<div class=\"beside three\"><div class=\"list wide\">{}</div><div class=\"one\">{body}</div><div class=\"wide\">{}</div></div>",
+            channel_list(say, &loaded, &posts, Some(&place)),
+            sent_there(say, &place, &posts)
+        );
+    }
+    page(req, StatusCode::OK, &place.name, &body)
+}
+
+/// A channel: its sites, and the eight things to set.
+async fn one_channel(
+    server: &Server,
+    req: &Req<'_>,
+    loaded: &Loaded<'_>,
+    place: &Place<'_>,
+    posts: &[Listed],
+) -> String {
+    let say = Say::of(req);
+    let Some(channel) = place.channel else {
+        return String::new();
     };
     let rev = loaded.rev();
     let fields = place.fields(&rev);
     let query = place.query();
     let here = format!("/c?{query}");
-    let posts = last_posts(server);
     let feeds: Vec<&str> = channel.feeds.iter().map(String::as_str).collect();
     let all = req.q("all") == "1";
     let shown = if all {
@@ -1297,7 +1428,7 @@ async fn channel(server: &Server, req: &Req<'_>) -> Response {
         false => None,
     };
     let mut body = format!(
-        "{}<div class=\"head\"><h1>{}</h1><form method=\"post\" action=\"/c/on\">{fields}{}{}{}</form></div><p class=\"quiet\">{}</p>",
+        "<div class=\"narrow\">{}</div><div class=\"head\"><h1>{}</h1><form method=\"post\" action=\"/c/on\">{fields}{}{}{}</form></div><p class=\"quiet\">{}</p>",
         back("/channels", say.s("Channels", "Kanały")),
         esc(&place.name),
         hidden("back", &here),
@@ -1341,7 +1472,7 @@ async fn channel(server: &Server, req: &Req<'_>) -> Response {
     body.push_str("<ul class=\"sites\">");
     let nothing = Value::Null;
     for url in &feeds[..shown] {
-        let site = site(say, url, saved.get(*url).unwrap_or(&nothing), &posts);
+        let site = site(say, url, saved.get(*url).unwrap_or(&nothing), posts);
         let name = format!("{} {}", say.s("Remove", "Usuń"), site.name);
         let borrowed = channel.borrowed.contains_key(*url);
         let _ = write!(
@@ -1415,7 +1546,7 @@ async fn channel(server: &Server, req: &Req<'_>) -> Response {
     ];
     let _ = write!(
         body,
-        "<h2 id=\"how\">{}</h2><ul class=\"rows\">",
+        "<h2 id=\"how\">{}</h2><ul class=\"rows options\">",
         say.s("How it sends", "Jak wysyłać")
     );
     for (key, name, what) in toggles {
@@ -1473,7 +1604,7 @@ async fn channel(server: &Server, req: &Req<'_>) -> Response {
         esc(&query),
         say.s("Delete channel", "Usuń kanał")
     );
-    page(req, StatusCode::OK, &place.name, &body)
+    body
 }
 
 fn every(say: Say, minutes: u64) -> String {
@@ -1623,7 +1754,7 @@ fn channel_delete(server: &Server, req: &Req) -> Response {
             esc(&channel_of(req)),
             say.s("Keep it", "Zostaw"),
         );
-        return page(req, StatusCode::OK, title, &body);
+        return next_to_channels(server, req, &loaded, Some(&place), title, &body);
     }
     if req.f("rev") != loaded.rev() {
         return changed_meanwhile("/channels", say);
@@ -1637,6 +1768,27 @@ fn channel_delete(server: &Server, req: &Req) -> Response {
 }
 
 // --------------------------------------------------------- one question ---
+
+/// A page about a channel: on a wide screen the others stay in sight.
+fn next_to_channels(
+    server: &Server,
+    req: &Req,
+    loaded: &Loaded,
+    place: Option<&Place>,
+    title: &str,
+    body: &str,
+) -> Response {
+    let place = place.filter(|_| !is_phone(req));
+    let body = place.map_or_else(
+        || body.to_string(),
+        |place| {
+            let posts = last_posts(server);
+            let list = channel_list(Say::of(req), loaded, &posts, Some(place));
+            beside(&list, body)
+        },
+    );
+    page(req, StatusCode::OK, title, &body)
+}
 
 /// The head of a page that asks one thing about a channel, or about all when
 /// no channel is named.
@@ -1661,6 +1813,11 @@ impl<'a> Question<'a> {
             Some(place) => back(&format!("/c?{}", place.query()), &place.name),
             None => back("/settings", self.say.s("Settings", "Ustawienia")),
         }
+    }
+
+    /// The page, on a wide screen next to the channels.
+    fn page(&self, server: &Server, req: &Req, title: &str, body: &str) -> Response {
+        next_to_channels(server, req, self.loaded, self.place.as_ref(), title, body)
     }
 
     fn fields(&self) -> String {
@@ -1799,7 +1956,7 @@ fn quiet_hours(server: &Server, req: &Req) -> Response {
         let text = say.s("Turn quiet hours off", "Wyłącz ciszę nocną");
         body.push_str(&ask.off(req.path, text));
     }
-    page(req, StatusCode::OK, title, &body)
+    ask.page(server, req, title, &body)
 }
 
 fn words(server: &Server, req: &Req) -> Response {
@@ -1873,7 +2030,7 @@ fn words(server: &Server, req: &Req) -> Response {
             say.s("Full settings", "Pełne ustawienia"),
         ),
     };
-    page(req, StatusCode::OK, title, &body)
+    ask.page(server, req, title, &body)
 }
 
 fn once_a_day(server: &Server, req: &Req) -> Response {
@@ -1921,7 +2078,7 @@ fn once_a_day(server: &Server, req: &Req) -> Response {
         let text = say.s("Send posts at once", "Wysyłaj posty od razu");
         body.push_str(&ask.off("/c/once", text));
     }
-    page(req, StatusCode::OK, title, &body)
+    ask.page(server, req, title, &body)
 }
 
 fn how_often(server: &Server, req: &Req) -> Response {
@@ -1974,7 +2131,7 @@ fn how_often(server: &Server, req: &Req) -> Response {
             esc(&every(say, now))
         );
     }
-    page(req, StatusCode::OK, title, &body)
+    ask.page(server, req, title, &body)
 }
 
 // ------------------------------------------------------------------ posts --
@@ -1987,20 +2144,34 @@ fn posts(server: &Server, req: &Req) -> Response {
     let loaded = Loaded::of(server);
     let labels = ui::channel_labels(server, &loaded.value);
     let query = req.q("q").trim().to_string();
+    let only = req.q("channel").trim().to_string();
     let words = query.to_lowercase();
     let words: Vec<&str> = words.split_whitespace().collect();
     let all = last_posts(server);
     let fits = |post: &&Listed| {
         let from = labels.get(&post.channel).map_or("", String::as_str);
         let said = format!("{} {from}", post.title()).to_lowercase();
-        words.iter().all(|word| said.contains(word))
+        (only.is_empty() || only == from) && words.iter().all(|word| said.contains(word))
     };
     let title = say.s("Posts", "Posty");
     let mut body = format!(
-        "<h1>{title}</h1><form class=\"ask\" method=\"get\" action=\"/posts\"><label>{}<input type=\"search\" name=\"q\" value=\"{}\" autocomplete=\"off\" enterkeyhint=\"search\"></label></form>",
+        "<h1 class=\"narrow\">{title}</h1><form class=\"ask\" method=\"get\" action=\"/posts\">{}<label>{}<input type=\"search\" name=\"q\" value=\"{}\" autocomplete=\"off\" enterkeyhint=\"search\"></label></form>",
+        match only.is_empty() {
+            true => String::new(),
+            false => hidden("channel", &only),
+        },
         say.s("Search", "Szukaj"),
         esc(&query)
     );
+    if !only.is_empty() {
+        let _ = write!(
+            body,
+            "<p class=\"quiet narrow\"><br>{} {}. <a href=\"/posts\">{}</a></p>",
+            say.s("Channel", "Kanał"),
+            esc(&only),
+            say.s("Show all posts", "Pokaż wszystkie posty")
+        );
+    }
     let mut day = None;
     let mut shown = 0;
     let today = chrono::Local::now().date_naive();
@@ -2018,7 +2189,8 @@ fn posts(server: &Server, req: &Req) -> Response {
                 1 => say.s("Yesterday", "Wczoraj").to_string(),
                 _ => at.format(say.s("%-d %B", "%-d.%m")).to_string(),
             };
-            let _ = write!(body, "<h2>{}</h2><ul class=\"rows posts\">", esc(&name));
+            let name = esc(&name);
+            let _ = write!(body, "<h2>{name}</h2><ul class=\"rows posts table\">");
         }
         body.push_str(&post_row(
             say,
@@ -2035,12 +2207,44 @@ fn posts(server: &Server, req: &Req) -> Response {
         let _ = write!(
             body,
             "<p class=\"quiet\"><br>{}</p>",
-            match query.is_empty() {
+            match query.is_empty() && only.is_empty() {
                 true => say.s("Nothing sent yet.", "Jeszcze nic nie zostało wysłane."),
                 false => say.s("There was no such post.", "Nie było takiego posta."),
             }
         );
     }
+    if is_phone(req) {
+        return page(req, StatusCode::OK, title, &body);
+    }
+    // On a wide screen: whose posts?
+    let mut list = format!("<h1>{title}</h1><ul class=\"rows\">");
+    let everybody = say.s("All channels", "Wszystkie kanały").to_string();
+    let names = loaded.places().into_iter().map(|place| place.name);
+    let names = names.map(|name| (name.clone(), name));
+    for (name, value) in std::iter::once((everybody, String::new())).chain(names) {
+        let mut to = String::from("/posts");
+        for (key, value) in [("channel", &value), ("q", &query)] {
+            if !value.is_empty() {
+                let and = if to.contains('?') { '&' } else { '?' };
+                let _ = write!(to, "{and}{key}={}", enc(value));
+            }
+        }
+        let _ = write!(
+            list,
+            "<li><a class=\"row\" href=\"{}\"{}><b>{}</b></a></li>",
+            esc(&to),
+            if value == only {
+                " aria-current=\"true\""
+            } else {
+                ""
+            },
+            esc(&name)
+        );
+    }
+    list.push_str("</ul>");
+    let body = format!(
+        "<div class=\"beside by-channel\"><div class=\"list wide\">{list}</div><div>{body}</div></div>"
+    );
     page(req, StatusCode::OK, title, &body)
 }
 
@@ -2059,7 +2263,7 @@ fn settings(server: &Server, req: &Req) -> Response {
     let field = |what: &str| rev.clone() + &hidden("what", what);
     let title = say.s("Settings", "Ustawienia");
     let mut body = format!(
-        "<h1>{title}</h1><h2>{}</h2><ul class=\"rows\">",
+        "<h2>{}</h2><ul class=\"rows\">",
         say.s("All channels", "Wszystkie kanały")
     );
     for (what, name, text, on) in [
@@ -2112,8 +2316,7 @@ fn settings(server: &Server, req: &Req) -> Response {
         },
     );
     let other = say.s("pl", "en");
-    let _ = write!(
-        body,
+    let mut panel = format!(
         "<h2>{}</h2><ul class=\"rows\">{}{}</ul>",
         say.s("This panel", "Ten panel"),
         row(
@@ -2134,12 +2337,13 @@ fn settings(server: &Server, req: &Req) -> Response {
     );
     if req.auth_required {
         let _ = write!(
-            body,
+            panel,
             "<form method=\"post\" action=\"/logout\"><p><button class=\"button\">{}</button></p></form>",
             say.s("Log out", "Wyloguj")
         );
     }
-    let _ = write!(body, "<p class=\"quiet\">XFeeder {VERSION}</p>");
+    let _ = write!(panel, "<p class=\"quiet\">XFeeder {VERSION}</p>");
+    let body = format!("<h1>{title}</h1>{}", halves(&body, &panel));
     page(req, StatusCode::OK, title, &body)
 }
 
@@ -2213,7 +2417,7 @@ fn with_settings(
 fn developer(req: &Req) -> Response {
     let say = Say::of(req);
     let mut body = format!(
-        "<h1>Developer</h1><p class=\"quiet\">{}</p><ul class=\"rows\">",
+        "<div class=\"one\"><h1>Developer</h1><p class=\"quiet\">{}</p><ul class=\"rows options\">",
         say.s(
             "For those who like to know more. Nothing here is needed from day to day.",
             "Dla tych, którzy lubią wiedzieć więcej. Na co dzień nic stąd nie jest potrzebne.",
@@ -2275,7 +2479,7 @@ fn developer(req: &Req) -> Response {
     ] {
         body.push_str(&row(to, name, what));
     }
-    body.push_str("</ul>");
+    body.push_str("</ul></div>");
     page(req, StatusCode::OK, "Developer", &body)
 }
 
@@ -2304,11 +2508,23 @@ fn address(said: &str) -> Option<String> {
     fine.then_some(full)
 }
 
+/// The box that an address goes into.
+fn address_field(say: Say, value: &str) -> String {
+    format!(
+        "<input name=\"site\" value=\"{}\" placeholder=\"{}\" autocomplete=\"off\" autocapitalize=\"none\" spellcheck=\"false\" inputmode=\"url\" required>",
+        esc(value),
+        say.s("e.g. pcgamer.com", "np. gry-online.pl"),
+    )
+}
+
 /// `wrong`: what was not right with the last one.
 fn add(server: &Server, req: &Req, wrong: &str) -> Response {
     let say = Say::of(req);
     let loaded = Loaded::of(server);
-    if loaded.places().is_empty() && !loaded.broken {
+    if loaded.broken {
+        return broken(req);
+    }
+    if loaded.places().is_empty() {
         return hello(server, req, "");
     }
     let from = |key: &str| match req.f(key) {
@@ -2320,9 +2536,8 @@ fn add(server: &Server, req: &Req, wrong: &str) -> Response {
     let to = place.as_ref().map_or_else(String::new, |place| {
         hidden("group", &place.group) + &hidden("key", &place.key)
     });
-    let body = format!(
-        "{}<h1>{title}</h1>{}<form class=\"ask\" method=\"post\" action=\"/add\">{to}<label>{}\
-         <input name=\"site\" value=\"{}\" placeholder=\"{}\" autocomplete=\"off\" autocapitalize=\"none\" spellcheck=\"false\" inputmode=\"url\" required>\
+    let ask = format!(
+        "{}<h1>{title}</h1>{}<form class=\"ask\" method=\"post\" action=\"/add\">{to}<label>{}{}\
          <small>{}</small></label><button class=\"button main\">{}</button></form>",
         match &place {
             Some(place) => back(&format!("/c?{}", place.query()), &place.name),
@@ -2333,20 +2548,309 @@ fn add(server: &Server, req: &Req, wrong: &str) -> Response {
             wrong => format!("<p class=\"said wrong\">{}</p>", esc(wrong)),
         },
         say.s("The address of a site, a game or a channel", "Adres strony, gry albo kanału"),
-        esc(from("site")),
-        say.s("e.g. pcgamer.com", "np. gry-online.pl"),
+        address_field(say, from("site")),
         say.s(
             "A news site, a channel on YouTube or Twitch, a game on Steam, a repository on GitHub.",
             "Strona z wiadomościami, kanał na YouTubie albo Twitchu, gra na Steamie, repozytorium na GitHubie.",
         ),
         say.s("Next", "Dalej"),
     );
-    page(req, StatusCode::OK, title, &body)
+    let mut ready = format!(
+        "<h2>{}</h2>",
+        say.s("No address? Choose", "Nie masz adresu? Wybierz")
+    );
+    for (group, all) in picks(say) {
+        let _ = write!(
+            ready,
+            "<p class=\"quiet\">{group}</p><form class=\"picks\" method=\"post\" action=\"/add\">{to}"
+        );
+        for pick in *all {
+            let _ = write!(
+                ready,
+                "<button class=\"button small\" name=\"pick\" value=\"{0}\">{0}</button>",
+                esc(pick.name)
+            );
+        }
+        ready.push_str("</form>");
+    }
+    page(req, StatusCode::OK, title, &halves(&ask, &ready))
 }
+
+/// Something to follow for somebody without an address.
+struct Pick {
+    name: &'static str,
+    about: &'static str,
+    sites: &'static [&'static str],
+}
+
+const fn pick(name: &'static str, about: &'static str, sites: &'static [&'static str]) -> Pick {
+    Pick { name, about, sites }
+}
+
+type Picks = &'static [(&'static str, &'static [Pick])];
+
+/// Few, and only what works without a word more: each was tried on 31.12.2026.
+fn picks(say: Say) -> Picks {
+    match say.0 {
+        Lang::En => PICKS_EN,
+        Lang::Pl => PICKS_PL,
+    }
+}
+
+const PICKS_EN: Picks = &[
+    (
+        "Games",
+        &[
+            pick(
+                "Free games",
+                "Games that cost nothing for a while, with the day on which that ends: Epic Games, GOG, Steam and others.",
+                &[
+                    "https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=en-US&country=US&allowCountries=US",
+                    "https://www.gog.com/#giveaway",
+                    "https://www.gamerpower.com/api/giveaways?type=game",
+                ],
+            ),
+            pick(
+                "Minecraft",
+                "Every new version and what is in it.",
+                &["https://launchercontent.mojang.com/v2/javaPatchNotes.json"],
+            ),
+            pick(
+                "Fortnite",
+                "News from the site of the game.",
+                &["https://www.fortnite.com/news.data?lang=en-US"],
+            ),
+            pick(
+                "GTA Online",
+                "What Rockstar writes about it: events, cars, bonuses.",
+                &[
+                    "https://graph.rockstargames.com/?query=%7Bposts%28page%3A1%2Clocale%3A%22en_us%22%2Climit%3A10%2CtagId%3A702%29%7Bresults%7Bid_hash+url+title+created+primary_tags%7Bname%7D+secondary_tags%7Bname%7D%7D%7D%7D",
+                ],
+            ),
+            pick(
+                "League of Legends",
+                "Patch notes.",
+                &["https://www.leagueoflegends.com/en-us/news/tags/patch-notes/"],
+            ),
+            pick(
+                "Valorant",
+                "Patch notes.",
+                &["https://playvalorant.com/en-us/news/tags/patch-notes/"],
+            ),
+            pick(
+                "Counter-Strike 2",
+                "News and updates from Steam.",
+                &["https://store.steampowered.com/app/730"],
+            ),
+            pick(
+                "Genshin Impact",
+                "News from the site of the game.",
+                &[
+                    "https://sg-public-api-static.hoyoverse.com/content_v2_user/app/a1b1f9d3315447cc/getContentList?iAppId=32&iChanId=397&iPageSize=5&iPage=1&sLangKey=en-us",
+                ],
+            ),
+            pick(
+                "Game news",
+                "What is new in games, from PC Gamer.",
+                &["https://www.pcgamer.com/rss/"],
+            ),
+        ],
+    ),
+    (
+        "Deals",
+        &[
+            pick(
+                "Steam sales",
+                "When each sale and festival of Steam begins.",
+                &["https://partner.steamgames.com/doc/marketing/upcoming_events"],
+            ),
+            pick(
+                "hotukdeals",
+                "The deals that people in the UK like most.",
+                &["https://www.hotukdeals.com/rss/hot"],
+            ),
+        ],
+    ),
+    (
+        "Technology",
+        &[
+            pick(
+                "Ars Technica",
+                "Computers, science and what is new in technology.",
+                &["https://feeds.arstechnica.com/arstechnica/index"],
+            ),
+            pick(
+                "The Verge",
+                "Phones, apps, films and games.",
+                &["https://www.theverge.com/rss/index.xml"],
+            ),
+        ],
+    ),
+    (
+        "Curiosities",
+        &[
+            pick(
+                "Picture of the day",
+                "A picture of space or of the Earth from NASA.",
+                &["https://www.nasa.gov/feeds/iotd-feed/"],
+            ),
+            pick(
+                "xkcd",
+                "A comic three times a week.",
+                &["https://xkcd.com/atom.xml"],
+            ),
+            pick(
+                "Quanta Magazine",
+                "Science told well.",
+                &["https://www.quantamagazine.org/feed/"],
+            ),
+        ],
+    ),
+];
+
+const PICKS_PL: Picks = &[
+    (
+        "Gry",
+        &[
+            pick(
+                "Darmowe gry",
+                "Gry, które przez jakiś czas nic nie kosztują, z dniem, w którym to się kończy: Epic Games, GOG, Steam i inne.",
+                &[
+                    "https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=pl&country=PL&allowCountries=PL",
+                    "https://www.gog.com/#giveaway",
+                    "https://www.gamerpower.com/api/giveaways?type=game",
+                ],
+            ),
+            pick(
+                "Minecraft",
+                "Każda nowa wersja i co się w niej zmieniło.",
+                &["https://launchercontent.mojang.com/v2/javaPatchNotes.json"],
+            ),
+            pick(
+                "Fortnite",
+                "Aktualności ze strony gry.",
+                &["https://www.fortnite.com/news.data?lang=pl"],
+            ),
+            pick(
+                "GTA Online",
+                "Co pisze o niej Rockstar: wydarzenia, samochody, bonusy.",
+                &[
+                    "https://graph.rockstargames.com/?query=%7Bposts%28page%3A1%2Clocale%3A%22pl_pl%22%2Climit%3A10%2CtagId%3A702%29%7Bresults%7Bid_hash+url+title+created+primary_tags%7Bname%7D+secondary_tags%7Bname%7D%7D%7D%7D",
+                ],
+            ),
+            pick(
+                "League of Legends",
+                "Opisy patchy po polsku.",
+                &["https://www.leagueoflegends.com/pl-pl/news/tags/patch-notes/"],
+            ),
+            pick(
+                "Valorant",
+                "Opisy patchy po polsku.",
+                &["https://playvalorant.com/pl-pl/news/tags/patch-notes/"],
+            ),
+            pick(
+                "Counter-Strike 2",
+                "Aktualności i aktualizacje ze Steama.",
+                &["https://store.steampowered.com/app/730"],
+            ),
+            pick(
+                "Genshin Impact",
+                "Aktualności ze strony gry, po angielsku.",
+                &[
+                    "https://sg-public-api-static.hoyoverse.com/content_v2_user/app/a1b1f9d3315447cc/getContentList?iAppId=32&iChanId=397&iPageSize=5&iPage=1&sLangKey=en-us",
+                ],
+            ),
+            pick(
+                "Nowości o grach",
+                "Co nowego w grach, z GRYOnline.pl.",
+                &["https://www.gry-online.pl/rss/news.xml"],
+            ),
+        ],
+    ),
+    (
+        "Okazje",
+        &[
+            pick(
+                "Pepper",
+                "Okazje, które ludziom najbardziej się podobają.",
+                &["https://www.pepper.pl/rss/gorące"],
+            ),
+            pick(
+                "Wyprzedaże Steama",
+                "Kiedy zaczyna się każda wyprzedaż i festiwal na Steamie.",
+                &["https://partner.steamgames.com/doc/marketing/upcoming_events"],
+            ),
+            pick(
+                "Łowcy Gier",
+                "Promocje na gry i sprzęt dla graczy.",
+                &["https://lowcygier.pl/feed"],
+            ),
+        ],
+    ),
+    (
+        "Technologia",
+        &[
+            pick(
+                "Spider's Web",
+                "Telefony, komputery, aplikacje i internet.",
+                &["https://spidersweb.pl/feed"],
+            ),
+            pick(
+                "GSMManiak",
+                "Smartfony, gadżety i promocje na nie.",
+                &["https://www.gsmmaniak.pl/feed/"],
+            ),
+            pick(
+                "PurePC",
+                "Podzespoły, laptopy i sterowniki.",
+                &["https://www.purepc.pl/rss_all.xml"],
+            ),
+        ],
+    ),
+    (
+        "Ciekawostki",
+        &[
+            pick(
+                "Zdjęcie dnia NASA",
+                "Kosmos albo Ziemia widziana z góry, po angielsku.",
+                &["https://www.nasa.gov/feeds/iotd-feed/"],
+            ),
+            pick(
+                "Focus",
+                "Nauka, technika i historia.",
+                &["https://www.focus.pl/feed"],
+            ),
+            pick(
+                "Puls Kosmosu",
+                "Co odkryto w kosmosie.",
+                &["https://www.pulskosmosu.pl/feed/"],
+            ),
+            pick(
+                "xkcd",
+                "Komiks trzy razy w tygodniu, po angielsku.",
+                &["https://xkcd.com/atom.xml"],
+            ),
+        ],
+    ),
+];
 
 /// Looks at the address once, shows what is there and asks for the channel.
 async fn look(server: &Server, req: &Req<'_>) -> Response {
     let say = Say::of(req);
+    let mut ready = picks(say).iter().flat_map(|(_, all)| *all);
+    if let Some(pick) = ready.find(|pick| pick.name == req.f("pick")) {
+        // (Known to work: no need to look and to wait.)
+        let loaded = Loaded::of(server);
+        let about = format!(
+            "{}<h1>{}</h1><p>{}</p>",
+            back("/add", say.s("Something else", "Coś innego")),
+            esc(pick.name),
+            esc(pick.about)
+        );
+        let sites: Vec<String> = pick.sites.iter().map(|site| site.to_string()).collect();
+        let to = where_to(say, &loaded, &sites, (req.f("group"), req.f("key")));
+        return page(req, StatusCode::OK, pick.name, &halves(&about, &to));
+    }
     let Some(url) = address(req.f("site")) else {
         let text = say.s(
             "That is no address. Copy the one of a site, for example pcgamer.com.",
@@ -2407,8 +2911,8 @@ async fn look(server: &Server, req: &Req<'_>) -> Response {
     }
     body.push_str("</ul>");
     let chosen = (req.f("group"), req.f("key"));
-    body.push_str(&where_to(say, &loaded, &[url], chosen));
-    page(req, StatusCode::OK, &name, &body)
+    let to = where_to(say, &loaded, &[url], chosen);
+    page(req, StatusCode::OK, &name, &halves(&body, &to))
 }
 
 /// The channel is a radio button; of more than eight a list to open.
@@ -2638,10 +3142,8 @@ fn hello(server: &Server, req: &Req, wrong: &str) -> Response {
         ),
         false => String::new(),
     };
-    let body = format!(
-        "{back}<h1>{title}</h1>{}{}<ol class=\"steps\">{}</ol><form class=\"ask\" method=\"post\" action=\"/hello\">{fields}\
-         <label>{}<input name=\"hook\" placeholder=\"https://discord.com/api/webhooks/…\" autocomplete=\"off\" autocapitalize=\"none\" spellcheck=\"false\" inputmode=\"url\" required></label>\
-         {name}<button class=\"button main\">{}</button></form>",
+    let steps = format!(
+        "{back}<h1>{title}</h1>{}{}<ol class=\"steps\">{}</ol>",
         match wrong {
             "" => String::new(),
             wrong => format!("<p class=\"said wrong\">{}</p>", esc(wrong)),
@@ -2657,10 +3159,25 @@ fn hello(server: &Server, req: &Req, wrong: &str) -> Response {
             false => String::new(),
         },
         steps.concat(),
+    );
+    let form = format!(
+        "<form class=\"ask\" method=\"post\" action=\"/hello\">{fields}\
+         <label>{}<input name=\"hook\" placeholder=\"https://discord.com/api/webhooks/…\" autocomplete=\"off\" autocapitalize=\"none\" spellcheck=\"false\" inputmode=\"url\" required></label>\
+         {name}<button class=\"button main\">{}</button></form>",
         say.s("The address from Discord", "Adres z Discorda"),
         say.s("Connect", "Podłącz"),
     );
-    page(req, StatusCode::OK, title, &body)
+    match &place {
+        Some(_) => next_to_channels(
+            server,
+            req,
+            &loaded,
+            place.as_ref(),
+            title,
+            &(steps + &form),
+        ),
+        None => page(req, StatusCode::OK, title, &halves(&steps, &form)),
+    }
 }
 
 /// The name in `.env` under which a pasted address is kept: the next free one.
@@ -3240,6 +3757,10 @@ mod tests {
         std::fs::write(dir.join("config.json"), broken).unwrap();
         let (_, _, page) = call(&server, Method::GET, "/", "", &[ORIGIN]).await;
         assert!(page.contains("The settings file has a mistake"), "{page}");
+        for path in ["/channels", "/add"] {
+            let (_, _, page) = call(&server, Method::GET, path, "", &[ORIGIN]).await;
+            assert!(page.contains("The settings file has a mistake"), "{path}");
+        }
         for (path, form) in [
             ("/hello", vec![("hook", HOOK), ("name", "X")]),
             ("/settings/switch", vec![("what", "Silent"), ("to", "1")]),
@@ -3358,7 +3879,7 @@ mod tests {
             let (_, _, polish) = call(&server, Method::GET, &path, "", &[ORIGIN, POLISH]).await;
             let (english, polish) = (texts(&english), texts(&polish));
             // The same in both: names.
-            const NAMES: [&str; 9] = [
+            const NAMES: [&str; 14] = [
                 "Start",
                 "Developer",
                 "Games",
@@ -3368,9 +3889,16 @@ mod tests {
                 "XFeeder",
                 "a.example",
                 "b.example",
+                "Minecraft",
+                "Fortnite",
+                "GTA Online",
+                "of Legends",
+                "xkcd",
             ];
             let same = english.iter().filter(|text| polish.contains(text));
             let same = same.filter(|text| !NAMES.iter().any(|name| text.contains(name)));
+            let games = ["Valorant", "Counter-Strike 2", "Genshin Impact"];
+            let same = same.filter(|text| !games.contains(&text.as_str()));
             let same: Vec<_> = same
                 .filter(|_| !path.contains("dev") && path != "/logs")
                 .collect();
@@ -3547,7 +4075,8 @@ mod tests {
         all[2]["entry"]["link"] = json!("javascript:alert(1)");
         std::fs::write(dir.join("sent.json"), json!(all).to_string()).unwrap();
         let titles = |page: &str| -> Vec<String> {
-            let rows = page.split("<li>").skip(1);
+            let posts = page.split_once("</form>").unwrap().1;
+            let rows = posts.split("<li>").skip(1);
             rows.map(|row| {
                 row.split("<b>")
                     .nth(1)
@@ -3577,6 +4106,145 @@ mod tests {
         std::fs::write(dir.join("sent.json"), "[{").unwrap();
         let (status, _, _) = call(&server, Method::GET, "/posts", "", &[ORIGIN]).await;
         assert_eq!(status, StatusCode::OK);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    const PHONE: (&str, &str) = (
+        "user-agent",
+        "Mozilla/5.0 (Linux; Android 16; Pixel 10) Chrome/143.0.0.0 Mobile Safari/537.36",
+    );
+
+    /// A wide screen has the list next to what was chosen in it; to a phone
+    /// nothing is sent that it would not show.
+    #[tokio::test]
+    async fn a_wide_screen_has_more_side_by_side() {
+        let (dir, server) = folder("wide", &games());
+        std::fs::write(dir.join(".env"), format!("HOOK={HOOK}\n")).unwrap();
+        let one = "group=channels&key=News";
+        for path in [
+            "/channels",
+            &format!("/c?{one}"),
+            &format!("/c/quiet?{one}"),
+            "/posts",
+            "/",
+        ] {
+            let (_, _, page) = call(&server, Method::GET, path, "", &[ORIGIN]).await;
+            let (_, _, phone) = call(&server, Method::GET, path, "", &[ORIGIN, PHONE]).await;
+            assert!(!phone.contains("wide\""), "{path}: {phone}");
+            assert!(!phone.contains("class=\"ask inline\""), "{path}");
+            assert!(phone.len() < page.len(), "{path}");
+            if path != "/" {
+                assert_eq!(page.matches("aria-current=\"true\"").count(), 1, "{path}");
+                assert!(!phone.contains("aria-current=\"true\""), "{path}");
+            }
+        }
+        // The first channel is open, and a switch in the list leads back to
+        // the one that was open.
+        let (_, _, page) = call(&server, Method::GET, "/channels", "", &[ORIGIN]).await;
+        assert!(page.contains("<h1>Games</h1>"), "{page}");
+        let (_, _, page) = call(&server, Method::GET, &format!("/c?{one}"), "", &[ORIGIN]).await;
+        assert!(page.contains("<h1>News</h1>") && !page.contains("<h1>Games</h1>"));
+        let back = "name=\"back\" value=\"/c?group=channels&amp;key=News#c0\"";
+        assert!(page.contains(back), "{page}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The posts of one channel, and what is searched for in it.
+    #[tokio::test]
+    async fn posts_of_a_channel() {
+        let (dir, server) = folder("whose", &games());
+        std::fs::write(dir.join(".env"), format!("HOOK={HOOK}\n")).unwrap();
+        let config = config::load(&dir.join("config.json")).unwrap();
+        let now = chrono::Utc::now().timestamp_millis();
+        let post = |channel: usize, title: &str| {
+            json!({ "channel": config.channels[channel].cache_key, "source": "https://a.example/feed",
+                "identity": title, "messageId": "1", "discordChannel": "2", "sentAt": now,
+                "entry": { "title": title } })
+        };
+        let all = json!([
+            post(0, "A game"),
+            post(1, "Some news"),
+            post(0, "Another game")
+        ]);
+        std::fs::write(dir.join("sent.json"), all.to_string()).unwrap();
+        for (path, titles) in [
+            ("/posts", &["A game", "Some news", "Another game"][..]),
+            ("/posts?channel=Games", &["A game", "Another game"]),
+            ("/posts?channel=Games&q=another", &["Another game"]),
+            ("/posts?channel=News", &["Some news"]),
+            ("/posts?channel=Nobody", &[]),
+            ("/c?group=channels&key=News", &["Some news"]),
+        ] {
+            let (_, _, page) = call(&server, Method::GET, path, "", &[ORIGIN]).await;
+            for title in ["A game", "Some news", "Another game"] {
+                let there = page.contains(&format!("<b>{title}</b>"));
+                assert_eq!(there, titles.contains(&title), "{path}: {title}");
+            }
+        }
+        // The links keep what was searched for, and the search the channel.
+        let (_, _, page) = call(
+            &server,
+            Method::GET,
+            "/posts?channel=Games&q=a",
+            "",
+            &[ORIGIN],
+        )
+        .await;
+        assert!(
+            page.contains("href=\"/posts?channel=News&amp;q=a\""),
+            "{page}"
+        );
+        assert!(page.contains("name=\"channel\" value=\"Games\""), "{page}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The ready-made list: real addresses, each name once, and a press leads
+    /// to the question which channel.
+    #[tokio::test]
+    async fn something_to_follow_without_an_address() {
+        for all in [PICKS_EN, PICKS_PL] {
+            let mut names = std::collections::HashSet::new();
+            for pick in all.iter().flat_map(|(_, all)| *all) {
+                assert!(names.insert(pick.name), "{} is there twice", pick.name);
+                assert!(pick.about.ends_with('.') && !pick.sites.is_empty());
+                for site in pick.sites {
+                    assert_eq!(address(site).as_deref(), Some(*site));
+                    assert!(site.starts_with("https://"), "{site}");
+                }
+            }
+        }
+        let (dir, server) = folder("picks", &games());
+        let place = "group=channels&key=News";
+        let (_, _, page) = call(
+            &server,
+            Method::GET,
+            &format!("/add?{place}"),
+            "",
+            &[ORIGIN],
+        )
+        .await;
+        assert!(
+            page.contains("name=\"pick\" value=\"Free games\""),
+            "{page}"
+        );
+        let form = format!("{place}&pick=Free+games");
+        let (status, _, page) = call(&server, Method::POST, "/add", &form, &[ORIGIN]).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(page.contains("<h1>Free games</h1>"));
+        assert!(
+            page.contains("value=\"group=channels&amp;key=News\" checked"),
+            "{page}"
+        );
+        let sites = PICKS_EN[0].1[0].sites.join("\n");
+        let save = [("sites", sites.as_str()), ("to", place), ("first", "1")];
+        press(&server, "/add/save", &save).await;
+        assert_eq!(
+            saved(&dir)["channels"]["News"]["RSS"]
+                .as_array()
+                .unwrap()
+                .len(),
+            4
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -53,6 +53,21 @@ adres](https://news.ycombinator.com/item?id=7784281); a wielu
 od razu widoczne, odchodzą](https://mailman.yale.edu/pipermail/eas-info/2005/000578.html). Krótkie
 teksty, nic, co miga, prosto, ale nie dziecinnie.
 
+**Na komputerze strona z telefonu drażni.** Nielsen Norman Group [obserwowało 13
+osób](https://www.nngroup.com/articles/content-dispersion/) przy stronach zrobionych najpierw na
+telefon, oglądanych na komputerze: rozciągnięte utrudniały szukanie, wymagały przewijania i
+pamiętania, co było wyżej; te same rzeczy obok siebie dało się porównać jednym spojrzeniem. [484
+komentarze](https://news.ycombinator.com/item?id=38025767) pod tym badaniem mówią, co drażni
+najbardziej: [ogromne przyciski, schowane menu i wąskie
+kolumny](https://news.ycombinator.com/item?id=38026869), [cienki pasek pośrodku
+pustki](https://news.ycombinator.com/item?id=38034153), [więcej
+kliknięć](https://news.ycombinator.com/item?id=38030057) po to samo, [pomniejszanie do
+80%](https://news.ycombinator.com/item?id=38026703) na małym laptopie i strony, które ktoś sprawdził
+[tylko na ekranie 4K](https://news.ycombinator.com/item?id=38026875). Kiedy przechodzi się po liście i
+zmienia to, co w niej jest, zwykła odpowiedź to lista po lewej i [wybrana rzecz po
+prawej](https://www.patternfly.org/patterns/primary-detail/design-guidelines), jak w poczcie i w samym
+Discordzie.
+
 **Czerń jest chciana, biel na niej nie.** Ludzie proszą o prawdziwą czerń na ekranach AMOLED. Kto
 próbował jej z czysto białym tekstem, ten się męczył: tekst świeci, najbardziej u wielu osób z
 lekkim astygmatyzmem. Lekarstwem jest tekst trochę ciemniejszy i nie cienki, a nie szara strona.
@@ -64,20 +79,25 @@ lekkim astygmatyzmem. Lekarstwem jest tekst trochę ciemniejszy i nie cienki, a 
 2. **Cztery miejsca**: Start, Kanały, Posty, Ustawienia; na telefonie pod kciukiem. **Jeden
    przełącznik** dodaje piąte, Developer, ze wszystkim, co dashboard miał wcześniej, bez zmian. Bez
    drugiego poziomu chowania i z jednym miejscem, w którym się szuka.
-3. **Jedno zdanie mówi, jak jest**, a pod nim stoi to, co trzeba naprawić, z przyciskiem, który to
+3. **Szeroki ekran pokazuje dwie strony naraz i nic nowego.** Te same słowa i ta sama kolejność; to,
+   co na telefonie jest o jedno naciśnięcie dalej, stoi obok. Przy myszy rzeczy do naciskania mają
+   44 piksele wysokości zamiast 52, a litery 16 zamiast 17. Kolumny zaczynają się od 1200 pikseli, więc
+   ma je też laptop z 1280, a wiersze nie robią się dłuższe, niż wygodnie się czyta.
+4. **Jedno zdanie mówi, jak jest**, a pod nim stoi to, co trzeba naprawić, z przyciskiem, który to
    robi. Tylko to, przy czym ktoś jest potrzebny: strony, która zniknęła na godzinę, tam nie ma.
-4. **Jeden biały przycisk na stronie**, do tego, po co większość przyszła.
-5. **Jedno pytanie na stronie** zamiast formularza, osiem dla kanału i siedem dla wszystkich.
-6. **„Cofnij” zamiast „Czy na pewno?”** Kto się spieszy, najpierw naciska. Pyta tylko usuwanie
+5. **Jeden biały przycisk na stronie**, do tego, po co większość przyszła.
+6. **Jedno pytanie na stronie** zamiast formularza, osiem dla kanału i siedem dla wszystkich.
+7. **„Cofnij” zamiast „Czy na pewno?”** Kto się spieszy, najpierw naciska. Pyta tylko usuwanie
    kanału.
-7. **Widać, że działa.** Nowa strona od razu wysyła najnowszy wpis; wcześniej nie przychodziło nic,
+8. **Widać, że działa.** Nowa strona od razu wysyła najnowszy wpis; wcześniej nie przychodziło nic,
    dopóki strona czegoś nie napisała, i wyglądało to na zepsute. Od pustego folderu do pierwszego
    posta na Discordzie są cztery strony i żadnego pliku: podłącz, adres, kanał, włącz.
-8. **Słowa czytelnika**: strona, a nie feed; „cisza nocna”, a nie `QuietHours`; „pod tym adresem nic
+9. **Słowa czytelnika**: strona, a nie feed; „cisza nocna”, a nie `QuietHours`; „pod tym adresem nic
    nie ma”, a nie 404. W języku przeglądarki.
-9. **#000, tekst #dedede, nagłówki #f2f2f2**, 17 pikseli, nic do naciskania poniżej 44. Zielone
+10. **#000, tekst #dedede, nagłówki #f2f2f2**, 17 pikseli, nic do naciskania poniżej 44. Zielone
    działa, żółte kogoś potrzebuje, czerwone stoi, a nic innego nie ma koloru.
-10. **Lekko**: bez skryptów, czcionek i obrazków; cały wygląd to 12 KB CSS.
+11. **Lekko**: bez skryptów, czcionek i obrazków; cały wygląd to 16 KB CSS. Telefon nie dostaje
+    tego, co pokazuje tylko szeroki ekran.
 
 ## W liczbach
 

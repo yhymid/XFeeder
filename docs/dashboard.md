@@ -64,8 +64,10 @@ as they are.
 
 ## Pages
 
-Four places are in the menu, at the bottom of a phone and on the left of a wide screen. What
-can be pressed has a grey shape, all else is text. After a change there is **Undo**, which
+Four places are in the menu, at the bottom of a phone and on the left of a wide screen. From
+1200 pixels on, what is one press away on a phone stands beside it: the list of channels next to
+the one that is open, the last posts next to the state, from 1800 pixels also what the open
+channel sent. What can be pressed has a grey shape, all else is text. After a change there is **Undo**, which
 gives back the `config.json` from before it (`config.json.bak`), as long as nothing else was
 changed since.
 
@@ -90,6 +92,9 @@ check of its channel, and **Send the newest entry at once** posts that one, to s
 works, whatever `FirstRunSend` is (in quiet hours, and with `DigestAt`, with the next message; the
 page says when that is).
 
+**No address? Choose** has a few that work as they are: free games, Minecraft, Fortnite, sales on
+Steam, a picture of the day and others, some of them different in Polish.
+
 **Another channel on Discord** asks for the address of a webhook, with the three steps on
 Discord that lead to it, and for a name. The address goes to `.env` as `DISCORD_WEBHOOK_1`, `_2`
 and so on; `config.json` has only that name. An empty installation begins with this page.
@@ -111,7 +116,9 @@ page of a channel has its sites, a cross that removes one, and eight settings:
 
 ### Posts
 
-The last hundred posts by day, and a search in the titles and channels of the last 2,000.
+The last hundred posts by day, and a search in the titles and channels of the last 2,000. On a
+wide screen the channels are beside them: a press shows the posts of one
+(`/posts?channel=NAME`).
 
 ### Settings
 

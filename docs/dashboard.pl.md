@@ -65,7 +65,9 @@ pokazywane bez zmian.
 
 ## Strony
 
-W menu są cztery miejsca: na dole telefonu, a na szerokim ekranie po lewej. Co da się nacisnąć,
+W menu są cztery miejsca: na dole telefonu, a na szerokim ekranie po lewej. Od 1200 pikseli to, co
+na telefonie jest o jedno naciśnięcie dalej, stoi obok: lista kanałów przy otwartym kanale,
+ostatnie posty przy stanie, a od 1800 pikseli także to, co otwarty kanał wysłał. Co da się nacisnąć,
 ma szary kształt, reszta to tekst. Po każdej zmianie jest **Cofnij**, które przywraca
 `config.json` sprzed niej (`config.json.bak`), dopóki nic innego się nie zmieniło.
 
@@ -90,6 +92,9 @@ sprawdzeniu jej kanału, a **Wyślij od razu najnowszy wpis** wysyła ten jeden,
 że działa, niezależnie od `FirstRunSend` (w czasie ciszy i przy `DigestAt` razem z następną
 wiadomością; strona mówi, kiedy to będzie).
 
+**Nie masz adresu? Wybierz** ma kilka takich, które działają od ręki: darmowe gry, Minecraft,
+Fortnite, wyprzedaże na Steamie, zdjęcie dnia i inne, po polsku częściowo inne niż po angielsku.
+
 **Inny kanał na Discordzie** pyta o adres webhooka, z trzema krokami na Discordzie, które do
 niego prowadzą, i o nazwę. Adres trafia do `.env` jako `DISCORD_WEBHOOK_1`, `_2` i tak dalej;
 `config.json` ma tylko tę nazwę. Pusta instalacja zaczyna się od tej strony.
@@ -111,7 +116,8 @@ kanału ma jego strony, krzyżyk, który usuwa jedną z nich, i osiem ustawień:
 
 ### Posty
 
-Ostatnie sto postów według dni i szukanie w tytułach i kanałach ostatnich 2000.
+Ostatnie sto postów według dni i szukanie w tytułach i kanałach ostatnich 2000. Na szerokim
+ekranie obok są kanały: naciśnięcie pokazuje posty jednego (`/posts?channel=NAZWA`).
 
 ### Ustawienia
 

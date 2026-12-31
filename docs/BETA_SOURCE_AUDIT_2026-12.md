@@ -1687,3 +1687,76 @@ The example is intentionally conditional: the publisher must reuse the same norm
 
 - [RSS 2.0.11 specification](https://www.rssboard.org/rss-2-0-11) — GUID uniqueness and distinction between GUID and link. 
 - [RFC 4287, Atom Syndication Format](https://www.rfc-editor.org/rfc/rfc4287#section-4.2.6) — persistent entry identifier semantics. 
+
+
+## 30. GUID identity is passed through URL tracking cleanup (2026-12-31)
+
+### ONCE-003 — distinct URL-shaped publisher GUIDs can collapse after tracking-parameter stripping (P2)
+
+**Severity:** P2 · **Confidence:** source-confirmed transformation and identity use; concrete collision depends on a publisher assigning distinct GUID strings that differ only in a parameter XFeeder currently classifies as tracking. Not runtime reproduced.
+
+**Affected path:** `src/text.rs::entry_identity` → `normalize_link` → feed history identity / `OncePerChannel` / sent-history lookup.
+
+**Source evidence:**
+
+1. `entry_identity` first checks `identityKey`, then chooses `sourceLink` or `link`. Only when no truthy link exists does it fall back to `guid` (`from_guid = !truthy(link)`).
+2. The selected value, including a GUID-only value, is passed through `normalize_link`.
+3. `normalize_link` parses URL-shaped values, removes the fragment, and removes all query keys beginning with `utm_`, plus the explicit list `utm_name`, `fbclid`, `gclid`, `yclid`, `mc_cid`, `mc_eid`, `ref`, and `utm_source`.
+4. The code has a special restoration path for a GUID fragment: if the original GUID contains a non-empty fragment and the normalized URL no longer does, `entry_identity` appends that fragment. There is no corresponding restoration or preservation of removed query parameters.
+5. The existing `guid_fragments_keep_link_less_entries_apart` test proves that GUID fragments are intentionally significant and retained. The `link_normalization` test proves that tracking query parameters are removed from URLs. There is no corresponding test establishing that opaque GUID query data is preserved.
+6. The resulting identity is used by delivery history and cross-feed duplicate suppression. `Posted::by_another` compares identities and titles, including a persisted `sent.json` fallback for webhook targets; a false identity collision can therefore contribute to an item being treated as already delivered.
+
+**Concrete collision scenario:**
+
+A publisher emits two different RSS items without a `link`, with GUIDs:
+
+- `https://feed.example/item?id=101&utm_source=release-a`
+- `https://feed.example/item?id=102&utm_source=release-b`
+
+This exact pair does **not** collide because the meaningful `id` parameter survives. The risk is specifically where the publisher uses a parameter currently stripped by the tracking policy as part of the GUID's uniqueness, for example:
+
+- `https://feed.example/item?utm_source=release-a`
+- `https://feed.example/item?utm_source=release-b`
+
+Both are URL-parsed, and both lose their only query parameter. They normalize to `https://feed.example/item`; with no fragment to restore, `entry_identity` returns the same identity for both GUIDs. If their titles also satisfy the existing `OncePerChannel` title matcher, the later item can be suppressed and counted as sent.
+
+This is not a claim that `utm_source` is commonly used as a publisher GUID discriminator. It is a deterministic collision for a standards-permitted GUID value, and it demonstrates that the generic URL-cleanup policy is not safe to apply to an opaque identifier without knowing its semantics.
+
+**Standards context:**
+
+- RSS 2.0 says a GUID is a string that uniquely identifies the item, that there are no syntax rules for it, and that aggregators must view it as a string. Its `isPermaLink="false"` value explicitly allows a value that cannot be assumed to be a URL. See [RSS 2.0.11 — GUID](https://www.rssboard.org/rss-2-0-11).
+- RFC 3986 §3.4 explains that a URI query component can contain data used to identify a resource. Whether a parameter is tracking metadata or semantically significant cannot be decided from generic URI syntax alone. See [RFC 3986 §3.4](https://www.rfc-editor.org/rfc/rfc3986#section-3.4).
+- Atom uses `atom:id` as a permanent, universally unique entry identifier, and requires it to remain unchanged when an entry is syndicated, relocated, republished, exported or imported. See [RFC 4287 §4.2.6](https://www.rfc-editor.org/rfc/rfc4287#section-4.2.6).
+
+**Why the current special case is incomplete:**
+
+The explicit fragment-preservation logic shows that the project already recognizes that a GUID can be URL-shaped while its suffix remains identity-bearing. Query components can carry the same kind of identifying information. Applying tracking cleanup to a GUID silently assumes that the same query-key names are non-semantic in every publisher's identifier namespace. RSS does not grant that assumption.
+
+The issue is narrower than general link normalization: removing tracking parameters from a user-facing article link may be a reasonable product policy; applying that same transformation to a publisher-defined identifier is a separate identity-policy decision.
+
+**Recommendation:**
+
+1. Treat a publisher GUID / Atom ID as an opaque identity value by default. Do not pass it through link-oriented tracking cleanup.
+2. Keep separate helpers and types for (a) canonicalizing a navigational link and (b) preserving/normalizing a publisher identity. Avoid a shared string helper that erases identifier components.
+3. If backward compatibility requires normalizing URL-shaped GUIDs, do so only when the feed explicitly declares permalink semantics and after documenting which canonicalization rules are safe. Even then, do not assume query keys such as `ref` or `utm_*` are always ignorable in a GUID.
+4. Preserve the existing legacy identity behavior for already-delivered items through explicit aliases/migration, rather than silently changing the identity of every existing GUID record.
+5. Add regression tests for GUID-only entries differing by `utm_source`, `utm_medium`, `ref`, `fbclid`, ordinary semantic query keys, fragments, and opaque non-URL GUIDs. Include a test showing that a normal article `link` still receives intended tracking cleanup.
+6. Add a cross-feed delivery test: first GUID is posted, second distinct GUID differs only by a stripped parameter, and the second must remain pending rather than be counted as sent.
+7. Document the identity precedence and the role of `isPermaLink`; the current normalized entry model should retain that metadata if implementation needs to distinguish GUID forms.
+
+**Validation status:** static source review only. No tests, builds, live feeds or delivery targets were exercised. The transformation and downstream identity use are confirmed from source. The two GUID values above are a constructed standards-compatible collision scenario, not an observed publisher incident.
+
+**Implementation references:**
+
+- `src/text.rs:4004-4043`: tracking-key list and `normalize_link`.
+- `src/text.rs:4101-4144`: `entry_identity`, including GUID fallback and fragment restoration.
+- `src/text.rs:4473-4489`: existing GUID-fragment regression coverage.
+- `src/text.rs:5980-5995`: generic link-normalization tests.
+- `src/once.rs:160-202`: in-memory and persisted cross-feed duplicate matching.
+- `src/app.rs:1512-1572`: a positive cross-feed match is counted as sent and removed from pending delivery.
+
+**External references:**
+
+- [RSS 2.0.11 specification](https://www.rssboard.org/rss-2-0-11) — GUID is a publisher-defined unique string; `isPermaLink="false"` need not be a URL.
+- [RFC 3986 §3.4](https://www.rfc-editor.org/rfc/rfc3986#section-3.4) — query data may identify a resource.
+- [RFC 4287 §4.2.6](https://www.rfc-editor.org/rfc/rfc4287#section-4.2.6) — persistent Atom entry identity.

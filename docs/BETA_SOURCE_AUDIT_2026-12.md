@@ -514,6 +514,7 @@ The source review found several separate materialization paths:
 - xml_doc parses the entire XML body into a recursive Value tree. xmltree::parse limits nesting to 256, but does not cap total elements, attributes, siblings, aggregate text, or total nodes. attach stores repeated siblings in arrays.
 - parse_rss collects every regex-matched <item> or <entry> block into a vector, builds a second vector of plain entries, clones the candidate items for identity calculation, and builds further identity vectors.
 - The JSON Feed and XML/Atom paths likewise map all parsed entries into complete vectors before the common finish/deduplication path.
+- The configurable `JsonLists` path adds another layer: `json_list::parse` first builds a `Vec<Item>` for every array element or object member (lines 417–446), then applies `entries.take(max)` only after mapping the selected output fields (lines 455–526). Its `maxItems` value is therefore an output cap, not a cap on the input list traversal or the temporary `Item` vector.
 
 A response that is within the byte cap can therefore expand into a much larger in-memory graph of maps, vectors, strings, and per-entry allocations. A wide XML document containing many tiny empty elements is a particularly direct way to amplify object overhead despite staying below the transport limit. The configurable 256 MiB upper bound increases the possible input size further. Multiple concurrent feed checks can multiply the peak.
 

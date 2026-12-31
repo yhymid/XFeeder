@@ -817,3 +817,28 @@ This matters in conjunction with `stopper.rs`: the panic hook can record which f
 - [Tokio select! cancellation-safety documentation](https://docs.rs/tokio/latest/tokio/macro.select.html) — cancellation behavior depends on the awaited operation; scheduler shutdown and task cancellation need explicit semantics.
 
 **Validation status:** static source review only. No task was deliberately panicked, no scheduler was launched, and no tests/build/CLI/CI command was run.
+
+
+## 18. Delivery-history dirty-state recovery
+
+### STATE-002 — failed delivery-cache save clears the dirty flag before durability is confirmed
+
+**Severity:** P2 · **Confidence:** source-confirmed flag ordering; downstream persistence impact depends on the failure point and whether another successful save occurs before shutdown.
+
+Evidence:
+- `App::persist` first executes `self.unsaved.store(false, Ordering::SeqCst)`, then mutates the in-memory delivery state with `self.record(bucket_key, cache)?`, and only afterward calls `self.save_histories().await` (`src/app.rs::persist`, around lines 1997–2004).
+- `save_histories` updates `saved_at` only after `self.state.delivery.save().await?` succeeds (around lines 2044–2056). On failure it returns an error, but does not restore `unsaved = true`.
+- The end-of-channel flush is conditional: `if self.unsaved.swap(false, Ordering::SeqCst) { self.save_histories().await?; }` (around lines 3225–3227). Therefore a failed immediate save leaves the in-memory state changed but the dirty flag false, and this final flush will not retry it.
+- `persist_soon` takes the opposite path when a recent save exists: it records the in-memory changes and sets `unsaved = true`; the end-of-channel flush then attempts to save. But that flush also swaps the flag to false before calling `save_histories`, and a failed save likewise leaves the flag false.
+- The delivery journal protects the ambiguous interval for a post: the HTTP POST writes its `Note` before sending, and the application calls `note.recorded()` only after the history persistence path succeeds. Thus a confirmed external post whose cache save fails should normally remain in `cache.sending.json` for startup reconciliation. This journal mitigation does not cover every non-delivery history mutation (for example, baseline/seen-state writes), and it does not make the dirty flag correct.
+
+**Impact:** a failed cache write can leave in-memory history ahead of disk while the dirty marker says there is nothing to flush. If the process subsequently shuts down before another successful persistence operation, non-journaled history changes can be lost. Depending on which history transition was lost, a later run may repeat work, re-evaluate old entries or post something that the previous process had already recorded as seen. For an actual sent post, the in-flight journal is an important mitigating control and must be considered separately; this finding is not a claim that every failed post-cache write causes a duplicate.
+
+**Recommendation:**
+1. Treat dirty state as cleared only after a successful durable save. On any failure from `record` or `save_histories`, retain or restore the dirty flag.
+2. Centralize the operation as a transaction: mutate → mark dirty → save → clear dirty on success. Avoid clearing the flag before the operation that can fail.
+3. Ensure the final flush retries whenever in-memory state differs from the last successfully persisted snapshot, including after a failed immediate save.
+4. Add deterministic tests using a path that becomes unwritable or a controlled failing writer: immediate persist failure, end-of-channel flush failure, later recovery, and process shutdown before another successful save.
+5. Keep tests for the in-flight journal separate: confirmed POST + cache-write failure must remain recoverable without conflating auxiliary history with the primary delivery cache.
+
+**Validation status:** static source review only. No disk-full or permission failure was induced, no state file was changed, and no tests/build/CLI/CI command was run.

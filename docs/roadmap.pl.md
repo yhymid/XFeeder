@@ -114,3 +114,8 @@ simoniz0r/discord-rss-bot (skrypt powłoki).
 | plenaryapp/awesome-rss-feeds | Lista feedów, przydatna tylko razem z importem OPML. |
 | Wersje na Cloudflare Workers (cf-fedi-timeline, rss-cloudflare, rss-discord-bot, ifnmg-news-bot) | Inne środowisko (D1/KV/Queues/cron); ich limity na czat pokrywa 500 ms odstępu między wysyłkami i obsługa 429. |
 | Komendy slash Discorda do zarządzania feedami (ifnmg-news-bot, rss-discord-bot) | XFeeder wysyła przez webhooki i jest zarządzany przez `config.json`/dashboard; aplikacja bota byłaby nowym komponentem. |
+
+
+## Audyt kodu Beta (2026-12-31)
+
+Pełna analiza statyczna jest w dokumencie [Beta source audit](BETA_SOURCE_AUDIT_2026-12.md) (po angielsku). Najważniejsze priorytety: fail-closed dla uszkodzonego dziennika wysyłek, pełna walidacja specjalnych zakresów IPv6, zabezpieczenie DNS przy proxy, poprawna obsługa Discord 429, limity odpowiedzi Scraplinga oraz transakcyjne zapisy dashboardu. To znalezione problemy i propozycje napraw, nie zmiany w kodzie.

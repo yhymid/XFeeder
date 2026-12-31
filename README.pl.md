@@ -40,8 +40,8 @@ i zapisuje potwierdzone wysyłki na dysku. Niejednoznaczne wysyłki obsługuje d
 
 - **Jeden mały plik.** Napisany w Rust: bez Node.js, nic nie trzeba instalować obok. Obrazy Dockera są opcjonalne ([docs/docker.pl.md](docs/docker.pl.md)).
 - **Lekki.** Około 35 MB pamięci i 1,5 % CPU przy 10 kanałach i 32 feedach.
-- **Nigdy nie wysyła dwa razy.** Historia wysyłek jest zapisywana osobno dla każdego celu
-  i przetrwa awarie oraz restarty; nowy feed nie zasypuje kanału starymi wpisami.
+- **Deduplikacja per cel.** Historia wysyłek jest osobna dla każdego celu; dziennik awarii
+  zapisuje niejednoznaczne wysyłki, a ich ponawianiem steruje konfiguracja.
 - **Przechodzi przez Cloudflare.** Strony blokujące boty są pobierane prawdziwą przeglądarką
   (Scrapling) albo przez FlareSolverr, i tylko wtedy, gdy faktycznie blokują.
 - **Dobrze wygląda na Discordzie.** Karty z obrazkiem, autorem i datą (Components V2),
@@ -148,6 +148,7 @@ najnowsze `FirstRunSend`. Przykłady i ograniczenia:
 | [Scrapling](scrapling/README.pl.md) | Instalacja przeglądarki dla stron blokujących boty |
 | [Architektura](docs/architecture.pl.md) | Jak zorganizowany jest kod, jak XFeeder unika duplikatów, jak pobiera strony za Cloudflare |
 | [Plan rozwoju](docs/roadmap.pl.md) | Co wzięto z podobnych projektów i co może dojść |
+| [Audyt gałęzi Beta](docs/BETA_SOURCE_AUDIT_2026-12.md) | Statyczna analiza kodu Beta: błędy, luki bezpieczeństwa, niepewności i priorytety napraw |
 | [Notatki o Ruście](docs/rust-notes/README.pl.md) | Czego inni nauczyli się o usługach w Ruście i co zmierzono tutaj: pamięć, CPU, async, dostarczanie, HTTP, daty, zależności, testy |
 | [Lista zmian](CHANGELOG.md) | Co się zmieniło, z pomiarami (po angielsku) |
 

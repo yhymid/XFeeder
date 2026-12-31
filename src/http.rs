@@ -1671,6 +1671,21 @@ struct Call<'a> {
     note: Option<&'a crate::in_flight::Note>,
 }
 
+/// Writes the post's note. A stop that comes meanwhile (the disk can take
+/// long) is one before the request: nothing was sent, and nobody has to guess
+/// whether it arrived.
+async fn noted(
+    note: &crate::in_flight::Note,
+    cancel: &CancellationToken,
+    shutdown: &CancellationToken,
+) -> Result<(), HttpError> {
+    note.out().await.map_err(HttpError::Blocked)?;
+    match cancel.is_cancelled() || shutdown.is_cancelled() {
+        true => Err(HttpError::Cancelled),
+        false => Ok(()),
+    }
+}
+
 async fn post_inner(
     call: Call<'_>,
     cancel: &CancellationToken,
@@ -1699,7 +1714,7 @@ async fn post_inner(
         return Err(HttpError::Cancelled);
     }
     if let Some(note) = call.note {
-        note.out().await.map_err(HttpError::Blocked)?;
+        noted(note, cancel, &net.shutdown).await?;
     }
     let unanswered = |why: &str| {
         Err(HttpError::Unanswered(format!(
@@ -1707,6 +1722,8 @@ async fn post_inner(
         )))
     };
     let response = tokio::select! {
+        // The request first: what is stopped here may have arrived.
+        biased;
         sent = request.send() => match sent {
             Ok(response) => response,
             // Nothing was sent before there was a connection.
@@ -1740,6 +1757,36 @@ async fn post_inner(
 
 #[cfg(test)]
 pub(crate) mod tests {
+    /// A slow disk and a stop at the same moment: the post never went out, so
+    /// it is not kept as one that may have arrived.
+    #[tokio::test]
+    async fn a_stop_while_the_note_is_written_is_one_before_the_request() {
+        use crate::in_flight::{Journal, Note, Post};
+        let dir = std::env::temp_dir().join(format!("xfeeder-noted-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let journal = std::sync::Arc::new(Journal::new(&dir.join("cache.json")));
+        let post = Post {
+            channel: "channels:News".into(),
+            label: "News".into(),
+            target: "webhook".into(),
+            title: "Entry 1".into(),
+            entries: vec![("https://a.example/feed::webhook".into(), vec!["1".into()])],
+        };
+        let note = Note::new(journal.clone(), post);
+        let (runs, stopped) = (CancellationToken::new(), CancellationToken::new());
+        stopped.cancel();
+        assert!(noted(&note, &runs, &runs).await.is_ok());
+        for (cancel, shutdown) in [(&stopped, &runs), (&runs, &stopped)] {
+            let result = noted(&note, cancel, shutdown).await;
+            assert!(matches!(result, Err(HttpError::Cancelled)), "{result:?}");
+            // What `send_json` does with everything but an unanswered request.
+            assert_eq!(journal.left().len(), 1);
+            note.back().await;
+            assert!(journal.left().is_empty());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// reqwest takes our TLS setup only from the rustls version it was built
     /// with; after an update that splits them this fails, and the worker
     /// goes on with reqwest's own setup.

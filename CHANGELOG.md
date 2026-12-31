@@ -1756,6 +1756,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- A post could be counted as sent and never go out when the worker was stopped in the milliseconds in
+  which it was being noted in `cache.sending.json`.
 - A release or image whose number is not that of `Cargo.toml` is refused.
 - Dashboard: two forms sent at the same moment could write over each other; a new webhook could get
   the name of a variable that the process has already, which went before it; and "connected" was said

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use scraper::{Html, Selector};
 use serde_json::{Map, Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
@@ -556,6 +556,10 @@ fn kill_group(child: &Child) {
     }
 }
 
+/// The longest answer of the browser: a page as JSON, twice what `http` takes
+/// of one.
+const LINE_MAX: u64 = 64 * 1024 * 1024;
+
 pub async fn fetch(
     runtime: &Runtime,
     url: &str,
@@ -588,14 +592,13 @@ pub async fn fetch(
         worker.stdin.flush().await.map_err(|e| e.to_string())?;
         loop {
             let mut line = String::new();
-            if worker
-                .stdout
-                .read_line(&mut line)
-                .await
-                .map_err(|e| e.to_string())?
-                == 0
-            {
+            let mut answer = (&mut worker.stdout).take(LINE_MAX);
+            let read = answer.read_line(&mut line).await;
+            if read.map_err(|e| e.to_string())? == 0 {
                 return Err("Scrapling browser worker exited".to_string());
+            }
+            if line.len() as u64 == LINE_MAX && !line.ends_with('\n') {
+                return Err("the page is too large for the browser worker".to_string());
             }
             let Ok(response) = serde_json::from_str::<Value>(&line) else {
                 continue;

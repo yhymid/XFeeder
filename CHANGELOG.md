@@ -1752,6 +1752,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- A page that Scrapling's browser brings can no longer fill the memory: at 64 MB the worker is
+  stopped.
 - When Discord closed a whole channel for more than a minute (429 with the scope `shared`), its
   webhook was asked again after a second or two. It is left alone for as long as the answer says.
 - IPv6 addresses for tests and documentation (`2001:2::/48`, `3fff::/20`, all of `2001::/23`) passed

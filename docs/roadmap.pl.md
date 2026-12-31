@@ -116,6 +116,20 @@ simoniz0r/discord-rss-bot (skrypt powłoki).
 | Komendy slash Discorda do zarządzania feedami (ifnmg-news-bot, rss-discord-bot) | XFeeder wysyła przez webhooki i jest zarządzany przez `config.json`/dashboard; aplikacja bota byłaby nowym komponentem. |
 
 
+## Audyt wersji 3.1 (2026-12-31)
+
+[Badanie architektury, niezawodności i bezpieczeństwa 3.1](RESEARCH_3_1_ARCHITECTURE.md) (po angielsku)
+dotyczyło `main` w wersji 3.1.0. Co stało się z jego priorytetami:
+
+1. Na 429 Discorda XFeeder czeka tyle, ile mówi odpowiedź: naprawione w 3.2 (`50ebd1e`).
+2. Adresy publiczne są rozpoznawane po zakresach z rejestrów IANA: naprawione w 3.2 (`23c1f2d`).
+3. Post, którego nikt nie potwierdził: 3.2 zapisuje każdy post przed wysłaniem (`SendJournal`),
+   a `RetryUnconfirmed` mówi, czy wysłać go znowu. Żaden program nie obieca „dokładnie raz” przez HTTP.
+4. Na `retry_after` Telegrama XFeeder czeka w trakcie wysyłki do 60 sekund, dłuższe odkłada na późniejsze
+   sprawdzenie.
+5. Przeglądarka odpowiada najwyżej 64 MB (3.2, `a2d4811`). Długi test jej pamięci jest otwarty.
+6. Pomiary są w changelogu przy każdej zmianie. Obciążenia testowe, które może uruchomić każdy, są otwarte.
+
 ## Audyt kodu Beta (2026-12-31)
 
 [Beta source audit](BETA_SOURCE_AUDIT_2026-12.md) (po angielsku) to przegląd kodu przez samo czytanie.

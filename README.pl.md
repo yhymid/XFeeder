@@ -155,6 +155,7 @@ najnowsze `FirstRunSend`. Przykłady i ograniczenia:
 | [Scrapling](scrapling/README.pl.md) | Instalacja przeglądarki dla stron blokujących boty |
 | [Architektura](docs/architecture.pl.md) | Jak zorganizowany jest kod, jak XFeeder unika duplikatów, jak pobiera strony za Cloudflare |
 | [Plan rozwoju](docs/roadmap.pl.md) | Co wzięto z podobnych projektów i co może dojść |
+| [Badanie wersji 3.1](docs/RESEARCH_3_1_ARCHITECTURE.md) | Architektura, niezawodność wysyłki, SSRF, limity Discorda i Telegrama, Scrapling, sposób mierzenia (po angielsku) |
 | [Audyt gałęzi Beta](docs/BETA_SOURCE_AUDIT_2026-12.md) | Statyczna analiza kodu Beta: błędy, luki bezpieczeństwa, niepewności i priorytety napraw |
 | [Notatki o Ruście](docs/rust-notes/README.pl.md) | Czego inni nauczyli się o usługach w Ruście i co zmierzono tutaj: pamięć, CPU, async, dostarczanie, HTTP, daty, zależności, testy |
 | [Lista zmian](CHANGELOG.md) | Co się zmieniło, z pomiarami (po angielsku) |

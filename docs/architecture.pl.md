@@ -254,3 +254,10 @@ Ograniczenia:
   paywalli. Pamiętaj o regulaminie strony.
 
 Krok po kroku: [przewodnik konfiguracji, poziom 3](configuration.pl.md#poziom-3-trudny-strony-które-blokują-boty-cloudflare).
+
+## Badanie wersji 3.1
+
+[Badanie architektury i niezawodności 3.1](RESEARCH_3_1_ARCHITECTURE.md) (po angielsku) sprawdzało, jak 3.1
+czyta feedy, planuje i wysyła, jakie ma zasady dla adresów i przeglądarki, a także panel i sposób mierzenia.
+Dwa jego znaleziska, zbyt wczesne zapytania po 429 Discorda i luki na liście adresów, które nie są
+publiczne, są naprawione w 3.2; co stało się z resztą, mówi [roadmapa](roadmap.pl.md).

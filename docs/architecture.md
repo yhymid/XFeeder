@@ -255,3 +255,10 @@ Limits:
   (DataDome, Akamai) may still block.
 - It is meant for public feeds that a browser can open; it does not log in or get around
   paywalls. Mind the site's terms.
+
+## 3.1 engineering research
+
+[3.1 architecture and reliability research](RESEARCH_3_1_ARCHITECTURE.md) looked at how 3.1 reads feeds,
+schedules and delivers, at its rules for addresses and for the browser, at the dashboard and at how to
+measure. Its two findings, too early requests after Discord's 429 and gaps in the list of addresses that
+are not public, are fixed in 3.2; what became of the rest stands in the [roadmap](roadmap.md).

@@ -1,4 +1,4 @@
-# Roadmap: ideas from comparable projects (2026-11)
+# Roadmap: ideas from comparable projects and 3.1 engineering priorities (2026-12)
 
 **English** · [Polski](roadmap.pl.md)
 
@@ -115,6 +115,20 @@ cloudflare-rss-feed-proxy, rss-proxy-aggregator: hosting-side), bimp
 | Cloudflare Workers ports (cf-fedi-timeline, rss-cloudflare, rss-discord-bot, ifnmg-news-bot) | Different runtime (D1/KV/Queues/cron); their per-chat rate limiting is covered by the 500 ms send pacing and 429 handling. |
 | Discord slash commands for managing feeds (ifnmg-news-bot, rss-discord-bot) | XFeeder posts through webhooks and is managed via `config.json`/dashboard; a bot application would be a new component. |
 
+
+## 3.1 engineering audit (2026-12-31)
+
+The [3.1 architecture, reliability and security research](RESEARCH_3_1_ARCHITECTURE.md) looked at `main`
+at version 3.1.0. What became of its priorities:
+
+1. Discord's 429 is waited out as long as the answer says: fixed in 3.2 (`50ebd1e`).
+2. Public addresses are told by the ranges of IANA's registries: fixed in 3.2 (`23c1f2d`).
+3. A post that nobody confirmed: 3.2 writes each post down before it is sent (`SendJournal`), and
+   `RetryUnconfirmed` says whether it goes out again. No worker can promise "exactly once" over HTTP.
+4. Telegram's `retry_after` is waited for up to 60 seconds inside a send, and a longer one is put off to a
+   later check.
+5. The browser worker answers at most 64 MB (3.2, `a2d4811`). A long test of its memory is open.
+6. Measurements stand in the changelog with each change. Test loads that others can run are open.
 
 ## Beta source audit (2026-12-31)
 

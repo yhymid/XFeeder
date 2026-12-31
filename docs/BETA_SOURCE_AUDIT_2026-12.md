@@ -821,24 +821,65 @@ This matters in conjunction with `stopper.rs`: the panic hook can record which f
 
 ## 18. Delivery-history dirty-state recovery
 
-### STATE-002 — failed delivery-cache save clears the dirty flag before durability is confirmed
+### STATE-002 — dirty-flag ordering is not independently actionable after the state store latches unsafe (withdrawn)
 
-**Severity:** P2 · **Confidence:** source-confirmed flag ordering; downstream persistence impact depends on the failure point and whether another successful save occurs before shutdown.
+**Status:** Withdrawn as a standalone finding after tracing the failure path through `src/state.rs`.
+
+The earlier review correctly observed that `App::persist` clears `unsaved` before `save_histories` completes, and that the end-of-channel flush swaps the flag to false before attempting its save. However, the downstream consequence was overstated.
+
+The actual persistence path is:
+- `StateStore::save` calls `self.block(...)` on either a filesystem write failure or a failed `spawn_blocking` join.
+- `block` latches the delivery store as unsafe.
+- Subsequent `StateStore::with` and `StateStore::save` calls call `check()` and reject further mutations/writes.
+- `App::persist` propagates the save error, so the channel run exits through its error path. The shutdown flush also fails closed against the latched unsafe state.
+
+Therefore, the false `unsaved` value does not by itself permit later channel work to continue and overwrite the old cache or silently treat the store as healthy. The in-memory changes can be lost when the process exits, but the store's unsafe latch is the primary guard and prevents the proposed follow-up write/retry path from being used.
+
+**Conclusion:** the ordering is worth simplifying for maintainability, but this audit does not count it as a confirmed data-loss defect or P2 finding. Do not implement a dirty-flag-only fix without designing how it interacts with the fail-closed state latch.
+
+**Validation status:** static source review. No write failure was induced and no tests/build/CLI/CI command was run.
+
+
+## 19. HTTP cancellation between journal commit and request start
+
+### DELIVERY-004 — cancellation can be reported as an ambiguous POST before the request future is polled
+
+**Severity:** P1 · **Confidence:** source-confirmed control flow; exact race window follows Tokio `select!` polling semantics. Not runtime reproduced.
+
+**Affected path:** `src/http.rs::send_json` → `post_inner` → `src/in_flight.rs::Note::out` → `src/app.rs::deliver/process`.
 
 Evidence:
-- `App::persist` first executes `self.unsaved.store(false, Ordering::SeqCst)`, then mutates the in-memory delivery state with `self.record(bucket_key, cache)?`, and only afterward calls `self.save_histories().await` (`src/app.rs::persist`, around lines 1997–2004).
-- `save_histories` updates `saved_at` only after `self.state.delivery.save().await?` succeeds (around lines 2044–2056). On failure it returns an error, but does not restore `unsaved = true`.
-- The end-of-channel flush is conditional: `if self.unsaved.swap(false, Ordering::SeqCst) { self.save_histories().await?; }` (around lines 3225–3227). Therefore a failed immediate save leaves the in-memory state changed but the dirty flag false, and this final flush will not retry it.
-- `persist_soon` takes the opposite path when a recent save exists: it records the in-memory changes and sets `unsaved = true`; the end-of-channel flush then attempts to save. But that flush also swaps the flag to false before calling `save_histories`, and a failed save likewise leaves the flag false.
-- The delivery journal protects the ambiguous interval for a post: the HTTP POST writes its `Note` before sending, and the application calls `note.recorded()` only after the history persistence path succeeds. Thus a confirmed external post whose cache save fails should normally remain in `cache.sending.json` for startup reconciliation. This journal mitigation does not cover every non-delivery history mutation (for example, baseline/seen-state writes), and it does not make the dirty flag correct.
+1. `send_json` attaches the current in-flight `Note` to POST requests.
+2. `post_inner` builds the request, checks `cancel.is_cancelled() || net.shutdown.is_cancelled()`, then awaits `note.out()`. `Note::out` durably writes the post to the in-flight journal via `Journal::begin` and `write_atomic`.
+3. After that await, there is no second cancellation check and no explicit marker that `request.send()` has actually been polled/started.
+4. The code immediately enters:
+   ```rust
+   let response = tokio::select! {
+       sent = request.send() => ...,
+       () = cancel.cancelled() => return unanswered("stopped"),
+       () = net.shutdown.cancelled() => return unanswered("stopped"),
+   };
+   ```
+5. Tokio documents that `select!` randomly chooses which branch to poll first by default and returns when the first branch completes. If cancellation has already occurred while the journal write was in progress, the cancellation branch can win before the `request.send()` future is polled. In that execution, the HTTP request has not been initiated, but the code returns `HttpError::Unanswered` rather than `HttpError::Cancelled`.
+6. `send_json` deliberately does not call `note.back()` for `Unanswered`, preserving the journal as though the POST may have reached the server.
+7. `App::deliver` maps `SendError::Unconfirmed` to `Sent::Unconfirmed` when `Settings.RetryUnconfirmed` is not explicitly true. The default helper returns true only for the explicit JSON boolean `true`; otherwise it chooses the keep-as-sent policy.
+8. The per-entry path then counts `Sent::Unconfirmed` as an output, persists its identity to delivery history, and calls `note.recorded()`. The digest path similarly treats an unconfirmed result as kept when retry is disabled, persists the digest entries and records the note.
 
-**Impact:** a failed cache write can leave in-memory history ahead of disk while the dirty marker says there is nothing to flush. If the process subsequently shuts down before another successful persistence operation, non-journaled history changes can be lost. Depending on which history transition was lost, a later run may repeat work, re-evaluate old entries or post something that the previous process had already recorded as seen. For an actual sent post, the in-flight journal is an important mitigating control and must be considered separately; this finding is not a claim that every failed post-cache write causes a duplicate.
+**Impact:** a shutdown/cancellation that lands during the durable journal write can win the `select!` before the HTTP request future is first polled. The application can then classify a request that never started as an ambiguous delivery and, under the default keep-as-sent policy, permanently record the entry as sent. This is a narrow timing window, but it is a genuine message-loss path rather than the deliberate at-most-once trade-off for a request that may already have reached the provider.
+
+This affects both explicit cancellation and `net.shutdown`. It is especially relevant during graceful shutdown because the journal write includes filesystem durability work before the request begins.
 
 **Recommendation:**
-1. Treat dirty state as cleared only after a successful durable save. On any failure from `record` or `save_histories`, retain or restore the dirty flag.
-2. Centralize the operation as a transaction: mutate → mark dirty → save → clear dirty on success. Avoid clearing the flag before the operation that can fail.
-3. Ensure the final flush retries whenever in-memory state differs from the last successfully persisted snapshot, including after a failed immediate save.
-4. Add deterministic tests using a path that becomes unwritable or a controlled failing writer: immediate persist failure, end-of-channel flush failure, later recovery, and process shutdown before another successful save.
-5. Keep tests for the in-flight journal separate: confirmed POST + cache-write failure must remain recoverable without conflating auxiliary history with the primary delivery cache.
+1. After `note.out().await`, re-check both cancellation tokens before constructing the network race. If already cancelled, return `HttpError::Cancelled`; `send_json` will then call `note.back()`.
+2. Make the boundary explicit: distinguish “journal committed, request not started” from “request future has been polled and may have reached the provider”. Do not classify the former as `Unanswered`.
+3. Ensure the request-start transition and cancellation selection have deterministic ordering. A `biased;` select with the request branch first can ensure the request future is polled before an already-ready cancellation branch, but this must be reviewed carefully because it changes shutdown fairness; an explicit start state is clearer.
+4. Keep cancellation before request start as a definite no-send result. Keep cancellation after request start as ambiguous unless transport/provider evidence proves otherwise.
+5. Add deterministic tests with a controllable journal-write barrier: cancel while `Note::out` is pending, release the barrier, verify the request transport was never invoked, verify the journal note is backed out, and verify no delivery history is committed. Add a second test cancelling after request start and verify it remains unconfirmed.
+6. Cover both `cancel` and `net.shutdown`, both individual and digest sends, and both values of `RetryUnconfirmed`.
 
-**Validation status:** static source review only. No disk-full or permission failure was induced, no state file was changed, and no tests/build/CLI/CI command was run.
+**External references:**
+- [Tokio `select!` documentation](https://docs.rs/tokio/latest/tokio/macro.select.html) — default branch polling order is randomized; `select!` returns on the first completed branch and cancels the others.
+- [Reqwest `RequestBuilder::send`](https://docs.rs/reqwest/latest/reqwest/struct.RequestBuilder.html) — `send` constructs and sends the request through the returned future; the distinction between constructing the future and polling it matters here.
+- [HTTP Idempotency-Key overview](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Idempotency-Key) — POST is not inherently idempotent, explaining why ambiguous post-send cancellation must remain distinct from a definite pre-send cancellation.
+
+**Validation status:** static source review only. No cancellation was injected, no HTTP request was made, and no tests/build/CLI/CI command was run.

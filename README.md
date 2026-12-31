@@ -12,7 +12,7 @@ XFeeder is one program that runs on your server. Every channel in `config.json` 
 feeds (RSS, Atom, JSON Feed, YouTube, GitHub, Steam) and where to post them (a Discord
 webhook, a Telegram chat). XFeeder checks each feed at its interval, keeps what passes the
 channel's filters, posts entries it has not posted before, and remembers them on disk, so
-confirmed deliveries are remembered across restarts; ambiguous sends follow the configured `RetryUnconfirmed` policy. Changes to `config.json` and `.env` apply without a
+nothing comes twice after a restart. Changes to `config.json` and `.env` apply without a
 restart; the web dashboard shows and edits the same settings.
 
 <div align="center">
@@ -40,8 +40,9 @@ restart; the web dashboard shows and edits the same settings.
 
 - **One small binary.** Written in Rust: no Node.js, nothing to install next to it. Docker images are optional ([docs/docker.md](docs/docker.md)).
 - **Light.** About 35 MB of memory and 1.5 % CPU with 10 channels and 32 feeds.
-- **Per-destination deduplication.** Delivery history is kept separately for each destination;
-  crash recovery records ambiguous sends and follows the configured retry policy.
+- **Does not post twice.** What was sent is remembered for each destination, through crashes and
+  restarts; a post that nobody confirmed counts as sent, unless you want it again
+  (`RetryUnconfirmed`). A new feed does not flood the channel with old entries.
 - **Gets through Cloudflare.** Sites that block bots are fetched with a real browser
   (Scrapling) or FlareSolverr, and only when they actually block.
 - **Looks good in Discord.** Cards with image, author and date (Components V2), in a channel,
@@ -52,8 +53,13 @@ restart; the web dashboard shows and edits the same settings.
 - **No restarts.** Changes to `config.json` and `.env` apply on their own.
 - **Shows what is slow.** 24/7 diagnostics measure the delay from publication to Discord and
   suggest what to change.
-- **Web dashboard** for a phone: connect Discord, paste the address of a site, done. Black,
-  light, no JavaScript; logs, charts, diagnostics and every setting are behind one switch.
+- **Web dashboard** for a phone and a computer: connect Discord, paste the address of a site, done.
+  Black, light, no JavaScript; logs, charts, diagnostics and every setting are behind one switch.
+
+<p align="center">
+  <img src="docs/showcase/dashboard-computer.png" width="600" height="375" alt="The dashboard on a computer: the channels next to the one that is open">
+  <img src="docs/showcase/dashboard-phone.png" width="173" height="375" alt="The dashboard on a phone: all is well, and what was sent lately">
+</p>
 
 **Sources:** the address of a page is mostly enough, the feed behind it is found: a site, its
 category or tag, a YouTube or Telegram channel, a game on Steam. Read are RSS, Atom, JSON Feed,

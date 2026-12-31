@@ -12,9 +12,8 @@ XFeeder to jeden program działający na Twoim serwerze. Każdy kanał w `config
 feedów (RSS, Atom, JSON Feed, YouTube, GitHub, Steam) i miejsce, gdzie trafiają posty
 (webhook Discorda, czat na Telegramie). XFeeder sprawdza każdy feed co ustalony czas,
 zostawia to, co przechodzi przez filtry kanału, wysyła wpisy, których jeszcze nie wysłał,
-i zapisuje potwierdzone wysyłki na dysku. Niejednoznaczne wysyłki obsługuje dziennik
-przed wysłaniem i ustawienie `RetryUnconfirmed`. Zmiany w
-`config.json` i `.env` działają bez restartu; panel WWW pokazuje i zmienia te same ustawienia.
+i zapamiętuje je na dysku, więc po restarcie nic nie przychodzi drugi raz. Zmiany w `config.json` i
+`.env` działają bez restartu; panel WWW pokazuje i zmienia te same ustawienia.
 
 <div align="center">
 
@@ -41,8 +40,9 @@ przed wysłaniem i ustawienie `RetryUnconfirmed`. Zmiany w
 
 - **Jeden mały plik.** Napisany w Rust: bez Node.js, nic nie trzeba instalować obok. Obrazy Dockera są opcjonalne ([docs/docker.pl.md](docs/docker.pl.md)).
 - **Lekki.** Około 35 MB pamięci i 1,5 % CPU przy 10 kanałach i 32 feedach.
-- **Deduplikacja per cel.** Historia wysyłek jest osobna dla każdego celu; dziennik awarii
-  zapisuje niejednoznaczne wysyłki, a ich ponawianiem steruje konfiguracja.
+- **Nie wysyła dwa razy.** Co zostało wysłane, jest zapamiętane osobno dla każdego celu, także po
+  awarii i restarcie; post, którego nikt nie potwierdził, liczy się jako wysłany, chyba że wolisz
+  dostać go jeszcze raz (`RetryUnconfirmed`). Nowy feed nie zasypuje kanału starymi wpisami.
 - **Przechodzi przez Cloudflare.** Strony blokujące boty są pobierane prawdziwą przeglądarką
   (Scrapling) albo przez FlareSolverr, i tylko wtedy, gdy faktycznie blokują.
 - **Dobrze wygląda na Discordzie.** Karty z obrazkiem, autorem i datą (Components V2),
@@ -54,8 +54,14 @@ przed wysłaniem i ustawienie `RetryUnconfirmed`. Zmiany w
 - **Bez restartów.** Zmiany w `config.json` i `.env` działają same.
 - **Pokazuje, co jest wolne.** Diagnostyka 24/7 mierzy czas od publikacji do Discorda
   i podpowiada, co zmienić.
-- **Panel WWW** na telefon: łączysz Discorda, wklejasz adres strony i gotowe. Czarny, lekki,
-  bez JavaScriptu; logi, wykresy, diagnostyka i wszystkie ustawienia są za jednym przełącznikiem.
+- **Panel WWW** na telefon i komputer: łączysz Discorda, wklejasz adres strony i gotowe. Czarny,
+  lekki, bez JavaScriptu; logi, wykresy, diagnostyka i wszystkie ustawienia są za jednym
+  przełącznikiem.
+
+<p align="center">
+  <img src="docs/showcase/dashboard-computer.png" width="600" height="375" alt="Panel na komputerze: kanały obok otwartego kanału">
+  <img src="docs/showcase/dashboard-phone.png" width="173" height="375" alt="Panel na telefonie: wszystko działa, a niżej ostatnie posty">
+</p>
 
 **Źródła:** zwykle wystarczy adres strony, a XFeeder sam znajdzie jej feed: serwis, jego kategoria
 albo tag, kanał YouTube lub Telegrama, gra na Steamie. Czyta RSS, Atom, JSON Feed, YouTube, GitHub

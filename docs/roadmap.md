@@ -118,14 +118,61 @@ cloudflare-rss-feed-proxy, rss-proxy-aggregator: hosting-side), bimp
 
 ## Beta source audit (2026-12-31)
 
-The full static review is recorded in [Beta source audit](BETA_SOURCE_AUDIT_2026-12.md). The first remediation priorities are:
+[Beta source audit](BETA_SOURCE_AUDIT_2026-12.md) is a review of the code by reading alone. Each of its
+findings was looked up in the code afterwards, and tried where that was possible. What came of them, by
+their numbers:
 
-1. Fail closed when `cache.sending.json` is unreadable or malformed; never interpret corruption as an empty send journal.
-2. Replace the hand-maintained public IPv6 check with IANA-derived special-purpose prefix tests.
-3. Close the DNS re-resolution gap for untrusted URLs sent through `Proxy.Content`.
-4. Correct Discord 429 handling for long shared-resource waits and separate delay parsing from global/route scope.
-5. Bound the Scrapling worker's JSON-line and HTML response sizes.
-6. Fix dashboard environment-name collisions and serialize config/Undo writes.
-7. Correct volatile-body host/JSON normalization and document the actual Scrapling session limit.
+**Fixed in 3.2**
 
-These are audit findings and proposed work, not completed runtime fixes. No build, test, CLI or CI command was run for this review.
+| Finding | What it was | Commit |
+|---|---|---|
+| DELIVERY-001, SENT-001 | A damaged `cache.sending.json` or `sent.json` was taken for an empty one | `2042c35` |
+| DELIVERY-002, DISCORD-001 | A closed channel (429, `shared`) was asked again after a second or two | `50ebd1e` |
+| DELIVERY-004 | A stop while a post was being noted counted it as sent | `2e5fe56` |
+| DELIVERY-006 | `SteamMerge` could post an update twice when Discord did not answer | `7a7bf7b` |
+| SSRF-001, NET-002 | Three IPv6 ranges for tests and documentation passed for public | `23c1f2d` |
+| SCRAPLING-001 | What the browser worker answers had no limit (64 MB now) | `a2d4811` |
+| PARSE-001, PARSE-002, XML-001 | 15 MB of tiny entries became 3.6 GB in memory (39 MB now) | `aebf711` |
+| FEED-001 | A host that only ends like youtube.com was read as YouTube | `a84f716` |
+| SCHEDULER-001 | All sites below `.co.uk` or `.com.pl` were taken for one | `5286bdb` |
+| STEAMPICS-001 | A damaged `steam_pics.json` was taken for a first start | `5a51dbc` |
+| STEAMPICS-002 | A state of Steam that could not be saved was not tried again at the end | `8a4cb0e` |
+| DASHBOARD-001, -002, -003 | Names of webhooks, two forms at once, "connected" without an answer | `b79c04e` |
+| DASH-001 | 2 MB were read from somebody who had not logged in (16 KB now) | `fb4c118` |
+| REQUEST-003 | A press of a button was lost when its file could not be read at once | `a577b98` |
+| OPML-001 | A very long OPML list was compared with itself | `936be30` |
+| DIAG-002 | `session`, `sid`, `jwt`, `code` stood in the log | `333f2b7` |
+| RELEASE-001 | A release could have another number than the program | `cf76308` |
+| SCRAPLING-002, DOCS-001 | The documentation said something else than the code | in the audit itself |
+
+**Open**
+
+- FEEDSTORE-001, -002: when two channels ask for the same feed at the same moment and get two versions of
+  it, the older one may be saved last. In a full round of the live run (1,094 readings, 61 feeds in more
+  than one channel) it did not happen once. Asking for a feed once for all of them would settle it.
+- IDENTITY-001: links that differ only behind the `#` (`/#/article/a`) are one entry when the feed shows a
+  single one at a time and has no guid. No such feed is known. A change of what an entry is needs a way to
+  carry over all histories.
+- SSRF-002, NET-003: with `Proxy.Content` the proxy looks up the name of a page again. Give it only a proxy
+  that keeps you out of its own network.
+- SUPPLY-001, BUILD-001, DEPLOY-001: checksums for the Python packages of the browser image, fixed base
+  images, a stricter systemd unit.
+- STEAMPICS-003, -004, DIAG-001: Steam's state keeps the games that nobody follows any more, its log may
+  grow past 20 MB for one write, and the daily diagnostics count every host.
+
+**Left as it is: as intended, or too rare to mind**
+
+- SCHED-001, RUNONCE-001: a panic in a channel ends the program (`panic = "abort"` in the release build),
+  systemd starts it again, and `SkipCrashingFeeds` leaves the feed out.
+- DELIVERY-005, -007: the disk refuses a write, and the program dies before the next one. DELIVERY-008:
+  one write takes longer than all the time that the worker has for stopping (5 s).
+- REQUEST-001, -002: a hundred presses of "Forget" that all wait for one busy channel.
+- MOVED-001, -002, ONCE-001, -002, -003: an entry counts as known when several things agree, its address
+  or its title and its date or its text. Two that differ only behind the 160th character of the title are
+  one story.
+- STOP-001: without its list of crashed feeds the worker tries them all again, which is the safe side.
+- STEAMNET-001 to -004: they need Steam's own servers to send broken answers, over TLS.
+- STEAM-001, -002: the password of SteamCMD stands in `.env` with the same rights as in its script.
+- DASHBOARD-004: ten logins a minute for everybody together.
+- DASHBOARD-005: the undo of a new webhook leaves its address in `.env`, where nothing uses it.
+- MARKUP-001, RESOURCE-001: no way was found to turn them into harm; 16 MiB is the limit of each answer.

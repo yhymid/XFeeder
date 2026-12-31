@@ -37,8 +37,9 @@ fifth to the disk.
 `TidyPosts`, `FindFeeds`, `OncePerChannel`, `MovedEntries`, `SkipOldEntries`, `SendJournal`,
 `SkipCrashingFeeds`, `QuickRecovery`, `HonestUserAgent`, `DropBrokenImages`, `PostVideos`,
 `PostSubject`, `ForumPosts`, `CompactFeeds`, `PageLists`, `RoundTimes`, `OvertakeSlow`, `ShareFeeds`.
-Four feeds of a channel are read at once (`MaxConcurrentFeeds: 1` as before), and a post that nobody
-confirmed counts as sent (`RetryUnconfirmed: true` as before). The dashboard has new pages
+Four feeds of a channel are read at once (`MaxConcurrentFeeds: 1` as before), a post that nobody
+confirmed counts as sent (`RetryUnconfirmed: true` as before), and at most 10,000 entries of a feed
+are read (`network.maxFeedEntries: 0` as before). The dashboard has new pages
 (`XFEEDER_DASHBOARD_LAYOUT=classic`: the old ones).
 
 **Updating from 3.1.** Replace the binary and restart; `config.json`, `.env`, `cache.json` and the

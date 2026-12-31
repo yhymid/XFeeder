@@ -121,7 +121,7 @@ they were in 3.1: `XFEEDER_DASHBOARD_LAYOUT=classic`.
 ## 4. Optional: sites that block bots (Cloudflare)
 
 Most feeds work without this. If a feed answers `403`, install the browser once, in the
-folder with `config.json` (Python 3.10+ needed):
+folder with `config.json` (Python 3.11+ needed):
 
 ```sh
 python3 -m venv scrapling/.venv

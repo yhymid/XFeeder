@@ -118,4 +118,61 @@ simoniz0r/discord-rss-bot (skrypt powłoki).
 
 ## Audyt kodu Beta (2026-12-31)
 
-Pełna analiza statyczna jest w dokumencie [Beta source audit](BETA_SOURCE_AUDIT_2026-12.md) (po angielsku). Najważniejsze priorytety: fail-closed dla uszkodzonego dziennika wysyłek, pełna walidacja specjalnych zakresów IPv6, zabezpieczenie DNS przy proxy, poprawna obsługa Discord 429, limity odpowiedzi Scraplinga oraz transakcyjne zapisy dashboardu. To znalezione problemy i propozycje napraw, nie zmiany w kodzie.
+[Beta source audit](BETA_SOURCE_AUDIT_2026-12.md) (po angielsku) to przegląd kodu przez samo czytanie.
+Każde znalezisko zostało potem sprawdzone w kodzie, a gdzie się dało, wypróbowane. Co z nich wyszło,
+według ich numerów:
+
+**Naprawione w 3.2**
+
+| Znalezisko | Co to było | Commit |
+|---|---|---|
+| DELIVERY-001, SENT-001 | Uszkodzony `cache.sending.json` albo `sent.json` był brany za pusty | `2042c35` |
+| DELIVERY-002, DISCORD-001 | Zamknięty kanał (429, `shared`) był pytany znowu po sekundzie lub dwóch | `50ebd1e` |
+| DELIVERY-004 | Zatrzymanie w chwili zapisywania posta liczyło go jako wysłany | `2e5fe56` |
+| DELIVERY-006 | `SteamMerge` mógł wysłać aktualizację dwa razy, gdy Discord nie odpowiedział | `7a7bf7b` |
+| SSRF-001, NET-002 | Trzy zakresy IPv6 do testów i dokumentacji uchodziły za publiczne | `23c1f2d` |
+| SCRAPLING-001 | Odpowiedź przeglądarki nie miała limitu (teraz 64 MB) | `a2d4811` |
+| PARSE-001, PARSE-002, XML-001 | 15 MB drobnych wpisów zajmowało 3,6 GB pamięci (teraz 39 MB) | `aebf711` |
+| FEED-001 | Host, który tylko kończy się jak youtube.com, był czytany jak YouTube | `a84f716` |
+| SCHEDULER-001 | Wszystkie strony w `.co.uk` albo `.com.pl` były brane za jedną | `5286bdb` |
+| STEAMPICS-001 | Uszkodzony `steam_pics.json` był brany za pierwszy start | `5a51dbc` |
+| STEAMPICS-002 | Nieudany zapis stanu Steam nie był ponawiany na koniec | `8a4cb0e` |
+| DASHBOARD-001, -002, -003 | Nazwy webhooków, dwa formularze naraz, „połączone” bez odpowiedzi | `b79c04e` |
+| DASH-001 | Od niezalogowanego przyjmowane było 2 MB (teraz 16 KB) | `fb4c118` |
+| REQUEST-003 | Kliknięcie ginęło, gdy jego pliku nie dało się od razu odczytać | `a577b98` |
+| OPML-001 | Bardzo długa lista OPML była porównywana sama ze sobą | `936be30` |
+| DIAG-002 | `session`, `sid`, `jwt`, `code` było widać w logu | `333f2b7` |
+| RELEASE-001 | Wydanie mogło mieć inny numer niż program | `cf76308` |
+| SCRAPLING-002, DOCS-001 | Dokumentacja mówiła co innego niż kod | w samym audycie |
+
+**Otwarte**
+
+- FEEDSTORE-001, -002: gdy dwa kanały pytają o ten sam feed w tej samej chwili i dostaną dwie jego wersje,
+  jako ostatnia może zapisać się starsza. W pełnej rundzie próby na żywo (1094 odczyty, 61 feedów
+  w więcej niż jednym kanale) nie zdarzyło się to ani razu. Rozwiąże to jedno pytanie o feed dla wszystkich.
+- IDENTITY-001: linki, które różnią się tylko za `#` (`/#/article/a`), są jednym wpisem, gdy feed pokazuje
+  po jednym naraz i nie ma guid. Takiego feedu nie znamy. Zmiana tego, czym jest wpis, wymaga
+  przeniesienia wszystkich historii.
+- SSRF-002, NET-003: przy `Proxy.Content` proxy samo jeszcze raz szuka adresu strony. Podawaj tam tylko
+  proxy, które nie wpuszcza do swojej sieci.
+- SUPPLY-001, BUILD-001, DEPLOY-001: sumy kontrolne pakietów Pythona w obrazie z przeglądarką, stałe obrazy
+  bazowe, ostrzejsza usługa systemd.
+- STEAMPICS-003, -004, DIAG-001: stan Steam trzyma gry, których nikt już nie śledzi, jego log może jednym
+  zapisem przekroczyć 20 MB, a dzienna diagnostyka liczy każdy host.
+
+**Zostaje jak jest: tak ma być albo zdarza się zbyt rzadko**
+
+- SCHED-001, RUNONCE-001: panika w kanale kończy program (`panic = "abort"` w wydaniu), systemd uruchamia
+  go znowu, a `SkipCrashingFeeds` pomija ten feed.
+- DELIVERY-005, -007: dysk odmawia zapisu, a program ginie przed następnym. DELIVERY-008: jeden zapis trwa
+  dłużej niż cały czas, jaki program ma na zatrzymanie (5 s).
+- REQUEST-001, -002: sto kliknięć „Zapomnij”, które wszystkie czekają na jeden zajęty kanał.
+- MOVED-001, -002, ONCE-001, -002, -003: wpis jest uznany za znany, gdy zgadza się kilka rzeczy: adres albo
+  tytuł oraz data albo treść. Dwa, które różnią się dopiero za 160. znakiem tytułu, to jedna historia.
+- STOP-001: bez listy feedów, które wywracają program, próbowane są wszystkie, a to jest bezpieczna strona.
+- STEAMNET-001 do -004: wymagają, żeby same serwery Steam wysyłały zepsute odpowiedzi, przez TLS.
+- STEAM-001, -002: hasło SteamCMD leży w `.env` z takimi samymi prawami jak w jego skrypcie.
+- DASHBOARD-004: dziesięć logowań na minutę dla wszystkich razem.
+- DASHBOARD-005: cofnięcie nowego webhooka zostawia jego adres w `.env`, gdzie nic go nie używa.
+- MARKUP-001, RESOURCE-001: nie znaleźliśmy sposobu, żeby z nich zrobić szkodę; limit każdej odpowiedzi to
+  16 MiB.

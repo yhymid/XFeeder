@@ -100,10 +100,13 @@ Opcje `DefaultOptions` / `PerUrlConfig` (przekazywane do Scraplinga; działają 
   - `blockWebrtc`, `solveCloudflare`, `allowWebgl`, `hideCanvas` (dla `stealthy-fetch`)
 - Wybór trybu: `extractMode` (`get|fetch|stealthy-fetch`), `mode` jako alias.
 - `pageAction` / `pageSetup` może być tekstem z kodem Pythona albo obiektem
-  `{path|file|code, function}`.
-- Tryby przeglądarkowe korzystają z procesu utrzymywanego między zapytaniami; sesje są
-  rozdzielone według hosta i konfiguracji, pula trzyma maksymalnie cztery sesje (LRU)
-  i zamyka je przy wyłączaniu.
+  `{path|file|code, function}`. **Kod jest wykonywany jako zwykły Python w procesie workera;
+  nie ma sandboxa i ma dostęp do plików oraz zmiennych środowiskowych konta usługi.
+  Ustawiać go mogą wyłącznie zaufani autorzy konfiguracji.**
+- Obecny worker utrzymuje jedną aktywną sesję przeglądarki (`MAX_SESSIONS = 1`). Żądanie
+  z innym hostem lub opcjami zastępuje poprzednią sesję. Rust serializuje komunikację przez
+  jeden mutex workera, więc ustawiona współbieżność Scraplinga nie oznacza równoległych
+  żądań przeglądarki. To obecny limit implementacji, a nie pula czterech sesji LRU.
 - `proxyRotator` nie może być łączony z `proxy`/`proxies`.
 
 ## MCP

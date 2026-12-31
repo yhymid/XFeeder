@@ -1114,3 +1114,133 @@ This order is a triage suggestion, not a claim that every P2 has equal impact or
 - STATE-002 is explicitly **withdrawn as a standalone defect** because the delivery state store latches itself unsafe after write failure; do not reintroduce it as an independent P2 without new evidence.
 - Positive controls in Section 5 and later addenda are intentional invariants to preserve, not a list of defects.
 - The report is a handoff and review aid, not permission for the audit author to modify application source code.
+
+
+## 23. Additional reliability and protocol review — 2026-12-31
+
+### REQUEST-003 — transient request-file I/O errors are treated as invalid data and can delete valid dashboard actions
+
+**Severity:** P2 · **Confidence:** source-confirmed error handling; actual deletion requires a metadata/read failure while removal of the directory entry still succeeds. Not runtime reproduced.
+
+**Affected path:** `src/requests.rs::pending`.
+
+Evidence:
+- `pending` enumerates the spool with `read_dir(dir).into_iter().flatten().flatten()`. A failure to open the directory, or an error yielded for an individual directory entry, is silently discarded; the caller receives an empty or incomplete batch without an explicit spool-read error.
+- For each selected JSON path, `metadata`, `read` and JSON deserialization are collapsed into one `Option<Request>` chain.
+- Every `None` result follows the same branch: it logs “Ignoring invalid request file” and calls `remove_file`.
+- Consequently, a transient metadata/read error or a permission error is indistinguishable from malformed JSON. On filesystems where the directory entry can still be removed, a valid, atomically-written request can be deleted without ever being applied.
+- The current unit test deliberately verifies removal of malformed JSON, but it does not distinguish parse failure from filesystem failure.
+
+**Impact:** a dashboard `Check`, `Forget`, `Added` or `Enable` action can disappear after a transient filesystem problem. A complete `read_dir` failure instead makes the scheduler behave as if no requests exist, with no direct error from `pending`. This is a control-plane reliability issue; it does not directly corrupt the delivery history.
+
+**Recommendation:**
+1. Separate directory enumeration, metadata, file read and JSON parse outcomes rather than flattening them into one `Option`.
+2. Remove only files proven to be malformed, non-regular or deliberately over the configured size limit. Preserve files on transient I/O/permission errors and retry them.
+3. Return a structured result from `pending` so the scheduler can log directory-level and per-file errors without losing the rest of the batch.
+4. Consider quarantining malformed files rather than deleting them immediately, with a bounded quarantine retention policy.
+5. Add fault-injection tests for read-dir failure, per-entry enumeration failure, metadata failure, read failure with successful unlink, malformed JSON and over-limit files. Assert that only the cases explicitly classified as invalid are removed.
+
+**Validation status:** static source review only. No request spool was created or modified and no filesystem error was injected.
+
+### RUNONCE-001 — one-shot execution ignores channel task panics and can exit successfully with incomplete work
+
+**Severity:** P2 · **Confidence:** source-confirmed JoinSet error handling and CLI result mapping. Not runtime reproduced.
+
+**Affected path:** `src/app.rs::App::run_once` → `src/main.rs` one-shot result handling.
+
+Evidence:
+- `run_once` starts enabled channels in a Tokio `JoinSet` and increments `checked` only for `Some(Ok(Ok(())))`.
+- A task-level error `Some(Ok(Err(error)))` stops further scheduling through `stop`.
+- A Tokio `JoinError` (including a task panic) is handled by `Some(Err(_)) => {}`. The source comment immediately above says “A panic ends the program”, but the code consumes the JoinError instead of propagating it or recording a failure.
+- At loop completion, if no ordinary `Stop` error was recorded, `run_once` returns `Ok((checked, total))`, even when `checked < total`.
+- The one-shot CLI path treats that `Ok` as success, prints `[Once] Completed {checked}/{total} channels.`, and returns a successful process exit code. The output shows the short count, but automation that relies on the exit code can incorrectly regard the incomplete run as successful.
+
+**Impact:** a panic in a channel task can be hidden from the process exit status. CI, cron jobs, container health wrappers or scripts that use `xfeeder --once` may report success although one or more channels did not complete. This is distinct from SCHED-001: SCHED-001 concerns a panicked long-running task remaining in the scheduler's active set; this finding concerns one-shot completion reporting and exit semantics.
+
+**Recommendation:**
+1. Treat `JoinError` as a failed channel execution. Preserve panic versus cancellation classification and include the task/channel identity where available.
+2. Return an error or an explicit partial-result type whenever any enabled channel did not complete.
+3. Keep the human-readable `checked/total` count, but ensure the process exit code is non-zero for a panic or incomplete run unless cancellation was explicitly requested and documented as a separate outcome.
+4. Reconcile the stale “panic ends the program” comment with the chosen behavior.
+5. Add deterministic tests for one panicking task among successful tasks, a cancelled task, a normal channel error and all-success execution. Assert both the result and CLI exit mapping.
+
+**Validation status:** static source review only. No channel task was panicked or cancelled and no one-shot command/test was run.
+
+### STEAMNET-002 — protobuf varints and packed repeated IDs accept malformed or overflowing values
+
+**Severity:** P2 · **Confidence:** source-confirmed parser behavior; downstream effect depends on malformed Steam response data. Not runtime reproduced.
+
+**Affected path:** `src/steam_net.rs::varint`, `Fields::ids`, `Fields::id`, `Steam::info`.
+
+Evidence:
+- `varint` iterates shifts 0 through 63 in seven-bit increments. On the final shift it uses `checked_shl(63)`; Rust's checked shift validates the shift amount, not whether high value bits are discarded by the left shift. A tenth byte whose payload exceeds the single legal high bit can therefore be truncated into a u64 rather than rejected as overflow.
+- `Fields::ids` parses packed repeated fields with `while let Some(n) = varint(&mut packed)`. If a packed field ends with a truncated or overlong varint, parsing stops and the already-decoded prefix is returned as if it were the complete list.
+- `Fields::id` converts a u64 to u32 with `as`, silently discarding high bits rather than rejecting an out-of-range protobuf identifier.
+- `Steam::info` consumes `body.ids(2)` and `body.ids(4)` for unknown AppIDs and package IDs. The product parser also obtains AppIDs and package IDs through `product.id(1)`.
+
+**Impact:** malformed protobuf data can be accepted as a partial or aliased identifier set instead of failing the Steam response. A malformed packed list can omit IDs after the valid prefix; an out-of-range product ID can wrap to a different u32 AppID/package identifier. The source does not establish that Steam currently sends such responses or that an external attacker can control this authenticated Steam transport. Treat this as protocol-validation and data-integrity hardening, not a demonstrated remote exploit.
+
+**Recommendation:**
+1. Implement a strict u64 protobuf varint decoder: at most ten bytes, tenth-byte payload limited to 0 or 1, required termination, and explicit overflow rejection.
+2. Make packed repeated-field decoding fallible and reject the containing message if any packed value is malformed; do not silently return a prefix.
+3. Validate protobuf field numbers and application/package identifier ranges before narrowing conversions.
+4. Keep parsing errors distinct from legitimate empty lists and surface them as a damaged Steam response.
+5. Add unit cases for maximum valid u64, truncated varint, ten-byte overflow, unterminated varint, malformed packed tail, valid packed values and IDs above u32::MAX.
+
+**Validation status:** static source review only. No Steam connection or malformed frame was generated.
+
+### STEAMNET-003 — Steam INFO multipart responses have no aggregate byte or part-count budget
+
+**Severity:** P2 · **Confidence:** source-confirmed per-message versus aggregate handling; resource impact depends on the number and size of multipart responses. Not runtime reproduced.
+
+**Affected path:** `src/steam_net.rs::Socket` → `Steam::next` → `Steam::ask` → `Steam::info`.
+
+Evidence:
+- The WebSocket frame/message path enforces `LARGEST = 64 MiB` for an individual frame/message.
+- `Steam::ask` starts a 30-second answer timeout, then repeatedly receives packets for the same job. For INFO replies, the `more` flag controls whether the loop continues.
+- Every accepted response body is appended to `parts: Vec<Vec<u8>>`; there is no cumulative byte counter, maximum part count or aggregate response budget in `ask`.
+- The 64 MiB limit therefore bounds one message, not the total of all INFO parts received during one answer.
+- `Steam::info` then parses all returned parts and accumulates products in an `Info` object. Each product's content bytes are copied into a new `Vec<u8>` while the `parts` collection remains alive for the duration of the loop, increasing peak memory beyond the wire payload itself.
+- App/package query chunk sizes limit the number of requested identifiers per question, but do not impose an aggregate response-byte ceiling for the multipart answer to one question or for the complete `info` operation.
+
+**Impact:** a sufficiently large multipart INFO response can consume substantially more than 64 MiB, potentially exhausting memory before the 30-second timeout. The per-message cap and timeout do not constitute an aggregate memory bound. This is separate from STEAMNET-001, which concerns allocation amplification from many protobuf fields inside one bounded message.
+
+**Recommendation:**
+1. Track cumulative wire bytes and part count in `ask`; reject an answer once either explicit budget is exceeded.
+2. Define separate, documented limits for app metadata and package metadata if their expected sizes differ.
+3. Avoid retaining all raw multipart bodies when each part can be parsed and released incrementally.
+4. Avoid copying large product payloads unnecessarily; account for decoded output allocations in the same budget.
+5. Add tests for many individually-valid parts crossing the aggregate byte budget, too many tiny parts, a single part at the limit and a normal multipart answer below the limit.
+
+**Validation status:** static source review only. No Steam response was fetched, no memory stress test was run and no benchmark/build/test command was executed.
+
+### DASH-001 — dashboard buffers request bodies before rejecting unauthenticated API requests
+
+**Severity:** P2 · **Confidence:** source-confirmed request ordering; aggregate denial-of-service impact depends on concurrent request volume and deployment exposure. Not load-tested.
+
+**Affected path:** `src/dashboard.rs::Server::route`.
+
+Evidence:
+- The dashboard caps an individual request body at `MAX_BODY = 2 MiB`.
+- `route` checks Host/Origin and obtains the authentication state, but then calls `to_bytes(body, MAX_BODY)` before dispatching the route.
+- The generic unauthenticated API guard (`path.starts_with("/api/") && !authorized`) appears later in the route match, after the body has been fully read into memory and converted to a String.
+- Login and the explicitly public health endpoints need unauthenticated access, but ordinary protected API endpoints do not need their bodies buffered before the authentication decision.
+- The reviewed `serve` path uses `axum::serve(listener, app)`; this code does not add a dashboard-wide semaphore or explicit per-request body-read timeout around the pre-authentication buffering path.
+
+**Impact:** an unauthenticated client can make the dashboard read and allocate up to 2 MiB per request before receiving the authentication rejection. The per-request limit prevents one arbitrarily large body, but it does not bound aggregate memory or slow-body occupancy across concurrent connections. This is a conditional resource-exhaustion exposure when the dashboard is reachable by untrusted clients; it is not an authentication bypass.
+
+**Recommendation:**
+1. Route and authorize protected API requests before consuming their bodies. Keep only the login endpoint and deliberately public endpoints on the unauthenticated body path.
+2. Add a bounded global or per-client concurrency budget for body-reading requests, and a finite body-read deadline.
+3. Keep the 2 MiB per-request limit as a second independent control.
+4. Ensure rejected requests are drained or closed safely according to Hyper/Axum connection behavior without buffering the complete body.
+5. Add tests proving protected unauthenticated requests are rejected without polling/buffering their body, while login and public health routes retain their intended behavior; add a bounded concurrency/slow-body test.
+
+**Validation status:** static source review only. No dashboard server was started and no load or slow-client test was run.
+
+### Follow-up implementation notes
+
+- **REQUEST-003** should be fixed without weakening REQUEST-002's fairness design: malformed requests may be quarantined, but filesystem errors must not be interpreted as malformed JSON.
+- **RUNONCE-001** should share a clear outcome model with the persistent scheduler, but do not conflate its one-shot exit semantics with SCHED-001's active-set cleanup defect.
+- **STEAMNET-002** and **STEAMNET-003** are complementary: strict decoding prevents malformed data from being accepted; aggregate budgets prevent a sequence of individually-valid messages from exhausting memory.
+- **DASH-001** is conditional on deployment exposure. A loopback-only dashboard behind a trusted local boundary has a smaller threat surface, but the code-level ordering still exists.

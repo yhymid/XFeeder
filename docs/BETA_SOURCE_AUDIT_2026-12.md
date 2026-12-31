@@ -2,7 +2,7 @@
 
 **Snapshot:** 2026-12-31  
 **Branch:** `Beta`  
-**Audited HEAD:** `259bbd8ad6457c8efe4d077ec7af1130151d1d2f` (2026-12-26 12:49 UTC)  
+**Audited source/documentation HEAD:** `caaa413905b7e83251f4e4b5d9305e90a77b1355` (2026-12-31 10:12 UTC; documentation-only follow-ups after the source snapshot)  
 **Package:** 3.1.0 · Rust 2024 edition · declared MSRV 1.88
 
 > This audit uses Beta as the source of truth, not main. No source code was changed. No CLI, build, test, Clippy, Docker build, benchmark or CI workflow was executed. Findings are static-review results; runtime impact is marked where it has not been reproduced.
@@ -587,3 +587,39 @@ The HTML page-list and link-list paths also build a complete `scraper::Html` doc
 6. Add fixtures with many tiny JSON-LD scripts, a single huge `ItemList`, deeply nested `@graph` structures, and very wide HTML sibling trees. Measure peak RSS and worst-case latency under the maximum channel concurrency.
 
 **Validation status:** static source review only; no generated adversarial input, benchmark, fuzzing, test, build, or runtime request was executed.
+
+
+---
+
+## 13. Research addendum — OPML import fan-out and parser CPU complexity
+
+### OPML-001 — OPML feed deduplication is quadratic and has no feed-count ceiling
+
+**Severity:** P2 · **Confidence:** source-confirmed algorithm; practical request latency and maximum feed fan-out not benchmarked.
+
+Evidence: `src/opml.rs` sets `MAX_LEN = 2 * 1024 * 1024` (lines 8–10), then `feeds()` parses every `outline` event and appends each new `xmlUrl` to a `Vec<String>` (lines 45–87). Before each append it runs `out.iter().any(|u| u == url)` (line 74). There is no explicit maximum number of outlines or unique feeds.
+
+This creates two related costs from one bounded OPML document:
+
+- **Quadratic duplicate detection:** for mostly unique URLs, the nth accepted URL compares against all earlier URLs. The total comparison count grows approximately as (n(n-1)/2), rather than expected linear time.
+- **Unbounded import fan-out:** the 2 MiB byte ceiling is not a feed-count ceiling. A compact document can carry a large number of short `xmlUrl` values, which are all retained in the output vector and then offered to the channel-import flow. The dashboard request body is independently capped at 2 MiB, but that only limits bytes, not the number of records or the amount of subsequent work.
+
+The import is an authenticated dashboard operation, so this is not an unauthenticated remote attack. It is still an avoidable CPU/memory amplification path for a user who can submit an import (or for an operator who imports an unexpectedly large feed collection). Repeated imports also have no per-import feed-count budget visible in the OPML parser itself.
+
+**Recommendation:**
+1. Replace the repeated linear scan with a `HashSet<String>` (or equivalent) while preserving the original order in the output vector.
+2. Add a conservative maximum number of parsed `outline` records and maximum number of unique feed URLs; stop parsing as soon as either limit is exceeded.
+3. Validate each candidate URL before retaining it, and report rejected/unsupported schemes and count limits explicitly.
+4. Put a cap on the total feeds accepted into one channel, not only on the OPML document size.
+5. Add adversarial fixtures for thousands of unique short URLs, duplicate-heavy documents, nested outlines, malformed XML, and the exact boundary values. Measure parse time and resulting config size; do not rely on the 2 MiB body cap as a substitute for record limits.
+
+**Positive controls:** OPML input has a hard byte limit, is parsed with an event-based `quick_xml::Reader`, and export escapes XML attribute values. The XML parser does not resolve external entities in the reviewed implementation. Preserve those controls when adding count limits.
+
+### Additional source references
+
+- [OWASP XML Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/XML_Security_Cheat_Sheet.html) — small or malformed XML inputs can consume disproportionate CPU; large documents can exhaust resources through buffering, parsing, and application processing.
+- [OWASP Web Service Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Web_Service_Security_Cheat_Sheet) — apply CPU, memory, throughput, and concurrent-request limits; validate recursive and oversized XML payloads.
+- [quick-xml documentation](https://docs.rs/quick-xml/latest/quick_xml/) — the pull-reader API supports streaming, but the application must still bound event processing and its own retained collections.
+- [OWASP File Upload Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html) — size limits should be combined with processing limits and authorization controls for user-supplied files/imports.
+
+**Validation status:** static source review only. No OPML fixture was generated, no import was submitted, and no benchmark, test, build, CLI, or CI workflow was run.

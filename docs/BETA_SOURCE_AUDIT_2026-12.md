@@ -1303,3 +1303,76 @@ Evidence:
 5. Add fault-injection tests for a failed `end(false)` rewrite, a failed final remove, process termination before retry, and subsequent startup under both default and `RetryUnconfirmed` policies. Assert that a definitely-unsent record is never silently settled as sent.
 
 **Validation status:** static source review only. No journal file or filesystem fault was created, no process was terminated, and no delivery test was run.
+
+
+## 24. Feed snapshot commit concurrency and cross-channel identity research (2026-12-31)
+
+### FEEDSTORE-001 — concurrent checks can commit validators/body identity for a different feed snapshot (P2)
+
+**Severity:** P2 · **Confidence:** source-confirmed split-lock update and concurrent scheduler path; the incorrect replay requires overlapping checks of the same URL with different responses. Not runtime reproduced.
+
+**Affected path:** `src/app.rs::run_queue` / `App::check` → `src/feed.rs::Pipeline::fetch` / `Fetcher::save` → `src/state.rs::StateStore::set_feed_snapshot` → `src/feed_store.rs::FeedStore::put` → subsequent conditional fetch and saved-snapshot replay.
+
+**Source evidence:**
+
+1. `run_queue` runs multiple channel checks concurrently. It uses a Tokio `JoinSet`, chooses a channel while `running.len()` is below `MaxConcurrentChannels`, and spawns `worker.check(&channel, until)`. There is no global per-feed in-flight reservation around the entire fetch-and-save operation.
+2. Within one channel, `Sites::of(&channel.feeds)` serializes duplicate URLs for that channel only. It is constructed inside `App::check`; it does not coordinate two independently-running channel checks.
+3. `Settings.ShareFeeds` uses `Reads::fresh` to reuse a completed recent read. `Reads` stores completed reads in a mutex-protected map, but it does not reserve a URL while a fetch is in progress. Two channels that reach the same URL before either has called `Reads::note` can therefore both perform the request.
+4. `StateStore::set_feed_snapshot` updates the in-memory `body_keys` map under its own mutex, releases that lock, and only then calls `self.feeds.put(url, items, change)`. The body key and the persisted feed record are not one atomic transaction.
+5. `FeedStore::put` serializes the incoming items, checks whether they match the currently stored entries under the content mutex, releases the mutex, constructs a replacement `Entries` value outside the lock, and then reacquires the mutex to update the feed's validators/state and possibly its entries. The `known` decision is not revalidated in the second critical section.
+6. If `known == true`, the second critical section deliberately leaves `feed.entries` untouched while still applying the caller's `change` closure to the state fields (including ETag and Last-Modified).
+
+**Concrete interleaving:**
+
+- The saved record initially contains items **A** and validators for response **A**.
+- Check **A1** receives response A and enters `FeedStore::put`. It observes that the saved entries already equal A, sets `known = true`, and releases the content mutex before applying its validator update.
+- Concurrent check **B** receives a different valid response B. It observes that B differs from the currently-saved A, prepares `Entries(B)`, then commits items B and B's validators.
+- A1 now reacquires the content mutex. Its stale `known = true` decision means it does not replace the entries, so items B remain; however, it applies A1's validator/state closure. The resulting record can contain **items B with validators for response A**.
+- The independently locked `body_keys` map can also end up reflecting a different interleaving from the record's item/validator update. Thus the in-memory body key used by `saved_body` / `SkipUnchangedBody` is not guaranteed to identify the body from which the stored items were parsed.
+
+**Impact:**
+
+A later conditional request can send the ETag belonging to A. If the origin answers 304, `fetch_core` treats the response as not modified and `saved_entries` replays the currently stored items B. XFeeder can therefore replay a snapshot that does not correspond to the validator that authorized the 304. A mismatched `body_keys` entry can also make the `SkipUnchangedBody` / settled-body optimization incorrectly regard a body as already parsed, or fail to recognize a genuinely unchanged body. Depending on timing, this can produce stale, skipped or wrongly attributed feed entries and can affect delivery history.
+
+This is a concurrency/data-consistency defect, not evidence that a provider returned an invalid response. It requires two checks of the same feed URL to overlap and receive different bodies or validators. The scheduler and completed-read sharing code make that interleaving possible in principle; no live race has been reproduced.
+
+**Recommendation:**
+
+1. Make snapshot publication a single per-URL transaction covering the item list, ETag, Last-Modified, found-feed metadata, body key and body-key build marker.
+2. At minimum, add a per-feed commit lock/generation token that spans the comparison and commit. A stale writer must re-check the current generation and must not apply validators if its item decision was based on an older snapshot.
+3. Do not rely on the current two separate mutexes (`body_keys` and `FeedStore::content`) to establish cross-structure consistency. Either place the body key in the same feed record transaction or use a generation-tagged snapshot object whose components are published together.
+4. Consider coalescing concurrent requests for the same normalized source URL across channels. This reduces duplicate traffic, but does not replace an atomic commit because other fetch paths and future callers may still race.
+5. Preserve the existing behavior that validators are updated only for the response whose parsed items are stored. A response whose body is discarded as already known must not overwrite metadata for a different body.
+6. Add deterministic concurrency tests using barriers rather than timing sleeps:
+   - Initial snapshot A; writer A pauses after its `known = true` check; writer B commits B; resume A; assert that items, validators and body key still describe one coherent response.
+   - Repeat with A and B both changing the body, and with an empty body / `None` body key.
+   - Assert that a subsequent simulated 304 replays exactly the snapshot associated with the validator sent.
+   - Run two channel checks for one shared URL while `Reads` has no completed entry; assert the storage layer remains correct even if both requests occur.
+7. Add a test that verifies a stale commit cannot regress the feed's body generation or validator generation.
+
+**Validation status:** static source review only. No worker, network request, test, build or benchmark was run. The interleaving above is derived from the lock scopes and caller concurrency; it has not been experimentally reproduced.
+
+### Cross-channel identity and syndication-standard notes
+
+This pass also re-checked the identity/deduplication boundary rather than treating a URL as a universal item identifier:
+
+- RSS 2.0 defines `guid` as an opaque string chosen by the publisher. An aggregator may use it to identify new items; it must not assume a GUID is a URL when `isPermaLink="false"`. The checked-in implementation's explicit GUID aliases and separate link handling are therefore important compatibility behavior, not redundant normalization. Reference: [RSS 2.0.11 specification — GUID](https://www.rssboard.org/rss-2-0-11).
+- Atom requires `atom:id` to remain stable across revisions, relocation and republication. Atom processors compare IDs character-by-character, case-sensitively, without dereferencing or URL-normalizing them. This is a reason not to casually lowercase or canonicalize arbitrary feed IDs. Reference: [RFC 4287, sections 4.2.6 and 4.2.6.1](https://www.rfc-editor.org/rfc/rfc4287).
+- The report's existing `guid_aliases`, `stabilize_shared_links`, `adopt_former_identities` and `sync_guid_aliases` logic was inspected in this round. No additional standalone identity defect was added: the current implementation deliberately prefers a possible duplicate over silently swallowing an item when it cannot prove which formerly-shared link owner was sent.
+- The identity rules must remain target-scoped. `App::pending` and `count_as_sent` use per-target history keys (`source::target`); a successful Discord delivery must not imply that Telegram, Slack, Mattermost or JSON delivery succeeded.
+
+### Additional source areas reviewed in this round
+
+- `src/shared.rs`: completed-read sharing and the absence of an in-flight reservation; this supports the concurrency precondition for FEEDSTORE-001.
+- `src/app.rs`: concurrent channel scheduling, per-channel feed serialization, per-target pending state, feed-history persistence, first-run baseline, shared-link stabilization, GUID aliases, moved-entry adoption and digest/ordinary delivery transitions.
+- `src/feed.rs`: conditional validators, 304 replay, unchanged-body recognition, page-to-feed discovery, failure replay, parser selection and snapshot save paths.
+- `src/feed_store.rs`: custom snapshot deserialization, equality check, packed-entry creation, state update, atomic file replacement and save locking. The write lock serializes file writers; it does not serialize the earlier per-feed `put` comparison against concurrent mutations.
+- `src/state.rs`: body-key loading, `saved_body`, validator updates, snapshot publication and feed-cache flush.
+- `src/sent.rs`, `src/histories.rs`, `src/rerender.rs` and relevant portions of `src/deliver.rs`: sent-message retention, channel/feed history migration, rerender ownership, webhook confirmation and edit paths.
+
+### External references checked
+
+- [RSS 2.0.11 specification](https://www.rssboard.org/rss-2-0-11) — GUID is an opaque publisher-defined string; permalink semantics are controlled by `isPermaLink`.
+- [RFC 4287 — The Atom Syndication Format](https://www.rfc-editor.org/rfc/rfc4287) — Atom IDs are permanent identifiers and are compared character-by-character.
+- [Rust `File::sync_all` documentation](https://doc.rust-lang.org/std/fs/struct.File.html#method.sync_all) — file-content and metadata synchronization semantics; consulted as a durability reference, not as evidence of a new defect in the current snapshot path.
+- [OWASP Webhook Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Webhook_Security_Cheat_Sheet.html) — persistent event identity and idempotent downstream effects; used as a general delivery design reference, not as a claim that XFeeder implements an inbound webhook receiver.

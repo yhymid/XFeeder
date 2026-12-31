@@ -661,3 +661,73 @@ This is consistent with the platform guidance: Discord's `allowed_mentions` cont
 ### Scope note — Markdown module versus feed delivery
 
 The standalone `src/markdown.rs` renderer intentionally preserves a subset of raw HTML blocks and recognized inline tags. In this audit pass, no production call site from untrusted feed content into that renderer was established. Therefore this behavior is not promoted to an XSS finding. The feed delivery path reviewed here instead uses `text::html_to_rich` and destination-specific formatters. Keep the two paths separate in future refactors; if the Markdown renderer is later wired to user-controlled feed content or dashboard HTML, require a sanitizer and context-specific URL validation first.
+
+
+---
+
+## 15. Diagnostics, privacy boundaries and persistent delivery metadata
+
+### DIAG-001 — diagnostics aggregate cardinality is not bounded by the event/file caps
+
+**Severity:** P2 · **Confidence:** source-confirmed unbounded data structures; memory impact depends on the number of distinct feeds, channels, hosts and log messages during one diagnostics day.
+
+Evidence: `src/diagnostics.rs` limits the producer queue to `QUEUE = 50_000` records and each individual latency sample vector to `MAX_SAMPLES = 20_000` (lines 29–34, 95–97, 138–149, 480–487). The daily `Aggregates` object nevertheless retains multiple maps without a maximum number of keys:
+
+- `feeds: BTreeMap<String, FeedAgg>` keyed by URL (lines 548–555, 586–590).
+- `pages: BTreeMap<String, String>` keyed by source URL (lines 552–553, 626–628).
+- `channels: BTreeMap<String, ChannelAgg>` keyed by channel label (lines 554, 591–593).
+- `hosts_ttfb` and `hosts_body` keyed by host (lines 555–556, 679–688).
+- `logs: BTreeMap<String, (u64, String)>` keyed by a normalized message prefix, with no total key cap (lines 738–751).
+- `panics: Vec<String>` also has no explicit count cap (lines 753–756).
+
+The queue cap only limits records waiting to be processed. It does not cap the number of distinct keys accumulated after records are consumed. Likewise, `MaxFileMB` only stops appending to the event file: `Writer::handle` calls `self.agg.observe(&record)` before checking `self.capped` (lines 368–405), and the summary explicitly continues to aggregate after the file cap is reached. `MAX_SAMPLES` is per individual series, not a global cap on the number of series.
+
+The reviewed configuration loader constructs channel and feed vectors from the supplied configuration without a global channel/feed count ceiling (`src/config.rs::collect_channels`, lines 1256–1304). A large installation or a configuration that changes repeatedly during a day can therefore create many retained aggregation keys. Distinct warning/error message prefixes can also increase `logs` cardinality even when the configured feed set is stable.
+
+**Impact:** optional diagnostics can become a memory-growth path over a long-running day. This is not a remote unauthenticated exploit by itself: it depends on enabling diagnostics and on a large/high-cardinality workload or configuration. The event file's byte cap and the producer queue's item cap do not establish a bound on the daily aggregate's resident memory.
+
+**Recommendation:**
+1. Add global per-day limits for distinct feeds, pages, channels, hosts, log groups and anomaly kinds; use an `other/overflow` bucket after the limit.
+2. Bound the total number of sample vectors, not only the samples inside each vector.
+3. Cap the number and length of panic/log examples; keep counters even when detailed examples are dropped.
+4. Consider a total memory/estimated-byte budget for `Aggregates`, with explicit dropped-cardinality counters in the summary.
+5. Add synthetic high-cardinality tests (many unique URLs, hosts, channel labels and warning messages) and measure peak RSS while diagnostics remains enabled beyond the event-file cap.
+
+### DIAG-002 — URL redaction does not cover every common credential/session parameter name
+
+**Severity:** P2 · **Confidence:** source-confirmed redaction gap; no real secret exposure was observed.
+
+Evidence: `src/diag.rs::sanitize_url` removes URL userinfo, and redacts query parameter names matching `token|secret|password|auth|key|signature|sig|credential|cookie` (lines 66–110). It has a small explicit harmless-name allow-list (`author`, `authors`, `keyword`, `keywords`). It does not classify common names such as `code`, `session`, `sessionid`, `sid`, `jwt` or `state` as sensitive. A URL containing one of those values can therefore remain unchanged by the sanitizer.
+
+The sanitized URL is then eligible to be stored in diagnostics: `diag::expert` applies `sanitize_value` before calling `diagnostics::record` (`src/diag.rs::expert`, lines 244–256), and the daily aggregation retains and renders feed URLs (`src/diagnostics.rs::Aggregates::feed`, lines 586–590 and 907–936). The event file and generated summary can thus retain a credential-like query value if a configured feed or page URL uses an unrecognized parameter name.
+
+This does **not** establish that the current configuration contains such a secret, or that every `code`/ `state` parameter is sensitive. It establishes that the redaction contract is based on a finite name-pattern heuristic and can miss credentials/session values using other names.
+
+**Recommendation:**
+1. Prefer a conservative logging policy: strip query values by default, or preserve only an explicit allow-list of known non-sensitive parameters needed for diagnostics.
+2. Add configurable sensitive parameter names and include common session/authentication names such as `code`, `session`, `sessionid`, `sid`, `jwt` and `state`.
+3. Consider redacting fragments as well as query values when URLs can carry application state there.
+4. Test redaction end-to-end at the serialized diagnostics event and generated summary, not only by unit-testing `sanitize_url`.
+5. Keep the existing userinfo, webhook-path, Telegram bot-token and known query-name redactions.
+
+**External references:**
+- [OWASP Logging Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html) — session identifiers, access tokens, passwords, URL userinfo and sensitive query values should be masked, removed, hashed or encrypted; logging systems should not become a resource-depletion path.
+- [OWASP Session Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) — do not log raw session IDs; use a salted hash if session correlation is necessary.
+- [OWASP WSTG — API Rate Limiting and Resource Consumption](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/06-Testing_for_HTTP_Methods) — apply resource limits to operations and inputs that can multiply server-side work. (General resource-control principle; this finding concerns local diagnostic aggregation, not an HTTP API endpoint.)
+
+### SENT-001 — malformed sent-message history silently becomes an empty store
+
+**Severity:** P2 · **Confidence:** source-confirmed data-loss behavior; no runtime corruption test was performed.
+
+Evidence: `src/sent.rs::init` reads `sent.json` with `read_to_string`, attempts to deserialize `Vec<Kept>`, and uses `unwrap_or_default()` for both I/O and parse failures (lines 137–151). There is no distinction between a missing file, a permission/I/O error, and malformed or truncated JSON, and no quarantine/backup of the original bytes. `sent.json` is subsequently rewritten atomically after new messages are recorded (`save` / `to_json`).
+
+The file is not the primary duplicate-delivery history: that is maintained separately in `cache.json` and the in-flight journal. However, `sent.json` holds the recent Discord message IDs and slim entry data used by rerendering and Steam post merging (module documentation and `Record`/ `Kept` definitions at the start of `src/sent.rs`). A malformed file can therefore silently remove the application's ability to rebuild/edit those prior posts or merge later information into them. A subsequent successful save can replace the damaged original with the now-empty/partially rebuilt store, making recovery harder.
+
+**Recommendation:**
+1. Treat `NotFound` as an empty first-run store, but surface other read errors distinctly.
+2. On malformed JSON, preserve the original bytes in a collision-safe quarantine file and report that rerender/merge history is unavailable.
+3. Do not overwrite the original until an explicit recovery/reset decision or a verified replacement is made.
+4. Add tests for missing, truncated, malformed, permission-denied and oversized `sent.json`, including a restart followed by a new record/save.
+5. Document that loss of this auxiliary file does not erase the primary delivery deduplication history, to avoid conflating the impact with duplicate-post risk.
+
+**Validation status:** static source review only. No diagnostics run, no URL redaction test executed, no synthetic high-cardinality workload created, no state file modified, and no test/build/CLI/CI command run.

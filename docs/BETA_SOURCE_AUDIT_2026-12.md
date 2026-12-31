@@ -1470,3 +1470,46 @@ This is not a claim that every URL pair in the table will be served differently 
 ### Scope and confidence note
 
 No new defect was added for Atom/RSS identifier case handling, timezone ordering, target-history separation, or the `FeedStore::write` batching algorithm. The source review found either deliberate behavior, existing safeguards, or insufficient evidence for a distinct issue. In particular, `FeedStore::write` clones each individual feed record as a whole; the snapshot inconsistency identified above is in concurrent in-memory publication before persistence, not a torn JSON record produced by the file writer.
+
+
+## 26. Fragment-sensitive delivery identity (2026-12-31)
+
+### IDENTITY-001 — link fragments are discarded even when they identify distinct feed items (P2)
+
+**Severity:** P2 · **Confidence:** source-confirmed normalization and history lookup; impact depends on a publisher using fragment-based routing to identify separate resources and the feed no longer listing the earlier item alongside the newer one. Not runtime reproduced.
+
+**Affected path:** `src/text.rs::normalize_link` → `text::entry_identity` → `src/app.rs::pending` / per-target delivery history. The same normalizer is also used by `src/parsers.rs::mark_shared_links` and `mark_same_link_and_guid`.
+
+**Source evidence:**
+
+1. `normalize_link` unconditionally calls `url.set_fragment(None)` before returning the URL identity. It does this for every parsed URL, without considering the publisher's URL scheme or fragment-routing convention.
+2. `entry_identity` uses `sourceLink` (or `link`) as the primary identity and returns the normalized URL when non-empty. Therefore a linked entry's fragment is discarded from its delivery identity.
+3. The special-case that restores a fragment applies only when the identity comes from a GUID because the entry has no link. It does not preserve a fragment on an actual `link` / `sourceLink`.
+4. The parser does have a mitigation for multiple entries visible together: `mark_shared_links` and `mark_same_link_and_guid` can assign an `identityKey` to entries that collide after normalization but have distinct GUIDs or different title/snippet fingerprints. This does not resolve a one-at-a-time feed transition where the former entry has already left the current list before the new fragment URL appears.
+5. The resulting identity is used by the normal pending/history path. If the prior item was recorded under the fragmentless identity, a later distinct item at another fragment can be classified as already sent for that source/target and never become pending.
+
+**Concrete scenario:**
+
+- First poll lists `https://example.test/#/article/alpha`, with no GUID and no overlap with other entries. Its identity becomes `https://example.test/`.
+- Later poll lists `https://example.test/#/article/beta`, also with no GUID, after alpha has rolled out of the feed. Its identity also becomes `https://example.test/`.
+- The old identity is already in the target's history, so the new resource can be suppressed as a duplicate.
+
+This is not a claim that ordinary HTML anchor fragments always represent distinct server resources. The problem is that generic URI syntax permits fragments to identify a secondary resource, and client-side routers commonly use the fragment as a route. The normalizer currently assumes every fragment is disposable.
+
+**Existing coverage and limits:**
+
+- `src/text.rs` tests assert that a normal article link such as `https://a.pl/x?...#top` loses its fragment. That is a valid canonicalization for ordinary in-page anchors, but it does not cover fragment-routed application URLs.
+- A separate test intentionally preserves a GUID fragment for link-less entries (`.../changelog#v1`), demonstrating that fragment-bearing identifiers are already meaningful in another identity path.
+- Parser duplicate handling protects some cases where colliding entries coexist in one parsed list. It does not establish safety for successive snapshots with no overlap.
+
+**Recommendation:**
+
+1. Avoid globally dropping fragments from delivery identity. Preserve them by default, or introduce a narrowly scoped fragment policy that distinguishes ordinary anchor fragments from known route-bearing forms (for example `#/`, `#!/`, or an explicit source-specific rule).
+2. Keep any existing normalization for known publisher patterns only where there is evidence that the fragment is presentation-only.
+3. Ensure the change is migration-safe: existing histories may contain fragmentless identities. When a feed supplies both old and new forms, use a conservative alias/migration rule rather than silently making every existing post new.
+4. Add tests for two successive one-entry feed snapshots with distinct hash routes and no GUID; assert that the second entry remains pending. Add controls for ordinary `#top` anchors, GUID-only fragment identities, and two fragment-routed entries coexisting in one list.
+5. Re-check the parser's shared-link disambiguation after changing the normalizer, since it deliberately relies on the same identity function.
+
+**Validation status:** static source review only. No test, build, live feed or delivery destination was exercised. The suppression outcome follows from the source identity and history flow; it has not been experimentally reproduced.
+
+**Standards reference:** [RFC 3986, sections 3.5 and 6](https://www.rfc-editor.org/rfc/rfc3986) describes a fragment as identifying a secondary resource and treats fragment handling as part of URI reference semantics. It does not say that all fragments are disposable for application-level identity.

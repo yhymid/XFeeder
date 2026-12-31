@@ -951,6 +951,7 @@ Evidence:
 Evidence:
 - `Runner::load` reads the file with `std::fs::read(path).ok()`, parses it with `serde_json::from_slice(...).ok()`, and applies `unwrap_or_default()` to the entire chain. This treats NotFound, permission/I/O errors, truncated JSON and malformed JSON identically.
 - On that fallback, `self.apps` and `self.free` become empty maps, `free_since` becomes zero, and no damaged-file quarantine or operator-visible unsafe state is produced.
+- The writer emits a `version: 1` field, but `Runner::load` does not validate the version or require the expected root/object shape. A syntactically valid but structurally incompatible JSON document (for example, an object without an `apps` object) also becomes empty maps through the `data.get(...).as_object` fallbacks.
 - The method still records `self.path = Some(path)`, so the same Runner does not retry loading the file on later calls for that path.
 - `Runner::apply` then sees known AppIDs without an old `flat` snapshot. It creates a `current_build` baseline rather than diffing against the previous saved build. This is intentional for a genuinely new installation, but is incorrect when a previously populated state file was merely unreadable or corrupt.
 - The normal fetch path calls `runner.take(...)` and, when persistence is enabled, `runner.save_or_warn()`. The save serializes the now-reset state and writes it through `state::write_atomic`, potentially replacing the original malformed file with the new baseline.

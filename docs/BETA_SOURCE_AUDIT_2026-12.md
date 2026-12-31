@@ -908,3 +908,30 @@ Evidence:
 5. Add fault-injection tests for failures at temp creation, write, file sync, rename, and directory sync. Specifically verify the case where rename succeeds but directory sync fails, followed by abrupt termination and startup recovery.
 
 **Validation status:** static source review only. No filesystem fault was injected, no journal/cache file was created, and no tests/build/CLI/CI command was run.
+
+
+### DELIVERY-006 — ambiguous Steam-merge edit falls back to a new Discord POST
+
+**Severity:** P2 · **Confidence:** source-confirmed fallback control flow; duplicate outcome depends on the remote PATCH having applied before its response was lost. Not runtime reproduced.
+
+**Affected path:** `src/app.rs::merge_steam` / `maybe_merge` → `src/deliver.rs::edit_webhook` → `webhook_call`.
+
+Evidence:
+- When `Settings.SteamMerge` is enabled and an earlier Steam/SteamDB post is found, `merge_steam` calls `deliver::edit_webhook` to update that existing Discord message.
+- `edit_webhook` uses `webhook_call(..., edit=true, ...)`.
+- `webhook_call` retries an `HttpError::Unanswered` edit once, on the reasoning that editing the same message twice is safe.
+- If the retry is also unanswered, the final conversion maps `SendError::Unconfirmed` to `SendError::Failed` for edits.
+- `merge_steam` handles every non-cancellation edit error identically: it logs “could not merge ... posting it separately” and returns `Ok(None)`.
+- `App::deliver` interprets `None` as “continue with a normal new message”, and sends a new Discord POST.
+- The HTTP in-flight journal is attached only to POST requests (`send_json` sets `note` only when `method == POST`). The PATCH edit itself is not separately journaled or recorded as an uncertain edit outcome.
+
+**Impact:** if Discord applies the first PATCH but the response is lost, and the retry also produces an unanswered result, XFeeder can post a new message for the same Steam update even though the earlier message may already contain the merged update. This creates duplicate visible content and can create a second notification. The risk is limited to the optional Steam merge path and ambiguous edit failures; ordinary successful edits and definitive errors are not affected in the same way.
+
+**Recommendation:**
+1. Do not treat an ambiguous PATCH outcome as a definitive merge failure. Preserve a distinct “edit unconfirmed” result.
+2. On an unconfirmed edit, avoid automatically issuing a new POST in the same run. Defer reconciliation to a later check or inspect the existing message if the provider offers a reliable read path.
+3. Keep definitive failures (e.g. confirmed 404 for deleted message) separate from ambiguous network/timeout outcomes; only the former should immediately fall back to a new message.
+4. Update `sent.json` only after a confirmed edit, but also persist a bounded pending-merge record if recovery needs to distinguish an uncertain edit from an unattempted one.
+5. Add fault-injection tests for: PATCH applied + response lost; PATCH not applied + response lost; retry succeeds; retry also unanswered; definitive 404; cancellation. Assert that an ambiguous edit never automatically causes a second POST.
+
+**Validation status:** static source review only. No Discord request was made, no Steam merge was triggered, and no tests/build/CLI/CI command was run.

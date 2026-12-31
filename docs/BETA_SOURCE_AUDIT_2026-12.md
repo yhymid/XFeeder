@@ -1842,3 +1842,72 @@ These scenarios do not mean every shutdown or every failed request loses a post.
 - [Tokio select! cancellation safety](https://docs.rs/tokio/latest/tokio/macro.select.html#cancellation-safety) — cancellation is dropping an unfinished future; cancellation safety depends on that future's behavior.
 - [Tokio task module](https://docs.rs/tokio/latest/tokio/task/index.html) — spawned blocking work cannot be aborted once it has started.
 - [Tokio Mutex](https://docs.rs/tokio/latest/tokio/sync/struct.Mutex.html) — FIFO acquisition describes lock ordering, not transactional rollback of caller-side mutations.
+
+
+## 32. FEEDSTORE-001 follow-up: a late stale response can regress the shared feed snapshot
+
+### FEEDSTORE-002 — concurrent channel fetches are not coalesced and commit in completion order (P2)
+
+**Relationship to existing finding:** This is a distinct consequence of the same missing cross-channel per-URL coordination described in FEEDSTORE-001. FEEDSTORE-001 documented the split-lock race that can pair one response's validators with another response's entries. This follow-up documents a simpler stale-writer interleaving: a valid but older response completes after a newer response and replaces the newer snapshot. It should be fixed as part of the same per-URL transaction/generation work, not treated as an unrelated storage subsystem.
+
+**Severity:** P2 · **Confidence:** source-confirmed concurrency topology, completed-read cache semantics, unconditional stale snapshot replacement and commit ordering. The timing scenario was not runtime reproduced.
+
+**Source evidence:**
+
+1. The scheduler supports more than one channel task at a time: run_queue starts a channel task while running.len() is below MaxConcurrentChannels (clamped to 1–8). run_once has the same bounded concurrent-channel behavior.
+2. App::check constructs Sites::of(&channel.feeds) inside each individual channel run. Sites therefore serializes same-site feeds only within that one channel; two separate channels have separate Sites maps and do not share a per-URL lock.
+3. For a URL present in several channels, App::check asks Reads::fresh before entering the async fetch future. Reads::fresh only returns an already-completed Read from the shared HashMap. There is no in-progress reservation, single-flight future, or second freshness check after a channel starts waiting/fetching.
+4. If neither channel has yet called App::share, both can observe no fresh Read and both proceed to Pipeline::fetch. The later App::share call stores whichever result completes at that point; Reads::note unconditionally inserts the new Read and does not compare a response generation or source-fetch start order.
+5. The timestamp passed to App::share is fetched_at, captured after the fetch future completes. Consequently, a response that started earlier but completed later can receive a later cache timestamp than a newer response that completed first.
+6. Pipeline::save calls StateStore::set_feed_snapshot for a successful 200. StateStore updates body_keys and then calls FeedStore::put. FeedStore::put replaces entries whenever the current list differs from the incoming list; it has no response generation or monotonic freshness check that rejects a late response.
+7. StateStore::set_feed_snapshot does preserve the maximum NEWEST publication timestamp, but that does not prevent the item list, validators and body key from being replaced by the late response. A high-water publication date is not a commit-order guard for the snapshot itself.
+8. A later channel can consume the most recent shared Read through Pipeline::read_before, which replays the currently saved entries without making a new request. Because the late stale response is inserted with a completion-time timestamp, that stale snapshot can be considered fresh for the configured sharing window.
+
+**Concrete interleaving:**
+
+- Two enabled channels contain the same feed URL and are checked concurrently because MaxConcurrentChannels is greater than one.
+- Both evaluate Reads::fresh before either has published a completed Read, so both start independent HTTP requests.
+- Request A starts first and receives older feed body A, but its response is slow.
+- Request B starts later, receives newer body B, completes first, and saves B's entries, body key and validators. Its channel processes the new item(s).
+- Request A then completes with the older body A. Its Pipeline::save call sees that A differs from the currently stored B and replaces the saved entries and associated metadata with A. The later completion time is also written into Reads by App::share.
+- The second channel (or another channel that follows the same URL) now sees A as a fresh completed shared read and Pipeline::read_before replays the saved A entries instead of fetching B again.
+- If an item that appeared only in B disappears from the upstream feed before the next independent fetch, a channel that never processed B may never see that item. This is a conditional loss window; it requires overlapping checks, out-of-order completion with different bodies, and an item that does not remain available for a later fetch.
+
+This scenario is different from the FEEDSTORE-001 validator/body mismatch: here the late response can overwrite the entire snapshot coherently with its own older response. The problem is that “last writer to finish” is not necessarily “newest upstream representation”.
+
+**Impact:**
+
+- Shared feed reuse can temporarily distribute stale entries after a newer response has already been fetched.
+- A late older response can roll back the saved feed list, body key and conditional validators to an earlier representation.
+- A channel that relies on shared replay may miss a newly published item during the sharing window. If that item is removed upstream before the channel fetches independently, its notification may be missed for that channel.
+- Duplicate requests also defeat part of ShareFeeds' purpose and can increase provider traffic or rate-limit pressure, but the stale snapshot regression is the more important consequence.
+
+**Recommendation:**
+
+1. Add a process-wide per-normalized-feed single-flight coordinator. A channel should await an existing in-progress fetch rather than starting another one when the same URL is already being fetched.
+2. Do not rely on single-flight alone: retain a per-feed generation or compare-and-commit token so an older response cannot replace a newer snapshot even if another code path, forced refresh or future feature bypasses the coordinator.
+3. Assign the generation when a fetch is initiated, and only publish entries, body key, ETag, Last-Modified, found-feed metadata and shared-read metadata if the result still owns the newest accepted generation.
+4. Make Reads::fresh and the in-flight reservation one coordinated operation (or use an actor); a separate “check cache, then fetch” sequence is a classic check-then-act race.
+5. Ensure App::share cannot publish a stale completion as the freshest read. Store a generation or monotonically ordered request token in Read and reject older completions.
+6. Preserve forced refresh semantics: an explicit user request may need to bypass an existing cache entry, but it should not allow an older in-progress request to overwrite the forced refresh's result.
+7. Add deterministic tests with barriers: two channels start the same URL; B (new body) completes and commits first; A (old body) completes second; assert A cannot replace B's entries, body key, validators or shared Read. Then verify a third channel reuses B and sees its new item.
+8. Add a test where the new item is removed from the next upstream response, and assert that every channel which was supposed to share the newer result has already received it or has a recoverable pending item.
+9. Add a separate assertion that two channels with the same URL issue only one network fetch when ShareFeeds is enabled and no completed Read exists, while ShareFeeds: false preserves independent reads.
+
+**Validation status:** static source review only. No concurrent channel tasks, network requests, response ordering, disk writes or delivery targets were exercised. The source establishes that concurrent same-URL requests are possible and that snapshot/read publication is completion-ordered; the constructed interleaving is not a runtime reproduction.
+
+**Implementation references:**
+
+- src/app.rs:2897-2972: shared-read freshness is checked before the fetch; per-channel Sites lock is acquired only inside the fetch future.
+- src/app.rs:2979-2985: outcomes are shared after fetch completion.
+- src/app.rs:912-947: App::share unconditionally publishes the completed Read and wakes other channels.
+- src/app.rs:3792-3825: scheduler permits multiple concurrently running channel tasks.
+- src/config.rs:709-725: MaxConcurrentChannels is configurable; validation permits 1–8.
+- src/shared.rs:56-90: Reads::fresh and Reads::note; no in-flight state or generation comparison.
+- src/feed.rs:1622-1718: successful feed save and snapshot publication.
+- src/state.rs:1166-1215: body key and feed snapshot updates.
+- src/feed_store.rs:464-490: split check/prepare/commit and unconditional replacement when incoming entries differ.
+
+**External references:**
+
+- [Tokio shared state guidance](https://tokio.rs/tokio/tutorial/shared-state) — shared mutable state needs explicit coordination; a mutex protecting a map does not make a multi-step check-then-act workflow atomic.

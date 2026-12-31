@@ -624,3 +624,40 @@ The import is an authenticated dashboard operation, so this is not an unauthenti
 - [OWASP File Upload Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html) — size limits should be combined with processing limits and authorization controls for user-supplied files/imports.
 
 **Validation status:** static source review only. No OPML fixture was generated, no import was submitted, and no benchmark, test, build, CLI, or CI workflow was run.
+
+
+---
+
+## 14. Delivery formatting and notification-safety cross-check
+
+This is a positive-control review, not a newly confirmed vulnerability.
+
+### DELIVERY-003 — mention suppression is destination-specific and explicitly configured
+
+**Status:** positive source finding; preserve as a security invariant.
+
+The reviewed delivery paths implement distinct protections for each destination:
+
+- **Discord:** `deliver::with_mention` always writes `allowed_mentions`. It uses the configured allow-list only when the caller says the post is a new notification; otherwise it applies the silent mention policy. This is important because Discord's documented default for ordinary messages and incoming webhooks parses users, roles and everyone mentions when `allowed_mentions` is omitted.
+- **Slack:** `hooks::quiet` inserts a zero-width space after mention introducers and the Slack-specific escape function encodes `&`, `<` and `>` before the attachment text is sent.
+- **Mattermost:** the same quieting step neutralizes `@name`, `@channel`, `@here` and `@all`-style text; the module also explicitly handles `<!channel>`, `<!all>`, `<@U…>` and `<users/all>` forms.
+- **Telegram:** generated link URLs are HTML-escaped before insertion into `<a href>` attributes; text formatting follows its own Telegram-specific conversion path rather than reusing raw HTML attributes.
+
+This is consistent with the platform guidance: Discord's `allowed_mentions` controls which mentions are parsed, while HTML/Markdown output must be encoded for the actual destination context and URL-bearing attributes need scheme validation in addition to escaping.
+
+**Regression cases worth preserving:**
+1. `@everyone`, `@here`, `@channel`, user/role mentions and Slack/Mattermost special mention syntax in feed titles, snippets, authors, categories and template values.
+2. Mention suppression on edits, rerenders, digests and non-new posts, not only the ordinary new-entry path.
+3. URLs containing quotes, ampersands, angle brackets, encoded delimiters and non-HTTP schemes in Telegram links.
+4. Confirm that only explicitly configured Discord mentions can notify; omission of `allowed_mentions` must never become an accidental fallback.
+
+**External references:**
+- [Discord message resource — Allowed Mentions Object](https://github.com/discord/discord-api-docs/blob/main/developers/resources/message.mdx) — documents the default mention parsing behavior for incoming webhooks and the explicit `allowed_mentions` control.
+- [OWASP Cross-Site Scripting Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html) — output encoding is context-specific; HTML encoding alone does not validate URL schemes or protect JavaScript/CSS contexts.
+- [Telegram Bot API](https://core.telegram.org/bots/api) — documents supported formatting and message entities.
+
+**Validation status:** static source review only. No live destination requests or notification tests were performed.
+
+### Scope note — Markdown module versus feed delivery
+
+The standalone `src/markdown.rs` renderer intentionally preserves a subset of raw HTML blocks and recognized inline tags. In this audit pass, no production call site from untrusted feed content into that renderer was established. Therefore this behavior is not promoted to an XSS finding. The feed delivery path reviewed here instead uses `text::html_to_rich` and destination-specific formatters. Keep the two paths separate in future refactors; if the Markdown renderer is later wired to user-controlled feed content or dashboard HTML, require a sanitizer and context-specific URL validation first.

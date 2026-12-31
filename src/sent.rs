@@ -155,10 +155,8 @@ pub fn path_for(cache_path: &Path) -> PathBuf {
 }
 
 pub fn init(path: PathBuf, persist: bool) {
-    let records: Vec<Kept> = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default();
+    let then = "older posts can no longer be changed, and the dashboard does not list them";
+    let records: Vec<Kept> = crate::in_flight::read_or_put_aside(&path, then);
     *STORE.lock().expect("sent lock") = Some(Store {
         path,
         persist,

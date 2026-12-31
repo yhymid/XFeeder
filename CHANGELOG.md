@@ -1752,6 +1752,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- `cache.sending.json` and `sent.json` that could not be read were taken for empty and written over.
+  They are put aside (`cache.sending.damaged.json`, `sent.damaged.json`), and the log says so.
 - A text that is HTML without a single tag was taken for plain text: `https:&#x2F;&#x2F;` in the
   questions of Hacker News (a search by the address of its page), `ML-DSA&apos;s` in the feed of
   rustsec.org, `mugs &amp; hats` in that of technotim.com. A text in which every `&` begins an entity

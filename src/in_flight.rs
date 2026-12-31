@@ -26,6 +26,30 @@ use serde::{Deserialize, Serialize};
 
 use crate::state::write_atomic;
 
+/// The list in a file of ours; nothing when there is no such file. One that is
+/// damaged is kept as `NAME.damaged.json`, and `then` says what that means.
+pub fn read_or_put_aside<T: serde::de::DeserializeOwned>(path: &Path, then: &str) -> Vec<T> {
+    let read = std::fs::read(path)
+        .and_then(|text| serde_json::from_slice(&text).map_err(std::io::Error::other));
+    let error = match read {
+        Ok(list) => return list,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Err(error) => error,
+    };
+    let aside = path.with_extension("damaged.json");
+    let name = |path: &Path| path.file_name().unwrap_or_default().display().to_string();
+    let kept = match std::fs::rename(path, &aside) {
+        Ok(()) => format!("kept as {}", name(&aside)),
+        Err(error) => format!("and could not be kept: {error}"),
+    };
+    crate::error!(
+        "State",
+        "{} cannot be read ({error}), {kept}; {then}",
+        name(path)
+    );
+    Vec::new()
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Post {
     /// The channel's key in `cache.json`, and its name for the log.
@@ -64,12 +88,13 @@ impl Journal {
         &self.path
     }
 
-    /// What an earlier run left: posts that were on their way.
+    /// What an earlier run left: posts that were on their way. A file that
+    /// cannot be read is no empty one: it is put aside, and the log says so.
     pub fn left(&self) -> Vec<Post> {
-        std::fs::read(&self.path)
-            .ok()
-            .and_then(|text| serde_json::from_slice(&text).ok())
-            .unwrap_or_default()
+        read_or_put_aside(
+            &self.path,
+            "a post that was on its way then can come once more",
+        )
     }
 
     async fn write(&self) -> std::io::Result<()> {
@@ -243,6 +268,29 @@ mod tests {
         note.recorded().await;
         journal.clear().await;
         assert!(!journal.path().exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// It was the only thing that knew them: not overwritten, and no reason
+    /// to stop.
+    #[tokio::test]
+    async fn a_damaged_file_is_put_aside() {
+        let dir = std::env::temp_dir().join(format!("xfeeder-aside-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let journal = Journal::new(&dir.join("cache.json"));
+        let aside = dir.join("cache.sending.damaged.json");
+        for damaged in ["", "[{\"channel\":\"a\"", "{}", "\0\0\0"] {
+            std::fs::write(journal.path(), damaged).unwrap();
+            assert!(journal.left().is_empty(), "{damaged:?}");
+            assert!(!journal.path().exists());
+            assert_eq!(std::fs::read_to_string(&aside).unwrap(), damaged);
+            // And it goes on as after a start without the file.
+            assert!(journal.left().is_empty());
+            let one = journal.begin(post("1")).await.unwrap();
+            assert_eq!(journal.left(), [post("1")]);
+            journal.end(one, false).await;
+            assert_eq!(std::fs::read_to_string(&aside).unwrap(), damaged);
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 

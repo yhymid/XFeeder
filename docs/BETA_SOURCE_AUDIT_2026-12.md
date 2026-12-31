@@ -1760,3 +1760,85 @@ The issue is narrower than general link normalization: removing tracking paramet
 - [RSS 2.0.11 specification](https://www.rssboard.org/rss-2-0-11) — GUID is a publisher-defined unique string; `isPermaLink="false"` need not be a URL.
 - [RFC 3986 §3.4](https://www.rfc-editor.org/rfc/rfc3986#section-3.4) — query data may identify a resource.
 - [RFC 4287 §4.2.6](https://www.rfc-editor.org/rfc/rfc4287#section-4.2.6) — persistent Atom entry identity.
+
+
+## 31. Cancellation can strand a journal record for a request that never left the process (2026-12-31)
+
+### DELIVERY-008 — SendJournal transitions are not cancellation-safe (P2)
+
+**Severity:** P2 · **Confidence:** source-confirmed mutation order, await boundaries, cancellation/abort path and startup recovery behavior. The exact timing window was not reproduced at runtime.
+
+**Affected path:** App::note → Note::out → Journal::begin / Journal::write → http::post_inner → shutdown cancellation / task abort → Journal::left → App::settle_left_posts.
+
+**Source evidence:**
+
+1. App::note creates a Note for ordinary and digest delivery unless dry-run or Settings.SendJournal: false. The setting is on by default.
+2. In http::post_inner, the request calls note.out().await before it calls request.send(). Therefore, while Note::out is still pending, the HTTP request has not yet been dispatched by this code path.
+3. Journal::begin acquires the async writing mutex, increments the sequence, inserts the post into the in-memory posts map, and then awaits self.write(). The rollback that removes the inserted map entry exists only in the ordinary written.is_err() branch after that await.
+4. Journal::write snapshots the map and awaits tokio::task::spawn_blocking(... write_atomic ...). If the async caller is dropped while waiting, control never returns to begin to execute its error rollback. Tokio documents that already-started spawn_blocking tasks cannot be aborted; dropping the async caller therefore does not provide transactional rollback of the disk write.
+5. The same cancellation gap exists in the negative completion path: Journal::end(number, false) removes the record from the in-memory map first, then awaits the writing mutex and a disk rewrite. If the future is cancelled before the rewrite completes, the old on-disk journal can still contain the record that was just removed in memory.
+6. Note::back takes the note number out of its own mutex before awaiting Journal::end(..., false). If that future is cancelled, the note no longer retains the number for a later retry of the cleanup.
+7. The caller does invoke note.back().await after a delivery result that is not Sent::Yes or Sent::Unconfirmed, but that cleanup is itself an await and is not protected against task abortion.
+8. The scheduler has a concrete forced-abort path. On shutdown it waits for the configured network grace period; after that it cancels the app, waits up to another two seconds for running channel tasks, then calls running.abort_all(). A task can consequently be dropped while it is in Note::out or Note::back.
+9. At startup, Journal::left reads whatever remains in cache.sending.json. settle_left_posts interprets every remaining record as a post whose outcome is unknown. Unless Settings.RetryUnconfirmed: true, it adds those IDs to delivery history and persists them as sent. The journal format has no state that distinguishes “durably prepared, but request never started” from “request may have reached the remote service”.
+
+**Concrete failure scenarios:**
+
+**A. Cancellation during journal begin (definite non-dispatch):**
+
+- A channel task starts delivery and reaches note.out().await.
+- Journal::begin inserts the post in memory and begins the atomic journal write.
+- The scheduler reaches its shutdown deadline and aborts the channel task before begin returns. The subsequent request.send() is never reached.
+- The spawn_blocking write may still finish, leaving the record in cache.sending.json, while the cancelled begin never performs its rollback and Note::out never stores the number.
+- On the next start, the journal record is indistinguishable from an actually dispatched request. With the default non-retry policy, XFeeder records the item as sent and can permanently skip a delivery that never left the process.
+
+**B. Cancellation while undoing a definitely-unsent request:**
+
+- A request returns a result that proves it was not sent, so the caller invokes note.back().await.
+- Journal::end(false) removes the record in memory, but is cancelled while waiting for the writer lock or before its disk rewrite completes.
+- The on-disk journal still contains the prior record. Startup treats it as an unknown outcome and, with the default policy, records it as sent. A request that was explicitly classified as not sent can therefore be suppressed on the next run.
+
+These scenarios do not mean every shutdown or every failed request loses a post. They require cancellation to intersect the journal transition window. The forced-abort path makes that window reachable under slow disk I/O, lock contention or a task that does not finish inside the shutdown grace period.
+
+**Impact and severity rationale:**
+
+- This is a delivery-integrity issue, not merely stale diagnostic state: the journal is deliberately authoritative for recovery and settle_left_posts converts a leftover record into durable sent history by default.
+- The failure mode is false-positive delivery history (at-most-once bias applied to a request known not to have been dispatched), which means a user can miss a notification without a corresponding successful remote send.
+- Settings.RetryUnconfirmed: true changes recovery to retry rather than keep as sent, but that setting trades this loss mode for possible duplicate delivery when a request really did reach the remote service. It does not repair the missing distinction in the journal.
+- This is separate from DELIVERY-007: that finding concerns a failed persistence attempt when removing a definitely-unsent record; this finding concerns cancellation dropping the async transition before it reaches its normal completion/rollback branch.
+
+**Why existing safeguards do not close the gap:**
+
+- write_atomic makes a completed file replacement atomic and durable; it does not make the surrounding in-memory mutation plus async wait plus rollback one cancellation-safe transaction.
+- A Tokio async mutex serializes writers, but FIFO ordering is not a transaction guarantee. Tokio's cancellation-safety documentation defines cancellation in terms of dropping an unfinished future; the journal methods have side effects before their awaited work completes.
+- The fact that spawn_blocking work normally continues after its async caller is dropped can make the disk side effect outlive the code that would have committed or rolled back its in-memory state.
+
+**Recommendation for Claude Code:**
+
+1. Model journal transitions explicitly, not as “mutate memory, await write, then maybe roll back”. The durable representation should distinguish at least a prepared record (request not yet dispatched) from an in-flight/uncertain record (request may have been dispatched).
+2. Make journal mutations owned by a cancellation-independent worker/actor or another mechanism that completes each transition even if the delivery task is dropped. A dropped caller must not silently abandon a half-completed transition.
+3. For out, persist the prepared state first; advance to the uncertain/dispatched state at the narrowest possible boundary immediately before the network operation. Recovery may safely retry a prepared record, while an uncertain record must follow the configured unconfirmed policy.
+4. For back(false), do not consider the in-memory removal complete until the durable removal has completed. If the caller disappears, an independent journal worker must finish the cleanup or preserve an explicit recoverable state.
+5. Keep the existing “write journal before network send” safety property. Do not solve cancellation by simply sending before journaling, because that reopens the crash window that SendJournal was introduced to close.
+6. Preserve atomic file replacement and ordered writes, and ensure the writer's queue/worker is drained during graceful shutdown before the scheduler aborts channel tasks. A timeout must not turn a known-unsent operation into an apparently uncertain one without an explicit state transition.
+7. Add deterministic tests using a controllable writer/barrier: cancel begin after insertion but before write completion; cancel back(false) while waiting for the writer lock; cancel during the disk rewrite; abort a channel task during shutdown grace; then reconstruct a fresh Journal and verify that never-dispatched / definitely-unsent posts are not settled as sent.
+8. Test both RetryUnconfirmed settings and both ordinary single-entry and multi-entry digest notes. Assert the resulting cache.json history, not only the in-memory journal map.
+9. Document the unavoidable ambiguity boundary: once a request may have been handed to the network stack, recovery cannot infer remote receipt from a missing response. The fix must reduce the uncertain state to that real boundary rather than broaden it to local journal I/O.
+
+**Validation status:** static source review only. No tests, builds, runtime cancellation injection, disk fault injection, live requests or delivery targets were exercised. The source establishes the await/mutation order and the recovery interpretation; the scenarios are derived from those paths and Tokio's documented cancellation behavior, not runtime reproductions.
+
+**Implementation references:**
+
+- src/in_flight.rs:75-105: journal snapshot/write and begin mutation/rollback.
+- src/in_flight.rs:108-118: end(false) removes in memory before awaiting durable rewrite.
+- src/in_flight.rs:163-191: Note::out, back and recorded.
+- src/http.rs:1695-1715: journal note is written before request.send().
+- src/app.rs:2437-2445: ordinary delivery and note.back() call.
+- src/app.rs:3878-3889: shutdown grace, cancellation, timeout and abort_all.
+- src/app.rs:778-833: leftover records become sent history by default unless retry-unconfirmed is enabled.
+
+**External references:**
+
+- [Tokio select! cancellation safety](https://docs.rs/tokio/latest/tokio/macro.select.html#cancellation-safety) — cancellation is dropping an unfinished future; cancellation safety depends on that future's behavior.
+- [Tokio task module](https://docs.rs/tokio/latest/tokio/task/index.html) — spawned blocking work cannot be aborted once it has started.
+- [Tokio Mutex](https://docs.rs/tokio/latest/tokio/sync/struct.Mutex.html) — FIFO acquisition describes lock ordering, not transactional rollback of caller-side mutations.

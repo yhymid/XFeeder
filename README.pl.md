@@ -12,7 +12,8 @@ XFeeder to jeden program działający na Twoim serwerze. Każdy kanał w `config
 feedów (RSS, Atom, JSON Feed, YouTube, GitHub, Steam) i miejsce, gdzie trafiają posty
 (webhook Discorda, czat na Telegramie). XFeeder sprawdza każdy feed co ustalony czas,
 zostawia to, co przechodzi przez filtry kanału, wysyła wpisy, których jeszcze nie wysłał,
-i zapisuje potwierdzone wysyłki na dysku. Niejednoznaczne wysyłki obsługuje dziennik\nprzed wysłaniem i ustawienie `RetryUnconfirmed`. Zmiany w
+i zapisuje potwierdzone wysyłki na dysku. Niejednoznaczne wysyłki obsługuje dziennik
+przed wysłaniem i ustawienie `RetryUnconfirmed`. Zmiany w
 `config.json` i `.env` działają bez restartu; panel WWW pokazuje i zmienia te same ustawienia.
 
 <div align="center">

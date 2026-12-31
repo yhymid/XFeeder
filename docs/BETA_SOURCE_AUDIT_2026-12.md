@@ -844,7 +844,7 @@ Therefore, the false `unsaved` value does not by itself permit later channel wor
 
 ### DELIVERY-004 — cancellation can be reported as an ambiguous POST before the request future is polled
 
-**Severity:** P1 · **Confidence:** source-confirmed control flow; exact race window follows Tokio `select!` polling semantics. Not runtime reproduced.
+**Severity:** P2 · **Confidence:** source-confirmed control flow; exact race window follows Tokio `select!` polling semantics. Not runtime reproduced.
 
 **Affected path:** `src/http.rs::send_json` → `post_inner` → `src/in_flight.rs::Note::out` → `src/app.rs::deliver/process`.
 
@@ -883,3 +883,28 @@ This affects both explicit cancellation and `net.shutdown`. It is especially rel
 - [HTTP Idempotency-Key overview](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Idempotency-Key) — POST is not inherently idempotent, explaining why ambiguous post-send cancellation must remain distinct from a definite pre-send cancellation.
 
 **Validation status:** static source review only. No cancellation was injected, no HTTP request was made, and no tests/build/CLI/CI command was run.
+
+
+### DELIVERY-005 — post-rename directory-sync error can leave a phantom in-flight record
+
+**Severity:** P2 · **Confidence:** source-confirmed error ordering; crash/restart consequence inferred from the recovery path. Not runtime reproduced.
+
+Evidence:
+- `state::write_atomic` delegates to `replace(..., lasting=true, ...)`.
+- `replace` writes and syncs the temporary file, renames it over the destination, and only then calls `sync_dir(dir)`. A directory-sync error is returned even though the rename has already happened and the new destination path is visible.
+- `Journal::write` propagates that error from `write_atomic`.
+- `Journal::begin` treats every write error identically: it removes the newly inserted post from the in-memory `posts` map and returns an error.
+- Consequently, if the error occurs after rename (for example, the file sync and rename succeed but directory fsync fails), the journal file may already contain the new post while the in-memory journal has rolled it back.
+- `Note::out` then returns an error, so `post_inner` does not proceed to `request.send()`. Its caller invokes `note.back()`, but the Note has no assigned number because `begin` returned an error; `back()` therefore cannot remove the already-renamed file record.
+- If the process terminates uncleanly before a later successful journal rewrite or clean journal removal, the next startup reads this record through `Journal::left()`. With the default keep-as-sent policy (`RetryUnconfirmed` is true only when explicitly set to JSON `true`), `settle_left_posts` can add its entry identity to delivery history even though no provider request was attempted.
+
+**Impact:** a rare filesystem durability error after the atomic rename can create a false in-flight record for a request that was definitely not sent. If the process then crashes before cleaning/replacing the journal, startup recovery may suppress the entry as already sent. This is distinct from DELIVERY-004: DELIVERY-004 is cancellation after the journal write, while this finding is the journal writer itself returning an error after publishing the new file.
+
+**Recommendation:**
+1. Make `Journal::begin` reconcile the on-disk state after an error that can occur after rename. Do not assume every `write_atomic` error means the old destination is still present.
+2. Consider changing the state-write API to report whether rename occurred separately from whether the directory sync completed, or use a transaction outcome type that distinguishes pre-commit failure from post-rename durability uncertainty.
+3. On post-rename error, retain the in-flight record as an ambiguous journal commit and prevent the HTTP request from proceeding; do not silently roll back only the in-memory map.
+4. Before retrying or clearing, rewrite the journal from the authoritative in-memory map and verify success; preserve fail-closed behavior if the filesystem cannot establish a consistent journal.
+5. Add fault-injection tests for failures at temp creation, write, file sync, rename, and directory sync. Specifically verify the case where rename succeeds but directory sync fails, followed by abrupt termination and startup recovery.
+
+**Validation status:** static source review only. No filesystem fault was injected, no journal/cache file was created, and no tests/build/CLI/CI command was run.

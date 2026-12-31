@@ -1295,6 +1295,12 @@ fn note_turn(key: &str, response: &http::Response) {
 /// How long until a full channel takes its next post, when that is what a 429
 /// says. The body has it to the millisecond, the header in whole seconds.
 fn channel_full(response: &http::Response) -> Option<Duration> {
+    let seconds = shared_wait(response)?;
+    (seconds * 1000.0 <= DISCORD_WAIT_MAX_MS as f64).then(|| Duration::from_secs_f64(seconds))
+}
+
+/// The seconds that a 429 for a whole channel asks for.
+fn shared_wait(response: &http::Response) -> Option<f64> {
     if response.header("x-ratelimit-scope") != Some("shared") {
         return None;
     }
@@ -1305,8 +1311,7 @@ fn channel_full(response: &http::Response) -> Option<Duration> {
         .flatten()
         .filter(|s| s.is_finite() && *s > 0.0)
         .fold(f64::INFINITY, f64::min);
-    let seconds = if seconds.is_finite() { seconds } else { 1.0 };
-    (seconds * 1000.0 <= DISCORD_WAIT_MAX_MS as f64).then(|| Duration::from_secs_f64(seconds))
+    Some(if seconds.is_finite() { seconds } else { 1.0 })
 }
 
 /// How long a 429 asks to wait (ms), and whether for all of Discord.
@@ -1324,6 +1329,10 @@ fn discord_wait(response: &http::Response, attempt: u32) -> (u64, bool) {
             .and_then(|v| v.trim().parse::<f64>().ok())
             .filter(|n| n.is_finite() && *n > 0.0)
     };
+    // (Of a full channel the webhook's own count says nothing.)
+    if let Some(seconds) = shared_wait(response) {
+        return (ms(seconds), false);
+    }
     if let Some(reset) = header("x-ratelimit-reset-after") {
         return (ms(reset), false);
     }
@@ -5129,6 +5138,14 @@ mod pacing_tests {
         // Without it nobody knows whether these are seconds.
         assert_eq!(wait(&[], r#"{"retry_after":0.3}"#), (500, false));
         assert_eq!(wait(&[], r#"{"retry_after":2100}"#), (15_000, false));
+        // A full channel, longer than one post waits.
+        let shared = [
+            ("x-ratelimit-scope", "shared"),
+            ("x-ratelimit-reset-after", "2"),
+            ("retry-after", "600"),
+        ];
+        assert_eq!(wait(&shared, r#"{"retry_after":599.5}"#), (599_500, false));
+        assert_eq!(wait(&shared, r#"{"retry_after":600000}"#), (600_000, false));
         // Discord's firewall: everything from this address, for an hour.
         let firewall = [("retry-after", "3600"), ("server", "cloudflare")];
         assert_eq!(wait(&firewall, "error code: 1015"), (3_600_000, true));

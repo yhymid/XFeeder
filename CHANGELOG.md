@@ -1752,6 +1752,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- When Discord closed a whole channel for more than a minute (429 with the scope `shared`), its
+  webhook was asked again after a second or two. It is left alone for as long as the answer says.
 - IPv6 addresses for tests and documentation (`2001:2::/48`, `3fff::/20`, all of `2001::/23`) passed
   for public ones in the addresses that feeds name.
 - `cache.sending.json` and `sent.json` that could not be read were taken for empty and written over.

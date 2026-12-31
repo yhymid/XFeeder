@@ -12,7 +12,7 @@ XFeeder is one program that runs on your server. Every channel in `config.json` 
 feeds (RSS, Atom, JSON Feed, YouTube, GitHub, Steam) and where to post them (a Discord
 webhook, a Telegram chat). XFeeder checks each feed at its interval, keeps what passes the
 channel's filters, posts entries it has not posted before, and remembers them on disk, so
-nothing comes twice after a restart. Changes to `config.json` and `.env` apply without a
+confirmed deliveries are remembered across restarts; ambiguous sends follow the configured `RetryUnconfirmed` policy. Changes to `config.json` and `.env` apply without a
 restart; the web dashboard shows and edits the same settings.
 
 <div align="center">
@@ -40,8 +40,8 @@ restart; the web dashboard shows and edits the same settings.
 
 - **One small binary.** Written in Rust: no Node.js, nothing to install next to it. Docker images are optional ([docs/docker.md](docs/docker.md)).
 - **Light.** About 35 MB of memory and 1.5 % CPU with 10 channels and 32 feeds.
-- **Never posts twice.** Delivery history is kept per destination and survives crashes and
-  restarts; a new feed does not flood the channel with old entries.
+- **Per-destination deduplication.** Delivery history is kept separately for each destination;
+  crash recovery records ambiguous sends and follows the configured retry policy.
 - **Gets through Cloudflare.** Sites that block bots are fetched with a real browser
   (Scrapling) or FlareSolverr, and only when they actually block.
 - **Looks good in Discord.** Cards with image, author and date (Components V2), in a channel,
@@ -146,7 +146,8 @@ its old entries, or only the newest `FirstRunSend`. Examples and limits:
 | [Deployment](docs/deployment.md) | Building on a server and running under systemd ([unit files](deploy/systemd)) |
 | [Scrapling](scrapling/README.md) | Installing the browser for sites that block bots |
 | [Architecture](docs/architecture.md) | How the code is organised, how duplicates are prevented, how Cloudflare sites are fetched |
-| [Roadmap](docs/roadmap.md) | What was taken from similar projects and what may come next |\n| [Beta source audit](docs/BETA_SOURCE_AUDIT_2026-12.md) | Static review of Beta: confirmed bugs, security gaps, uncertainties and remediation priorities |
+| [Roadmap](docs/roadmap.md) | What was taken from similar projects and what may come next |
+| [Beta source audit](docs/BETA_SOURCE_AUDIT_2026-12.md) | Static review of Beta: confirmed bugs, security gaps, uncertainties and remediation priorities |
 | [Rust notes](docs/rust-notes/README.md) | What others learned about services written in Rust, and what was measured here: memory, CPU, async, delivery, HTTP, dates, dependencies, testing |
 | [Changelog](CHANGELOG.md) | What changed, with measurements |
 

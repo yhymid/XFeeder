@@ -1376,3 +1376,97 @@ This pass also re-checked the identity/deduplication boundary rather than treati
 - [RFC 4287 — The Atom Syndication Format](https://www.rfc-editor.org/rfc/rfc4287) — Atom IDs are permanent identifiers and are compared character-by-character.
 - [Rust `File::sync_all` documentation](https://doc.rust-lang.org/std/fs/struct.File.html#method.sync_all) — file-content and metadata synchronization semantics; consulted as a durability reference, not as evidence of a new defect in the current snapshot path.
 - [OWASP Webhook Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Webhook_Security_Cheat_Sheet.html) — persistent event identity and idempotent downstream effects; used as a general delivery design reference, not as a claim that XFeeder implements an inbound webhook receiver.
+
+
+## 25. Entry relocation matching and snapshot-validator race follow-up (2026-12-31)
+
+### FEEDSTORE-001 follow-up — all snapshot publication paths must share one generation boundary
+
+The previous section described the stale `known` decision in `FeedStore::put`. A second pass through the full fetch pipeline found two additional publication paths that must be included in the same fix; they are not separate findings because they violate the same per-feed snapshot invariant.
+
+**Additional source evidence:**
+
+1. `StateStore::set_feed_snapshot` publishes `body_keys[url]` under the `body_keys` mutex before calling `FeedStore::put`. Those are two separate critical sections and two separate data structures. Concurrent writers can interleave the body-key update order differently from the feed-record commit order. Example: writer A publishes key A and pauses; writer B publishes key B and commits B; writer A then commits A. The in-memory key can now describe B while the persisted/in-memory feed record contains A.
+2. The `fetch_core` unchanged-body branch calls `StateStore::set_validators` instead of `set_feed_snapshot`. `set_validators` updates ETag and Last-Modified under the feed-store mutex, but it does not verify that the body generation it validated is still the current generation. It can therefore race a different 200 response's snapshot commit and attach validators to a snapshot they did not validate.
+3. `set_found_feed` can clear a page's prior entries and validator fields when the discovered feed address changes. That clear and the body-key removal are also separate from any in-flight fetch that may later publish a snapshot using the former discovery result. A stale fetch can therefore repopulate state after a newer discovery transition.
+4. `FeedStore::save` writes each feed record as a cloned whole record in batches, so an individual record is not torn across its own fields by the file writer. This is a useful positive control. The defect is earlier: the in-memory publication can already have combined values from different response generations before the writer sees it.
+
+**Required invariant for the implementation:**
+
+For each configured source/page URL, the following must belong to one monotonically increasing generation (or one immutable snapshot object published atomically):
+
+- the parsed entry array;
+- ETag and Last-Modified;
+- body key and build marker;
+- discovered-feed URL and its validators;
+- the identity of the response from which the parsed entries came.
+
+Every write path, including a 200 response, a recognized unchanged body, a 304 replay, a feed-discovery transition, and a stale/failed response fallback, must either commit against the generation it observed or be rejected as stale. A per-URL fetch coalescer is useful but is not sufficient by itself: it does not protect against a discovery transition or another caller that bypasses the coalescer.
+
+**Expanded deterministic tests:**
+
+- Barrier-controlled interleaving of `set_feed_snapshot(A)` and `set_feed_snapshot(B)`; assert that item list, validators, body key and discovered-feed metadata all have one response generation.
+- Barrier-controlled interleaving of `set_validators(A)` with `set_feed_snapshot(B)`; assert that A's validators cannot be attached to B's body.
+- Barrier-controlled interleaving of `set_found_feed(new)` with an old in-flight fetch; assert that the old fetch cannot restore the old feed's validators or entries after the discovery generation changes.
+- A simulated 304 must replay the exact snapshot whose validator was sent.
+- Repeat after a save/flush and reopen, not only against in-memory state.
+
+**Validation status:** static source review only. The races are inferred from lock boundaries and concurrent call paths; no test, build, network request or runtime reproduction was performed.
+
+### MOVED-001 — generic relocation normalization conflates distinct resource URLs (P2)
+
+**Severity:** P2 · **Confidence:** source-confirmed normalization behavior and source-confirmed delivery-history consequence; impact requires a feed to replace an old link with a distinct URL that collides under this normalization and also has the same title or date. Not runtime reproduced.
+
+**Affected path:** `src/moved.rs::plain` → `moved::mark` / `by_address` → `formerIdentity` → `src/app.rs::adopt_former_identities` → per-target delivery history.
+
+**Source evidence:**
+
+1. `moved::plain` parses a URL, then builds a comparison key from `host`, `percent_decode_lossy(url.path())`, and query pairs.
+2. It omits the URL port entirely. Two different services on the same host and path but different non-default ports therefore receive the same comparison key.
+3. It percent-decodes the entire path, including reserved characters. In particular, `/a%2Fb` becomes `/a/b`. RFC 3986 §2.2 explicitly says a reserved character's percent-encoded form is not generally equivalent to the literal delimiter; decoding it can change interpretation.
+4. It decodes query parameter names and values and reconstructs them by string concatenation (`format!("{name}={value}")`) without percent-encoding the decoded components. For example, a single value containing an encoded ampersand (`?tag=alpha%26beta`) can collapse to the same text as two query components (`?tag=alpha&beta`).
+5. It sorts query pairs, although generic URI syntax does not establish that arbitrary application query parameters are order-independent.
+6. It unconditionally strips `ref` along with known tracking keys. That assumption is not universally valid: `ref` can also be a content selector or resource identifier. The separate `src/addresses.rs` code deliberately preserves `ref` because it can be an author's attribution/commission marker, which is a useful indication that this parameter is not universally disposable.
+7. In `moved::mark`, an address match is accepted when the old and new entry have the same title **or** the same date. The code then writes the old identity into `formerIdentity`. `adopt_former_identities` subsequently adds the new identity to the sent history whenever any former identity is already present. A false URL equivalence can therefore suppress a genuinely new item.
+
+**Concrete collision examples:**
+
+| Old URL | New URL | Why the current key can collide |
+|---|---|---|
+| `https://site.example/a%2Fb` | `https://site.example/a/b` | Reserved slash is decoded into a path separator |
+| `https://site.example/post?tag=alpha%26beta` | `https://site.example/post?tag=alpha&beta` | Encoded ampersand becomes a query delimiter during reconstruction |
+| `https://site.example/post?ref=part-a` | `https://site.example/post?ref=part-b` | `ref` is removed regardless of its application meaning |
+| `https://site.example:8443/post` | `https://site.example:9443/post` | Port is omitted from the key |
+
+These URLs can identify different resources. If a publisher removes the old item and adds a distinct item at the colliding URL with the same title or publication date, `by_address` can treat the new entry as the old one. The new identity is then recorded as already sent, preventing delivery.
+
+This is not a claim that every URL pair in the table will be served differently by every origin. It is a claim that the generic normalization algorithm merges URLs whose generic URI components are not guaranteed to be equivalent.
+
+**Recommendation:**
+
+1. Do not percent-decode reserved characters in path segments. Normalize only percent-encoded unreserved octets, or compare the URL library's serialized path while preserving reserved escapes.
+2. Include the effective port in the relocation key. Normalize only a scheme's default port where equivalence is defined.
+3. Preserve query structure by using a structured representation that re-encodes each decoded key/value, or conservatively retain the raw query. Do not concatenate decoded values directly.
+4. Do not reorder arbitrary query pairs unless a site-specific rule establishes order independence.
+5. Treat `ref` as tracking only under an explicit, source-specific policy; preserve it by default in generic relocation matching.
+6. Keep the existing conservative requirements around title/date and unique old/new matches, but do not let those checks compensate for an invalid URL equivalence relation.
+7. Add regression tests for all four collision examples, plus control cases for genuinely equivalent host case, default ports, `www`, HTTP/HTTPS policy, unreserved percent-encoding and known tracking parameters.
+8. Add an end-to-end history test: an old item is sent, a new distinct item with a colliding normalized URL but matching title/date appears, and the new item must remain pending rather than inheriting `formerIdentity`.
+
+**Validation status:** static source review only. No live feed, message destination or test was exercised.
+
+### Feed relocation controls reviewed
+
+- Existing tests in `src/moved.rs` cover scheme/WWW changes, feed relocation, corrected links, GUID-based matching, shared links, and cases where similar addresses must not match.
+- Those tests do not cover non-default ports, reserved percent-encoded path delimiters, encoded query delimiters, query-order sensitivity, or semantic `ref` parameters.
+- The intended behavior—recognizing a publisher's genuine URL migration while avoiding false identity transfer—remains valid. The recommendation is to tighten the equivalence relation, not remove moved-entry support.
+
+### External standards and implementation references
+
+- [RFC 3986 §2.2–2.4 and §6](https://www.rfc-editor.org/rfc/rfc3986) — reserved characters, percent-encoding, path/query component semantics and URI normalization. A percent-encoded reserved delimiter is not generally interchangeable with the literal delimiter.
+- [RFC 9110 — HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110) — validators describe the selected representation and conditional requests validate that representation; this supports the snapshot/validator generation invariant in FEEDSTORE-001.
+- [Rust `std::sync::Mutex` documentation](https://doc.rust-lang.org/std/sync/struct.Mutex.html) — a mutex protects only the data guarded by that mutex; separate mutexes do not create one cross-structure transaction.
+
+### Scope and confidence note
+
+No new defect was added for Atom/RSS identifier case handling, timezone ordering, target-history separation, or the `FeedStore::write` batching algorithm. The source review found either deliberate behavior, existing safeguards, or insufficient evidence for a distinct issue. In particular, `FeedStore::write` clones each individual feed record as a whole; the snapshot inconsistency identified above is in concurrent in-memory publication before persistence, not a torn JSON record produced by the file writer.

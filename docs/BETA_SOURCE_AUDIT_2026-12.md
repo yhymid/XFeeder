@@ -1277,3 +1277,29 @@ Evidence:
 - [Tokio JoinSet documentation](https://docs.rs/tokio/latest/tokio/task/struct.JoinSet.html) — documents that `join_next` returns `Result<T, JoinError>` and that the error can be inspected for task failure; one-shot callers should not discard that result.
 - [Tokio JoinSet `join_next_with_id`](https://docs.rs/tokio/latest/tokio/task/struct.JoinSet.html#method.join_next_with_id) — exposes the task ID alongside the result, useful when associating a failed join with the channel task that panicked.
 - The dashboard body-ordering finding is based on the checked-in route order and configured 2 MiB limit. It was not load-tested; treat aggregate memory impact as conditional, not as a reproduced denial-of-service.
+
+
+### DELIVERY-007 — failure to remove a definitely-unsent journal record can leave it on disk as an ambiguous send
+
+**Severity:** P2 · **Confidence:** source-confirmed cleanup error handling; duplicate/lost-delivery consequence requires a subsequent unclean termination before successful cleanup. Not runtime reproduced.
+
+**Affected path:** `src/in_flight.rs::Journal::end`, `Journal::clear`, `Note::back` → `src/app.rs::App::flush` → startup `settle_left_posts`.
+
+Evidence:
+- `Note::back` is the explicit path for a request that was confirmed not to have been posted. It removes the Note's in-memory number and calls `Journal::end(number, false)`.
+- `Journal::end(..., false)` removes the record from the in-memory map and rewrites the on-disk journal without it. If that rewrite fails, the method only logs a warning; the caller receives no error and the process continues with the in-memory record already gone.
+- If the rewrite failed before the atomic rename, the old on-disk journal may still contain the record for the definitely-unsent request.
+- `App::flush` calls `Journal::clear` after startup recovery has been settled. However, `Journal::clear` ignores the result of `remove(&self.path)`; failure to remove the stale file is not surfaced to shutdown or reflected in an unsafe-state flag.
+- On the next startup, `Journal::left` reads the stale record as an ordinary in-flight post. With the default keep-as-sent policy, `settle_left_posts` can add its identity to delivery history even though the provider request was definitively not sent. This can suppress the notification permanently.
+- The window is narrower if the process stays alive: a later journal rewrite or successful shutdown removal can repair the stale file. The problematic sequence is a failed cleanup followed by a crash/restart before repair.
+
+**Impact:** a confirmed-unsent notification can be mistaken for an ambiguous send after restart and then marked as delivered under the default recovery policy. This is the reverse direction of DELIVERY-005: DELIVERY-005 can leave a phantom record when `begin` fails after rename; DELIVERY-007 can leave a stale record when `back` or final cleanup fails.
+
+**Recommendation:**
+1. Make removal of a definitely-unsent record a durability-critical operation. Do not silently downgrade its failure to a warning while allowing normal operation to continue.
+2. Preserve an explicit outcome distinction between “provider outcome ambiguous” and “provider definitely did not accept the request”; recovery must not treat both as the same state.
+3. Consider a journal format with durable state transitions/tombstones, so a failed deletion cannot cause a known-unsent post to be reclassified as ambiguous.
+4. Make `Journal::clear` return its I/O result and have shutdown report/retain a recoverable failure state instead of ignoring it.
+5. Add fault-injection tests for a failed `end(false)` rewrite, a failed final remove, process termination before retry, and subsequent startup under both default and `RetryUnconfirmed` policies. Assert that a definitely-unsent record is never silently settled as sent.
+
+**Validation status:** static source review only. No journal file or filesystem fault was created, no process was terminated, and no delivery test was run.

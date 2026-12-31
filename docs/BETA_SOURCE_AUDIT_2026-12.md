@@ -413,3 +413,75 @@ The body-only fallback is also capped at 15 seconds, although Discord documents 
 - [Rust `BufRead` documentation](https://doc.rust-lang.org/stable/std/io/trait.BufRead.html) — unbounded `read_until`/line-oriented reads can accumulate attacker-controlled input until delimiter or EOF.
 
 **Validation status:** source and documentation review only. No project command, test, build, CI workflow, proxy exploit, or live Discord request was run.
+
+
+---
+
+## 11. Research addendum — parser resource bounds and build/deployment hardening
+
+### STEAMNET-001 — protobuf field-count amplification inside the 64 MiB message limit
+
+**Severity:** P2 · **Confidence:** source-confirmed allocation pattern; practical peak memory not benchmarked.
+
+The Steam WebSocket parser caps a single frame and the assembled WebSocket message at `LARGEST = 64 MiB`. Gzip expansion is also bounded to `LARGEST + 1`. Those are useful protections, but the protobuf decoder adds a separate allocation-amplification boundary:
+
+- `Fields::read()` walks the decoded byte slice and pushes every field into a `Vec<(u32, Field)>`.
+- There is no explicit maximum field count or decoded-field allocation budget.
+- Protobuf scalar fields can be represented by very small tag/value pairs. A message near the 64 MiB input cap can therefore create tens of millions of vector entries, whose in-memory representation is materially larger than the encoded bytes.
+- `Fields::ids()` also expands packed repeated fields into a new `Vec<u32>` without an explicit item-count cap.
+
+This means the byte cap does not by itself bound parser memory to 64 MiB. A malformed or compromised upstream Steam endpoint could potentially cause substantial memory amplification before semantic validation rejects the message. This is a remote-input robustness concern, not evidence that Steam currently sends such a message.
+
+**Recommendation:** add a shared decode budget: maximum field count, maximum repeated-item count, maximum nesting depth, and a conservative allocation budget. Reject before pushing more entries. Consider iterating fields without materializing the full vector where possible. Add adversarial fixtures with many tiny scalar fields, packed repeated values, deeply nested MULTI messages, and maximum-size compressed input.
+
+### BUILD-001 — Docker build inputs are mutable and not fully reproducible
+
+**Severity:** P3 · **Confidence:** confirmed from Dockerfile/workflow.
+
+The Dockerfile uses floating image tags such as `rust:1-trixie`, `python:3.14-slim-trixie`, and `distroless/static-debian13:nonroot`. The build also installs current APT packages without version pins. Rebuilding the same Beta commit later can therefore use different base-image digests and OS package versions. The Rust dependencies are better constrained by `Cargo.lock` and `--locked`; the Python dependency file pins versions but not hashes.
+
+This is not automatically unsafe: mutable tags make security updates available on rebuild. It does mean the exact artifact cannot be reconstructed from the Git commit alone.
+
+**Recommendation:** record the resolved base-image digests and build metadata for every release; use Dependabot or an equivalent update process to refresh pins deliberately; consider digest-pinning production release builds while retaining a scheduled update PR; hash-lock Python wheels; publish SBOM/provenance and verify them on consumption.
+
+### DEPLOY-001 — systemd example has only baseline sandboxing
+
+**Severity:** P3 · **Confidence:** configuration confirmed; hardening opportunity, not a demonstrated exploit.
+
+The worker service example sets a dedicated `User=`/`Group=`, `UMask=0077`, and `NoNewPrivileges=true`. It does not currently set filesystem, device, syscall, address-family, or resource controls such as `ProtectSystem=`, `ProtectHome=`, `PrivateTmp=`, `PrivateDevices=`, `RestrictAddressFamilies=`, `SystemCallArchitectures=`, `MemoryMax=`, or `TasksMax=`.
+
+The application processes untrusted feed content and may optionally launch Python/Chromium and SteamCMD. A dedicated service account is a strong baseline, but a compromised parser, browser, or native dependency would still inherit the service account's accessible filesystem and network permissions.
+
+**Recommendation:** provide a separately documented hardened systemd profile and validate it against each optional feature. Start with read-only system paths, a narrowly writable `StateDirectory`, private temporary storage, a task/memory ceiling, and only the socket families actually needed. Do not copy a blanket restrictive profile without testing DNS, Chromium, SteamCMD, and dashboard journal access.
+
+### DELIVERY-002 — Telegram 429 handling is consistent with the Bot API contract
+
+**Status:** no defect found in the reviewed path.
+
+Unlike the Discord shared-resource handling, Telegram's delivery path reads `parameters.retry_after` as an integer number of seconds, falls back to the HTTP `Retry-After` header, waits up to 60 seconds inside one send, and defers longer waits to a later check. The official Bot API documents `retry_after` as an integer number of seconds. The code also avoids retrying unanswered requests, where the delivery outcome may be ambiguous.
+
+This is a positive control to preserve. The remaining caveat is operational: retries are bounded to three attempts, so repeated short 429s return an error rather than looping forever.
+
+### SUPPLY-002 — CI and release workflow controls worth preserving
+
+The workflow review found several good supply-chain controls:
+- GitHub Actions are pinned to full commit SHAs rather than mutable action tags.
+- Checkout uses `persist-credentials: false`.
+- CI and advisory workflows request read-only repository permissions.
+- The advisory workflow verifies the downloaded `cargo-deny` archive against a SHA-256 value.
+- The Docker workflow publishes an SBOM and BuildKit provenance (`mode=max`).
+- The release workflow creates a draft release and a SHA-256 checksum file rather than silently publishing a release.
+
+These controls reduce action substitution and improve artifact traceability. They do not compensate for mutable Docker base-image tags, missing Python package hashes, or the absence of a consumer-side provenance verification policy.
+
+### Additional source references
+
+- [Tokio `Child::wait_with_output`](https://docs.rs/tokio/latest/tokio/process/struct.Child.html) — captures stdout and stderr into an `Output`; supports the SteamCMD unbounded-capture finding.
+- [Python subprocess documentation](https://docs.python.org/3/library/subprocess.html) — explicitly notes that captured communication data is buffered in memory.
+- [Docker reproducible builds](https://docs.docker.com/build/building/reproducible-builds/) — recommends pinning base images by digest and deterministic build inputs.
+- [Docker build best practices](https://docs.docker.com/build/building/best-practices/) — mutable tags and digest pinning trade-offs.
+- [systemd.exec](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html) — service sandboxing and resource-control directives.
+- [Chromium security for agents](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/security/security-for-agents.md) — Chromium's sandbox must remain enabled; do not solve container issues by disabling it.
+- [Telegram Bot API](https://core.telegram.org/bots/api) — `ResponseParameters.retry_after` contract.
+
+**Validation status:** static source/configuration review only. No build, test, CI, Docker build, benchmark, systemd launch, Steam connection, or live Telegram request was run.

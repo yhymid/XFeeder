@@ -27,6 +27,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check the version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          package=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+          [[ $package == "$VERSION" || $package == "$VERSION.0" ]] || { echo "Cargo.toml says $package, not $VERSION"; exit 1; }
+          scripts/release-notes.sh "$VERSION" > /dev/null
       - name: Install toolchain
         run: |
           sudo apt-get update -q

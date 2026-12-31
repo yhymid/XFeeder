@@ -145,8 +145,8 @@ impl Sites {
     }
 }
 
-/// `blog.example.com` and `example.com` are one site, `a.co.uk` and `b.co.uk`
-/// count as one; an address without a name is its own. Sources that are no
+/// `blog.example.com` and `example.com` are one site, `a.com.pl` and `b.com.pl`
+/// are two; an address without a name is its own. Sources that are no
 /// web address (`steampics://`, `rsshub://`) are one site per kind.
 fn site(url: &str) -> String {
     let Ok(parsed) = url::Url::parse(url) else {
@@ -154,8 +154,16 @@ fn site(url: &str) -> String {
     };
     match parsed.host() {
         Some(url::Host::Domain(name)) if parsed.scheme().starts_with("http") => {
-            let mut dots = name.rmatch_indices('.').map(|(at, _)| at + 1);
-            name[dots.nth(1).unwrap_or(0)..].to_string()
+            let labels: Vec<&str> = name.rsplit('.').take(3).collect();
+            // Second names under a country's that are nobody's own.
+            const SHARED: [&str; 12] = [
+                "ac", "co", "com", "edu", "go", "gov", "info", "me", "ne", "net", "or", "org",
+            ];
+            let country = labels[0].len() == 2;
+            let shared = labels.len() == 3 && country && SHARED.contains(&labels[1]);
+            let parts = if shared { 3 } else { 2 };
+            let own: Vec<&str> = labels.into_iter().take(parts).rev().collect();
+            own.join(".")
         }
         Some(address) if parsed.scheme().starts_with("http") => address.to_string(),
         _ => parsed.scheme().to_string(),
@@ -312,7 +320,12 @@ mod tests {
         for (url, expected) in [
             ("https://blog.jetbrains.com/feed/", "jetbrains.com"),
             ("https://jetbrains.com/feed/", "jetbrains.com"),
-            ("http://a.co.uk/feed", "co.uk"),
+            ("http://a.co.uk/feed", "a.co.uk"),
+            ("http://news.b.com.pl/feed", "b.com.pl"),
+            ("http://sport.wp.pl/feed", "wp.pl"),
+            ("http://wp.pl/feed", "wp.pl"),
+            ("http://a.com/feed", "a.com"),
+            ("http://localhost/feed", "localhost"),
             ("http://localhost:1200/x", "localhost"),
             ("http://127.0.0.2:1200/x", "127.0.0.2"),
             ("http://[::1]:1200/x", "[::1]"),

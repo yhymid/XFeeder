@@ -1752,6 +1752,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- Feeds under `.com.pl`, `.co.uk` and the like were read ahead one after another, as if all of them
+  were one site.
 - `<updated>` was left out of the comparison of two versions of a feed on hosts that only end like
   youtube.com.
 - A page that Scrapling's browser brings can no longer fill the memory: at 64 MB the worker is

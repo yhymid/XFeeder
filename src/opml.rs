@@ -52,6 +52,7 @@ pub fn feeds(text: &str) -> Result<Vec<String>, String> {
     }
     let mut reader = Reader::from_str(text);
     let mut out: Vec<String> = Vec::new();
+    let mut known = std::collections::HashSet::new();
     let mut opml = false;
     loop {
         match reader.read_event() {
@@ -71,7 +72,7 @@ pub fn feeds(text: &str) -> Result<Vec<String>, String> {
                         .decoded_and_normalized_value(XmlVersion::Implicit1_0, reader.decoder())
                         .map_err(|e| format!("The OPML text is not valid XML ({e})."))?;
                     let url = value.trim();
-                    if !url.is_empty() && !out.iter().any(|u| u == url) {
+                    if !url.is_empty() && known.insert(url.to_string()) {
                         out.push(url.to_string());
                     }
                 }
@@ -90,6 +91,17 @@ pub fn feeds(text: &str) -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each address was compared with all before it: 2 MB took half a minute.
+    #[test]
+    fn a_long_list_is_read_in_no_time() {
+        let one = |n: usize| format!("<outline xmlUrl=\"a.pl/{n}\"/>");
+        let list: String = (0..60_000).map(one).collect();
+        let text = format!("<opml>{list}{}</opml>", one(7));
+        let started = std::time::Instant::now();
+        assert_eq!(feeds(&text).unwrap().len(), 60_000);
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    }
 
     #[test]
     fn export_reads_back() {

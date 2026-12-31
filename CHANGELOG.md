@@ -1756,6 +1756,7 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- A very long OPML list (tens of thousands of feeds) kept the dashboard busy for a long time.
 - The log hides `session`, `sid`, `jwt`, `code`, `pass` and `pwd` in the addresses of feeds, as it
   does `token` and `key`.
 - `steam_pics.json` that cannot be read is kept as `steam_pics.damaged.json`, and the log says so; it

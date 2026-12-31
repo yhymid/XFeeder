@@ -29,9 +29,9 @@ titles, whole articles for feeds that give an excerpt (`FullText`), posts in for
 Polish (`Settings.Language`), under a name and a picture for each channel (`Username`, `AvatarUrl`),
 quiet hours, digests, templates. Slack, Mattermost and any JSON webhook as destinations.
 
-**Lighter.** 526 saved feeds in 27 channels, checked every minute for seven minutes, a tenth of them
-with news each time: 56 MB of memory instead of 241, and 9 s of CPU instead of 50. 100 feeds write a
-fifth to the disk.
+**Lighter.** 526 saved feeds in 27 channels, checked every minute for seven minutes from the first
+start on, a tenth of them with news each time: 61 MB of memory instead of 288, and 15 s of CPU instead
+of 51 (31 December, 3.1 and 3.2 side by side). 100 feeds write a fifth to the disk.
 
 **What changes without a setting.** Each of these is on, and `false` in `Settings` is as in 3.1:
 `TidyPosts`, `FindFeeds`, `OncePerChannel`, `MovedEntries`, `SkipOldEntries`, `SendJournal`,

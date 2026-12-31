@@ -114,3 +114,18 @@ cloudflare-rss-feed-proxy, rss-proxy-aggregator: hosting-side), bimp
 | plenaryapp/awesome-rss-feeds | Feed list, useful only together with OPML import. |
 | Cloudflare Workers ports (cf-fedi-timeline, rss-cloudflare, rss-discord-bot, ifnmg-news-bot) | Different runtime (D1/KV/Queues/cron); their per-chat rate limiting is covered by the 500 ms send pacing and 429 handling. |
 | Discord slash commands for managing feeds (ifnmg-news-bot, rss-discord-bot) | XFeeder posts through webhooks and is managed via `config.json`/dashboard; a bot application would be a new component. |
+
+
+## Beta source audit (2026-12-31)
+
+The full static review is recorded in [Beta source audit](BETA_SOURCE_AUDIT_2026-12.md). The first remediation priorities are:
+
+1. Fail closed when `cache.sending.json` is unreadable or malformed; never interpret corruption as an empty send journal.
+2. Replace the hand-maintained public IPv6 check with IANA-derived special-purpose prefix tests.
+3. Close the DNS re-resolution gap for untrusted URLs sent through `Proxy.Content`.
+4. Correct Discord 429 handling for long shared-resource waits and separate delay parsing from global/route scope.
+5. Bound the Scrapling worker's JSON-line and HTML response sizes.
+6. Fix dashboard environment-name collisions and serialize config/Undo writes.
+7. Correct volatile-body host/JSON normalization and document the actual Scrapling session limit.
+
+These are audit findings and proposed work, not completed runtime fixes. No build, test, CLI or CI command was run for this review.

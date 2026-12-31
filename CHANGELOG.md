@@ -1756,6 +1756,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- `steam_pics.json` that cannot be read is kept as `steam_pics.damaged.json`, and the log says so; it
+  was taken for a first start and written over.
 - `SteamMerge`: an edit that Discord did not answer was followed by a post of its own, so an update
   could stand there twice. The same edit is made again at the next check.
 - **One broken or hostile site can no longer fill the memory.** 15 MB of the smallest JSON entries

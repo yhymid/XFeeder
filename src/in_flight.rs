@@ -26,14 +26,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::state::write_atomic;
 
-/// The list in a file of ours; nothing when there is no such file. One that is
+/// What is in a file of ours; nothing when there is no such file. One that is
 /// damaged is kept as `NAME.damaged.json`, and `then` says what that means.
-pub fn read_or_put_aside<T: serde::de::DeserializeOwned>(path: &Path, then: &str) -> Vec<T> {
+pub fn read_or_put_aside<T: serde::de::DeserializeOwned + Default>(path: &Path, then: &str) -> T {
     let read = std::fs::read(path)
         .and_then(|text| serde_json::from_slice(&text).map_err(std::io::Error::other));
     let error = match read {
-        Ok(list) => return list,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Ok(read) => return read,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return T::default(),
         Err(error) => error,
     };
     let aside = path.with_extension("damaged.json");
@@ -47,7 +47,7 @@ pub fn read_or_put_aside<T: serde::de::DeserializeOwned>(path: &Path, then: &str
         "{} cannot be read ({error}), {kept}; {then}",
         name(path)
     );
-    Vec::new()
+    T::default()
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

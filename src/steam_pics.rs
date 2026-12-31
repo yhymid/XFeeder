@@ -1061,10 +1061,8 @@ impl Runner {
         if self.path.as_deref() == Some(path) {
             return;
         }
-        let data: Value = std::fs::read(path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        let then = "what changed on Steam since it was saved is not posted";
+        let data: Value = crate::in_flight::read_or_put_aside(path, then);
         self.apps = match data.get("apps") {
             Some(Value::Object(map)) => map.clone(),
             _ => Map::new(),

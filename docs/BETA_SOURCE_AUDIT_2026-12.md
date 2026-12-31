@@ -737,28 +737,22 @@ The file is not the primary duplicate-delivery history: that is maintained separ
 
 ## 16. Crash-loop recovery and dashboard request admission
 
-### STOP-001 — malformed crash-stop state silently disables crash-loop suppression
+### STOP-001 — malformed crash-stop state disables crash-loop suppression (availability trade-off)
 
-**Severity:** P2 · **Confidence:** source-confirmed recovery behavior; no crash-loop was reproduced.
+**Severity:** P2 · **Confidence:** source-confirmed fail-open behavior; runtime crash-loop impact not reproduced.
 
-Evidence: src/stopper.rs::read reads the entire cache.stopped.json file, attempts to deserialize BTreeMap<String, Stop>, and maps every read or parse failure to BTreeMap::default() (src/stopper.rs, lines 74–78). This conflates a first-run missing file with malformed/truncated JSON, permission/I/O errors and other failures.
+Evidence: `src/stopper.rs::read` reads the whole `cache.stopped.json`, attempts to deserialize `BTreeMap<String, Stop>`, and maps every read or parse failure to an empty map (`src/stopper.rs`, lines 74–78). The same helper is used by `left_alone`, `note`, `known` and `forget`. If the file is malformed, a later panic can therefore start from an empty map and atomically replace the old file, losing prior suppression records.
 
-The same helper is used by:
-- left_alone, which decides which feeds to skip on startup (lines 102–106);
-- note, which reads the old map before adding the feed that just panicked (lines 81–99);
-- known, which supplies the recent crash list (lines 109–118);
-- forget, which removes a feed's stop record (lines 120–128).
-
-If the file is malformed but writable, the next panic calls note, starts from an empty map and atomically writes a new map, replacing the damaged original without quarantine. On the following restart, the previously crashing feed is not in the recovered map and can be executed again. The feature intended to break a repeated feed-triggered restart loop can therefore fail open precisely when its own state is damaged. If the file is merely unreadable, the same empty result also hides the stored stops, even though the later write may fail.
-
-This is separate from the primary delivery history: it does not itself clear cache.json or mark a message as unseen. The demonstrated concern is loss of the crash-suppression/recovery metadata and potentially repeated process restarts.
+**Important qualification:** this is not evidence of accidental primary delivery-history loss, and it is not automatically a process-restart vulnerability. The unit test `a_feed_is_left_alone_for_longer_each_time` explicitly writes malformed JSON and asserts that `left_alone` returns empty and that a subsequent `note` starts the count again at one (test near the end of `src/stopper.rs`). That documents an intentional availability-first policy: a damaged auxiliary stop file does not prevent feeds from running. The trade-off is that previous crash suppression can be lost, so a repeatedly panicking feed may be retried.
 
 **Recommendation:**
-1. Distinguish NotFound (normal first run) from malformed JSON and other I/O errors.
-2. Quarantine malformed bytes using the existing collision-safe state-preservation pattern (state::put_aside), and do not overwrite the original automatically.
-3. On an unreadable or invalid stop file, choose an explicit safe policy: preserve the state and report that suppression cannot be trusted; do not silently claim there are no stopped feeds.
-4. Add tests for missing, truncated, malformed, permission-denied and oversized files, including restart → skip decision → subsequent panic/save.
-5. Consider a maximum file size and maximum number/length of feed keys. The file is read in full and the map is keyed by feed URL; retention is time-based (30 days), not a hard cardinality ceiling.
+1. Document the fail-open policy explicitly in the user-facing diagnostics and recovery guide.
+2. Consider quarantining malformed bytes before resetting the suppression map, using `state::put_aside`, so evidence of the previous crash history is retained.
+3. Distinguish `NotFound` from permission/I/O errors even if the chosen policy remains fail-open.
+4. Add a test that verifies the warning and quarantine behavior, without making this auxiliary file a hard dependency for normal delivery.
+5. Keep a maximum file size and maximum number/length of feed keys as defense-in-depth.
+
+**Validation status:** static source review. The source test's intended fail-open behavior was inspected; no crash loop was induced and no tests were run in this audit.
 
 ### REQUEST-001 — dashboard request spool has no total admission or storage bound
 
@@ -790,3 +784,36 @@ The queue is used by dashboard actions such as Check, Forget, Enable and Added (
 The audit found save_blocking methods alongside async serialized save paths in state.rs and feed_store.rs. The production call sites found in StateStore::migrate_legacy_snapshots run during StateStore::open_with startup migration, before the application scheduler begins concurrent feed/delivery work. They are not promoted to a writer-race finding on the current evidence. Keep this lifecycle assumption explicit if migration is later callable at runtime.
 
 **Validation status:** static source review only. No dashboard requests were submitted, no queue or state file was created/modified, no crash loop was induced, and no test/build/CLI/CI command was run.
+
+
+## 17. Scheduler task failure and cancellation semantics
+
+### SCHED-001 — panicked channel task is not removed from the scheduler's active set
+
+**Severity:** P2 · **Confidence:** source-confirmed control-flow defect; runtime impact inferred from Tokio task semantics, not reproduced.
+
+Evidence:
+- The long-running scheduler stores channel runs in `JoinSet<(String, String, u64, Result<ChannelResult, Stop>)>` (`src/app.rs::run_queue`, around lines 3646 onward).
+- Each selected channel is added to the local `active: Vec<String>` before its task is spawned.
+- The task calls `worker.check(&channel, until).await`; this path invokes `crate::stopper::on(url, pipeline.fetch(...))` and `stopper::on(url, take)` around feed work (around lines 2971 and 3166). A panic in that task is therefore surfaced to the parent as a Tokio `JoinError`.
+- `handle_done` begins with `let Ok((key, label, minutes, result)) = done else { return; }; `. On a `JoinError`, it returns before `active.retain(|k| k != &key)`. The panicked channel remains marked active indefinitely.
+- The scheduler's capacity check and channel picker both use `active`. Consequently, each such panic permanently consumes one concurrency slot and prevents that channel from being selected again. With `MaxConcurrentChannels = 1`, one panic can stall all subsequent channel checks; with a larger limit, repeated panics can exhaust all slots.
+- The one-shot `run_once` path also treats `Some(Err(_))` from `running.join_next()` as an empty branch and does not count the channel as checked or return a failure. Its comment says a panic ends the program, but a panic in a Tokio spawned task is reported through the join result; it does not automatically unwind the parent task.
+
+This matters in conjunction with `stopper.rs`: the panic hook can record which feed panicked, but the scheduler itself continues running with stale active bookkeeping. The code's crash-stop feature description assumes process restart behavior for panics, whereas a panic isolated inside a spawned Tokio task does not by itself terminate the process.
+
+**Impact:** a feed-triggered panic can silently reduce scheduler capacity permanently. Under sequential configuration, it can stop all future scheduled work while the process remains alive. The one-shot path can also return an apparently ordinary result despite a panicked channel task.
+
+**Recommendation:**
+1. Preserve the channel identity outside the task result (for example, in a task-ID-to-channel map) so the scheduler can always remove the active key when a join returns `Err(JoinError)`.
+2. Handle panic and cancellation separately: log the channel/feed, update its schedule with bounded backoff, and expose a failed run rather than silently ignoring it.
+3. Decide whether a panic should terminate the whole process or be isolated. If isolation is intended, make the scheduler's bookkeeping and crash-stop policy explicitly support it.
+4. In `run_once`, count and report panicked channel tasks as failures; do not silently treat them as normal completion.
+5. Add deterministic tests around a deliberately panicking channel task, verifying that the active slot is released, other channels continue, and the one-shot result reports failure.
+
+**External references:**
+- [Tokio JoinSet documentation](https://docs.rs/tokio/latest/tokio/task/struct.JoinSet.html) — spawned tasks are collected and joined; task completion is reported as `Result<T, JoinError>`.
+- [Tokio task documentation](https://docs.rs/tokio/latest/tokio/task/) — panics in spawned tasks are reported through task join results rather than automatically panicking the parent task.
+- [Tokio select! cancellation-safety documentation](https://docs.rs/tokio/latest/tokio/macro.select.html) — cancellation behavior depends on the awaited operation; scheduler shutdown and task cancellation need explicit semantics.
+
+**Validation status:** static source review only. No task was deliberately panicked, no scheduler was launched, and no tests/build/CLI/CI command was run.

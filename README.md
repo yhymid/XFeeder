@@ -133,6 +133,7 @@ its old entries, or only the newest `FirstRunSend`. Examples and limits:
 | [Deployment](docs/deployment.md) | Building on a server and running under systemd ([unit files](deploy/systemd)) |
 | [Scrapling](scrapling/README.md) | Installing the browser for sites that block bots |
 | [Architecture](docs/architecture.md) | How the code is organised, how duplicates are prevented, how Cloudflare sites are fetched |
+| [3.1 research audit](docs/RESEARCH_3_1_ARCHITECTURE.md) | Architecture, delivery reliability, SSRF, Discord/Telegram limits, Scrapling and benchmark recommendations |
 | [Roadmap](docs/roadmap.md) | What was taken from similar projects and what may come next |
 | [Changelog](CHANGELOG.md) | What changed, with measurements |
 

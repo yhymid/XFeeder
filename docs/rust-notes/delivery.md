@@ -70,3 +70,13 @@ A post must not come twice and should not get lost. Nobody can promise both; thi
 - History is written after each confirmed post, before the next one, so a crash can repeat one
   post at most.
 - One worker per `cache.json`, held by a lock file.
+
+
+## Beta audit: two recovery rules to fix
+
+The static review of Beta found two places where the implementation does not fully follow the model above:
+
+- `Journal::left()` currently treats every read or JSON parse error as an empty journal. Startup then reaches `journal.clear()`. A missing journal is normal; a malformed or unreadable journal is not. Until this is fixed, corruption can discard the only record of an ambiguous send. See [Beta source audit](../BETA_SOURCE_AUDIT_2026-12.md#p1--delivery-journal-treats-corruption-as-nothing-in-flight).
+- Discord shared-resource waits longer than the in-request wait budget can fall back to the webhook bucket reset or a 15-second body cap. Discord defines `retry_after` in seconds; it must not be shortened. See [Beta source audit](../BETA_SOURCE_AUDIT_2026-12.md#p1--discord-shared-429-handling-can-retry-too-early).
+
+These are source-review findings, not runtime reproductions. No tests were run during the audit.

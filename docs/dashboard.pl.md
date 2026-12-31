@@ -30,6 +30,7 @@ pliki (zob. [Prośby do workera](#prośby-do-workera)).
 | Własny komputer | Otwórz `http://127.0.0.1:3000/`. Na `127.0.0.1` hasło nie jest potrzebne. |
 | Serwer | Zostaw adres `127.0.0.1` i otwórz tunel SSH: `SSH_KEY=~/.ssh/klucz scripts/dashboard-tunnel.sh user@serwer`. Działa dowolny port lokalny: `scripts/dashboard-tunnel.sh user@serwer 8080`. |
 | Dostęp z sieci | Ustaw `XFEEDER_DASHBOARD_PASSWORD`, `XFEEDER_DASHBOARD_HOST=0.0.0.0`, a za reverse proxy z HTTPS także `XFEEDER_DASHBOARD_PUBLIC_ORIGIN=https://feeds.example.com`. |
+| Ścieżka na stronie, którą już masz, np. `https://example.com/xfeeder/dashboard/` | Zobacz [pod ścieżką strony](#pod-ścieżką-strony). |
 
 - Bez hasła dashboard odmawia nasłuchiwania na adresie innym niż lokalny (loopback).
 - Przyjmowane są tylko zapytania z oczekiwaną nazwą hosta (lokalnie: `127.0.0.1`,
@@ -49,6 +50,7 @@ pliki (zob. [Prośby do workera](#prośby-do-workera)).
 | `XFEEDER_DASHBOARD_PORT` | `3000` | Port. |
 | `XFEEDER_DASHBOARD_PASSWORD` | – | Hasło; wymagane dla adresu innego niż lokalny. |
 | `XFEEDER_DASHBOARD_PUBLIC_ORIGIN` | – | Publiczny adres `https://…` za reverse proxy. |
+| `XFEEDER_DASHBOARD_BASE_PATH` | – | Ścieżka tego adresu, pod którą jest dashboard, np. `/xfeeder/dashboard`. |
 | `XFEEDER_DASHBOARD_WORKER_CONTROL` | `on` | `off` ukrywa Start/Stop/Restart i odrzuca je, gdy worker działa jako osobna usługa lub kontener (Docker). Drugi worker na tym samym `cache.json` i tak nie wystartuje: worker trzyma blokadę `cache.json.lock`. |
 | `XFEEDER_DASHBOARD_SESSION_TTL_HOURS` | `12` | Jak długo trwa logowanie. |
 | `XFEEDER_DASHBOARD_LAYOUT` | – | `classic`: tylko strony z [sekcji Developer](#sekcja-developer), pod adresami i z menu, które miały, zanim powstały inne. |
@@ -56,6 +58,28 @@ pliki (zob. [Prośby do workera](#prośby-do-workera)).
 
 Można je ustawić w środowisku, w pliku usługi systemd albo w `.env`. Edytor `.env` w
 dashboardzie ukrywa i chroni linie `XFEEDER_DASHBOARD_*`.
+
+### Pod ścieżką strony
+
+Dashboard może dzielić adres z innymi stronami, tu z nginx pod
+`https://example.com/xfeeder/dashboard/`. Sam zostaje na `127.0.0.1`:
+
+```sh
+XFEEDER_DASHBOARD_PASSWORD=WYBIERZ_MOCNE_HASŁO
+XFEEDER_DASHBOARD_PUBLIC_ORIGIN=https://example.com
+XFEEDER_DASHBOARD_BASE_PATH=/xfeeder/dashboard
+```
+
+```nginx
+location /xfeeder/dashboard/ {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_set_header Host $host;
+}
+```
+
+Wszystkie jego linki, formularze i przekierowania mają wtedy tę ścieżkę, a reszta strony nie dostaje
+ciasteczka logowania. Proxy może też samo zdejmować ścieżkę (`proxy_pass http://127.0.0.1:3000/;`),
+a przez tunel SSH dashboard otwiera się bez niej, jak wcześniej.
 
 ## Język
 
@@ -277,7 +301,8 @@ harmonogramu (30 s) worker je czyta, wykonuje i usuwa pliki.
 
 | Objaw | Przyczyna i rozwiązanie |
 |---|---|
-| `403 Untrusted Host` | Adres w przeglądarce się nie zgadza. Użyj `127.0.0.1` lub `localhost`, a za proxy ustaw `XFEEDER_DASHBOARD_PUBLIC_ORIGIN`. |
+| `403 Untrusted Host` | Adres w przeglądarce się nie zgadza. Użyj `127.0.0.1` lub `localhost`, a za proxy ustaw `XFEEDER_DASHBOARD_PUBLIC_ORIGIN`; proxy musi przekazywać tę nazwę (`proxy_set_header Host $host;`). |
+| Za proxy strona nie ma kolorów albo jej linki prowadzą do innych podstron | Jest pod ścieżką, o której nie wie: ustaw [`XFEEDER_DASHBOARD_BASE_PATH`](#pod-ścieżką-strony). |
 | Dashboard nie startuje z adresem innym niż lokalny | Ustaw `XFEEDER_DASHBOARD_PASSWORD`. |
 | `Address already in use` | Na tym porcie działa już inny dashboard, np. usługa systemd. Użyj go albo ustaw inny `XFEEDER_DASHBOARD_PORT`. |
 | Strona Logi: „Cannot run journalctl” albo brak linii | Dodaj użytkownika dashboardu do grupy `adm` lub `systemd-journal` albo ustaw `XFEEDER_SERVICE_UNIT`. |

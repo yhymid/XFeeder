@@ -30,6 +30,7 @@ itself and never writes the worker's history files (`cache.json`, `sent.json`): 
 | Your own computer | Open `http://127.0.0.1:3000/`. No password is needed on `127.0.0.1`. |
 | A server | Keep it on `127.0.0.1` and open an SSH tunnel: `SSH_KEY=~/.ssh/key scripts/dashboard-tunnel.sh user@server`. Any local port works: `scripts/dashboard-tunnel.sh user@server 8080`. |
 | Reachable from a network | Set `XFEEDER_DASHBOARD_PASSWORD`, `XFEEDER_DASHBOARD_HOST=0.0.0.0` and, behind a reverse proxy with HTTPS, `XFEEDER_DASHBOARD_PUBLIC_ORIGIN=https://feeds.example.com`. |
+| A path of a site that you have, like `https://example.com/xfeeder/dashboard/` | See [below a path](#below-a-path-of-a-site). |
 
 - Without a password the dashboard refuses to listen on anything other than a loopback
   address.
@@ -48,6 +49,7 @@ itself and never writes the worker's history files (`cache.json`, `sent.json`): 
 | `XFEEDER_DASHBOARD_PORT` | `3000` | Port. |
 | `XFEEDER_DASHBOARD_PASSWORD` | – | Password; required for a non-loopback address. |
 | `XFEEDER_DASHBOARD_PUBLIC_ORIGIN` | – | Public `https://…` address behind a reverse proxy. |
+| `XFEEDER_DASHBOARD_BASE_PATH` | – | The path of that address below which the dashboard is, like `/xfeeder/dashboard`. |
 | `XFEEDER_DASHBOARD_WORKER_CONTROL` | `on` | `off` hides Start/Stop/Restart and refuses them, for a worker that runs as its own service or container (Docker). A second worker on the same `cache.json` is refused anyway: the worker holds a lock on `cache.json.lock`. |
 | `XFEEDER_DASHBOARD_SESSION_TTL_HOURS` | `12` | How long a login lasts. |
 | `XFEEDER_DASHBOARD_LAYOUT` | – | `classic`: only the pages of the [Developer section](#developer-section), at the addresses and with the menu that they had before there were others. |
@@ -55,6 +57,28 @@ itself and never writes the worker's history files (`cache.json`, `sent.json`): 
 
 These can be set in the environment, in the systemd unit or in `.env`. The `.env` editor
 in the dashboard hides and protects the `XFEEDER_DASHBOARD_*` lines.
+
+### Below a path of a site
+
+The dashboard can share an address with other pages, here with nginx at
+`https://example.com/xfeeder/dashboard/`. It stays on `127.0.0.1`:
+
+```sh
+XFEEDER_DASHBOARD_PASSWORD=CHOOSE_A_STRONG_PASSWORD
+XFEEDER_DASHBOARD_PUBLIC_ORIGIN=https://example.com
+XFEEDER_DASHBOARD_BASE_PATH=/xfeeder/dashboard
+```
+
+```nginx
+location /xfeeder/dashboard/ {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_set_header Host $host;
+}
+```
+
+All its links, forms and redirects have the path then, and the rest of the site is not sent the
+login cookie. The path may also be taken off by the proxy (`proxy_pass http://127.0.0.1:3000/;`),
+and through an SSH tunnel the dashboard opens without it as before.
 
 ## Language
 
@@ -273,7 +297,8 @@ the unit has another name.
 
 | Symptom | Cause and fix |
 |---|---|
-| `403 Untrusted Host` | The address in the browser does not match. Use `127.0.0.1` or `localhost`, or set `XFEEDER_DASHBOARD_PUBLIC_ORIGIN` behind a proxy. |
+| `403 Untrusted Host` | The address in the browser does not match. Use `127.0.0.1` or `localhost`, or set `XFEEDER_DASHBOARD_PUBLIC_ORIGIN` behind a proxy, which must pass the name on (`proxy_set_header Host $host;`). |
+| Behind a proxy the page has no colours, or its links lead to other pages of the site | It is below a path that it does not know: set [`XFEEDER_DASHBOARD_BASE_PATH`](#below-a-path-of-a-site). |
 | The dashboard does not start with a non-loopback host | Set `XFEEDER_DASHBOARD_PASSWORD`. |
 | `Address already in use` | Another dashboard is running on the port, e.g. the systemd service. Use it, or set another `XFEEDER_DASHBOARD_PORT`. |
 | Logs page: "Cannot run journalctl" or no lines | Add the dashboard user to the `adm` or `systemd-journal` group, or set `XFEEDER_SERVICE_UNIT`. |

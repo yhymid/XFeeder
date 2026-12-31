@@ -5,6 +5,7 @@
 
 #![allow(clippy::result_large_err)]
 
+mod base_path;
 mod i18n;
 mod simple;
 mod ui;
@@ -38,6 +39,8 @@ pub struct Options {
     pub port: u16,
     pub data_dir: PathBuf,
     pub public_origin: String,
+    /// `XFEEDER_DASHBOARD_BASE_PATH`: below this path of the public address.
+    pub base_path: String,
     pub password: String,
     pub session_ttl_hours: Option<f64>,
     /// Start/stop/restart buttons; off when the worker runs elsewhere
@@ -71,6 +74,7 @@ struct Server {
     host: String,
     port: u16,
     public_origin: String,
+    base_path: base_path::BasePath,
     paths: Paths,
     auth: Auth,
     worker: tokio::sync::Mutex<Worker>,
@@ -863,7 +867,8 @@ impl Server {
     }
 
     async fn handle(self: Arc<Self>, request: Request<Body>) -> Response {
-        let mut response = self.route(request).await;
+        let response = self.route(request).await;
+        let mut response = self.base_path.outside(response).await;
         let headers = response.headers_mut();
         headers.insert(
             "x-content-type-options",
@@ -883,7 +888,7 @@ impl Server {
         let (parts, body) = request.into_parts();
         let method = parts.method.clone();
         let headers = parts.headers;
-        let path = parts.uri.path().to_string();
+        let path = self.base_path.inside(parts.uri.path()).to_string();
         let query: HashMap<String, String> = parts
             .uri
             .query()
@@ -1599,6 +1604,7 @@ pub async fn serve(options: Options) -> Result<(), String> {
             return Err("XFEEDER_DASHBOARD_PUBLIC_ORIGIN must be an exact http(s) origin without a path or trailing slash.".into());
         }
     }
+    let base_path = base_path::BasePath::new(&options.base_path)?;
     let auth = Auth::new(
         &options.public_origin,
         &options.host,
@@ -1624,6 +1630,7 @@ pub async fn serve(options: Options) -> Result<(), String> {
         host: options.host.clone(),
         port,
         public_origin: options.public_origin,
+        base_path,
         paths: Paths {
             config: options.data_dir.join("config.json"),
             env: options.data_dir.join(".env"),
@@ -1640,8 +1647,9 @@ pub async fn serve(options: Options) -> Result<(), String> {
         writing: std::sync::Mutex::default(),
     });
     crate::out!(
-        "[Dashboard] XFeeder dashboard running at http://{}:{port} ({})",
+        "[Dashboard] XFeeder dashboard running at http://{}:{port}{} ({})",
         options.host,
+        server.base_path.as_str(),
         if server.auth.required() {
             "password"
         } else {
@@ -1779,6 +1787,7 @@ mod tests {
             host: "127.0.0.1".into(),
             port: 3000,
             public_origin: String::new(),
+            base_path: base_path::BasePath::default(),
             paths: Paths {
                 config: dir.join("config.json"),
                 env: dir.join(".env"),
@@ -1794,6 +1803,97 @@ mod tests {
             health: simple::Health::default(),
             writing: std::sync::Mutex::default(),
         })
+    }
+
+    /// Every page that a link leads to, from the first one on, below a path and
+    /// without one: no address stands there without the path, and each of them
+    /// is a page. Then a login, whose cookie the rest of the site does not get.
+    #[tokio::test]
+    async fn all_of_it_works_below_a_path() {
+        let dir = std::env::temp_dir().join(format!("xfeeder-below-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let hook = "https://discord.com/api/webhooks/1/x";
+        let config = json!({ "channels": { "News": { "Webhook": hook,
+            "RSS": ["https://a.example/feed", "https://b.example/feed"] } } });
+        std::fs::write(dir.join("config.json"), config.to_string()).unwrap();
+        for (path, classic) in [("", false), ("/xfeeder/dashboard", false), ("/x", true)] {
+            let mut server = test_server(&dir, "");
+            let own = Arc::get_mut(&mut server).unwrap();
+            own.base_path = base_path::BasePath::new(path).unwrap();
+            own.classic = classic;
+            for name in ["", "xf_developer=1"] {
+                let mut left = vec![format!("{path}/")];
+                let mut seen = std::collections::HashSet::from([left[0].clone()]);
+                while let Some(page) = left.pop() {
+                    let cookie = [("cookie", name)];
+                    let (status, headers, body) =
+                        call(&server, Method::GET, &page, "", &cookie).await;
+                    assert!(
+                        status.is_success() || status.is_redirection(),
+                        "{page} {status}"
+                    );
+                    let to = headers.get(header::LOCATION).map(|to| to.to_str().unwrap());
+                    let found = ["href=\"", "action=\"", "src=\"", "_url\":\""].map(|sign| {
+                        let after = body.split(sign).skip(1);
+                        after.map(|rest| rest.split('"').next().unwrap().to_string())
+                    });
+                    let found = found.into_iter().flatten().chain(to.map(str::to_string));
+                    for address in found.filter(|to| to.starts_with('/')) {
+                        assert!(
+                            address.starts_with(&format!("{path}/")),
+                            "{page}: {address}"
+                        );
+                        let address = address.replace("&amp;", "&");
+                        // (A form is sent, not looked at, and a file is loaded.)
+                        let page =
+                            body.contains(&format!("href=\"{}\"", address.replace('&', "&amp;")));
+                        if page && !address.contains("undo=") && seen.insert(address.clone()) {
+                            left.push(address);
+                        }
+                    }
+                }
+                assert!(seen.len() > 12, "{path} {name}: {seen:?}");
+            }
+        }
+
+        let mut server = test_server(&dir, "pw");
+        let own = Arc::get_mut(&mut server).unwrap();
+        own.base_path = base_path::BasePath::new("/xfeeder/dashboard").unwrap();
+        own.public_origin = "https://a.example".into();
+        let from = [("host", "a.example"), ("origin", "https://a.example")];
+        let login = "/xfeeder/dashboard/login";
+        let (status, headers, _) = call(
+            &server,
+            Method::GET,
+            "/xfeeder/dashboard/channels",
+            "",
+            &from,
+        )
+        .await;
+        assert_eq!(status, StatusCode::SEE_OTHER);
+        assert_eq!(headers[header::LOCATION], login);
+        let (status, headers, _) = call(&server, Method::POST, login, "password=no", &from).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert!(!headers.contains_key(header::SET_COOKIE));
+        let (status, headers, _) = call(&server, Method::POST, login, "password=pw", &from).await;
+        assert_eq!(status, StatusCode::SEE_OTHER);
+        assert_eq!(headers[header::LOCATION], "/xfeeder/dashboard/");
+        let cookie = headers[header::SET_COOKIE].to_str().unwrap();
+        assert!(cookie.contains("; Path=/xfeeder/dashboard; "), "{cookie}");
+        let cookie = cookie.split(';').next().unwrap();
+        let from = [("host", "a.example"), ("cookie", cookie)];
+        let (status, _, body) = call(
+            &server,
+            Method::GET,
+            "/xfeeder/dashboard/channels",
+            "",
+            &from,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("href=\"/xfeeder/dashboard/posts\""));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     pub(super) async fn call(

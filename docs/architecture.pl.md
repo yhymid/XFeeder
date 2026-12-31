@@ -75,6 +75,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `words.rs` | Własne słowa XFeedera w postach, po angielsku i po polsku (`Settings.Language`), i język, w którym pytany jest Steam (`Settings.SteamLanguage`). |
 | `telemetry.rs` | Ograniczone, pseudonimizowane zdarzenia aktywności i metryki dla dashboardu: wszystkie raz na minutę, nowe co 2 s (co 4 s, gdy ich nie ma). |
 | `dashboard.rs` | API JSON, sesje z hasłem, sprawdzanie Host/Origin, rewizje `If-Match`, sterowanie workerem. |
+| `dashboard/base_path.rs` | Dashboard pod ścieżką innej strony (`XFEEDER_DASHBOARD_BASE_PATH`): zdejmowana z zapytania, dodawana do linków, formularzy, przekierowań i ciasteczek odpowiedzi. |
 | `dashboard/simple.rs` | Strony, które widzi każdy: Start, Kanały, Posty, Ustawienia, dodawanie strony; jedno pytanie na stronie, zwykłe słowa w dwóch językach, cofanie ([dlaczego](dashboard-design.pl.md)). |
 | `dashboard/ui.rs` | Sekcja Developer: strony HTML renderowane po stronie serwera i formularze (bez JavaScriptu; CSP `default-src 'none'`), zapis ze sprawdzaniem rewizji, wykresy SVG, odczyt dziennika, sprawdzanie webhooków Discorda tylko do odczytu. |
 | `dashboard/i18n.rs` | Tłumaczenie gotowego HTML z angielskiego na polski (dokładne teksty i wzorce), wybierane ciasteczkiem `xf_lang`, a bez niego językiem przeglądarki. |

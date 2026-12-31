@@ -1262,6 +1262,7 @@ Variables can be set in the system or in `.env`.
 | `XFEEDER_DASHBOARD_PASSWORD` | Dashboard password. **Required** when the dashboard listens beyond `127.0.0.1`. |
 | `XFEEDER_DASHBOARD_HOST` / `_PORT` | Dashboard address and port (default `127.0.0.1:3000`). |
 | `XFEEDER_DASHBOARD_PUBLIC_ORIGIN` | The dashboard's public address behind a reverse proxy, e.g. `https://feeds.example.com`. |
+| `XFEEDER_DASHBOARD_BASE_PATH` | The path of that address below which the dashboard is, e.g. `/xfeeder/dashboard`. See [dashboard.md](dashboard.md#below-a-path-of-a-site). |
 | `XFEEDER_DASHBOARD_WORKER_CONTROL` | `off` = no Start/Stop/Restart in the dashboard (the worker runs as its own service or container). See [dashboard.md](dashboard.md). |
 | `XFEEDER_DASHBOARD_SESSION_TTL_HOURS` | How long a login lasts (default 12 h). |
 | `XFEEDER_DASHBOARD_LAYOUT` | `classic` = the dashboard with nothing but the pages of its Developer section, as it was before 3.2. |

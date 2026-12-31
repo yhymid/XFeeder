@@ -75,6 +75,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `words.rs` | XFeeder's own words in posts, English and Polish (`Settings.Language`), and the language that Steam is asked in (`Settings.SteamLanguage`). |
 | `telemetry.rs` | Bounded, pseudonymised activity events and metrics for the dashboard: all of them once a minute, the news every 2 s (4 s when there is none). |
 | `dashboard.rs` | JSON API, password sessions, Host/Origin checks, `If-Match` revisions, worker control. |
+| `dashboard/base_path.rs` | The dashboard below a path of another site (`XFEEDER_DASHBOARD_BASE_PATH`): taken off a request, put before the links, forms, redirects and cookies of an answer. |
 | `dashboard/simple.rs` | The pages everybody sees: Start, Channels, Posts, Settings, adding a site; one question on a page, plain words in two languages, undo ([why](dashboard-design.md)). |
 | `dashboard/ui.rs` | The Developer section: server-rendered HTML pages and form posts (no JavaScript; CSP `default-src 'none'`), revision-checked saves, SVG charts, journal reader, read-only Discord webhook check. |
 | `dashboard/i18n.rs` | English → Polish translation of finished HTML (exact strings and patterns), chosen by the `xf_lang` cookie, else by the browser. |

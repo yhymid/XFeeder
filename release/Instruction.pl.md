@@ -111,7 +111,10 @@ ustawienia są w sekcji Developer, którą pokazuje przełącznik w **Ustawienia
 - Żeby był dostępny z sieci, najpierw ustaw hasło: odkomentuj
   `XFEEDER_DASHBOARD_PASSWORD` w `.env` z własną wartością i ustaw
   `XFEEDER_DASHBOARD_HOST=0.0.0.0`. Za HTTPS także
-  `XFEEDER_DASHBOARD_PUBLIC_ORIGIN=https://twoja.domena`. Przy systemd zmień
+  `XFEEDER_DASHBOARD_PUBLIC_ORIGIN=https://twoja.domena`, a pod ścieżką Twojej strony
+  `XFEEDER_DASHBOARD_BASE_PATH=/xfeeder/dashboard`
+  ([z nginx](https://github.com/yhymid/XFeeder/blob/main/docs/dashboard.pl.md#pod-ścieżką-strony)).
+  Przy systemd zmień
   `XFEEDER_DASHBOARD_HOST` w `xfeeder-dashboard.service`: wartości ustawione tam mają
   pierwszeństwo przed `.env`.
 

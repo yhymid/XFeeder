@@ -168,8 +168,9 @@ Worker options:
   --help          Show this help.
 
 Dashboard (XFEEDER_DASHBOARD_HOST, XFEEDER_DASHBOARD_PORT, XFEEDER_DASHBOARD_PASSWORD,
-XFEEDER_DASHBOARD_PUBLIC_ORIGIN, XFEEDER_DASHBOARD_WORKER_CONTROL=off when the worker runs
-as its own service or container, XFEEDER_DASHBOARD_LAYOUT=classic for the pages before 3.2):
+XFEEDER_DASHBOARD_PUBLIC_ORIGIN, XFEEDER_DASHBOARD_BASE_PATH=/xfeeder/dashboard below a path of
+another site, XFEEDER_DASHBOARD_WORKER_CONTROL=off when the worker runs as its own service or
+container, XFEEDER_DASHBOARD_LAYOUT=classic for the pages before 3.2):
   --data-dir DIR  Directory with config.json, .env and cache.json (default .).";
 
 struct Options {
@@ -325,6 +326,7 @@ async fn run_dashboard(args: Vec<String>) -> ExitCode {
         port: var("XFEEDER_DASHBOARD_PORT").parse().unwrap_or(3000),
         data_dir,
         public_origin: var("XFEEDER_DASHBOARD_PUBLIC_ORIGIN"),
+        base_path: var("XFEEDER_DASHBOARD_BASE_PATH"),
         password: var("XFEEDER_DASHBOARD_PASSWORD"),
         session_ttl_hours: var("XFEEDER_DASHBOARD_SESSION_TTL_HOURS").parse().ok(),
         worker_control: !matches!(

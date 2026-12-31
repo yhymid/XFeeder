@@ -13,7 +13,8 @@ a site, `config.json` or the machine misbehaves.
 **A dashboard for everybody.** `xfeeder dashboard`, connect Discord, paste the address of a site or
 choose a ready one (free games, Minecraft, Fortnite, sales on Steam), done: no file to edit, an undo
 for every change, and what is broken has the button that mends it. In the language of the browser,
-English or Polish. Everything technical is behind one switch.
+English or Polish. Everything technical is behind one switch. It can also stand below a path of a
+site that you have, like `https://example.com/xfeeder/dashboard/` (`XFEEDER_DASHBOARD_BASE_PATH`).
 [Why it looks as it does](https://github.com/yhymid/XFeeder/blob/main/docs/dashboard-design.md).
 
 **More to follow.** Free games (Epic, Steam, GOG, GamerPower), news and patch notes of games without
@@ -70,6 +71,12 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
   they were, and a phone is not sent what only a wide screen shows (known by the word "Mobi" in its
   name). What people with computers say of pages made for phones is in
   [docs/dashboard-design.md](docs/dashboard-design.md).
+- **The dashboard below a path of a site**: `XFEEDER_DASHBOARD_BASE_PATH=/xfeeder/dashboard` is for
+  `https://example.com/xfeeder/dashboard/`, next to the other pages of that site. Links, forms,
+  redirects and what a phone keeps for its home screen have the path, and the rest of the site is not
+  sent the login cookie. The proxy may pass the path on or take it off, and without the setting
+  everything is as it was. With nginx:
+  [docs/dashboard.md](docs/dashboard.md#below-a-path-of-a-site).
 - **Something to follow without an address**: the page that asks for one has a list to choose from,
   free games, Minecraft, Fortnite, GTA Online, sales on Steam, a picture of the day and others,
   partly different in English and Polish. Each was tried on 31.12.2026.

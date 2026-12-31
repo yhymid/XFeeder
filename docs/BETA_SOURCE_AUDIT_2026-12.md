@@ -1,0 +1,342 @@
+# XFeeder Beta — Full Static Source Audit
+
+**Snapshot:** 2026-12-31  
+**Branch:** `Beta`  
+**Audited HEAD:** `259bbd8ad6457c8efe4d077ec7af1130151d1d2f` (2026-12-26 12:49 UTC)  
+**Package:** 3.1.0 · Rust 2024 edition · declared MSRV 1.88
+
+> This audit uses Beta as the source of truth, not main. No source code was changed. No CLI, build, test, Clippy, Docker build, benchmark or CI workflow was executed. Findings are static-review results; runtime impact is marked where it has not been reproduced.
+
+## 1. Scope and repository inventory
+
+The recursive Git tree contains 375 tracked files (6,793,914 bytes): 137 Rust files, one Python file, 96 Markdown files, 51 JSON files, 54 files under `docs/`, 144 test/fixture-related paths and four GitHub workflow files. The `src/` tree accounts for 4,587,581 bytes.
+
+All Rust modules were inventoried and scanned for public structure, tests and risk-sensitive operations (filesystem, process execution, network, concurrency, panic/unwrap paths and unsafe code). Critical paths were read in depth: startup/configuration, scheduler/feed pipeline, HTTP and redirect policy, delivery/retry handling, state persistence and in-flight journal, Scrapling process protocol, SteamCMD/Steam network integration, and dashboard request/write paths. English docs, relevant Polish mirrors, workflows, Docker/deployment assets and dependency manifests were inspected.
+
+The 144 test/fixture-related paths are not 144 tests. This was not a semantic line-by-line review of every binary screenshot, generated fixture or every byte of fixture data. No runtime tests were run, so this report does not claim that Beta builds or that its tests pass.
+
+## 2. Executive summary
+
+Beta has a substantial Rust architecture. Strong areas include separation of ingestion and delivery, per-destination history, a write-ahead send journal, conditional HTTP, bounded normal HTTP bodies, a dedicated Scrapling process, explicit shutdown/health signalling and a no-JavaScript dashboard.
+
+The most important findings:
+
+1. **The send journal fails open on read/parse errors.** A damaged or unreadable `cache.sending.json` is treated as empty and can then be cleared. This can erase the only record of an ambiguous send.
+2. **The public-only IPv6 classifier accepts special-purpose non-public prefixes.** At least `3fff::/20` and `2001:2::/48` pass the current predicate although IANA marks them not globally reachable.
+3. **The proxy-backed public-only path has a DNS time-of-check/time-of-use gap.** XFeeder validates DNS locally, then a proxy resolves the hostname independently.
+4. **Discord 429 handling can retry before the server's deadline.** Long shared-resource delays are not consistently preserved; the body-only fallback caps `retry_after` at 15 seconds.
+5. **Scrapling output has no explicit byte cap.** A full browser response is emitted as one JSON line and read into an unbounded Rust string, bypassing the normal HTTP body cap.
+6. **Dashboard writes have correctness gaps.** Webhook name allocation ignores process-environment overrides; config save/Undo are not one serialized transaction; failed webhook verification is treated as success.
+7. **Feed normalization and scheduler grouping have edge cases.** A suffix-only YouTube host test can match unrelated domains, raw JSON regexes can alter text values, and all `*.co.uk` domains share one scheduler site key.
+
+These do not make every deployment unsafe. Some findings depend on optional settings (notably `Proxy.Content`), and the sections below separate source-confirmed behavior from unverified runtime impact.
+
+## 3. Severity and confidence
+
+- **P1 — High:** can cause duplicate/lost delivery, defeat a security boundary or repeatedly violate a remote API retry instruction.
+- **P2 — Medium:** can cause incorrect configuration, denial of service, resource exhaustion, significant performance loss or misleading operator feedback.
+- **P3 — Low / hardening:** maintainability, reproducibility, dependency governance or documentation quality.
+- **Confirmed in code:** the behavior is directly visible in the reviewed source.
+- **Strong inference:** the race or impact follows from the implementation but was not reproduced in a running process.
+- **Needs runtime verification:** depends on remote service behavior or deployment topology.
+
+---
+
+## 4. Findings
+
+### P1 — Delivery journal treats corruption as “nothing in flight”
+
+**ID:** `DELIVERY-001` · **Confidence:** confirmed in code.
+
+Evidence: [`src/in_flight.rs`](https://github.com/yhymid/XFeeder/blob/Beta/src/in_flight.rs#L68-L74) maps every filesystem read error and JSON parse error to an empty vector. [`src/app.rs`](https://github.com/yhymid/XFeeder/blob/Beta/src/app.rs#L778-L830) consumes that vector during startup and then clears the journal.
+
+A missing file is a normal empty journal. A permission error, truncated file or malformed JSON is not equivalent to a missing file.
+
+Failure path:
+1. A post is recorded in `cache.sending.json`.
+2. The process ends after the remote endpoint may have accepted the post but before delivery history is durably updated.
+3. The journal becomes unreadable or malformed.
+4. `left()` returns an empty list instead of an error.
+5. Startup clears the journal.
+6. The feed can later be sent again because the ambiguous delivery record was lost.
+
+This is inconsistent with the stricter corruption handling used by the main delivery-history store.
+
+**Fix:** return a typed result from `left()`; treat only `NotFound` as empty; quarantine malformed/unreadable/oversized journals and block delivery pending resolution; cap file size; never clear after a failed read. Add tests for missing, empty, truncated, malformed, oversized, unreadable and partially written journals.
+
+### P1 — Public-only IPv6 policy misses special-purpose ranges
+
+**ID:** `SSRF-001` · **Confidence:** confirmed in code and IANA registry.
+
+Evidence: [`src/http.rs`](https://github.com/yhymid/XFeeder/blob/Beta/src/http.rs) accepts IPv6 in `2000::/3`, excluding selected prefixes (`2002::/16`, `2001:0000::/32`, `2001:db8::/32`). The [IANA IPv6 Special-Purpose Registry](https://www.iana.org/assignments/iana-ipv6-special-registry) marks `2001:2::/48` (benchmarking) and `3fff::/20` (documentation) as not globally reachable. Both fit the broad accepted range and are not excluded. [RFC 9637](https://www.rfc-editor.org/rfc/rfc9637.html) says `3fff::/20` must not be used for actual traffic.
+
+This matters because `outboundPolicy: "public-only"` is a security boundary for feed-derived URLs and images. A small hand-maintained exclusion expression will become stale as IANA registers new special-purpose ranges.
+
+**Fix:** use a reviewed prefix table derived from IANA's IPv4/IPv6 registries and their `Globally Reachable` field, including more-specific exceptions. Add table-driven tests for every special-purpose prefix, including `2001:2::/48`, `3fff::/20`, documentation, link-local, unique-local, multicast, transition and mapped-address cases. Record the registry revision used.
+
+### P1 — Proxy.Content validates DNS locally but the proxy resolves the hostname again
+
+**ID:** `SSRF-002` · **Confidence:** strong inference; conditional on a proxy that resolves independently.
+
+Evidence: [`src/http.rs`](https://github.com/yhymid/XFeeder/blob/Beta/src/http.rs) documents that the proxy looks the hostname up itself, so XFeeder looks it up locally first. The checked path validates the local DNS answer before the request and repeats checks for redirects.
+
+Those are two independent DNS resolutions. If the answer changes between them, the proxy can connect to an address that XFeeder did not validate. A pre-check does not pin the address used by the proxy.
+
+OWASP's [SSRF Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html) warns that a second unchecked DNS lookup can bypass validation and recommends ensuring the client connects only to validated addresses.
+
+**Fix:** bypass proxies for untrusted feed-derived URLs, or require the proxy itself to enforce the same public-destination policy. If supported, send a pinned destination address while preserving the original hostname for Host, TLS SNI and certificate validation. Add a controlled DNS-rebinding test.
+
+### P1 — Discord shared 429 handling can retry too early
+
+**ID:** `DELIVERY-002` · **Confidence:** code path confirmed; live rate-limit impact not reproduced.
+
+Evidence: [`src/deliver.rs`](https://github.com/yhymid/XFeeder/blob/Beta/src/deliver.rs#L1295-L1339): `channel_full()` only handles shared waits up to 60 seconds; `discord_wait()` prefers `X-RateLimit-Reset-After` and caps a body-only `retry_after` at 15 seconds. An existing test expects a body `retry_after: 2100` to become a 15-second wait. [Discord's official rate-limit documentation](https://docs.discord.com/developers/topics/rate-limits) defines JSON `retry_after` as a floating-point number of **seconds** and says to use the `Retry-After` header or the body field.
+
+Problematic shared-resource path:
+1. Discord returns `X-RateLimit-Scope: shared` and a long body `retry_after`.
+2. `channel_full()` returns `None` because its wait budget is capped at 60 seconds.
+3. `discord_wait()` can then prefer the webhook bucket's shorter `X-RateLimit-Reset-After`; if absent, it caps the body delay at 15 seconds.
+4. XFeeder may retry while the shared resource is still rate-limited.
+
+The code also infers “all of Discord” from the presence of `Retry-After` in one fallback branch rather than consistently using `X-RateLimit-Global`, `X-RateLimit-Scope` and the JSON `global` field. A delay header is not itself a reliable scope identifier.
+
+**Fix:** parse delay and scope separately. For `scope=shared`, honour body `retry_after` even when it exceeds the in-request wait budget; persist a deferred retry instead of falling back to the webhook bucket reset. For global limits, use `X-RateLimit-Global`, `X-RateLimit-Scope: global` and/or body `global`. Never shorten the server's minimum delay. Replace the test that expects 2100 seconds to become 15 seconds with fixtures matching Discord's documented response variants.
+
+This matters because Discord counts ordinary 429s toward its invalid-request limit; repeated early retries can contribute to a temporary API restriction. Shared-scope 429s are treated differently, so scope classification matters.
+
+### P1/P2 — Scrapling output is not bounded by the normal HTTP response limit
+
+**ID:** `SCRAPLING-001` · **Confidence:** confirmed in code; memory impact depends on the remote page.
+
+Evidence: [`scrapling/browser_worker.py`](https://github.com/yhymid/XFeeder/blob/Beta/scrapling/browser_worker.py#L343-L402) turns the complete browser HTML into a JSON response line. [`src/scrapling.rs`](https://github.com/yhymid/XFeeder/blob/Beta/src/scrapling.rs#L560-L612) reads that line into an unbounded `String` and parses the full JSON value. The normal reqwest body cap does not cover this child-process protocol.
+
+A large page can therefore cause multiple allocations: browser DOM, Python HTML string, JSON-escaped output, Rust line buffer, parsed JSON and HTML parser structures. A timeout limits duration, not bytes.
+
+**Fix:** define a browser-response byte limit; enforce it in Python before serialization and independently in Rust while reading stdout; use a bounded line reader or length-prefixed protocol; discard the worker on oversized or malformed frames. Test huge HTML, a long JSON line, partial output and a worker that never terminates a line.
+
+### P2 — Dashboard webhook naming can collide with process environment variables
+
+**ID:** `DASHBOARD-001` · **Confidence:** confirmed in code.
+
+Evidence: [`src/config.rs`](https://github.com/yhymid/XFeeder/blob/Beta/src/config.rs#L64-L69) loads `.env` and then extends it with process variables, so process variables take precedence. [`src/dashboard/simple.rs`](https://github.com/yhymid/XFeeder/blob/Beta/src/dashboard/simple.rs) chooses the next `DISCORD_WEBHOOK_N` by searching only `.env`; dashboard secret status also gives process environment precedence.
+
+If `DISCORD_WEBHOOK_1` exists in the service process environment but not in `.env`, the dashboard chooses that name, writes the pasted webhook to `.env`, and updates config to reference it. At runtime the old process variable still wins. The UI can report a successful connection while the worker keeps using the old webhook.
+
+**Fix:** allocate against both `.env` and process environment; prefer collision-resistant names; resolve the effective value using the worker's precedence after writing; add a regression test with a pre-existing process variable.
+
+### P2 — Dashboard config writes and Undo are not one serialized transaction
+
+**ID:** `DASHBOARD-002` · **Confidence:** strong inference; no concurrent HTTP reproduction was run.
+
+Evidence: [`Server`](https://github.com/yhymid/XFeeder/blob/Beta/src/dashboard.rs) has no config-write mutex. [`ui::store()`](https://github.com/yhymid/XFeeder/blob/Beta/src/dashboard/ui.rs#L592-L613) validates and writes backup/config as separate file operations; backup failure is ignored. [Undo](https://github.com/yhymid/XFeeder/blob/Beta/src/dashboard/simple.rs#L519-L537) checks a revision, then writes config and backup separately.
+
+Each file replacement is atomic, but the read/check/backup/write sequence is not atomic across concurrent requests. Two requests on Tokio's multi-thread runtime can observe the same revision and race to write different full config snapshots. If backup creation fails, a save may still succeed with a stale Undo file. Undo can restore config and then fail while updating the backup, leaving an error response after state has changed.
+
+**Fix:** add one config transaction lock used by every dashboard route that writes config or `.env`. Under the lock, re-read current content, compare revision, validate, write a versioned backup and replace the new file. Treat backup failure as save failure if Undo is promised. Add concurrent-save, save-vs-undo and config-vs-env tests.
+
+### P2 — Failed Discord webhook verification is accepted as successful
+
+**ID:** `DASHBOARD-003` · **Confidence:** confirmed in code.
+
+Evidence: [`src/dashboard/simple.rs`](https://github.com/yhymid/XFeeder/blob/Beta/src/dashboard/simple.rs#L2678-L2718) maps `Hook::Failed(_)` to an empty display name and continues writing the webhook into `.env` and config. Only `Hook::Gone` aborts.
+
+A timeout, DNS failure, rate limit or temporary Discord outage is therefore indistinguishable from successful verification.
+
+**Fix:** distinguish `Verified`, `Invalid` and `CouldNotVerify`. Either save with an explicit “verification unavailable” state or ask the user to retry; do not silently claim the hook was verified.
+
+### P2 — Login throttling is global, not per client
+
+**ID:** `DASHBOARD-004` · **Confidence:** confirmed in code.
+
+Evidence: [`Auth::reserve_login()`](https://github.com/yhymid/XFeeder/blob/Beta/src/dashboard.rs#L192-L204) uses one shared ten-attempt-per-minute counter for the whole dashboard process.
+
+When exposed remotely, one client can consume the shared budget and temporarily prevent legitimate users from logging in. This is an availability weakness, not a password bypass.
+
+**Fix:** rate-limit by source address (taking reverse-proxy trust into account), with a separate global safety ceiling.
+
+### P2 — Scrapling session documentation does not match the implementation
+
+**ID:** `SCRAPLING-002` · **Confidence:** confirmed in code and docs.
+
+Evidence: [`browser_worker.py`](https://github.com/yhymid/XFeeder/blob/Beta/scrapling/browser_worker.py#L17-L22) sets `MAX_SESSIONS = 1`; [`src/scrapling.rs`](https://github.com/yhymid/XFeeder/blob/Beta/src/scrapling.rs#L560-L579) holds one global worker mutex across request/response; [Scrapling README](https://github.com/yhymid/XFeeder/blob/Beta/scrapling/README.md#L102-L105) says the pool holds four sessions (LRU).
+
+The effective implementation is one browser session and one exchange at a time. A request with different host/options replaces the previous session. This may be a deliberate safety choice, but the docs overstate reuse and a concurrency setting above one does not mean parallel browser requests.
+
+**Fix:** document the single-session/single-request behavior, expose the effective limit in diagnostics, and only add multiple workers after measuring memory and session isolation.
+
+### P2 — Unchanged-body normalization can suppress legitimate feed changes
+
+**ID:** `FEED-001` · **Confidence:** code patterns confirmed; impact depends on feed content and `SkipUnchangedBody`.
+
+Evidence: [`src/essence.rs`](https://github.com/yhymid/XFeeder/blob/Beta/src/essence.rs#L22-L86) removes volatile fields with regexes over raw response text. The YouTube branch uses `host.ends_with("youtube.com")`; host extraction does not normalize the URL or enforce a label boundary.
+
+Two risks:
+- `notyoutube.com` and `evil-youtube.com` also match. Their Atom `<updated>` and media statistics can be removed as if they were YouTube counters.
+- JSON counter regexes run over raw JSON, not parsed object keys. A matching substring inside an escaped text value can be removed just like a real counter field.
+
+With `SkipUnchangedBody` enabled, a meaningful content change can hash as unchanged.
+
+**Fix:** parse and normalize the URL host; match `youtube.com` or a dot-delimited subdomain only. For JSON, parse the document and remove known volatile object properties at known paths; never regex-rewrite arbitrary string values. Add tests for `notyoutube.com`, uppercase hostnames and escaped JSON strings.
+
+### P2 — Scheduler groups unrelated multi-label public suffixes
+
+**ID:** `SCHEDULER-001` · **Confidence:** confirmed design behavior; performance impact depends on feed mix.
+
+Evidence: [`src/ahead.rs`](https://github.com/yhymid/XFeeder/blob/Beta/src/ahead.rs#L149-L164) treats `a.co.uk` and `b.co.uk` as one site by taking the last two labels.
+
+Those are different registrable domains. The same over-grouping affects `com.au`, `co.jp`, `com.br`, `org.uk`, etc. Unrelated feeds can share one scheduler lock and unnecessarily serialize.
+
+**Fix:** use a Public Suffix List implementation if registrable-domain grouping is intended. If conservative politeness is preferred without a PSL dependency, group by exact host and document the trade-off.
+
+### P2 — SteamCMD password can remain in a temporary file after an ungraceful kill
+
+**ID:** `STEAM-001` · **Confidence:** lifecycle behavior confirmed; exposure depends on host/service UID.
+
+Evidence: [`src/steam_pics.rs`](https://github.com/yhymid/XFeeder/blob/Beta/src/steam_pics.rs#L1386-L1412) writes a mode-0600 runscript containing the password and removes it in `Drop`; [the process wait](https://github.com/yhymid/XFeeder/blob/Beta/src/steam_pics.rs#L1471-L1485) is bounded by a timeout.
+
+The design avoids putting the password on the command line. But `Drop` does not run after SIGKILL, power loss or a kernel crash, so the plaintext runscript can remain in the temp directory. Mode 0600 limits access to the service UID, but residue can persist.
+
+**Fix:** use a private per-run directory with startup cleanup/age checks, or a file-descriptor/memfd mechanism if SteamCMD accepts it. Add a kill-before-drop recovery test.
+
+### P2 — SteamCMD output is collected without a byte limit
+
+**ID:** `STEAM-002` · **Confidence:** confirmed in code.
+
+Evidence: [`src/steam_pics.rs`](https://github.com/yhymid/XFeeder/blob/Beta/src/steam_pics.rs#L1471-L1485) uses `child.wait_with_output()` and materializes stdout as a full string. The timeout limits time, not output size.
+
+**Fix:** stream stdout/stderr, retain only the bytes/sections required by the parser, impose a hard output cap and report truncation as a controlled error.
+
+### P2 — Undo does not revert all side effects of connecting a webhook
+
+**ID:** `DASHBOARD-005` · **Confidence:** confirmed in code.
+
+Evidence: [`connect()`](https://github.com/yhymid/XFeeder/blob/Beta/src/dashboard/simple.rs#L2707-L2732) writes the webhook secret to `.env` before updating config. [Undo](https://github.com/yhymid/XFeeder/blob/Beta/src/dashboard/simple.rs#L519-L537) restores only config and its backup.
+
+The new secret remains in `.env` after Undo, even though config no longer references it. This contradicts the “Undo for every change” wording and leaves orphaned credentials.
+
+**Fix:** make config and env updates transactional, or explicitly scope Undo to config-only and provide secret cleanup. A failed config save should remove a newly added unused secret where safe.
+
+### P3 — Documentation and runtime behavior are out of sync
+
+**ID:** `DOCS-001` · **Confidence:** confirmed.
+
+- Scrapling docs say Python 3.10+, while `requirements.lock.txt` says Python 3.11+.
+- Scrapling docs say four sessions; code sets `MAX_SESSIONS = 1`.
+- Async notes say a slow feed stops counting against the limit after ten seconds; `src/ahead.rs` sets `PATIENCE = 3` seconds.
+- README's “Never posts twice” wording is stronger than the delivery model can guarantee. The delivery notes correctly explain that a remote request with no answer is ambiguous.
+
+**Fix:** derive operational docs from actual constants and qualify the delivery claim as per-destination deduplication with an explicit ambiguous-send policy.
+
+### P3 — Dependency integrity and advisory policy need a deliberate review
+
+**ID:** `SUPPLY-001` · **Confidence:** configuration confirmed; hardening recommendation.
+
+- `scrapling/requirements.lock.txt` pins Python package versions but contains no package hashes. Docker installs the list with `pip install --no-deps`. Pinning versions does not bind downloads to expected artifact hashes.
+- `deny.toml` runs advisory and source checks, but does not configure a license allowlist or duplicate/banned-crate policy.
+- `deny.toml` has a broad ignore for `RUSTSEC-2026-0543` affecting chrono. The lockfile resolves chrono 0.4.46 and the rationale says no defect is known; this is a consciously accepted advisory, but the ignore remains active for future versions too.
+
+**Fix:** hash-lock Python dependencies; decide whether license/duplicate dependency checks are required; make advisory ignores version-scoped or time-bounded; retain `Cargo.lock` and `--locked` builds.
+
+---
+
+## 5. Security and reliability strengths
+
+The following decisions are worth preserving:
+- Standard HTTP has explicit deadlines, response-size limits and concurrency controls.
+- The direct public resolver rejects empty or mixed public/private DNS answer sets and returns validated addresses to reqwest.
+- Redirects are checked; feed-derived URLs have a separate checked path.
+- State writes use private permissions and atomic replacement; corrupted delivery history is treated more conservatively than an empty history.
+- The send journal is written before a POST and is designed to represent ambiguous outcomes across crashes.
+- POSTs are not blindly retried after an unanswered request.
+- Delivery history is separated by channel and destination.
+- Scrapling is optional and isolated in a child process group; cancellation can discard the worker/browser group.
+- Dashboard requests have a body limit, Host/Origin checks, SameSite=Strict HttpOnly session cookie, CSP and password protection for non-loopback exposure.
+- Dashboard secrets are masked; SteamCMD passwords are not placed on the process command line.
+- The service has systemd readiness/watchdog support and a health subcommand.
+- Docker images separate the minimal Rust runtime from optional browser and SteamCMD dependencies.
+
+## 6. Trust boundaries and uncertainties
+
+### Scrapling custom actions are arbitrary Python code
+
+`pageAction` and `pageSetup` accept Python source or a file path. The worker executes that source with Python `exec()`; it is not sandboxed. This is a powerful extension point, not automatically a vulnerability when only a trusted operator edits config. However, anyone who can edit the relevant config or use the dashboard's raw config editor effectively has code-execution authority as the XFeeder service account and can read that account's environment and files. The docs should say this plainly.
+
+### Proxy-backed public-only enforcement
+
+The DNS rebinding concern is conditional on the configured proxy resolving the hostname independently. A local proxy with its own strict policy may be safe; a remote or unrestricted proxy may not be. This needs a controlled integration test before assigning exploitability to a specific deployment.
+
+### Feed-body normalization
+
+The false-positive YouTube host match and raw JSON regex are visible in source. Whether they suppress a real update depends on feed content and the active `SkipUnchangedBody` path. Add regression fixtures before changing normalization rules.
+
+### Dashboard concurrency
+
+The write sequences are not guarded by a config transaction lock in the reviewed server structure. The lost-update scenario is a strong inference from Tokio multi-thread request handling, but it was not reproduced because no project commands or runtime tests were run.
+
+### Not performed
+
+This audit did not run `cargo test`, `cargo check`, `cargo clippy`, release builds, CI, Docker builds, benchmarks, the dashboard or worker. It did not make live Discord, Telegram, Steam, GitHub or Cloudflare requests, run fuzz/load/soak/DNS-rebinding tests, or inspect production logs. Historical benchmark notes and CI definitions were read, not independently executed.
+
+---
+
+## 7. Recommended remediation order
+
+### P1 — before expanding features
+1. Make corrupt/unreadable send journals fail closed; never silently clear them.
+2. Replace the IPv6 public-address heuristic with IANA-derived prefix tests.
+3. Close the proxy-backed DNS re-resolution gap or disable that path for untrusted content.
+4. Rework Discord 429 parsing so shared/global/per-route scopes are separate and delays are never shortened.
+5. Add a byte cap to Scrapling's worker protocol and HTML result.
+
+### P2 — dashboard and correctness
+6. Allocate webhook environment names against both process and file environments.
+7. Serialize config and env writes/Undo under one transaction lock.
+8. Do not display a verified connection when webhook verification failed.
+9. Rate-limit login per client, with a separate global ceiling.
+10. Fix volatile-body host matching and replace raw JSON regex normalization with parsed-field handling.
+11. Make scheduler site grouping public-suffix-aware or use exact-host grouping.
+12. Bound SteamCMD output and clean up temporary credential files after ungraceful termination.
+13. Make webhook Undo include secret changes or clearly state it restores config only.
+
+### P3 — hardening and docs
+14. Align Scrapling Python/session docs and async patience values with source.
+15. Qualify “Never posts twice” as per-destination deduplication plus explicit ambiguous-send handling.
+16. Hash-lock Python dependencies and decide on license/duplicate dependency policy.
+17. Add a versioned, machine-readable security and reliability regression matrix.
+
+## 8. Regression test plan (proposed, not run)
+
+| Area | Case | Expected result |
+|---|---|---|
+| Send journal | Missing file | Empty journal; normal startup |
+| Send journal | Truncated/malformed JSON | Quarantine and block sending; do not treat as empty |
+| Send journal | Permission denied / oversized | Explicit unsafe-state error |
+| Public-only IPv6 | `3fff::/20`, `2001:2::/48` | Rejected |
+| Public-only IPv6 | Globally reachable special-purpose exceptions | Explicit registry-driven result |
+| Proxy.Content | DNS answer changes before proxy resolution | Proxy policy rejects or connection is pinned |
+| Discord | Shared scope with long body delay and shorter webhook reset | Defer until shared deadline |
+| Discord | Body-only `retry_after: 2100` | Do not reduce to 15 seconds |
+| Discord | Global and route 429 fixtures | Correct scope; only global pauses all destinations |
+| Scrapling | Oversized JSON line | Abort/discard worker at configured cap |
+| Dashboard | Process env already defines `DISCORD_WEBHOOK_1` | New secret uses a different effective key |
+| Dashboard | Two simultaneous edits | One commits; stale writer gets conflict |
+| Dashboard | Save and Undo race | No lost update or partial transaction |
+| Dashboard | Webhook verification timeout | “Verification unavailable”; not “verified” |
+| Dashboard auth | One source exhausts login budget | Other clients can still authenticate |
+| Feed body key | `notyoutube.com` Atom feed changes `updated` | Change remains visible |
+| Feed body key | Escaped JSON text contains `"votes_up":1` and changes | Text change remains visible |
+| Scheduler | `a.co.uk` and `b.co.uk` | Independent groups unless PSL policy says otherwise |
+| SteamCMD | Very large stdout | Bounded memory and controlled error |
+| SteamCMD | SIGKILL during runscript | No persistent credential residue after recovery |
+
+## 9. External references
+
+- [Discord rate limits](https://docs.discord.com/developers/topics/rate-limits) — retry delay units, route/global/shared scopes and invalid-request handling.
+- [IANA IPv6 Special-Purpose Address Registry](https://www.iana.org/assignments/iana-ipv6-special-registry) — globally reachable classification and special-purpose prefixes.
+- [RFC 9637](https://www.rfc-editor.org/rfc/rfc9637.html) — `3fff::/20` documentation prefix.
+- [OWASP SSRF Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html) — DNS rebinding and connecting only to validated addresses.
+- [GitHub Actions: skipping workflow runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/skip-workflow-runs) — `[skip ci]` behavior for push/pull_request events.
+
+---
+
+**Bottom line:** Beta has a strong architecture and many thoughtful safety mechanisms, but the send journal, public-only address policy and Discord 429 handling deserve immediate attention. Dashboard and Scrapling findings are the next tier. No code was changed and no project command or CI workflow was run during this audit.

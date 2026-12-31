@@ -1244,3 +1244,36 @@ Evidence:
 - **RUNONCE-001** should share a clear outcome model with the persistent scheduler, but do not conflate its one-shot exit semantics with SCHED-001's active-set cleanup defect.
 - **STEAMNET-002** and **STEAMNET-003** are complementary: strict decoding prevents malformed data from being accepted; aggregate budgets prevent a sequence of individually-valid messages from exhausting memory.
 - **DASH-001** is conditional on deployment exposure. A loopback-only dashboard behind a trusted local boundary has a smaller threat surface, but the code-level ordering still exists.
+
+
+### STEAMNET-004 — one bounded Steam MULTI message can fan out into millions of heap-allocated Packet records
+
+**Severity:** P2 · **Confidence:** source-confirmed parser fan-out and absence of an output-count limit; exact memory amplification depends on message composition. Not runtime reproduced.
+
+**Affected path:** `src/steam_net.rs::unpack` → `Steam::next`.
+
+Evidence:
+- `Socket::receive` caps one complete WebSocket message at `LARGEST = 64 MiB`, including fragmented WebSocket frames.
+- `unpack` recognizes Steam's MULTI message, optionally decompresses its packed body with a 64 MiB decompressed-output cap, then iterates length-prefixed nested messages.
+- Every nested non-MULTI message is converted into a `Packet` and appended to an output `VecDeque<Packet>`.
+- The recursion depth is limited to two, but there is no maximum number of nested messages, no cumulative packet-object budget and no limit on the number of entries appended to the output queue.
+- The minimum accepted nested message consists of the 4-byte message number, 4-byte header length and an empty header/body. MULTI adds a 4-byte length prefix per nested message. A 64 MiB packed body can therefore contain millions of tiny syntactically accepted nested messages.
+- Each packet allocates a `Packet` record and owns a `Vec<u8>` for its body, while the `VecDeque` itself also needs capacity. The memory footprint can be many times larger than the encoded MULTI body even though the wire/decompression cap is respected.
+
+**Impact:** a single individually-bounded Steam message can trigger very large heap allocation and CPU work through packet fan-out. This is a distinct amplification dimension from STEAMNET-001 (many protobuf fields), STEAMNET-002 (malformed varint acceptance) and STEAMNET-003 (aggregate multipart INFO bytes).
+
+**Recommendation:**
+1. Add a shared decode budget to `unpack`: maximum nested packet count, total decoded packet bytes and optionally total parser work.
+2. Reject a MULTI envelope before appending beyond the budget; propagate a clear damaged/oversized-response error.
+3. Avoid retaining a large queue when the caller can consume decoded packets incrementally.
+4. Include nested messages at the minimum accepted size in resource-budget tests; testing only large nested payloads will miss the worst object-count amplification.
+5. Add boundary tests immediately below and above packet-count and decoded-byte limits, including compressed and uncompressed MULTI envelopes and nested MULTI depth.
+
+**Validation status:** static source review only. No synthetic MULTI payload was sent and no allocation benchmark or test was run.
+
+### External protocol/runtime references for this round
+
+- [Protocol Buffers encoding guide](https://protobuf.dev/programming-guides/encoding/) — describes packed repeated scalar fields as a length-delimited sequence whose values are decoded until the payload is exhausted; every packed payload must therefore consist of complete values. This supports rejecting a malformed tail instead of silently returning a prefix.
+- [Tokio JoinSet documentation](https://docs.rs/tokio/latest/tokio/task/struct.JoinSet.html) — documents that `join_next` returns `Result<T, JoinError>` and that the error can be inspected for task failure; one-shot callers should not discard that result.
+- [Tokio JoinSet `join_next_with_id`](https://docs.rs/tokio/latest/tokio/task/struct.JoinSet.html#method.join_next_with_id) — exposes the task ID alongside the result, useful when associating a failed join with the channel task that panicked.
+- The dashboard body-ordering finding is based on the checked-in route order and configured 2 MiB limit. It was not load-tested; treat aggregate memory impact as conditional, not as a reproduced denial-of-service.

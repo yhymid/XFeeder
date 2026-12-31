@@ -485,3 +485,14 @@ These controls reduce action substitution and improve artifact traceability. The
 - [Telegram Bot API](https://core.telegram.org/bots/api) — `ResponseParameters.retry_after` contract.
 
 **Validation status:** static source/configuration review only. No build, test, CI, Docker build, benchmark, systemd launch, Steam connection, or live Telegram request was run.
+
+
+### RELEASE-001 — release tag input is not cross-checked against Cargo package version
+
+**Severity:** P3 · **Confidence:** confirmed from workflow source.
+
+The manual release workflow accepts an arbitrary `inputs.version`, checks that the binary's `--version` matches `Cargo.toml`, and checks that the supplied input has a matching changelog heading when generating notes. It does not assert that the supplied release/tag version matches the package version embedded in the binary.
+
+The Docker publishing workflow likewise validates its supplied tag against a changelog heading, but does not compare it with `Cargo.toml`. It builds the image from the checked-out source and tags it with the supplied version. Consequently, a maintainer can accidentally publish a release or image whose GitHub/GHCR version label disagrees with `xfeeder --version` and the package metadata. This is a release-process integrity issue, not a runtime vulnerability.
+
+**Recommendation:** add one shared release preflight that parses the intended release heading and `Cargo.toml` version, normalizes the project's version convention (for example `3.1` vs `3.1.0`), and fails closed on mismatch. Apply the same guard to both binary and Docker release workflows; print the resolved tag, package version, commit SHA, and changelog heading before publishing.

@@ -2,7 +2,7 @@
 
 **Snapshot:** 2026-12-31  
 **Branch:** `Beta`  
-**Audited source/documentation HEAD:** `caaa413905b7e83251f4e4b5d9305e90a77b1355` (2026-12-31 10:12 UTC; documentation-only follow-ups after the source snapshot)  
+**Audited source snapshot:** `caaa413905b7e83251f4e4b5d9305e90a77b1355` (2026-12-31 10:12 UTC; subsequent commits in this audit changed documentation only)  
 **Package:** 3.1.0 · Rust 2024 edition · declared MSRV 1.88
 
 > This audit uses Beta as the source of truth, not main. No source code was changed. No CLI, build, test, Clippy, Docker build, benchmark or CI workflow was executed. Findings are static-review results; runtime impact is marked where it has not been reproduced.

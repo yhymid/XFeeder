@@ -1577,7 +1577,6 @@ async fn webhook_call(
                     .response()
                     .is_some_and(|r| matches!(r.status, 400 | 413));
                 return Err(match error.into() {
-                    SendError::Unconfirmed(why) if edit => SendError::Failed(why),
                     SendError::Failed(why) if refused => SendError::Refused(why),
                     error => error,
                 });
@@ -5425,9 +5424,10 @@ mod pacing_tests {
                 "{result:?}"
             );
             assert_eq!(calls(&count), 1);
-            // An edit is asked once more, then it is an ordinary failure.
+            // An edit is asked once more; it may still have been made.
             let result = call(url, true).await;
-            assert!(matches!(result, Err(SendError::Failed(_))), "{result:?}");
+            let unsure = matches!(result, Err(SendError::Unconfirmed(_)));
+            assert!(unsure, "{result:?}");
             assert_eq!(calls(&count), 3);
         }
         // Accepted, but the answer broke off: posted.

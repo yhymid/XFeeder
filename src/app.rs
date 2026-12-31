@@ -1256,6 +1256,17 @@ impl App {
                 Ok(Some(Sent::Yes))
             }
             Err(SendError::Cancelled) => Err(Stop::Cancelled),
+            // The earlier post may have it already: a post of its own could be
+            // the second one. The same edit again does no harm.
+            Err(SendError::Unconfirmed(why)) => {
+                crate::warn!(
+                    "Channel",
+                    "{label}: {} may be in post {} now ({why}); tried again at the next check",
+                    sanitize_text(&title),
+                    record.message_id
+                );
+                Ok(Some(Sent::Failed))
+            }
             Err(_) => {
                 crate::warn!(
                     "Channel",

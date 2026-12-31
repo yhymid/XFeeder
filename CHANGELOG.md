@@ -1756,6 +1756,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- `SteamMerge`: an edit that Discord did not answer was followed by a post of its own, so an update
+  could stand there twice. The same edit is made again at the next check.
 - **One broken or hostile site can no longer fill the memory.** 15 MB of the smallest JSON entries
   became 3.6 GB, and as many RSS items kept a core busy for over 90 seconds. At most 10,000 entries of
   a feed are read, the first and the last 5,000 of a longer one, and an answer with more than a

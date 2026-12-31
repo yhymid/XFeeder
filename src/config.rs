@@ -155,6 +155,8 @@ pub struct NetworkConfig {
     pub shutdown_grace_ms: u64,
     pub outbound_policy: String,
     pub max_response_bytes: Option<u64>,
+    /// 0: as many as there are.
+    pub max_feed_entries: usize,
 }
 
 impl Default for NetworkConfig {
@@ -192,7 +194,7 @@ fn issue(path: impl Into<String>, code: &str, message: &str) -> Issue {
     }
 }
 
-const NETWORK_FIELDS: [&str; 13] = [
+const NETWORK_FIELDS: [&str; 14] = [
     "bandwidthProfile",
     "downloadLimitMbps",
     "uploadLimitMbps",
@@ -206,6 +208,7 @@ const NETWORK_FIELDS: [&str; 13] = [
     "shutdownGraceMs",
     "outboundPolicy",
     "maxResponseBytes",
+    "maxFeedEntries",
 ];
 
 /// `normalizeNetworkConfig`; `network` may be absent (`null`).
@@ -337,6 +340,11 @@ pub fn normalize_network(input: &Value) -> Result<NetworkConfig, Vec<Issue>> {
     let max_bytes = integer("maxResponseBytes", 1, 268_435_456, &mut errors)
         .flatten()
         .or(Some(16 * 1024 * 1024));
+    // A small answer can be large in memory: 15 MB of `{"id":"a"},` took
+    // 3.6 GB. The longest real feeds have some thousand entries.
+    let max_entries = integer("maxFeedEntries", 0, 10_000_000, &mut errors)
+        .flatten()
+        .unwrap_or(crate::parsers::MOST_ENTRIES as u64);
     let outbound = match get("outboundPolicy") {
         None => "unrestricted".to_string(),
         Some(Value::String(text)) if text == "unrestricted" || text == "public-only" => {
@@ -376,6 +384,7 @@ pub fn normalize_network(input: &Value) -> Result<NetworkConfig, Vec<Issue>> {
         shutdown_grace_ms: grace,
         outbound_policy: outbound,
         max_response_bytes: max_bytes,
+        max_feed_entries: max_entries as usize,
     })
 }
 

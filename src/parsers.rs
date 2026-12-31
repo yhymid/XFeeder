@@ -3,6 +3,7 @@
 //! `{title, link, contentSnippet, isoDate, enclosure, author, guid, categories}`.
 
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use regex::Regex;
 use scraper::{Html, Selector};
@@ -29,7 +30,18 @@ impl Body {
     pub fn new(text: String) -> Self {
         let trimmed = text.trim_start();
         let json = if trimmed.starts_with('{') || trimmed.starts_with('[') {
-            serde_json::from_str(trimmed).ok()
+            // As many values as commas, or fewer: some are in texts.
+            let commas = || trimmed.bytes().filter(|byte| *byte == b',').count();
+            match most_parts() {
+                Some(most) if trimmed.len() > most && commas() > most => {
+                    crate::warn!(
+                        "JSON Parser",
+                        "More than {most} values in one answer: it is not read (network.maxFeedEntries)"
+                    );
+                    None
+                }
+                _ => serde_json::from_str(trimmed).ok(),
+            }
         } else {
             None
         };
@@ -42,6 +54,39 @@ impl Body {
 }
 
 pub type Parser = fn(&str, &Body) -> Vec<Value>;
+
+/// So many entries of a feed are read (`network.maxFeedEntries`, 0: all).
+pub const MOST_ENTRIES: usize = 10_000;
+static MOST: AtomicUsize = AtomicUsize::new(MOST_ENTRIES);
+
+pub fn set_most_entries(most: usize) {
+    MOST.store(most, Ordering::Relaxed);
+}
+
+/// So many elements, attributes and values an answer may have: what the
+/// entries that are read could have, and more.
+pub fn most_parts() -> Option<usize> {
+    let most = MOST.load(Ordering::Relaxed);
+    (most > 0).then(|| most.saturating_mul(100))
+}
+
+/// The entries of a feed that are read. The new ones are at one end, at which
+/// one is for the feed to say: what is over the limit is left out in the middle.
+fn both_ends<T>(url: &str, mut entries: Vec<T>) -> Vec<T> {
+    let most = MOST.load(Ordering::Relaxed);
+    let over = entries.len().saturating_sub(most);
+    if most > 0 && over > 0 {
+        crate::warn!(
+            "Feed pipeline",
+            "{} has {} entries: the first and the last {} are read (network.maxFeedEntries)",
+            crate::diag::sanitize_url(url),
+            entries.len(),
+            most / 2
+        );
+        entries.drain(most.div_ceil(2)..most.div_ceil(2) + over);
+    }
+    entries
+}
 
 /// Parsers that read only their own source's URLs (each checks its URL
 /// first and gives nothing for any other). The feed pipeline routes those
@@ -1643,7 +1688,7 @@ pub fn parse_youtube(url: &str, body: &Body) -> Vec<Value> {
     if !is_youtube(url, doc) {
         return Vec::new();
     }
-    let entries = as_list(path(doc, &["feed", "entry"]));
+    let entries = both_ends(url, as_list(path(doc, &["feed", "entry"])));
     let items: Vec<Value> = entries
         .into_iter()
         .map(|e| {
@@ -1864,7 +1909,7 @@ pub fn parse_atom(url: &str, body: &Body) -> Vec<Value> {
         return Vec::new();
     }
     let feed = get(doc, "feed");
-    as_list(get(feed, "entry"))
+    both_ends(url, as_list(get(feed, "entry")))
         .into_iter()
         .map(|e| {
             let title = Some(atom_title(get(e, "title")))
@@ -1987,7 +2032,7 @@ pub fn parse_xml(url: &str, body: &Body) -> Vec<Value> {
         return Vec::new();
     };
     let steam = url.starts_with("https://store.steampowered.com/feeds/");
-    let items: Vec<Value> = entries
+    let items: Vec<Value> = both_ends(url, entries)
         .into_iter()
         .map(|e| {
             let title = strip_html(&text_or(
@@ -2165,10 +2210,8 @@ pub fn parse_json(url: &str, body: &Body) -> Vec<Value> {
         return Vec::new();
     };
     if truthy(get(data, "version")) && get(data, "items").is_array() {
-        let items: Vec<Value> = get(data, "items")
-            .as_array()
+        let items: Vec<Value> = both_ends(url, as_list(get(data, "items")))
             .into_iter()
-            .flatten()
             .map(|item| {
                 let title = js::or_else(&[get(item, "title")], json!("No title"));
                 let link = js::or_else(&[get(item, "url"), get(item, "external_url")], Value::Null);
@@ -2257,8 +2300,8 @@ pub fn parse_json(url: &str, body: &Body) -> Vec<Value> {
         );
         return Vec::new();
     };
-    let items: Vec<Value> = list
-        .iter()
+    let items: Vec<Value> = both_ends(url, list.iter().collect())
+        .into_iter()
         .map(|e| {
             let title = js::or_else(&[get(e, "title"), get(e, "name")], json!("No title"));
             let link = js::or_else(&[get(e, "link"), get(e, "url")], Value::Null);
@@ -2661,6 +2704,7 @@ pub fn parse_rss(url: &str, body: &Body) -> Vec<Value> {
     let Some(&(first, _, _)) = blocks.first() else {
         return Vec::new();
     };
+    let blocks = both_ends(url, blocks);
     let now = std::cell::OnceCell::new();
     let plain: Vec<Value> = blocks
         .iter()
@@ -3509,6 +3553,43 @@ pub(crate) fn page_is_blocked(source: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 15 MB of `{"id":"a"},` were 1.4 million entries and 3.6 GB.
+    #[test]
+    fn a_feed_is_read_up_to_a_limit() {
+        let url = "https://a.example/feed";
+        let n = MOST_ENTRIES + 7;
+        let all = |one: fn(usize) -> String| (0..n).map(one).collect::<String>();
+        let items =
+            all(|i| format!("<item><title>T{i}</title><link>https://a.example/{i}</link></item>"));
+        let entries = all(|i| format!("<entry><id>{i}</id><title>T{i}</title></entry>"));
+        let json = all(|i| format!(r#"{{"id":"{i}","title":"T{i}"}},"#));
+        let json = json.trim_end_matches(',');
+        for (parser, text) in [
+            (
+                parse_xml as Parser,
+                format!("<rss><channel>{items}</channel></rss>"),
+            ),
+            (parse_rss, format!("<rss><channel>{items}<open></rss>")),
+            (parse_atom, format!("<feed>{entries}</feed>")),
+            (parse_json, format!(r#"{{"version":"1","items":[{json}]}}"#)),
+            (parse_json, format!(r#"{{"posts":[{json}]}}"#)),
+        ] {
+            let read = parser(url, &Body::new(text));
+            assert_eq!(read.len(), MOST_ENTRIES);
+            let title = |i: usize| read[i]["title"].as_str().unwrap().to_string();
+            assert_eq!([title(0), title(4_999)], ["T0", "T4999"]);
+            // The seven in the middle are left out.
+            assert_eq!([title(5_000), title(9_999)], ["T5007", "T10006"]);
+        }
+        let parts = 100 * MOST_ENTRIES;
+        let wide = |n: usize| format!("<rss>{}</rss>", "<a/>".repeat(n));
+        assert!(xmltree::parse(&wide(parts - 1)).is_ok());
+        assert!(xmltree::parse(&wide(parts)).is_err());
+        let list = |n: usize| format!("[{}0]", "0,".repeat(n));
+        assert!(Body::new(list(parts)).json.is_some());
+        assert!(Body::new(list(parts + 1)).json.is_none());
+    }
 
     #[test]
     fn roots_of_feeds() {

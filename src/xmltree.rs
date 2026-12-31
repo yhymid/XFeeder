@@ -188,6 +188,8 @@ pub fn parse(xml: &str) -> Result<Value, String> {
     let mut stack: Vec<Frame> = Vec::new();
     let mut scopes: Vec<Vec<(String, &'static str)>> = Vec::new();
     let mut root: Option<Value> = None;
+    let most = crate::parsers::most_parts();
+    let mut parts = 0;
     // `<ns0:feed xmlns:ns0="…/Atom">`, as Python's ElementTree writes it:
     // the names that Atom has without a prefix elsewhere.
     let mut prefixed_atom = false;
@@ -233,6 +235,13 @@ pub fn parse(xml: &str) -> Result<Value, String> {
     };
     loop {
         let event = reader.read_event().map_err(|e| e.to_string())?;
+        if let (Some(most), Event::Start(tag) | Event::Empty(tag)) = (most, &event) {
+            // (Counted by their sign: reading the attributes twice costs more.)
+            parts += 1 + tag.iter().filter(|byte| **byte == b'=').count();
+            if parts > most {
+                return Err(format!("XML with more than {most} parts"));
+            }
+        }
         if matches!(event, Event::Start(_) | Event::Empty(_))
             && let Some(frame) = stack.last_mut()
             && let Some((from, name)) = frame.source.take()

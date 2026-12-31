@@ -646,6 +646,10 @@ const EXACT: &[(&str, &str)] = &[
         "Max response size (bytes)",
         "Maks. rozmiar odpowiedzi (bajty)",
     ),
+    (
+        "Max entries read of a feed",
+        "Ile wpisów feedu najwyżej czytać",
+    ),
     ("Save network settings", "Zapisz ustawienia sieci"),
     ("Settings saved.", "Ustawienia zapisane."),
     ("Network settings saved.", "Ustawienia sieci zapisane."),

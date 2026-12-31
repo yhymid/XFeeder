@@ -50,7 +50,8 @@ fn data(script: &str) -> Option<Value> {
 }
 
 pub fn in_page(html: &str) -> impl Iterator<Item = Value> {
-    scripts(html).filter_map(data)
+    // (A page has a few of them.)
+    scripts(html).take(1_000).filter_map(data)
 }
 
 /// A kind or a state without the address before it: "InStock" of

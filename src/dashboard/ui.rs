@@ -5180,7 +5180,7 @@ fn settings(server: &Server, req: &Req, notice: Option<String>) -> Response {
          <fieldset><legend>Network</legend><p class=\"muted\">Empty fields use the defaults. {}</p>\
          <div class=\"grid3\"><label>Bandwidth profile<select name=\"bandwidthProfile\">{options}</select></label>{}{}</div>\
          <div class=\"grid3\">{}{}<label>Outbound policy<select name=\"outboundPolicy\">{policies}</select><small>public-only blocks private and local addresses.</small></label></div>\
-         <div class=\"grid3\">{}{}{}</div><div class=\"grid3\">{}{}</div>{}{}</fieldset>\
+         <div class=\"grid3\">{}{}{}</div><div class=\"grid3\">{}{}{}</div>{}{}</fieldset>\
          <div class=\"row\"><button>Save network settings</button></div></form>\
          <p class=\"muted\">Worker: {}</p>",
         hidden("rev", &rev),
@@ -5245,6 +5245,13 @@ fn settings(server: &Server, req: &Req, notice: Option<String>) -> Response {
             "Max response size (bytes)",
             "maxResponseBytes",
             &get("maxResponseBytes"),
+            "",
+            "number"
+        ),
+        text_input(
+            "Max entries read of a feed",
+            "maxFeedEntries",
+            &get("maxFeedEntries"),
             "",
             "number"
         ),
@@ -5815,6 +5822,7 @@ fn settings_network(server: &Server, req: &Req) -> Response {
         "requestDeadlineMs",
         "shutdownGraceMs",
         "maxResponseBytes",
+        "maxFeedEntries",
     ] {
         match req.f(key).trim() {
             "" => {

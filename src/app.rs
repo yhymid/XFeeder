@@ -420,6 +420,7 @@ pub fn apply_settings(config: &Config) {
     crate::words::set_language(&config.root);
     crate::text::set_tidy(&config.root);
     crate::parsers::set_html_fallback(&config.root);
+    crate::parsers::set_most_entries(config.network.max_feed_entries);
 }
 
 impl App {

@@ -1069,6 +1069,7 @@ spoza zakresu to **błąd** configu, który zgłosi `--check-config`.
 | `shutdownGraceMs` | `5000` | 0–60000 | Ile czasu przy zamykaniu dać trwającym zadaniom. |
 | `outboundPolicy` | `unrestricted` | `unrestricted`, `public-only` | `public-only` blokuje adresy prywatne i lokalne (np. `127.0.0.1`, `192.168.…`) oraz wyłącza Scrapling; przekierowania działają tylko na adresy publiczne (najwyżej 10). Niezależnie od tego ustawienia adresy pochodzące z treści feedów (feed wskazany przez stronę, strony artykułów, sprawdzanie obrazków) zawsze są tylko publiczne i bez przeglądarki. |
 | `maxResponseBytes` | 16777216 (16 MiB) | 1–268435456 | Maksymalny rozmiar odpowiedzi po rozpakowaniu. |
+| `maxFeedEntries` | `10000` | 0–10000000 | Ile wpisów feedu jest czytanych; z dłuższego pierwsze i ostatnie 5000. Odpowiedź, która ma ponad sto razy tyle elementów lub wartości, nie jest czytana wcale. Dzięki temu zepsuta albo złośliwa strona nie zapcha pamięci. `0`: bez limitu. |
 
 ```json
 "network": { "networkFriendlyMode": true, "requestDeadlineMs": 60000 }

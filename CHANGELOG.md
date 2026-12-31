@@ -1756,6 +1756,11 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- **One broken or hostile site can no longer fill the memory.** 15 MB of the smallest JSON entries
+  became 3.6 GB, and as many RSS items kept a core busy for over 90 seconds. At most 10,000 entries of
+  a feed are read, the first and the last 5,000 of a longer one, and an answer with more than a
+  hundred times as many elements is not read: 39 MB, and 286 MB in 5 s. `network.maxFeedEntries`,
+  `0` = as before.
 - A post could be counted as sent and never go out when the worker was stopped in the milliseconds in
   which it was being noted in `cache.sending.json`.
 - A release or image whose number is not that of `Cargo.toml` is refused.

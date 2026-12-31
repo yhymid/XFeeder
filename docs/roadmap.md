@@ -1,4 +1,4 @@
-# Roadmap: ideas from comparable projects (2026-11)
+# Roadmap: ideas from comparable projects and 3.1 engineering priorities (2026-12)
 
 **English** · [Polski](roadmap.pl.md)
 
@@ -71,3 +71,19 @@ cloudflare-rss-feed-proxy, rss-proxy-aggregator: hosting-side), bimp
 | plenaryapp/awesome-rss-feeds | Feed list, useful only together with OPML import. |
 | Cloudflare Workers ports (cf-fedi-timeline, rss-cloudflare, rss-discord-bot, ifnmg-news-bot) | Different runtime (D1/KV/Queues/cron); their per-chat rate limiting is covered by the 500 ms send pacing and 429 handling. |
 | Discord slash commands for managing feeds (ifnmg-news-bot, rss-discord-bot) | XFeeder posts through webhooks and is managed via `config.json`/dashboard; a bot application would be a new component. |
+
+
+## 3.1 engineering audit (2026-12-31)
+
+The current `main` branch was reviewed at version 3.1.0. See the [3.1 architecture, reliability and security research](RESEARCH_3_1_ARCHITECTURE.md) for the full source-backed audit.
+
+Priorities identified by the audit:
+
+1. Fix Discord 429 handling so the client never retries before the server-provided `retry_after` / reset time; the current 15-second upper clamp can shorten a longer server instruction.
+2. Build IPv4/IPv6 public-address tests from the current IANA special-purpose registries and keep the custom DNS resolver/redirect enforcement fail-closed.
+3. Test ambiguous delivery outcomes and document that remote HTTP plus local persistence cannot provide a strict exactly-once guarantee.
+4. Verify Telegram's structured 429 `retry_after` behavior and defer long waits without occupying a channel worker.
+5. Stress-test Scrapling worker timeouts, process cleanup, page isolation, memory ceilings and clearance-cookie rejection.
+6. Publish reproducible workload profiles for HTTP-only, conditional 304, browser fallback, delivery bursts and long-running operation.
+
+These are audit findings and proposed work, not claims that fixes have already been implemented.

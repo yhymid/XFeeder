@@ -29,6 +29,7 @@ The most important findings:
 6. **Dashboard writes have correctness gaps.** Webhook name allocation ignores process-environment overrides; config save/Undo are not one serialized transaction; failed webhook verification is treated as success.
 7. **Feed normalization and scheduler grouping have edge cases.** A suffix-only YouTube host test can match unrelated domains, raw JSON regexes can alter text values, and all `*.co.uk` domains share one scheduler site key.
 8. **Steam PICS has two persistence failure paths.** An unreadable or malformed state file is silently treated as a fresh baseline, and a failed state save clears its dirty flag before the write succeeds.
+9. **Dashboard request processing has a head-of-line starvation condition.** A full batch of the oldest `Forget` requests can remain pending indefinitely and prevent newer dashboard actions from ever being examined.
 
 These do not make every deployment unsafe. Some findings depend on optional settings (notably `Proxy.Content`), and the sections below separate source-confirmed behavior from unverified runtime impact.
 
@@ -989,3 +990,38 @@ Evidence:
 5. Add a restart-oriented test with multiple Steam change transitions between the last successful save and the failed-save shutdown, verifying that the recovery behavior is explicit and does not silently lose transitions.
 
 **Validation status:** static source review only. No filesystem write failure was induced, no Steam state was modified, and no tests/build/CLI/CI command was run.
+
+
+## 21. Dashboard request queue fairness and head-of-line blocking
+
+### REQUEST-002 — 100 permanently pending requests can starve every newer dashboard action
+
+**Severity:** P2 · **Confidence:** source-confirmed queue selection and retention behavior; indefinite starvation follows from the same deterministic selection on each scheduler pass. Not runtime reproduced.
+
+**Affected path:** `src/requests.rs::pending` and `src/app.rs::apply_requests`.
+
+Evidence:
+- `pending` reads every directory entry, sorts all `.json` paths lexicographically, then returns only the first `MAX_PER_TICK = 100`.
+- `apply_requests` iterates those returned requests in filename order.
+- A `Forget` request is deliberately retained when its channel is currently active: the `busy` branch executes `continue` without calling `requests::done`.
+- A `Forget` request is also retained when `app.forget_entry(...).await` returns an error. The error is logged, but the request file is not removed, moved to a dead-letter area, delayed, or otherwise marked as attempted.
+- On the next scheduler pass, `pending` again sorts the same directory and chooses the same oldest 100 files. If those 100 requests remain busy or fail, they remain the selected batch and later files are never returned.
+- The scheduler invokes `apply_requests` in its normal queue loop. Thus the same head-of-line set can be retried repeatedly while newer `Check`, `Enable`, `Added`, or `Forget` actions wait behind it.
+- This composes with SCHED-001: a panicked channel task can remain in `active` indefinitely, which can keep its `Forget` requests permanently busy. It also composes with a latched unsafe delivery state, where repeated `forget_entry` errors can leave requests on disk.
+
+**Impact:** a backlog of 100 oldest requests that cannot complete can starve every later dashboard request, even if those later requests are immediately actionable. The worker may continue to run normally while the dashboard reports newer actions as queued; those actions are not necessarily reached. The queue's existing lack of total admission/storage bounds (REQUEST-001) makes it possible for the backlog to grow, while this finding explains a separate correctness/fairness failure: not just expensive scanning, but starvation.
+
+This is not a claim that one busy request blocks the whole queue. The starvation threshold follows from the fixed 100-entry selection: the first 100 must remain pending. A single stuck request occupies only one place in the batch; 100 retained requests are sufficient to prevent later filenames from entering the batch.
+
+**Recommendation:**
+1. Do not select work solely by the first 100 filenames if requests can remain pending indefinitely.
+2. Add bounded retry metadata and exponential/backoff scheduling, or move repeatedly failing requests to a visible dead-letter queue with an operator retry action.
+3. For busy `Forget` requests, avoid letting one channel monopolize the front of the queue: defer them to a later eligibility time or use a fair per-channel queue.
+4. Add a scan cursor or bounded priority structure so one blocked request set cannot permanently exclude later work.
+5. Keep idempotency, but coalesce equivalent `Check` and `Enable` requests and safely deduplicate equivalent `Forget` requests.
+6. Expose pending count, eligible count, oldest age, retry count, and dead-letter count separately; a single queue-depth number does not reveal head-of-line starvation.
+7. Add deterministic tests with 100 oldest requests retained as busy, then append a valid `Check` and `Enable`; verify the newer actions are serviced without deleting the valid blocked requests. Add a second case where 100 `Forget` operations fail due to unsafe state and verify that the queue remains fair after recovery.
+
+**Design reference:** Tokio's bounded `mpsc` channel provides a fixed capacity and backpressure when full. It is a useful admission-control building block, but it does not by itself solve persistence or fair retry scheduling; the on-disk spool still needs explicit retry/expiry/dead-letter semantics. See [Tokio bounded mpsc channel](https://docs.rs/tokio/latest/tokio/sync/mpsc/fn.channel.html).
+
+**Validation status:** static source review only. No dashboard requests were submitted, no queue was populated, no channel was forced to panic or remain active, and no test/build/CLI/CI command was run.

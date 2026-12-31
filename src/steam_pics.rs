@@ -1092,8 +1092,8 @@ impl Runner {
 
     fn save(&mut self) -> std::io::Result<()> {
         self.last_saved = Some(Instant::now());
-        self.unsaved = false;
         let Some(path) = &self.path else {
+            self.unsaved = false;
             return Ok(());
         };
         let status = json!({
@@ -1114,7 +1114,10 @@ impl Runner {
             state["free"] = json!(self.free);
         }
         let body = serde_json::to_vec(&state).map_err(std::io::Error::other)?;
-        crate::state::write_atomic(path, &body, 0o600)
+        let saved = crate::state::write_atomic(path, &body, 0o600);
+        // (Otherwise the end of the run would not try again.)
+        self.unsaved = saved.is_err();
+        saved
     }
 
     /// Compares an answer with the one before; returns the raw-log lines.

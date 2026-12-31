@@ -1513,3 +1513,55 @@ This is not a claim that ordinary HTML anchor fragments always represent distinc
 **Validation status:** static source review only. No test, build, live feed or delivery destination was exercised. The suppression outcome follows from the source identity and history flow; it has not been experimentally reproduced.
 
 **Standards reference:** [RFC 3986, sections 3.5 and 6](https://www.rfc-editor.org/rfc/rfc3986) describes a fragment as identifying a secondary resource and treats fragment handling as part of URI reference semantics. It does not say that all fragments are disposable for application-level identity.
+
+
+
+## 27. Relocation matching uses only an 80-character text prefix (2026-12-31)
+
+### MOVED-002 — repeated boilerplate can make distinct entries inherit old delivery identities (P2)
+
+**Severity:** P2 · **Confidence:** source-confirmed comparison rule and source-confirmed history consequence; the false match requires two entries to share the selected 80-character alphanumeric prefix and satisfy one of the relocation candidate keys. Not runtime reproduced.
+
+**Affected path:** `src/moved.rs::text_start` → `same_text` / `by_date` / `by_title` → `formerIdentity` → `src/app.rs::adopt_former_identities` → per-target delivery history.
+
+**Source evidence:**
+
+1. `text_start` selects `contentSnippet` if it is non-empty, otherwise `contentText`.
+2. It filters the selected text to alphanumeric characters and takes only the first `START = 80` characters. Punctuation, whitespace and every character after that prefix are discarded.
+3. `same_text` treats two entries as having the same text when these prefixes are equal. It does not compare the rest of either body, total length, or a suffix.
+4. This predicate is used by both the date-keyed relocation path (`by_date`) and title-keyed relocation path (`by_title`). Those paths are specifically used when a publisher changes entry addresses.
+5. Once a pair is accepted, `mark` stores the old delivery identity in `formerIdentity`. `adopt_former_identities` can then add the new identity to the delivery history, so a false positive is not merely cosmetic: it can suppress the new entry.
+
+**Concrete scenario:**
+
+- A publisher moves or rewrites a feed and changes the links for two posts.
+- Both posts have the same title (for example, a recurring “Release notes” heading) or the same publication date, and their snippets begin with the same standard boilerplate: “We are pleased to share the latest update. This release includes…”.
+- The first 80 alphanumeric characters are identical, but the actual version number, product, affected component or substantive announcement appears after that prefix and differs.
+- The relocation matcher sees identical `text_start` values and can pair the new entry with the old one.
+- The new URL is assigned the old identity as a former identity; a destination that already received the old entry may therefore never receive the distinct new announcement.
+
+The collision does not require byte-identical content. It is enough for the first 80 alphanumeric characters to match. Removing all punctuation and whitespace makes the comparison still coarser: for example, formatting changes do not matter, but neither do differences that occur only after the prefix.
+
+**Existing coverage and limits:**
+
+- `src/moved.rs` tests that entries with the same title but clearly different short snippets (“Part 1”, “Part 2”, etc.) are not matched. This is a useful control.
+- The current tests do not exercise two long bodies with a shared boilerplate prefix of at least 80 alphanumeric characters and distinct content after that prefix.
+- The tests also do not show that a same-title/same-date relocation candidate remains distinct when its first 80 normalized characters match but later content differs.
+- The issue is separate from MOVED-001: MOVED-001 concerns false URL equivalence; this finding concerns false content equivalence after a URL or feed migration has already produced a candidate pair.
+
+**Recommendation:**
+
+1. Do not treat equality of a short prefix as proof that two full entry bodies are the same.
+2. Prefer a bounded but stronger comparison: normalize the complete bounded content field and compare its full digest together with its length, or compare multiple separated regions (prefix and suffix) with explicit minimum-content requirements.
+3. If the purpose is to tolerate edits to a post while recognizing its migration, use a similarity rule with a documented threshold and independent signals; do not make a single common introduction decisive.
+4. Keep the existing memory/CPU budget explicit. The implementation can hash a bounded content window or use a bounded streaming digest; it does not need to retain unbounded feed text.
+5. Where content is too short, absent, or boilerplate-only, require a stronger independent identifier (unique GUID, stable slug, or an unambiguous date/title pair) rather than falling back to a short prefix.
+6. Add regression fixtures with: (a) identical first 80 alphanumeric characters but different suffixes; (b) identical prefix with different version/product identifiers after character 80; (c) genuinely identical content with formatting-only changes; (d) very short snippets; and (e) repeated titles on the same date.
+7. Add an end-to-end history test proving that a distinct item with a colliding prefix is not assigned the old `formerIdentity` and remains pending for the destination.
+
+**Validation status:** static source review only. No tests, builds, live feeds or message destinations were exercised. The false-match path follows from the prefix comparison and history adoption code; no runtime reproduction was performed.
+
+**Relevant implementation references:**
+
+- [Rust `url::Url` API](https://docs.rs/url/latest/url/struct.Url.html) — the URL crate exposes distinct parsed path, query and fragment components; this is relevant background for keeping URL identity and content identity separate.
+- [RFC 3986](https://www.rfc-editor.org/rfc/rfc3986) — generic URI normalization does not define content similarity; application-level relocation matching must avoid assuming that a short textual prefix uniquely identifies a resource.

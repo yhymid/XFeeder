@@ -25,7 +25,7 @@ rejected, so the review does not have to be repeated.
 | `xfeeder preview` and feed profiles | – | What a feed gives, timings, snapshot tests. |
 | Dashboard: logs, charts, channel page, webhook check, delivery history with *Forget*, *Check now*, feeds with problems | – | See [dashboard guide](dashboard.md). Covers part of the failing-feeds candidate below, without disabling feeds. |
 
-## Implemented after 3.1 (Beta)
+## Implemented in 3.2
 
 | Feature | Source of the idea | Notes |
 |---|---|---|
@@ -53,7 +53,7 @@ rejected, so the review does not have to be repeated.
 
 ### Not from this page
 
-What came to Beta without having been on the list. Each change is described in the
+What came to 3.2 without having been on the list. Each change is described in the
 [changelog](../CHANGELOG.md); "on" can be turned off with `false`, a source works once its address is
 in `RSS`.
 

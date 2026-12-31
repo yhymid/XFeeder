@@ -1,4 +1,4 @@
-# XFeeder 3.1 - Tracker Update
+# XFeeder 3.2 - Midnight Update
 
 [English](Instruction.md) · **Polski**
 
@@ -16,7 +16,7 @@ nie trzeba instalować.
 | `systemd/` | Pliki usług do uruchomienia XFeedera i dashboardu 24/7. |
 | `dashboard-tunnel.sh` | Otwiera dashboard z serwera na Twoim komputerze przez SSH. |
 | `scrapling/requirements.lock.txt` | Opcjonalnie: wersje przeglądarki, która przechodzi przez Cloudflare. |
-| `CHANGELOG.md`, `LICENSE` | Co się zmieniło w 3.1 i licencja MIT. |
+| `CHANGELOG.md`, `LICENSE` | Co się zmieniło w 3.2 i licencja MIT. |
 
 Pełna dokumentacja (opis każdego ustawienia) jest na GitHubie:
 <https://github.com/yhymid/XFeeder/tree/main/docs> (pliki `*.pl.md` po polsku).
@@ -25,6 +25,18 @@ Pełna dokumentacja (opis każdego ustawienia) jest na GitHubie:
 
 ```sh
 unzip XFeeder.zip -d xfeeder && cd xfeeder
+./XFeeder dashboard
+```
+
+Otwórz <http://127.0.0.1:3000/>. Strona zapyta o adres webhooka i powie, gdzie go znaleźć na
+Discordzie; potem wklej adres strony, gry albo kanału na YouTubie, albo wybierz coś z gotowej listy,
+i naciśnij **Włącz**. Najnowszy wpis pojawi się na Discordzie w ciągu minuty. Bez edytowania plików.
+
+Na serwerze strona jest dostępna tylko z niego samego: zobacz [Dashboard](#3-dashboard).
+
+### Ręcznie, bez dashboardu
+
+```sh
 cp config.json.example config.json
 cp .env.example .env
 chmod 600 .env config.json
@@ -83,8 +95,9 @@ Uruchamiaj tylko **jeden** XFeeder na jeden `cache.json`.
 
 ## 3. Dashboard
 
-Strona WWW do podglądu i edycji XFeedera: kanały, posty, logi, wykresy, diagnostyka i
-ustawienia. Bez JavaScriptu.
+Strona WWW na telefon i komputer: co XFeeder wysłał, co się zepsuło i przycisk, który to naprawia,
+strony, kanały i ustawienia, z cofaniem każdej zmiany. Logi, wykresy, diagnostyka i wszystkie
+ustawienia są w sekcji Developer, którą pokazuje przełącznik w **Ustawieniach**. Bez JavaScriptu.
 
 - Na własnym komputerze: `./XFeeder dashboard --data-dir .` i otwórz
   <http://127.0.0.1:3000/>.
@@ -102,7 +115,8 @@ ustawienia. Bez JavaScriptu.
   `XFEEDER_DASHBOARD_HOST` w `xfeeder-dashboard.service`: wartości ustawione tam mają
   pierwszeństwo przed `.env`.
 
-Przełącznik **EN · PL** w prawym górnym rogu zmienia język.
+Strona jest w języku przeglądarki, po polsku albo po angielsku; zmieniają go **Ustawienia**. Strony
+takie jak w 3.1: `XFEEDER_DASHBOARD_LAYOUT=classic`.
 
 ## 4. Opcjonalnie: strony blokujące boty (Cloudflare)
 
@@ -131,7 +145,9 @@ ustaw `"Telegram": { "Enabled": true, ... }` w `config.json`.
 uruchom. `config.json`, `.env` i `cache.json` są czytane bez zmian; nic nie zostanie
 wysłane ponownie. `node_modules`, `package.json` i pliki `.js` nie są już potrzebne.
 
-**Z wersji 3.0 (albo wcześniejszej 3.x):** w `config.json` ani `.env` nic nie trzeba zmieniać i nic starego nie zostanie wysłane ponownie.
+**Z wersji 3.1 albo 3.0:** w `config.json` ani `.env` nic nie trzeba zmieniać i nic starego nie
+zostanie wysłane ponownie. Droga powrotna jest taka sama: wrzuć stary program. (Z nowym
+`systemd/xfeeder.service` zmień najpierw `Type=notify` na `Type=simple`.)
 
 ```sh
 cp cache.json cache.json.backup

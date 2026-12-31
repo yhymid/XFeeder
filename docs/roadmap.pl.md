@@ -25,7 +25,7 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 | `xfeeder preview` i profile feedów | – | Co daje feed, czasy, testy na zapisanych kopiach. |
 | Dashboard: logi, wykresy, strona kanału, sprawdzanie webhooków, historia wysyłek z *Zapomnij*, *Sprawdź teraz*, feedy z problemami | – | Zob. [przewodnik po dashboardzie](dashboard.pl.md). Pokrywa część kandydata o psujących się feedach (niżej), bez wyłączania feedów. |
 
-## Zrobione po 3.1 (Beta)
+## Zrobione w 3.2
 
 | Funkcja | Skąd pomysł | Uwagi |
 |---|---|---|
@@ -53,7 +53,7 @@ odrzucone, żeby nie trzeba było powtarzać przeglądu.
 
 ### Spoza tej strony
 
-Co trafiło na Betę, choć nie było go na liście. Każdą zmianę opisuje
+Co trafiło do 3.2, choć nie było go na liście. Każdą zmianę opisuje
 [changelog](../CHANGELOG.md); „włączone” wyłącza `false`, a źródło działa, gdy jego adres jest
 w `RSS`.
 

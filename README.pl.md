@@ -19,7 +19,7 @@ przed wysłaniem i ustawienie `RetryUnconfirmed`. Zmiany w
 <div align="center">
 
 ![Rust](https://img.shields.io/badge/Rust-1.88%2B-orange?logo=rust)
-![Version](https://img.shields.io/badge/version-3.1-blue)
+![Version](https://img.shields.io/badge/version-3.2-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 </div>

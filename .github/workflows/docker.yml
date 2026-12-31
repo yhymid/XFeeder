@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Image version tag, e.g. 3.1 (must match the release)"
+        description: "Image version tag, e.g. 3.2 (must match the release)"
         required: true
       latest:
         description: "Also move the latest / scrapling / full tags"
@@ -49,7 +49,7 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: |
-          [[ $VERSION =~ ^[0-9]+(\.[0-9]+){1,2}$ ]] || { echo "version must look like 3.1"; exit 1; }
+          [[ $VERSION =~ ^[0-9]+(\.[0-9]+){1,2}$ ]] || { echo "version must look like 3.2"; exit 1; }
           grep -qE "^## ${VERSION//./\\.} - " CHANGELOG.md || { echo "no CHANGELOG.md heading for $VERSION"; exit 1; }
           package=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
           [[ $package == "$VERSION" || $package == "$VERSION.0" ]] || { echo "Cargo.toml says $package, not $VERSION"; exit 1; }

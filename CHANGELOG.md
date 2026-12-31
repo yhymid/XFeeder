@@ -4,10 +4,17 @@ Releases are cut by hand when enough has changed. Each release on GitHub uses th
 section below as its description; of a section that is too long for GitHub it takes what stands
 above the first `###` heading.
 
-## Unreleased
+## 3.2 - Midnight Update (2026-12-31)
 
-This release follows far more places, makes more of what a feed gives, and posts nothing twice when
+XFeeder has a new face: a black dashboard that needs no manual, on a phone and on a computer. Behind
+it the release follows far more places, makes more of what a feed gives, and posts nothing twice when
 a site, `config.json` or the machine misbehaves.
+
+**A dashboard for everybody.** `xfeeder dashboard`, connect Discord, paste the address of a site or
+choose a ready one (free games, Minecraft, Fortnite, sales on Steam), done: no file to edit, an undo
+for every change, and what is broken has the button that mends it. In the language of the browser,
+English or Polish. Everything technical is behind one switch.
+[Why it looks as it does](https://github.com/yhymid/XFeeder/blob/main/docs/dashboard-design.md).
 
 **More to follow.** Free games (Epic, Steam, GOG, GamerPower), news and patch notes of games without
 a feed (Riot, Blizzard, HoYoverse, Rockstar, EA, Ubisoft, Fortnite and others), NVIDIA and AMD
@@ -21,9 +28,6 @@ finds the feed, and reads the page itself when there is none.
 titles, whole articles for feeds that give an excerpt (`FullText`), posts in forum channels, in
 Polish (`Settings.Language`), under a name and a picture for each channel (`Username`, `AvatarUrl`),
 quiet hours, digests, templates. Slack, Mattermost and any JSON webhook as destinations.
-
-**A dashboard for everybody.** Connect Discord, paste the address of a site, done: black, light, for
-a phone and for a computer, in the language of the browser. Everything technical is behind one switch.
 
 **Lighter.** 526 saved feeds in 27 channels, checked every minute for seven minutes, a tenth of them
 with news each time: 56 MB of memory instead of 241, and 9 s of CPU instead of 50. 100 feeds write a

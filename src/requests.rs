@@ -75,11 +75,12 @@ pub fn pending(dir: &Path) -> Vec<(PathBuf, Request)> {
         .into_iter()
         .take(MAX_PER_TICK)
         .filter_map(|path| {
-            let parsed = std::fs::metadata(&path)
-                .ok()
-                .filter(|m| m.is_file() && m.len() <= MAX_FILE)
-                .and_then(|_| std::fs::read(&path).ok())
-                .and_then(|bytes| serde_json::from_slice::<Request>(&bytes).ok());
+            // One that cannot be read just now is no invalid one.
+            let about = std::fs::metadata(&path).ok()?;
+            let parsed = match about.is_file() && about.len() <= MAX_FILE {
+                true => serde_json::from_slice::<Request>(&std::fs::read(&path).ok()?).ok(),
+                false => None,
+            };
             match parsed {
                 Some(request) => Some((path, request)),
                 None => {

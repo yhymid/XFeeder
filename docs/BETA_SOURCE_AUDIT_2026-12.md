@@ -160,7 +160,7 @@ When exposed remotely, one client can consume the shared budget and temporarily 
 
 Evidence: [`browser_worker.py`](https://github.com/yhymid/XFeeder/blob/Beta/scrapling/browser_worker.py#L17-L22) sets `MAX_SESSIONS = 1`; [`src/scrapling.rs`](https://github.com/yhymid/XFeeder/blob/Beta/src/scrapling.rs#L560-L579) holds one global worker mutex across request/response; [Scrapling README](https://github.com/yhymid/XFeeder/blob/Beta/scrapling/README.md#L102-L105) says the pool holds four sessions (LRU).
 
-The effective implementation is one browser session and one exchange at a time. A request with different host/options replaces the previous session. This may be a deliberate safety choice, but the docs overstate reuse and a concurrency setting above one does not mean parallel browser requests.
+The effective implementation is one browser session and one exchange at a time. A request with different host/options replaces the previous session. This may be a deliberate safety choice. The README in the audited snapshot said four sessions; this documentation-only follow-up corrects it to one. A concurrency setting above one still does not mean parallel browser requests.
 
 **Fix:** document the single-session/single-request behavior, expose the effective limit in diagnostics, and only add multiple workers after measuring memory and session isolation.
 
@@ -216,16 +216,17 @@ The new secret remains in `.env` after Undo, even though config no longer refere
 
 **Fix:** make config and env updates transactional, or explicitly scope Undo to config-only and provide secret cleanup. A failed config save should remove a newly added unused secret where safe.
 
-### P3 — Documentation and runtime behavior are out of sync
+### P3 — Documentation mismatches found and corrected
 
-**ID:** `DOCS-001` · **Confidence:** confirmed.
+**ID:** `DOCS-001` · **Confidence:** confirmed; documentation-only follow-up completed.
 
-- Scrapling docs say Python 3.10+, while `requirements.lock.txt` says Python 3.11+.
-- Scrapling docs say four sessions; code sets `MAX_SESSIONS = 1`.
-- Async notes say a slow feed stops counting against the limit after ten seconds; `src/ahead.rs` sets `PATIENCE = 3` seconds.
-- README's “Never posts twice” wording is stronger than the delivery model can guarantee. The delivery notes correctly explain that a remote request with no answer is ambiguous.
+At the audited Beta snapshot:
+- Scrapling docs said Python 3.10+, while `requirements.lock.txt` says Python 3.11+.
+- Scrapling docs said four sessions; code sets `MAX_SESSIONS = 1`.
+- Async notes said a slow feed stops counting against the limit after ten seconds; `src/ahead.rs` sets `PATIENCE = 3` seconds.
+- README's “Never posts twice” wording was stronger than the delivery model can guarantee.
 
-**Fix:** derive operational docs from actual constants and qualify the delivery claim as per-destination deduplication with an explicit ambiguous-send policy.
+The accompanying documentation-only commits align the English and Polish Scrapling guides with Python 3.11+ and the single-session implementation, correct the async notes to three seconds, and qualify the README delivery claim. No runtime code was changed.
 
 ### P3 — Dependency integrity and advisory policy need a deliberate review
 

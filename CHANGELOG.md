@@ -1752,6 +1752,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- IPv6 addresses for tests and documentation (`2001:2::/48`, `3fff::/20`, all of `2001::/23`) passed
+  for public ones in the addresses that feeds name.
 - `cache.sending.json` and `sent.json` that could not be read were taken for empty and written over.
   They are put aside (`cache.sending.damaged.json`, `sent.damaged.json`), and the log says so.
 - A text that is HTML without a single tag was taken for plain text: `https:&#x2F;&#x2F;` in the

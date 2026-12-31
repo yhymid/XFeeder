@@ -737,10 +737,13 @@ pub fn is_public_ip(ip: IpAddr) -> bool {
             !private && (1..=223).contains(&a)
         }
         IpAddr::V6(v6) => {
+            // What is given out to networks (2000::/3), without what IANA has
+            // for protocols and tests there: 2001::/23, 2001:db8::/32, 6to4,
+            // and 3fff::/20 (of 3fff::/16 nothing is given out).
             let seg = v6.segments();
-            (0x2000..0x4000).contains(&seg[0])
+            (0x2000..0x3fff).contains(&seg[0])
                 && seg[0] != 0x2002
-                && !(seg[0] == 0x2001 && (seg[1] == 0 || seg[1] == 0x0db8))
+                && !(seg[0] == 0x2001 && (seg[1] < 0x0200 || seg[1] == 0x0db8))
         }
     }
 }
@@ -2163,6 +2166,39 @@ pub(crate) mod tests {
         assert!(!is_public_ip("::1".parse().unwrap()));
         assert!(is_public_ip("1.1.1.1".parse().unwrap()));
         assert!(is_public_ip("2606:4700::1111".parse().unwrap()));
+        // IANA's registry of special addresses, as of 31.12.2026.
+        for special in [
+            "::",
+            "::ffff:10.0.0.1",
+            "64:ff9b::1",
+            "64:ff9b:1::1",
+            "100::1",
+            "2001::1",
+            "2001:1::1",
+            "2001:2::1",
+            "2001:3::1",
+            "2001:10::1",
+            "2001:1ff::1",
+            "2001:db8::1",
+            "2002:a00:1::1",
+            "3fff::1",
+            "3fff:fff::1",
+            "5f00::1",
+            "fc00::1",
+            "fd12:3456::1",
+            "fe80::1",
+            "ff02::1",
+        ] {
+            assert!(!is_public_ip(special.parse().unwrap()), "{special}");
+        }
+        for public in [
+            "2001:200::1",
+            "2001:4860:4860::8888",
+            "2a00:1450::1",
+            "2620:fe::fe",
+        ] {
+            assert!(is_public_ip(public.parse().unwrap()), "{public}");
+        }
         assert!(validate_public_url(&url::Url::parse("http://localhost/x").unwrap()).is_err());
         assert!(validate_public_url(&url::Url::parse("https://example.com/x").unwrap()).is_ok());
     }

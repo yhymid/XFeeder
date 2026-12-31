@@ -10,6 +10,9 @@ XFeeder has a new face: a black dashboard that needs no manual, on a phone and o
 it the release follows far more places, makes more of what a feed gives, and posts nothing twice when
 a site, `config.json` or the machine misbehaves.
 
+**Start.** Download `XFeeder.zip`, unzip it and run `./XFeeder dashboard`: Linux x86_64, nothing else to
+install. `Instruction.md` in it says the rest, `Instruction.pl.md` in Polish.
+
 **A dashboard for everybody.** `xfeeder dashboard`, connect Discord, paste the address of a site or
 choose a ready one (free games, Minecraft, Fortnite, sales on Steam), done: no file to edit, an undo
 for every change, and what is broken has the button that mends it. In the language of the browser,

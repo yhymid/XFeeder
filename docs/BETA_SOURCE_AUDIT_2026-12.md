@@ -496,3 +496,66 @@ The manual release workflow accepts an arbitrary `inputs.version`, checks that t
 The Docker publishing workflow likewise validates its supplied tag against a changelog heading, but does not compare it with `Cargo.toml`. It builds the image from the checked-out source and tags it with the supplied version. Consequently, a maintainer can accidentally publish a release or image whose GitHub/GHCR version label disagrees with `xfeeder --version` and the package metadata. This is a release-process integrity issue, not a runtime vulnerability.
 
 **Recommendation:** add one shared release preflight that parses the intended release heading and `Cargo.toml` version, normalizes the project's version convention (for example `3.1` vs `3.1.0`), and fails closed on mismatch. Apply the same guard to both binary and Docker release workflows; print the resolved tag, package version, commit SHA, and changelog heading before publishing.
+
+
+---
+
+## 12. Research addendum — parser object amplification and untrusted markup boundaries
+
+### PARSE-001 — response-byte limits do not bound parsed-feed memory or entry fan-out
+
+**Severity:** P2 · **Confidence:** source-confirmed allocation paths; peak memory and exploitability not benchmarked.
+
+The managed HTTP layer defaults maxResponseBytes to 16 MiB (configurable up to 256 MiB) and enforces the limit while reading the response body. That is a useful transport boundary, but the parser layer has no corresponding per-document node, attribute, entry, or aggregate allocation budget.
+
+The source review found several separate materialization paths:
+
+- Body::new attempts to deserialize a complete JSON document into a serde_json::Value whenever the response begins with { or [.
+- xml_doc parses the entire XML body into a recursive Value tree. xmltree::parse limits nesting to 256, but does not cap total elements, attributes, siblings, aggregate text, or total nodes. attach stores repeated siblings in arrays.
+- parse_rss collects every regex-matched <item> or <entry> block into a vector, builds a second vector of plain entries, clones the candidate items for identity calculation, and builds further identity vectors.
+- The JSON Feed and XML/Atom paths likewise map all parsed entries into complete vectors before the common finish/deduplication path.
+
+A response that is within the byte cap can therefore expand into a much larger in-memory graph of maps, vectors, strings, and per-entry allocations. A wide XML document containing many tiny empty elements is a particularly direct way to amplify object overhead despite staying below the transport limit. The configurable 256 MiB upper bound increases the possible input size further. Multiple concurrent feed checks can multiply the peak.
+
+This is a robustness/availability concern from untrusted remote feed content, not a demonstrated remote code execution issue. The current XML parser's depth limit is a positive control, but it does not bound breadth.
+
+**Recommendation:**
+1. Introduce a shared per-feed parse budget: maximum total nodes, attributes, entries, aggregate decoded text, and estimated allocation/working-set bytes.
+2. Enforce the budget during parsing, before allocating or appending the next node/entry; do not rely only on a post-parse count.
+3. Add a configurable hard ceiling for maxResponseBytes that is appropriate for the deployment, and separately cap decompressed/decoded and parser-materialized data.
+4. Avoid cloning whole entry vectors for identity comparison; compute identities incrementally or retain only the minimal data required.
+5. Consider a streaming XML/JSON entry path for large feeds, with a bounded number of entries retained for deduplication and delivery.
+6. Add adversarial fixtures for wide XML, huge attribute counts, many tiny JSON Feed items, and RSS with very many short <item> blocks; measure peak RSS as well as parser latency.
+
+### XML-001 — XML depth is bounded, but the XML parser's other resource dimensions are not
+
+**Severity:** P2 · **Confidence:** confirmed from src/xmltree.rs.
+
+The custom XML-to-JSON conversion has a clear MAX_DEPTH = 256 guard and uses quick_xml events, which avoids building a generic DOM inside the XML library. However, each open element still accumulates attributes, child maps, text, and repeated-child arrays into owned Rust/Serde values. There is no global node or attribute counter, and no maximum aggregate text length inside the parser itself.
+
+The parser ignores non-element events it does not need, including the document-type event, and its own entity handling does not perform external resource resolution. No XXE/network/file-resolution path was identified in this implementation. Do not label this parser XXE-vulnerable based on the presence of XML alone. The actionable issue is breadth/allocation amplification described in PARSE-001.
+
+**Recommendation:** preserve the current no-external-resolution behavior; explicitly document and test rejection/handling of DOCTYPE and unknown entities, and add total-node/attribute/text budgets in addition to the existing depth guard.
+
+### MARKUP-001 — XML-to-HTML conversion preserves feed-supplied attributes; audit the final rendering contract
+
+**Severity:** P3 · **Confidence:** conversion behavior confirmed; no exploitable output injection established.
+
+For Atom XHTML and markup embedded as XML elements, xmltree::as_html rewrites element names and self-closing tags into HTML-like strings. It preserves the original attribute text rather than applying a destination-specific HTML allowlist. That output then flows into the shared HTML/text conversion path.
+
+The reviewed Discord rich-text conversion extracts anchor labels and href values and turns them into Discord Markdown links; Telegram uses its own escaped/template path. No browser-rendered dashboard sink for the feed body was established in this pass, and this finding is not a confirmed XSS. Nevertheless, preserving arbitrary source attributes is broader than the downstream consumers need and makes the safety contract depend on every later parser staying correct.
+
+**Recommendation:** convert only the semantic elements and attributes actually required by XFeeder (for example, anchor href and image src/alt), discard event-handler/style/srcdoc and unknown attributes at the XML-to-HTML boundary, and validate link schemes before emitting Markdown links. Add malicious Atom XHTML fixtures with event-handler attributes, srcdoc, unusual URL schemes, malformed quoting, and nested markup. Keep text output encoded for its final destination; HTML encoding alone is not a substitute for URL-scheme validation.
+
+### Positive check — no external XML entity resolver found
+
+The XML parser uses quick_xml::Reader and handles general references through XFeeder's own entity lookup. The inspected code does not invoke a filesystem/network resolver for external entities. This is a useful distinction: OWASP's XXE guidance focuses on parsers that resolve external entities, while still recommending explicit DTD/entity policy and independent resource limits. Preserve the absence of external resolution as a security invariant.
+
+### Additional source references
+
+- [OWASP XML External Entity Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html) — disable DTD/external entity resolution where unnecessary; independently bound untrusted XML input and decompressed data.
+- [OWASP XML Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/XML_Security_Cheat_Sheet.html) — entity expansion and resource exhaustion can occur even when external network access is blocked.
+- [quick-xml documentation](https://docs.rs/quick-xml/latest/quick_xml/) — streaming pull-reader API is suitable for large XML documents; callers remain responsible for event processing and buffer/resource bounds.
+- [OWASP Cross Site Scripting Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html) — output encoding must match the final context; HTML encoding does not validate URL schemes or protect other contexts.
+
+**Validation status:** static source and documentation review only. No project command, test, build, benchmark, fuzz run, CI workflow, or live feed request was run.

@@ -55,7 +55,7 @@ What goes wrong between two `.await`s, and the rules XFeeder follows because of 
   20 feeds of a site that takes requests and never answers in one channel (three attempts of 15
   seconds each), the channel behind it was not checked once in ten minutes. A second place only
   needs a second channel of that kind.
-- What helped: whoever has been waiting for ten seconds no longer counts for the limit, and a second,
+- What helped: whoever has been waiting for three seconds no longer counts for the limit, and a second,
   small limit for those keeps the memory in bounds. The entries behind the slow channel came after 35
   seconds (median), as without the trouble.
 - Trying again at once is for accidents. When a site has failed twice in a row through all attempts,

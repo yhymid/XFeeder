@@ -281,7 +281,8 @@ fn one_author(value: &Value) -> String {
 /// `contentText` as long as a post shows it: `length` characters that are
 /// seen. Its links may make it as long as `PostText.Length` can be.
 pub fn as_posted(text: &str, length: usize) -> String {
-    crate::text::cut_shown(&crate::text::compact_lists(text), length, 3500)
+    let text = crate::text::without_icons(text);
+    crate::text::cut_shown(&crate::text::compact_lists(&text), length, 3500)
 }
 
 fn post_body(entry: &Value) -> String {
@@ -308,7 +309,9 @@ fn one_line_title(title: &Value) -> String {
         false => text,
     };
     let text = crate::text::clean_invisible(&text);
-    js::collapse_ws(&text).trim().replace('\n', " ")
+    js::collapse_ws(&crate::text::without_icons(&text))
+        .trim()
+        .replace('\n', " ")
 }
 
 /// Whether the body of a post starts with all of its title, which is cut off

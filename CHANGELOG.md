@@ -1757,6 +1757,9 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- Signs of an icon font, which only the site that uses it can show, are left out of posts. Discord
+  showed a box, or `****` where one stood alone in bold (2 of 9,300 posts of the live run).
+  (`TidyPosts: false` = as before.)
 - A press of a button in the dashboard is not lost when the worker cannot read its file at once.
 - A dashboard with a password reads at most 16 KB of what somebody sends before the login (2 MB
   before).

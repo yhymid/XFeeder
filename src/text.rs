@@ -565,11 +565,6 @@ fn links_by_hand(html: &str, empty: bool) -> Option<Vec<Link>> {
     Some(found)
 }
 
-/// Invisible characters that only cause trouble go: zero-width spaces, the
-/// BOM, bidi overrides and isolates (`dev \u{202E}txt.exe` spoofing), and
-/// lines made only of direction marks. A zero-width joiner stays between two
-/// non-ASCII characters (🧑‍🎨, 🐈‍⬛ were split into two emoji) and a
-/// non-joiner between two letters (Persian).
 /// Whether `text` has U+200B–U+200F, U+202A–U+202E, U+2060, U+2066–U+2069
 /// or U+FEFF, checked on the UTF-8 bytes (`E2 80 8B`…, `EF BB BF`): most
 /// texts have no `E2` or `EF` byte at all.
@@ -593,6 +588,50 @@ fn has_invisible(text: &str) -> bool {
     })
 }
 
+/// Signs of an icon font (a thumb or an arrow by its number in that font) go
+/// from a post: Discord has another font and shows a box or nothing. A bold
+/// or a link that held nothing else goes with them. (U+F8FF stays: Apple's
+/// devices have their sign there.)
+pub fn without_icons(text: &str) -> std::borrow::Cow<'_, str> {
+    let icon = |c: char| matches!(c, '\u{e000}'..='\u{f8fe}');
+    if !tidy() || !text.contains(icon) {
+        return text.into();
+    }
+    let space = |c: char| matches!(c, ' ' | '\t');
+    let (mut out, mut rest) = (String::with_capacity(text.len()), text);
+    while let Some(at) = rest.find(icon) {
+        let before = rest[..at].trim_end_matches(space);
+        let after = rest[at..].trim_start_matches(|c| icon(c) || space(c));
+        let spaced = before.len() < at || rest[..rest.len() - after.len()].ends_with(space);
+        out.push_str(before);
+        rest = after;
+        let line = out.rsplit('\n').next().unwrap_or_default();
+        let bold = line.matches("**").count() % 2 == 1;
+        let (begins, ends) = (bold && out.ends_with("**"), bold && rest.starts_with("**"));
+        if begins && ends {
+            out.truncate(out.len() - 2);
+            rest = &rest[2..];
+        } else if out.ends_with('[')
+            && let Some(end) = rest.strip_prefix("](").and_then(|link| link.find(')'))
+        {
+            out.pop();
+            rest = &rest[end + 3..];
+        } else if spaced
+            && !(begins || ends || line.is_empty() || line.ends_with('['))
+            && !rest.starts_with(['\n', ']'])
+        {
+            out.push(' ');
+        }
+    }
+    out.push_str(rest);
+    out.into()
+}
+
+/// Invisible characters that only cause trouble go: zero-width spaces, the
+/// BOM, bidi overrides and isolates (`dev \u{202E}txt.exe` spoofing), and
+/// lines made only of direction marks. A zero-width joiner stays between two
+/// non-ASCII characters (🧑‍🎨, 🐈‍⬛ were split into two emoji) and a
+/// non-joiner between two letters (Persian).
 pub fn clean_invisible(text: &str) -> String {
     // Most texts have none of these characters: nothing to drop or check.
     if !has_invisible(text) {
@@ -4972,6 +5011,28 @@ pub(crate) mod tests {
             html_to_rich(r#"<a href="https://(SWTOR.COM/x)">site</a>"#),
             "site"
         );
+    }
+
+    #[test]
+    fn signs_of_an_icon_font_go() {
+        for (text, shown) in [
+            ("a\n**\u{f184}**\nb", "a\n\nb"),
+            ("**\u{f164} Good:** x", "**Good:** x"),
+            ("**Good \u{f164}** x", "**Good** x"),
+            ("**a** \u{f164} **b**", "**a** **b**"),
+            (
+                "up \u{e000}\u{e001} down\u{e002}\n\u{e003} on",
+                "up down\non",
+            ),
+            ("Get it [\u{f08e}](https://a.example/1) now", "Get it  now"),
+            (
+                "[\u{f08e} Get it](https://a.example/1)",
+                "[Get it](https://a.example/1)",
+            ),
+            ("**a****b** \u{f8ff} Music", "**a****b** \u{f8ff} Music"),
+        ] {
+            assert_eq!(without_icons(text), shown);
+        }
     }
 
     #[test]

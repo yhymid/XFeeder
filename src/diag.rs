@@ -64,7 +64,10 @@ fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
 }
 
 const SENSITIVE_QUERY: &str =
-    r"(?i)(token|secret|password|auth|key|signature|sig|credential|cookie)";
+    r"(?i)(token|secret|password|auth|key|signature|sig|credential|cookie|sess(ion|id)|jwt)";
+
+/// Short names that are one only as they are.
+const SECRET_QUERY: [&str; 4] = ["sid", "code", "pass", "pwd"];
 
 /// Names that only look like it: whose entries, or what is searched for.
 const HARMLESS_QUERY: [&str; 4] = ["author", "authors", "keyword", "keywords"];
@@ -91,8 +94,9 @@ pub fn sanitize_url(input: &str) -> String {
             let pairs: Vec<(String, String)> = parsed
                 .query_pairs()
                 .map(|(key, value)| {
-                    let harmless = HARMLESS_QUERY.iter().any(|k| key.eq_ignore_ascii_case(k));
-                    let value = if !harmless && query.is_match(&key) || key == "st" && shared {
+                    let one_of = |names: &[&str]| names.iter().any(|k| key.eq_ignore_ascii_case(k));
+                    let secret = one_of(&SECRET_QUERY) || key == "st" && shared;
+                    let value = if secret || query.is_match(&key) && !one_of(&HARMLESS_QUERY) {
                         "[REDACTED]".to_string()
                     } else if key == "input_json" {
                         // What Steam's Web API is asked.
@@ -335,6 +339,11 @@ mod tests {
         let search = "https://x.io/api?author=Qwen&keyword=rust";
         assert_eq!(sanitize_url(search), search);
         assert!(!sanitize_url("https://x.io/api?auth=Qwen&key=rust").contains("Qwen"));
+        for name in ["sessionid", "SID", "jwt", "code", "PHPSESSID"] {
+            let shown = sanitize_url(&format!("https://x.io/feed?{name}=Qwen&side=a&codec=b"));
+            assert!(!shown.contains("Qwen"), "{shown}");
+            assert!(shown.ends_with("&side=a&codec=b"), "{shown}");
+        }
         assert_eq!(
             sanitize_text("password=hunter2 ok"),
             "password=[REDACTED] ok"

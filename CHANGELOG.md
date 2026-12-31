@@ -1756,6 +1756,8 @@ the way back, a systemd unit with `Type=notify` needs `Type=simple` again.
 
 ### Fixed
 
+- The log hides `session`, `sid`, `jwt`, `code`, `pass` and `pwd` in the addresses of feeds, as it
+  does `token` and `key`.
 - `steam_pics.json` that cannot be read is kept as `steam_pics.damaged.json`, and the log says so; it
   was taken for a first start and written over.
 - `SteamMerge`: an edit that Discord did not answer was followed by a post of its own, so an update

@@ -731,3 +731,62 @@ The file is not the primary duplicate-delivery history: that is maintained separ
 5. Document that loss of this auxiliary file does not erase the primary delivery deduplication history, to avoid conflating the impact with duplicate-post risk.
 
 **Validation status:** static source review only. No diagnostics run, no URL redaction test executed, no synthetic high-cardinality workload created, no state file modified, and no test/build/CLI/CI command run.
+
+
+---
+
+## 16. Crash-loop recovery and dashboard request admission
+
+### STOP-001 — malformed crash-stop state silently disables crash-loop suppression
+
+**Severity:** P2 · **Confidence:** source-confirmed recovery behavior; no crash-loop was reproduced.
+
+Evidence: src/stopper.rs::read reads the entire cache.stopped.json file, attempts to deserialize BTreeMap<String, Stop>, and maps every read or parse failure to BTreeMap::default() (src/stopper.rs, lines 74–78). This conflates a first-run missing file with malformed/truncated JSON, permission/I/O errors and other failures.
+
+The same helper is used by:
+- left_alone, which decides which feeds to skip on startup (lines 102–106);
+- note, which reads the old map before adding the feed that just panicked (lines 81–99);
+- known, which supplies the recent crash list (lines 109–118);
+- forget, which removes a feed's stop record (lines 120–128).
+
+If the file is malformed but writable, the next panic calls note, starts from an empty map and atomically writes a new map, replacing the damaged original without quarantine. On the following restart, the previously crashing feed is not in the recovered map and can be executed again. The feature intended to break a repeated feed-triggered restart loop can therefore fail open precisely when its own state is damaged. If the file is merely unreadable, the same empty result also hides the stored stops, even though the later write may fail.
+
+This is separate from the primary delivery history: it does not itself clear cache.json or mark a message as unseen. The demonstrated concern is loss of the crash-suppression/recovery metadata and potentially repeated process restarts.
+
+**Recommendation:**
+1. Distinguish NotFound (normal first run) from malformed JSON and other I/O errors.
+2. Quarantine malformed bytes using the existing collision-safe state-preservation pattern (state::put_aside), and do not overwrite the original automatically.
+3. On an unreadable or invalid stop file, choose an explicit safe policy: preserve the state and report that suppression cannot be trusted; do not silently claim there are no stopped feeds.
+4. Add tests for missing, truncated, malformed, permission-denied and oversized files, including restart → skip decision → subsequent panic/save.
+5. Consider a maximum file size and maximum number/length of feed keys. The file is read in full and the map is keyed by feed URL; retention is time-based (30 days), not a hard cardinality ceiling.
+
+### REQUEST-001 — dashboard request spool has no total admission or storage bound
+
+**Severity:** P2 · **Confidence:** source-confirmed unbounded queue and per-scan work; practical exposure depends on dashboard access and workload.
+
+Evidence: src/requests.rs sets MAX_FILE = 64 * 1024 and MAX_PER_TICK = 100 (lines 38–39). The file-size limit applies to each request file, while MAX_PER_TICK is only a processing batch limit. submit creates a uniquely named JSON file for every request and has no check for total file count, total bytes, per-session rate, duplicate requests or queue capacity (lines 48–61).
+
+More importantly, pending first reads every directory entry into a Vec<PathBuf>, filters and sorts the complete list, and only then takes the first 100 entries (lines 65–77). Thus the batch limit does not bound directory enumeration, path allocation or sorting cost. Each processed request is removed separately by done; a Forget request for an active channel is explicitly left in the queue by app::apply_requests (lines 3910–3920), so backlog can persist while that channel remains busy. The dashboard's channel-history page also calls requests::pending to display waiting Forget actions (src/dashboard/ui.rs, lines 2737–2747), causing another full queue scan on page rendering.
+
+The queue is used by dashboard actions such as Check, Forget, Enable and Added (src/dashboard/ui.rs, lines 2855–2881; src/dashboard/simple.rs, lines 1055–1060 and 2484–2490). Where dashboard password authentication is enabled, this is an authenticated control-plane resource issue, not evidence of an unauthenticated public endpoint. A local/passwordless dashboard deployment also needs its network binding and access controls considered.
+
+**Impact:** a large backlog can consume unbounded disk space and make each worker tick (and relevant dashboard history-page render) perform O(N) directory collection plus O(N log N) sorting before processing at most 100 requests. The per-file 64 KiB limit does not cap total spool storage. Repeated requests can also be redundant work rather than distinct user intent.
+
+**Recommendation:**
+1. Enforce a global and per-client/session maximum for queued request count and total bytes before writing a file; return an explicit capacity error.
+2. Coalesce idempotent requests (for example, one pending Check per channel and one equivalent Enable per feed) while preserving ordering where ordering is semantically important.
+3. Bound the number of directory entries inspected per scheduler tick without first materializing and sorting the entire directory; use a bounded queue/index or incremental cursor.
+4. Define expiry and dead-letter behavior for requests that remain blocked, especially Forget requests waiting on a busy channel; do not silently discard a valid action without reporting it.
+5. Expose queue depth, oldest age, bytes, rejected/coalesced count and stale/dead-letter count in diagnostics/health.
+6. Add tests for queue saturation, many duplicate requests, a long-lived busy-channel backlog, malformed files, and a very large directory. Measure both worker-tick and dashboard-page cost.
+
+**External references:**
+- [OWASP API4:2023 — Unrestricted Resource Consumption](https://api-security.owasp.org/editions/2023/en/0xa4-unrestricted-resource-consumption/) — recommends limits on input sizes, interaction frequency and resource use.
+- [OWASP WSTG-APIT-06 — Rate Limiting and Resource Consumption](https://wstg.owasp.org/latest/16-API_Testing/06-Rate_Limiting_and_Resource_Consumption/) — covers missing request, upload-count and query/resource limits; testing should be done in an agreed staging environment.
+- [NIST SP 800-228 — Guidelines for API Protection for Cloud-Native Systems](https://csrc.nist.gov/pubs/sp/800/228/final) — describes quotas, timeouts and concurrency limits as controls against unrestricted compute/storage consumption.
+
+### Scope note — blocking state saves
+
+The audit found save_blocking methods alongside async serialized save paths in state.rs and feed_store.rs. The production call sites found in StateStore::migrate_legacy_snapshots run during StateStore::open_with startup migration, before the application scheduler begins concurrent feed/delivery work. They are not promoted to a writer-race finding on the current evidence. Keep this lifecycle assumption explicit if migration is later callable at runtime.
+
+**Validation status:** static source review only. No dashboard requests were submitted, no queue or state file was created/modified, no crash loop was induced, and no test/build/CLI/CI command was run.

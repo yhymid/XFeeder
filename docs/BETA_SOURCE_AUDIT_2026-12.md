@@ -1565,3 +1565,58 @@ The collision does not require byte-identical content. It is enough for the firs
 
 - [Rust `url::Url` API](https://docs.rs/url/latest/url/struct.Url.html) — the URL crate exposes distinct parsed path, query and fragment components; this is relevant background for keeping URL identity and content identity separate.
 - [RFC 3986](https://www.rfc-editor.org/rfc/rfc3986) — generic URI normalization does not define content similarity; application-level relocation matching must avoid assuming that a short textual prefix uniquely identifies a resource.
+
+
+
+## 28. Cross-feed deduplication truncates titles before deciding identity equivalence (2026-12-31)
+
+### ONCE-001 — distinct syndicated items can be suppressed by a shared 160-character title prefix (P2)
+
+**Severity:** P2 · **Confidence:** source-confirmed normalization and suppression path; a false positive requires the same normalized entry identity in two feeds and titles whose first 160 normalized characters are equal while their remaining titles differ. Not runtime reproduced.
+
+**Affected path:** `src/once.rs::words` → `Post::new` / `same_entry` → `Posted::by_another` → `App::leave_out_posted` / `Digested::same` → `count_as_sent` → destination history.
+
+**Source evidence:**
+
+1. `once::words` splits a title on non-alphanumeric characters, lowercases every word, joins them with one space, and then takes only the first `TITLE = 160` Unicode scalar values.
+2. Both the in-memory `Post::new` representation and `same_entry` use this truncated title representation. Equality therefore means equality of the first 160 normalized characters, not equality of the complete title.
+3. `same_entry` considers two entries the same when their entry identity is equal and non-empty and their normalized titles pass `same`; the giveaway exception is a separate special case.
+4. `Posted::by_another` uses the same shortened title in its comparison of posts remembered from other feeds. The persisted `sent.json` fallback also calls `same_entry`.
+5. In `App::leave_out_posted`, a positive result is converted into destination history by `count_as_sent`. The item is then removed from the pending delivery list for that target.
+
+**Concrete scenario:**
+
+- Two feeds syndicate or independently expose the same canonical article URL, so the normalized entry identity is the same.
+- Their titles share a long common prefix, such as a recurring release-note or security-advisory title with product/version/affected-component details appended near the end.
+- Both titles normalize to the same first 160 alphanumeric characters; after character 160 one says “for Product A / version 4.2” and the other says “for Product B / version 7.1”.
+- The title comparison cannot observe that suffix. If the first feed has already been posted to a target, the second feed's distinct entry can be classified as already posted and added to that feed's history without delivery.
+
+This is not a claim that two entries with merely similar titles are always merged: the same normalized identity is also required (except for the explicit giveaway path). The risk is concentrated in multi-feed configurations where two distinct records share a canonical URL/GUID-derived identity but carry materially different full titles, and in titles whose distinguishing information appears after the truncation boundary.
+
+**Why the current tests do not close this case:**
+
+- Existing `once.rs` tests cover exact matches, title additions/prefixes, short ambiguous titles, different channels/targets and giveaways.
+- They do not exercise two distinct full titles that differ only after the 160-character normalized prefix while sharing an entry identity.
+- The current test that protects “Update 1.2.3.4” from “Update 1.2.3.45” covers a short whole-word distinction, not the truncation boundary.
+
+**Standards and feed-model context:**
+
+RSS 2.0 defines `guid` as a publisher-provided item identifier and explicitly leaves its syntax and uniqueness policy to the publisher. A `guid` with `isPermaLink="false"` is not necessarily a URL; RSS `link` and `guid` are not universally interchangeable. Atom similarly defines an entry ID as a persistent identifier, with two entries sharing an ID only when they represent the same entry. Consequently, cross-feed deduplication should treat identity as a strong signal but should not let a lossy title prefix silently overrule contradictory full-entry metadata. See [RSS 2.0 specification](https://www.rssboard.org/rss-specification), [RSS Best Practices Profile](https://www.rssboard.org/rss-profile), and [Atom introduction / entry ID guidance](https://validator.w3.org/feed/docs/atom.html).
+
+**Recommendation:**
+
+1. Compare complete normalized titles, or compare a bounded full-title digest plus length. Do not truncate before equality testing.
+2. Keep any display-oriented title shortening separate from the identity/deduplication representation.
+3. If memory is the reason for compact storage, store a stable digest of the complete normalized title and (optionally) its length rather than its first 160 characters.
+4. Preserve the same identity requirement; do not broaden matching to title-only equality, which would create a much larger false-positive surface.
+5. Where two feeds share a URL but disagree on full title, author, date, GUID or substantive content, prefer a conservative “not proven duplicate” result unless a publisher-specific alias rule confirms the relationship.
+6. Add regression cases for: (a) identical first 160 normalized characters with different suffixes; (b) a version/product distinction after character 160; (c) harmless punctuation/case differences in otherwise identical full titles; (d) one title being a genuine publisher-added prefix; (e) identical canonical link but different GUIDs; and (f) the same cases through both normal delivery and digest aggregation.
+7. Assert not only that the matcher returns false, but that `leave_out_posted` does not call `count_as_sent` for the distinct entry and the target still receives it.
+
+**Validation status:** static source review only. No tests, builds, live feeds or delivery targets were exercised. The suppression path is visible in source; the collision scenario was not reproduced at runtime.
+
+**Implementation references:**
+
+- `src/once.rs`: `TITLE`, `words`, `same_entry`, `Posted::by_another`.
+- `src/app.rs`: `Digested::same`, `leave_out_posted`, `count_as_sent`.
+- `src/sent.rs`: persisted delivery records used by the webhook fallback in `Posted::by_another`.

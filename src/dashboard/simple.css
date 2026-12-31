@@ -185,7 +185,7 @@ legend { margin-bottom: 0.75rem; padding: 0; color: var(--paper); font-weight: 6
   .halves { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 0 4rem; align-items: start; }
   .halves > * > h2:first-child { margin-top: 0.5rem; }
   /* A list, and what was chosen in it. */
-  .beside { display: grid; grid-template-columns: 20.5rem minmax(0, 1fr); gap: 0 3rem; align-items: start; }
+  .beside { display: grid; grid-template-columns: 22.5rem minmax(0, 1fr); gap: 0 2.5rem; align-items: start; }
   .beside > .list { position: sticky; top: 2.5rem; max-height: calc(100vh - 5rem); overflow: auto; }
   .beside.by-channel { grid-template-columns: 14rem minmax(0, 1fr); }
   .list h1 { margin: 0.375rem 0 1rem; font-size: 1.25rem; font-weight: 650; line-height: 1.25; letter-spacing: -0.01em; }
@@ -209,7 +209,7 @@ legend { margin-bottom: 0.75rem; padding: 0; color: var(--paper); font-weight: 6
 /* The largest: what a channel sent has a column of its own. */
 @media (min-width: 112rem) {
   main { max-width: 97rem; }
-  .beside.three { grid-template-columns: 20.5rem minmax(0, 40rem) minmax(0, 24rem); }
+  .beside.three { grid-template-columns: 22.5rem minmax(0, 40rem) minmax(0, 23rem); }
   .beside.three > :nth-child(3) { grid-column: 3; }
   .beside.three > :nth-child(3) > h2 { margin-top: 0.375rem; }
 }

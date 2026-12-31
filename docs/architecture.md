@@ -177,3 +177,10 @@ Limits:
   (DataDome, Akamai) may still block.
 - It is meant for public feeds that a browser can open; it does not log in or get around
   paywalls. Mind the site's terms.
+
+
+## 3.1 engineering research
+
+The 3.1 implementation was reviewed for feed semantics, scheduler and delivery guarantees, HTTP/SSRF policy, Scrapling/Cloudflare behavior, dashboard security and benchmark methodology.
+
+See [3.1 architecture and reliability research](RESEARCH_3_1_ARCHITECTURE.md) for verified implementation notes, external standards, concrete findings and prioritized recommendations. In particular, the audit records a Discord 429 retry-delay issue and recommends registry-derived tests for public IPv4/IPv6 classification. These are review findings, not completed code changes.

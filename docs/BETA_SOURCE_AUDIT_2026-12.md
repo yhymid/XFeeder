@@ -1911,3 +1911,74 @@ This scenario is different from the FEEDSTORE-001 validator/body mismatch: here 
 **External references:**
 
 - [Tokio shared state guidance](https://tokio.rs/tokio/tutorial/shared-state) — shared mutable state needs explicit coordination; a mutex protecting a map does not make a multi-step check-then-act workflow atomic.
+
+
+## 33. HTTP response-size and scheduler-concurrency limits do not compose into a memory budget
+
+### RESOURCE-001 — individually bounded downloads can exhaust memory in aggregate (P2)
+
+**Severity:** P2 · **Confidence:** source-confirmed per-response cap, independent concurrency controls and maximum scheduler fan-out. The aggregate peak is a calculated upper bound, not a measured resident-set result; no stress test was run.
+
+**Affected path:** config validation → App::run_queue / App::check → Ahead::new → Net::acquire → http::read_body → feed parsing and snapshot processing.
+
+**Source evidence:**
+
+1. NetworkConfig defaults maxResponseBytes to 16 MiB and accepts a configured value up to 268,435,456 bytes (256 MiB). The code comment explicitly notes that a 0.25 MiB compressed answer can expand to 256 MiB after HTTP decompression.
+2. NetworkConfig accepts maxConcurrentRequests from 1 through 10,000. When it is absent, http_concurrency() returns None unless NetworkFriendlyMode is enabled; Net::configure then creates no HTTP semaphore. NetworkFriendlyMode defaults false.
+3. The application scheduler independently allows MaxConcurrentChannels from 1 through 8. When OvertakeSlow is enabled (the default), run_queue may keep up to three additional slow channel tasks alongside that configured limit.
+4. Each channel's Ahead scheduler can have up to MaxConcurrentFeeds active reads. The setting is validated from 1 through 16; the default is 4. Ahead::advance counts active Reading futures against at_once. The additional 2 * at_once slots are for already-completed results waiting to be handed over, not additional active network reads.
+5. These limits compose multiplicatively: with MaxConcurrentChannels=8, OvertakeSlow enabled, MaxConcurrentFeeds=16 and no lower maxConcurrentRequests semaphore, the scheduler can have up to 11 channel tasks × 16 active feed reads = 176 concurrent feed fetches. The 10,000-request setting, if explicitly chosen, does not reduce this application-level maximum.
+6. Net::acquire obtains the optional semaphore permit before the request. The permit remains in scope through response-body reading. This is useful when configured, but the absence of a semaphore means no independent global network/memory ceiling.
+7. read_body incrementally appends response chunks to a Vec until maxResponseBytes is exceeded. It then decodes the complete Vec into a String. The per-response byte ceiling is therefore not an aggregate process-memory budget, and later feed parsing / DOM / JSON / entry materialization can add further allocations.
+8. The scheduler's per-channel Sites mutex serializes feeds by the source-site key only within that channel. It does not impose a global memory budget across different hosts or different channel runs.
+
+**Calculated exposure (not a benchmark):**
+
+| Configuration | Maximum active fetches from scheduler | Response cap | Aggregate response bytes if every active fetch reaches cap |
+|---|---:|---:|---:|
+| Defaults: 1 channel × 4 feeds, no OvertakeSlow expansion | 4 | 16 MiB | 64 MiB |
+| Maximum scheduler fan-out: 11 channels × 16 feeds | 176 | 16 MiB | 2,816 MiB (2.75 GiB) |
+| Maximum scheduler fan-out and maximum response cap | 176 | 256 MiB | 45,056 MiB (44 GiB) |
+
+These figures count only the response-body byte buffers. They exclude String conversion, parsed feed/HTML/JSON structures, extracted entries, per-request metadata, TLS/network buffers, browser workers and other application state. They are not claims that the process will necessarily allocate the entire theoretical amount: all responses must be concurrently near their configured caps. They show that the validated individual limits do not guarantee a safe combined memory ceiling.
+
+**Impact:**
+
+- A high-throughput configuration can exhaust RAM even though every individual HTTP response obeys maxResponseBytes and every scheduler setting passes validation.
+- A remote feed host can contribute to the pressure simply by returning large but individually permitted bodies; an attacker does not need to exploit an unbounded response.
+- Under memory pressure, the process may be OOM-killed or become unresponsive while parsing and persisting feed results. This can interrupt unrelated channels and delay or prevent delivery.
+- A configured maxConcurrentRequests value up to 10,000 can give a misleading impression that it is the controlling concurrency ceiling. The effective active-fetch count is currently determined by the scheduler's channel/feed product unless the network semaphore is set lower.
+- This is distinct from PARSE-001 / XML-001 / PARSE-002: those findings concern memory amplification after an individual body has been accepted. RESOURCE-001 concerns the simultaneous aggregate of many individually bounded response bodies before and during parsing.
+
+**Recommendation for Claude Code:**
+
+1. Introduce a process-wide memory-oriented budget for response buffering, not just a request-count semaphore. Reserve weighted permits based on a conservative per-request allowance before reading the body, and release them only after the body and its parse pipeline no longer retain the large allocations.
+2. If exact Content-Length is known, reserve against it but clamp to the global budget; if unknown or compressed, grow the reservation as decoded chunks arrive. Do not trust Content-Length as the sole bound.
+3. Treat decompressed bytes as the charged quantity. Reqwest's response chunks are the bytes that read_body appends, so the budget must track those bytes rather than the compressed wire length.
+4. Set a conservative global default for maxConcurrentRequests or derive it from available memory and maxResponseBytes. Do not allow the default “no semaphore” path to combine with high scheduler fan-out without an explicit memory policy.
+5. Validate or warn on the product of MaxConcurrentChannels, OvertakeSlow's extra channel allowance, MaxConcurrentFeeds and maxResponseBytes. A warning is useful for configuration feedback, but a runtime budget is still required because actual response sizes and parser amplification vary.
+6. Consider a separate parser-work/memory budget that remains held after the HTTP body is downloaded; releasing the HTTP permit immediately after read_body would still allow many large decoded documents to be parsed simultaneously.
+7. Preserve per-host serialization and the ability to overtake slow feeds, but do not use those scheduling features as a substitute for a process-wide resource budget.
+8. Add deterministic resource tests with a local synthetic server and barriers: many concurrent bodies just below the cap; unknown Content-Length; compressed responses whose decoded size approaches the cap; a mixture of large and small feeds; OvertakeSlow with maximum channel/feed settings; and a global budget that blocks new body growth until memory reservations are released. Measure peak RSS in a separate benchmark profile, not as a timing-sensitive unit-test assertion.
+9. Expose useful diagnostics: active body bytes, reserved body bytes, active parse bytes or parse slots, waiters for the memory budget, rejected responses and high-water marks. Keep metric cardinality bounded; do not label each unique feed URL as a separate series.
+
+**Validation status:** static source review and arithmetic only. No configuration was loaded, no HTTP server was started, no synthetic responses were downloaded, no RSS/heap measurements were taken, and no tests/build/runtime commands were run. The maximum concurrent fetch count is derived from validated scheduler limits and the Ahead implementation; aggregate byte figures are theoretical cap products, not observed allocations.
+
+**Implementation references:**
+
+- src/config.rs:160-174: NetworkConfig defaults and optional HTTP concurrency.
+- src/config.rs:294-339: NetworkFriendlyMode, maxConcurrentRequests, request deadline and maxResponseBytes validation/defaults.
+- src/config.rs:740-750: MaxConcurrentChannels 1–8 and MaxConcurrentFeeds 1–16 validation.
+- src/app.rs:3557-3579: OvertakeSlow allows three extra slow channel tasks.
+- src/app.rs:3792-3805: scheduler's concurrent channel limit and start logic.
+- src/app.rs:2979-2990: Ahead is constructed using MaxConcurrentFeeds.
+- src/ahead.rs:33-75: active-reading and queued-completion slot limits.
+- src/http.rs:465-467: optional semaphore construction.
+- src/http.rs:469-480: semaphore is absent when configured concurrency is None.
+- src/http.rs:1199-1250: response Vec growth, decoded-body conversion and response cap.
+- src/http.rs:1040-1090: Net::acquire and permit lifetime (verify exact line range against Beta before implementation).
+
+**External references:**
+
+- [Tokio Semaphore](https://docs.rs/tokio/latest/tokio/sync/struct.Semaphore.html) — a semaphore limits concurrent access only to the extent that all relevant work acquires permits; it does not itself impose a byte-weighted memory budget.
+- [OWASP API4:2023 — Unrestricted Resource Consumption](https://api-security.owasp.org/editions/2023/en/0xa4-unrestricted-resource-consumption/) — resource controls need to cover memory, CPU, time and the multiplicative cost of batched or concurrent work.

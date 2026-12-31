@@ -1976,7 +1976,8 @@ These figures count only the response-body byte buffers. They exclude String con
 - src/http.rs:465-467: optional semaphore construction.
 - src/http.rs:469-480: semaphore is absent when configured concurrency is None.
 - src/http.rs:1199-1250: response Vec growth, decoded-body conversion and response cap.
-- src/http.rs:1040-1090: Net::acquire and permit lifetime (verify exact line range against Beta before implementation).
+- src/http.rs:667-706: optional HTTP semaphore acquisition and active-request accounting.
+- src/http.rs:1119-1127: the HTTP permit is acquired before the request and remains in scope through read_body.
 
 **External references:**
 

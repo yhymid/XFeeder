@@ -559,3 +559,31 @@ The XML parser uses quick_xml::Reader and handles general references through XFe
 - [OWASP Cross Site Scripting Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html) — output encoding must match the final context; HTML encoding does not validate URL schemes or protect other contexts.
 
 **Validation status:** static source and documentation review only. No project command, test, build, benchmark, fuzz run, CI workflow, or live feed request was run.
+
+
+### PARSE-002 — page-list extraction materializes every JSON-LD script and candidate before the output cap
+
+**Severity:** P2 · **Confidence:** confirmed from `src/ld.rs` and `src/page_list.rs`; resource impact not benchmarked.
+
+The page-list feature has output limits, but those limits are applied after substantial parsing and collection:
+
+- `ld::in_page(source)` iterates every `<script type="application/ld+json">` block and deserializes each complete block into a `serde_json::Value`.
+- `page_list::parse` collects the entire iterator into `let all: Vec<Value>`.
+- `longest(&all, ...)` recursively explores candidate arrays/objects (with a depth limit of 12), constructs candidate lists, groups items by type, and materializes/deduplicates candidate URLs.
+- Only after this work does the final page-list result apply `entries.take(MAX_ITEMS)` (200 items).
+
+The 200-item result cap therefore does not bound the JSON-LD script count, total parsed JSON values, candidate item count, or temporary vectors. A page can advertise a very large list in JSON-LD and force the worker to parse and retain it even though only 200 entries can ever be returned. This is distinct from the XML/RSS parser path: it is a specific HTML/JSON-LD fan-out issue.
+
+The HTML page-list and link-list paths also build a complete `scraper::Html` document before their output/selection limits can help. `page_links` limits selected links to 3,000 and returned entries to 60; `page_list` returns at most 200; these are useful output limits, not pre-DOM input budgets. `html_too_deep` bounds nesting, not the number of siblings, tags, attributes, or aggregate text.
+
+**Concurrency context:** the network configuration defaults `maxConcurrentRequests` to unset and `networkFriendlyMode` to false; the HTTP semaphore is therefore absent unless explicitly configured (or friendly mode is enabled). The application scheduler separately clamps concurrent channels to 1–8, which is a positive outer bound, but several channels can still parse wide documents concurrently. This multiplies peak memory; it does not make the parser issue independently exploitable.
+
+**Recommendation:**
+1. Count JSON-LD script blocks and cumulative script bytes before deserializing; reject or skip after a conservative budget.
+2. Bound total JSON-LD nodes, object members, array elements, string bytes, and traversal work while parsing, not only after building `Value`.
+3. Make `longest` stop once its candidate budget is exhausted and avoid building all intermediate list vectors when only the longest bounded list is needed.
+4. Apply an explicit HTML node/attribute/text budget or a bounded streaming extraction strategy before creating the full DOM.
+5. Keep output caps, but name them accurately as output limits rather than parser/resource limits.
+6. Add fixtures with many tiny JSON-LD scripts, a single huge `ItemList`, deeply nested `@graph` structures, and very wide HTML sibling trees. Measure peak RSS and worst-case latency under the maximum channel concurrency.
+
+**Validation status:** static source review only; no generated adversarial input, benchmark, fuzzing, test, build, or runtime request was executed.

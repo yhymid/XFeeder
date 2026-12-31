@@ -11,7 +11,7 @@ Bez niej RSS/Atom/JSON działają normalnie.
   zapisuje go do `scrapling/` obok `config.json` (i nadpisuje, gdy różni się od
   wbudowanego).
 - Interpreter jest wybierany w kolejności: `scrapling/.venv/bin/python`, potem
-  `python3` i `python`. Wymagany jest Python 3.10+ z modułem `scrapling.fetchers`.
+  `python3` i `python`. Wymagany jest Python 3.11+ z modułem `scrapling.fetchers`.
 - Działa jeden stały proces Pythona we własnej grupie procesów. Komunikuje się JSON-em
   linia po linii i obsługuje tryby `get`, `fetch` i `stealthy-fetch`. Przy zamknięciu
   workera cała grupa (razem z Chromium) jest kończona.

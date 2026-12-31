@@ -681,6 +681,35 @@ fn site_name(url: &str, saved: &Value, posts: &[Listed]) -> String {
         .unwrap_or_else(|| crate::diag::sanitize_url(url))
 }
 
+/// What tells an address from the others of its site: "gry" of
+/// `pepper.pl/rss/grupa/gry`, "cat=5" of `a.example/feed?cat=5`.
+fn part_of_site(url: &str) -> Option<String> {
+    let url = url::Url::parse(url).ok()?;
+    let part = |part: &str| -> Option<String> {
+        let part = match part.rsplit_once('.') {
+            Some((name, "xml" | "rss" | "atom" | "json" | "php" | "html")) => name,
+            _ => part,
+        };
+        let said = !matches!(part, "" | "feed" | "feeds" | "rss" | "atom" | "index");
+        said.then(|| crate::text::percent_decode_lossy(part))
+    };
+    let query = || url.query().map(crate::text::percent_decode_lossy);
+    url.path().rsplit('/').find_map(part).or_else(query)
+}
+
+/// Several addresses of one site in a channel: each name says which it is.
+fn told_apart(mut sites: Vec<Site>) -> Vec<Site> {
+    let names: Vec<String> = sites.iter().map(|site| site.name.clone()).collect();
+    for site in &mut sites {
+        if names.iter().filter(|name| **name == site.name).count() > 1
+            && let Some(part) = part_of_site(&site.url)
+        {
+            site.name = format!("{}, {part}", site.name);
+        }
+    }
+    sites
+}
+
 fn site(say: Say, url: &str, saved: &Value, posts: &[Listed]) -> Site {
     let now = chrono::Utc::now().timestamp_millis();
     let health = &saved["health"];
@@ -1472,10 +1501,13 @@ async fn one_channel(
     }
     body.push_str("<ul class=\"sites\">");
     let nothing = Value::Null;
-    for url in &feeds[..shown] {
-        let site = site(say, url, saved.get(*url).unwrap_or(&nothing), posts);
+    let sites = feeds[..shown].iter().map(|url| {
+        let saved = saved.get(*url).unwrap_or(&nothing);
+        site(say, url, saved, posts)
+    });
+    for site in told_apart(sites.collect()) {
         let name = format!("{} {}", say.s("Remove", "Usuń"), site.name);
-        let borrowed = channel.borrowed.contains_key(*url);
+        let borrowed = channel.borrowed.contains_key(&site.url);
         let _ = write!(
             body,
             "<li><div><b>{}</b><span class=\"{}\">{}</span></div>{}</li>",
@@ -1487,7 +1519,7 @@ async fn one_channel(
                 true => String::new(),
                 false => format!(
                     "<form method=\"post\" action=\"/c/remove\">{fields}{}<button class=\"remove\" aria-label=\"{}\">{CROSS}</button></form>",
-                    hidden("site", url),
+                    hidden("site", &site.url),
                     esc(&name)
                 ),
             }
@@ -3393,6 +3425,34 @@ mod tests {
         ] {
             assert_eq!(address(said).as_deref(), address_, "{said}");
         }
+    }
+
+    #[test]
+    fn two_addresses_of_one_site_are_told_apart() {
+        let say = Say(Lang::En);
+        let names = |urls: &[&str]| -> Vec<String> {
+            let sites = urls.iter().map(|url| site(say, url, &Value::Null, &[]));
+            let sites = told_apart(sites.collect());
+            sites.into_iter().map(|site| site.name).collect()
+        };
+        assert_eq!(
+            names(&[
+                "https://www.pepper.pl/rss/grupa/gry",
+                "https://www.pepper.pl/rss/nowe",
+                "https://a.example/feed?cat=5",
+                "https://a.example/news%20pl/rss.xml",
+                "https://a.example/feed",
+                "https://b.example/games/feed",
+            ]),
+            [
+                "pepper.pl, gry",
+                "pepper.pl, nowe",
+                "a.example, cat=5",
+                "a.example, news pl",
+                "a.example",
+                "b.example",
+            ]
+        );
     }
 
     #[test]

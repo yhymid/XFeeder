@@ -30,6 +30,7 @@ The most important findings:
 7. **Feed normalization and scheduler grouping have edge cases.** A suffix-only YouTube host test can match unrelated domains, raw JSON regexes can alter text values, and all `*.co.uk` domains share one scheduler site key.
 8. **Steam PICS has two persistence failure paths.** An unreadable or malformed state file is silently treated as a fresh baseline, and a failed state save clears its dirty flag before the write succeeds.
 9. **Dashboard request processing has a head-of-line starvation condition.** A full batch of the oldest `Forget` requests can remain pending indefinitely and prevent newer dashboard actions from ever being examined.
+10. **Steam PICS has additional long-term storage growth risks.** Historical AppID snapshots are never pruned, and the optional raw change log uses a pre-append rotation threshold rather than a hard output-size cap.
 
 These do not make every deployment unsafe. Some findings depend on optional settings (notably `Proxy.Content`), and the sections below separate source-confirmed behavior from unverified runtime impact.
 
@@ -1025,3 +1026,52 @@ This is not a claim that one busy request blocks the whole queue. The starvation
 **Design reference:** Tokio's bounded `mpsc` channel provides a fixed capacity and backpressure when full. It is a useful admission-control building block, but it does not by itself solve persistence or fair retry scheduling; the on-disk spool still needs explicit retry/expiry/dead-letter semantics. See [Tokio bounded mpsc channel](https://docs.rs/tokio/latest/tokio/sync/mpsc/fn.channel.html).
 
 **Validation status:** static source review only. No dashboard requests were submitted, no queue was populated, no channel was forced to panic or remain active, and no test/build/CLI/CI command was run.
+
+
+### STEAMPICS-003 — historical AppID snapshots have no retention or cardinality limit
+
+**Severity:** P2 · **Confidence:** source-confirmed absence of pruning in the reviewed Runner lifecycle; long-term disk/RAM impact depends on how many distinct Steam AppIDs are configured over time.
+
+Evidence:
+- `Runner::load` restores the complete `apps` object from `steam_pics.json`.
+- `Runner::apply` uses `self.apps.entry(appid)` to insert/update only AppIDs present in the current Steam response. The reviewed implementation contains no `retain`, `remove`, maximum-AppID count, last-used timestamp, or age-based cleanup for this map.
+- `Runner::save` serializes the complete `self.apps` map into `steam_pics.json`.
+- Each retained AppID stores its latest flattened app metadata and up to `EVENTS_KEPT = 50` generated events. The per-AppID event cap limits one dimension, but it does not cap the number of AppIDs or the size of each flattened metadata map.
+- `Watch::collect` builds the current AppID set from every `steampics://` string in the config. Removing an AppID from configuration does not remove its prior entry from `Runner::apps`.
+
+**Impact:** a long-running instance that follows many different Steam AppIDs over time can accumulate historical AppID records even after those feeds have been removed from configuration. The complete accumulated object is restored into memory on load and serialized on saves. This can increase state-file size, startup parsing/clone cost, memory use, and every subsequent state rewrite. The current 50-event cap is not a total store bound.
+
+**Qualification:** retaining old AppIDs may be intentional to preserve history if a feed is later re-added. The source does not establish that the retention is accidental. The issue is the lack of a documented or bounded retention policy, not proof that every old record is useless.
+
+**Recommendation:**
+1. Define the intended re-add behavior and the minimum historical window required for it.
+2. Add a configurable or fixed retention policy for AppIDs absent from the current configuration, with a conservative grace period and clear documentation.
+3. Before pruning, verify that the primary delivery history remains the authority for duplicate suppression and that removing a PICS snapshot cannot cause an old event to be reposted.
+4. Add a total byte/AppID budget and expose current AppID count and state-file size.
+5. Add a deterministic test that adds many distinct AppIDs, removes them from the watch set, advances the retention clock, and verifies that pruning preserves active/recent entries and the intended re-add semantics.
+
+**Validation status:** static source review only. No Steam AppIDs were queried, no state file was generated, and no tests/build/CLI/CI command was run.
+
+### STEAMPICS-004 — RawLog's 20 MiB rotation threshold is not a hard per-write or file-size limit
+
+**Severity:** P2 · **Confidence:** source-confirmed rotation and buffering behavior; exact overshoot depends on the size of a Steam change batch. Not runtime reproduced.
+
+Evidence:
+- `Settings.SteamPics.RawLog` defaults to enabled unless explicitly set to `false`.
+- `RAW_LOG_MAX_BYTES` is 20 MiB, but `append_raw_log` checks the existing file size before appending and rotates only when the old file is already greater than the threshold.
+- It does not calculate the prospective size (`existing_len + encoded_batch_len`) or split a batch to fit the remaining space.
+- The function serializes every supplied log record into one in-memory `Vec<u8>`, then writes the complete vector in one `write_all` call. There is no byte cap on that buffer or on one append.
+- `RAW_CHANGES_MAX = 5000` caps the number of raw key changes recorded per AppID, not the byte size of each key/value or the aggregate size across AppIDs.
+- Steam PICS queries AppIDs in chunks of 100 at the network layer, but `steam_pics::ask`/ `steam_net::info` aggregate results across all chunks before `Runner::apply` creates the full `log` vector. The 64 MiB Steam message cap therefore does not imply a 20 MiB cap on the whole change log batch.
+
+**Impact:** a single large change batch can make `steam_pics.changes.jsonl` exceed 20 MiB by an arbitrary batch-dependent amount. Because the complete serialized batch is also held in `out`, a large batch temporarily consumes additional memory. On the next append, the oversized file is rotated to `.1`, but that does not prevent the current append from exceeding the threshold or bound the combined size of the active and rotated logs. This affects the optional diagnostic/raw change log, not the primary `steam_pics.json` state or delivery history.
+
+**Recommendation:**
+1. Treat 20 MiB as a strict budget: serialize records incrementally and rotate before writing a record/batch that would exceed the active-file limit.
+2. Define behavior for a single record larger than the limit (truncate selected values, omit large fields with a marker, or reject it with a warning).
+3. Bound encoded key/value bytes as well as the number of changes.
+4. Avoid building the complete serialized batch in a second unbounded `Vec`; stream through a bounded writer.
+5. Bound total retained bytes across the active file and `.1` backup, and make rotation robust if the previous backup already exists.
+6. Add tests for an append just below the limit, an append that crosses it, a single oversized record, multiple AppIDs in one batch, and repeated rotation. Assert the total on-disk budget and memory behavior.
+
+**Validation status:** static source review only. RawLog was not enabled or exercised, no log file was created, and no tests/build/CLI/CI command was run.

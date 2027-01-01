@@ -15,12 +15,12 @@ The code of the bot is on the [`main`](https://github.com/yhymid/XFeeder/tree/ma
 | [games/polish.md](games/polish.md) | Which games have their news in Polish: on Steam and in the publishers' own lists, with the addresses | 49 games on Steam, 31 lists |
 | [free-stuff.md](free-stuff.md) | Free games: Epic, Steam (free to keep and free weekends), GOG, Xbox PC Game Pass (added / coming / leaving / EA Play), GamerPower for other stores | 4 stores + GamerPower |
 | [status.md](status.md) | Is it down? Outages and maintenance: Riot, PlayStation, Xbox, Nintendo, and 33 services with a Statuspage (Epic, Discord, Twitch, GitHub, OpenAI, …) | 37 services |
-| [warnings.md](warnings.md) | Warnings of weather, rivers and other dangers: Poland by county (IMGW, RSO), 39 countries by region (MeteoAlarm), earthquakes | 45 lists |
-| [json-apis.md](json-apis.md) | APIs without a feed: ProtonDB, anti-cheats on Linux, Hacker News by word, launches into space, NBP, the air, prices on GOG | 8 APIs |
+| [warnings.md](warnings.md) | Warnings of weather, rivers and other dangers: Poland by county (IMGW, RSO), 39 countries by region (MeteoAlarm), earthquakes, the aurora | 46 lists |
+| [json-apis.md](json-apis.md) | APIs without a feed: ProtonDB, anti-cheats on Linux, Hacker News by word, launches into space, NBP, the air, prices on GOG, new laws in Poland | 9 APIs |
 | [drivers.md](drivers.md) | NVIDIA Game Ready / Studio / Linux, AMD Radeon and chipset, Intel Arc and Arc Pro, Mesa | 9 sources |
 | [ai.md](ai.md) | Claude, ChatGPT / OpenAI, Gemini, GitHub Copilot, Cursor, Ollama, OpenClaw, Grok, Artificial Analysis | 17 sources |
 | [game-dev.md](game-dev.md) | Unreal Engine, Unity, Roblox, Blender, OBS Studio, Godot (4.x / 3.x, stable / pre-release), s&box | 7 tools |
-| [software.md](software.md) | New versions of programs, packages, AI models and mods: Arch Linux, AUR, Flathub, npm, crates.io, PyPI, endoflife.date, Hugging Face, Firefox add-ons, Modrinth, Open VSX, App Store, Steam Workshop | 101 addresses |
+| [software.md](software.md) | New versions of programs, packages, AI models and mods: Arch Linux, AUR, Flathub, npm, crates.io, PyPI, endoflife.date, Hugging Face, Firefox add-ons, Modrinth, GameBanana, Open VSX, App Store, Steam Workshop | 102 addresses |
 | [android.md](android.md) | Android apps: where a new version, a beta and an alpha come first. Google Play, Discord's and Chrome's own lists, Uptodown, APKMirror and others compared, with the hours | 80 addresses |
 | [prices.md](prices.md) | Prices, ads, flats, jobs, events: pages without a feed that XFeeder reads by what they tell search engines. Skąpiec, Morele, PlayStation Store, Xbox, GOG, OLX, Allegro Lokalnie, Gratka, eBilet and others | 30 addresses |
 | [pages.md](pages.md) | Pages of news without a feed that XFeeder reads by their links: Cyberpunk 2077, The Witcher, Wild Rift, ARC Raiders, Marvel Rivals, Anthropic and others; and channels on Twitch, for a post when they go live | 12 pages, 7 channels |
@@ -28,10 +28,11 @@ The code of the bot is on the [`main`](https://github.com/yhymid/XFeeder/tree/ma
 | [speed.md](speed.md) | How soon a feed shows an article: measured with 1,200 articles, from "at once" to over an hour late, and at which minutes sites publish | 50 feeds |
 | [tracked.md](tracked.md) | What XFeeder tracks in production: Polish news, free games, repos, YouTube, Steam (with SteamDB) | 49 feeds |
 | [reading/polish.md](reading/polish.md) | Sites in Polish: security, technology, games, deals, science, curiosities | 71 feeds |
-| [reading/tech.md](reading/tech.md) | Technology news, Linux and the Steam Deck, hardware, security, self-hosting | 73 feeds |
-| [reading/programming.md](reading/programming.md) | Rust, software engineering, AI, making games, the web | 71 feeds |
-| [reading/games-deals.md](reading/games-deals.md) | Game news, bundles, price drops, and how to get only the really hot deals | 20 feeds |
-| [reading/curiosities.md](reading/curiosities.md) | Science, space, history, art and oddities | 44 feeds |
+| [reading/tech.md](reading/tech.md) | Technology news, Linux and the Steam Deck, hardware, phones, security, self-hosting | 76 feeds |
+| [reading/programming.md](reading/programming.md) | Rust, software engineering, AI, making games, the web | 72 feeds |
+| [reading/games-deals.md](reading/games-deals.md) | Game news, bundles, price drops, and how to get only the really hot deals | 21 feeds |
+| [reading/curiosities.md](reading/curiosities.md) | Science, space, history, art and oddities | 47 feeds |
+| [reading/leisure.md](reading/leisure.md) | Free time: films, series, anime, music, sport, chess, board games, cooking, in English and Polish | 15 feeds |
 | [reading/youtube.md](reading/youtube.md) | YouTube channels, in Polish and English | 46 channels |
 | [index.md](index.md) | All games, tools, drivers and stores, A–Z, with whether XFeeder can read them today (tested 2026-11-23) | 298 rows |
 | [notes/feed-quirks.md](notes/feed-quirks.md) | Odd behaviour found in real feeds (formats, dates, blocking, polling limits) | — |
@@ -75,6 +76,6 @@ The JSON, HTML and Markdown sources are documented here so the planned XFeeder t
 
 ## Keeping it up to date
 
-- Last full check: **2026-11-23**; the sites in `reading/`: **2026-12-23**, two posts of each all the way to Discord's format.
+- Last full check: **2026-11-23**; the sites in `reading/`: **2026-12-23** (23 of them 2027-01-01), two posts of each all the way to Discord's format.
 - When a link breaks, add the new status and date to its row instead of deleting it, so the history stays visible.
 - When adding a source, write down: the URL, the format, how to tell patches from other posts, the stable id to dedupe on, the status code you got, and a fallback.

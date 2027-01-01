@@ -4,9 +4,9 @@
 
 Game news, bundles and price drops. Free games of the shops themselves (Epic, Steam, GOG, Game Pass) are on [free-stuff.md](../free-stuff.md), patch notes on [games/](../games/steam.md).
 
-The other pages of this section: [Polish sites](polish.md) · [Technology](tech.md) · [Programming](programming.md) · [Science and curiosities](curiosities.md) · [YouTube](youtube.md).
+The other pages of this section: [Polish sites](polish.md) · [Technology](tech.md) · [Programming](programming.md) · [Science and curiosities](curiosities.md) · [YouTube](youtube.md) · [Free time](leisure.md).
 
-Checked **2026-12-23** with Beta 9dd0a9d: 19 feeds, two entries of each went all the way to the finished Discord post (sent to a stand-in for Discord).
+Checked **2026-12-23** with Beta 9dd0a9d: 19 feeds, two entries of each went all the way to the finished Discord post (sent to a stand-in for Discord). On **2027-01-01** 1 more was added, looked at as a post of Beta f0459bc.
 
 - ⭐: worth starting with.
 - **Posts**: how often the site wrote in the last four weeks (or in the time its feed covers).
@@ -21,6 +21,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 19 feeds, two entries of each went all
 | ⭐ | Rock Paper Shotgun | https://www.rockpapershotgun.com/feed | 7 a day | — | PC games, with character |
 | ⭐ | Time Extension | https://www.timeextension.com/feeds/latest | 7 a day | — | Retro games and their history |
 | ⭐ | Game File | https://www.gamefile.news/feed | 3 a week | — | The industry, by an experienced reporter (part is paid) |
+| ⭐ | Read Only Memo | https://readonlymemo.com/rss/ | 2 a month | — | Emulation: the people who keep old games alive, by Wes Fenlon |
 |  | Aftermath | https://aftermath.site/rss/ | 2 a day | — | Games and work, by independent journalists |
 |  | PC Gamer | https://www.pcgamer.com/rss/ | 18 a day | — | News and guides, many posts |
 |  | Eurogamer | https://www.eurogamer.net/feed | 7 a day | `FullText` | News, reviews |
@@ -97,7 +98,8 @@ The webhook addresses go into `.env`; leave out a channel you do not want.
         "https://www.digitalfoundry.net/feeds/latest",
         "https://www.rockpapershotgun.com/feed",
         "https://www.timeextension.com/feeds/latest",
-        "https://www.gamefile.news/feed"
+        "https://www.gamefile.news/feed",
+        "https://readonlymemo.com/rss/"
       ]
     },
     "bundles": {

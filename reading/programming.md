@@ -4,9 +4,9 @@
 
 Rust, software engineering, artificial intelligence, making games and the web, in English. The makers' own changelogs (Claude, OpenAI, Cursor, Unreal, Unity, Godot and others) are on [ai.md](../ai.md) and [game-dev.md](../game-dev.md).
 
-The other pages of this section: [Polish sites](polish.md) · [Technology](tech.md) · [Games and deals](games-deals.md) · [Science and curiosities](curiosities.md) · [YouTube](youtube.md).
+The other pages of this section: [Polish sites](polish.md) · [Technology](tech.md) · [Games and deals](games-deals.md) · [Science and curiosities](curiosities.md) · [YouTube](youtube.md) · [Free time](leisure.md).
 
-Checked **2026-12-23** with Beta 9dd0a9d: 70 feeds, two entries of each went all the way to the finished Discord post (sent to a stand-in for Discord).
+Checked **2026-12-23** with Beta 9dd0a9d: 70 feeds, two entries of each went all the way to the finished Discord post (sent to a stand-in for Discord). On **2027-01-01** 1 more was added, looked at as a post of Beta f0459bc.
 
 - ⭐: worth starting with.
 - **Posts**: how often the site wrote in the last four weeks (or in the time its feed covers).
@@ -51,6 +51,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 70 feeds, two entries of each went all
 | ⭐ | Cloudflare | https://blog.cloudflare.com/rss/ | 7 a week | — | The network from the inside, post-mortems |
 | ⭐ | Computer Things (Hillel Wayne) | https://buttondown.com/hillelwayne/rss | 2 a month | — | History and theory of programming in short letters |
 |  | Discord | https://discord.com/blog/rss.xml | 1 a week | `FullText` | Discord's news and engineering |
+|  | Discord: changes for developers | https://docs.discord.com/developers/change-log/rss.xml | 2 a week | — | What bots and webhooks can do since today (the parts of a post that unfold were announced there) |
 |  | Tailscale | https://tailscale.com/blog/index.xml | 2 a week | `FullText` | Networks, VPN, tools |
 |  | Fly.io | https://fly.io/blog/feed.xml | 3 a month | — | Servers close to users, sandboxes |
 |  | GitHub Blog | https://blog.github.com/feed/ | 5 a week | `OgImage` | How GitHub is built, security, AI, open source |

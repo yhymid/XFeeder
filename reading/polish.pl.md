@@ -4,7 +4,7 @@
 
 Strony po polsku: bezpieczeństwo, technologia, gry, przeceny, nauka i ciekawostki.
 
-Inne strony tego działu: [Technologia](tech.pl.md) · [Programowanie](programming.pl.md) · [Gry i przeceny](games-deals.pl.md) · [Nauka i ciekawostki](curiosities.pl.md) · [YouTube](youtube.pl.md).
+Inne strony tego działu: [Technologia](tech.pl.md) · [Programowanie](programming.pl.md) · [Gry i przeceny](games-deals.pl.md) · [Nauka i ciekawostki](curiosities.pl.md) · [YouTube](youtube.pl.md) · [Czas wolny](leisure.pl.md).
 
 Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 69 feedów, po dwa wpisy z każdego przeszły całą drogę do gotowego posta (wysłanego do atrapy Discorda).
 

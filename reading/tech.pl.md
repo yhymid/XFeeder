@@ -4,9 +4,9 @@
 
 Wiadomości o technologii, Linux i Steam Deck, sprzęt, bezpieczeństwo i własny serwer, po angielsku.
 
-Inne strony tego działu: [Polskie strony](polish.pl.md) · [Programowanie](programming.pl.md) · [Gry i przeceny](games-deals.pl.md) · [Nauka i ciekawostki](curiosities.pl.md) · [YouTube](youtube.pl.md).
+Inne strony tego działu: [Polskie strony](polish.pl.md) · [Programowanie](programming.pl.md) · [Gry i przeceny](games-deals.pl.md) · [Nauka i ciekawostki](curiosities.pl.md) · [YouTube](youtube.pl.md) · [Czas wolny](leisure.pl.md).
 
-Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 73 feedy, po dwa wpisy z każdego przeszły całą drogę do gotowego posta (wysłanego do atrapy Discorda).
+Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 73 feedy, po dwa wpisy z każdego przeszły całą drogę do gotowego posta (wysłanego do atrapy Discorda). **1.01.2027** doszły jeszcze 3, obejrzane jako posty wersji Beta f0459bc.
 
 - ⭐: od tych warto zacząć.
 - **Wpisy**: jak często strona pisała przez ostatnie cztery tygodnie (albo przez czas, który obejmuje jej feed).
@@ -28,6 +28,9 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 73 feedy, po dwa wpisy z każdeg
 |  | The Verge | https://www.theverge.com/rss/index.xml | 20 dziennie | — | Urządzenia, platformy, kultura |
 |  | TorrentFreak | https://torrentfreak.com/feed/ | 8 w tygodniu | — | Prawa autorskie, piractwo, blokady |
 |  | Pluralistic | https://pluralistic.net/feed/ | 4 w tygodniu | — | Eseje Cory'ego Doctorowa o technologii i monopolach |
+|  | GSMArena | https://www.gsmarena.com/rss-news-reviews.php3 | 12 dziennie | — | Telefony: newsy, przecieki i recenzje, całe teksty |
+|  | 9to5Google | https://9to5google.com/feed/ | 7 dziennie | `FullText` | Android, Pixel, Chrome: co nadchodzi, wyczytane z kodu |
+|  | MacRumors | https://feeds.macrumors.com/MacRumors-All | 21 dziennie | — | Apple, dużo wpisów |
 
 ## Linux i Steam Deck
 

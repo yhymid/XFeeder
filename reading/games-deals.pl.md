@@ -4,9 +4,9 @@
 
 Newsy o grach, pakiety i przeceny. Darmowe gry samych sklepów (Epic, Steam, GOG, Game Pass) są w [free-stuff.pl.md](../free-stuff.pl.md), opisy zmian w [games/](../games/steam.pl.md).
 
-Inne strony tego działu: [Polskie strony](polish.pl.md) · [Technologia](tech.pl.md) · [Programowanie](programming.pl.md) · [Nauka i ciekawostki](curiosities.pl.md) · [YouTube](youtube.pl.md).
+Inne strony tego działu: [Polskie strony](polish.pl.md) · [Technologia](tech.pl.md) · [Programowanie](programming.pl.md) · [Nauka i ciekawostki](curiosities.pl.md) · [YouTube](youtube.pl.md) · [Czas wolny](leisure.pl.md).
 
-Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 19 feedów, po dwa wpisy z każdego przeszły całą drogę do gotowego posta (wysłanego do atrapy Discorda).
+Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 19 feedów, po dwa wpisy z każdego przeszły całą drogę do gotowego posta (wysłanego do atrapy Discorda). **1.01.2027** doszedł jeszcze jeden, obejrzany jako post wersji Beta f0459bc.
 
 - ⭐: od tych warto zacząć.
 - **Wpisy**: jak często strona pisała przez ostatnie cztery tygodnie (albo przez czas, który obejmuje jej feed).
@@ -21,6 +21,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 19 feedów, po dwa wpisy z każd
 | ⭐ | Rock Paper Shotgun | https://www.rockpapershotgun.com/feed | 7 dziennie | — | Gry na PC, z charakterem |
 | ⭐ | Time Extension | https://www.timeextension.com/feeds/latest | 7 dziennie | — | Retro i historia gier |
 | ⭐ | Game File | https://www.gamefile.news/feed | 3 w tygodniu | — | Branża okiem doświadczonego reportera (część płatna) |
+| ⭐ | Read Only Memo | https://readonlymemo.com/rss/ | 2 w miesiącu | — | Emulacja: ludzie, dzięki którym stare gry żyją, pisze Wes Fenlon |
 |  | Aftermath | https://aftermath.site/rss/ | 2 dziennie | — | Gry i praca, od niezależnych dziennikarzy |
 |  | PC Gamer | https://www.pcgamer.com/rss/ | 18 dziennie | — | Newsy i poradniki, dużo wpisów |
 |  | Eurogamer | https://www.eurogamer.net/feed | 7 dziennie | `FullText` | Newsy, recenzje |
@@ -97,7 +98,8 @@ Adresy webhooków idą do `.env`; kanał, którego nie chcesz, po prostu usuń.
         "https://www.digitalfoundry.net/feeds/latest",
         "https://www.rockpapershotgun.com/feed",
         "https://www.timeextension.com/feeds/latest",
-        "https://www.gamefile.news/feed"
+        "https://www.gamefile.news/feed",
+        "https://readonlymemo.com/rss/"
       ]
     },
     "bundles": {

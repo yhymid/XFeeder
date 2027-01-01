@@ -171,6 +171,16 @@ Każdy loader i wersja gry to osobny plik. Jeden loader: `"Filters": { "Include"
 | Lithium | https://modrinth.com/mod/lithium | Lithium 0.27.1 for Neoforge |
 | Simple Voice Chat | https://modrinth.com/plugin/simple-voice-chat | Simple Voice Chat 2.6.28+26.4.1 |
 
+## Mody do wielu gier: GameBanana
+
+Mody wyróżnione przez redakcję, do jednej gry: numer jest w adresie strony gry (`gamebanana.com/games/20948`).
+
+| Nazwa | Adres | 1.01.2027 |
+|---|---|---|
+| Deadlock | https://api.gamebanana.com/Rss/Featured?gameid=20948 | Abrams - New Vision / Animation Overhaul |
+
+`…/Rss/New?gameid=20948` ma każdy nowy mod: 83 dziennie do Deadlocka.
+
 ## Rozszerzenia edytorów: Open VSX
 
 Rejestr VSCodium, Cursora i innych. Wersje próbne mają kategorię `Pre-release` (rust-analyzer: jedna dziennie).

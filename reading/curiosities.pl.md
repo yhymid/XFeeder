@@ -4,9 +4,9 @@
 
 Nauka, kosmos, historia, sztuka i osobliwości, po angielsku.
 
-Inne strony tego działu: [Polskie strony](polish.pl.md) · [Technologia](tech.pl.md) · [Programowanie](programming.pl.md) · [Gry i przeceny](games-deals.pl.md) · [YouTube](youtube.pl.md).
+Inne strony tego działu: [Polskie strony](polish.pl.md) · [Technologia](tech.pl.md) · [Programowanie](programming.pl.md) · [Gry i przeceny](games-deals.pl.md) · [YouTube](youtube.pl.md) · [Czas wolny](leisure.pl.md).
 
-Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 44 feedy, po dwa wpisy z każdego przeszły całą drogę do gotowego posta (wysłanego do atrapy Discorda).
+Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 44 feedy, po dwa wpisy z każdego przeszły całą drogę do gotowego posta (wysłanego do atrapy Discorda). **1.01.2027** doszły jeszcze 3, obejrzane jako posty wersji Beta f0459bc.
 
 - ⭐: od tych warto zacząć.
 - **Wpisy**: jak często strona pisała przez ostatnie cztery tygodnie (albo przez czas, który obejmuje jej feed).
@@ -22,6 +22,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 44 feedy, po dwa wpisy z każdeg
 | ⭐ | Our World in Data | https://ourworldindata.org/atom.xml | 2 w tygodniu | `FullText`, `OgImage` | Świat na wykresach, z danymi |
 | ⭐ | Knowable Magazine | https://knowablemagazine.org/rss | 2 w tygodniu | — | Przeglądy badań prostym językiem |
 | ⭐ | bioGraphic | https://biographic.com/feed/ | 2 w tygodniu | — | Przyroda na zdjęciach i w długich tekstach |
+| ⭐ | Practical Engineering | https://practical.engineering/blog?format=rss | 2 w miesiącu | — | Jak działają zapory, rury i mosty i dlaczego zawodzą |
 |  | Nautilus | https://nautil.us/feed | 7 dziennie | `FullText` | Nauka z opowieścią |
 |  | Science News | https://www.sciencenews.org/feed | 2 dziennie | `FullText` | Nowe badania w skrócie |
 |  | Big Think | https://bigthink.com/feed/ | 2 dziennie | — | Fizyka, filozofia, umysł |
@@ -55,6 +56,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 44 feedy, po dwa wpisy z każdeg
 | ⭐ | Public Domain Review | https://publicdomainreview.org/rss.xml | 2 w tygodniu | `FullText` | Dziwne stare książki i obrazy |
 | ⭐ | Colossal | https://www.thisiscolossal.com/feed/ | 2 dziennie | — | Sztuka i rzemiosło na zdjęciach |
 | ⭐ | 99% Invisible | https://99percentinvisible.org/feed/ | 2 w tygodniu | — | Projektowanie, którego nikt nie zauważa (podcast) |
+| ⭐ | ACOUP | https://acoup.blog/feed/ | 1 w tygodniu | — | Historyk o wojsku, rolnictwie i o tym, co filmy i gry pokazują źle |
 | ⭐ | xkcd | https://xkcd.com/atom.xml | 3 w tygodniu | — | Komiks, trzy razy w tygodniu |
 |  | Futility Closet | https://www.futilitycloset.com/feed/ | 2 dziennie | — | Krótkie zagadki i osobliwości |
 |  | Open Culture | https://www.openculture.com/feed | 8 w tygodniu | — | Kultura za darmo: filmy, wykłady, archiwa |
@@ -71,6 +73,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 44 feedy, po dwa wpisy z każdeg
 |  | Longreads | https://longreads.com/feed/ | 2 dziennie | `OgImage` | Najlepsze długie teksty tygodnia |
 |  | Neatorama | https://www.neatorama.com/feed | 5 dziennie | — | Lekkie ciekawostki, kilka dziennie |
 |  | Dezeen | https://www.dezeen.com/feed/ | 6 dziennie | — | Architektura i design |
+|  | Flightradar24 | https://www.flightradar24.com/blog/feed/ | 5 w tygodniu | — | Samoloty, lotniska, niezwykłe loty i podcast |
 
 ## Uwagi
 
@@ -94,7 +97,8 @@ Adresy webhooków idą do `.env`; kanał, którego nie chcesz, po prostu usuń.
         "https://aeon.co/feed.rss",
         "https://ourworldindata.org/atom.xml",
         "https://knowablemagazine.org/rss",
-        "https://biographic.com/feed/"
+        "https://biographic.com/feed/",
+        "https://practical.engineering/blog?format=rss"
       ],
       "FullText": true,
       "OgImage": true
@@ -118,6 +122,7 @@ Adresy webhooków idą do `.env`; kanał, którego nie chcesz, po prostu usuń.
         "https://publicdomainreview.org/rss.xml",
         "https://www.thisiscolossal.com/feed/",
         "https://99percentinvisible.org/feed/",
+        "https://acoup.blog/feed/",
         "https://xkcd.com/atom.xml"
       ],
       "FullText": true,

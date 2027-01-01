@@ -4,9 +4,9 @@
 
 Science, space, history, art and oddities, in English.
 
-The other pages of this section: [Polish sites](polish.md) · [Technology](tech.md) · [Programming](programming.md) · [Games and deals](games-deals.md) · [YouTube](youtube.md).
+The other pages of this section: [Polish sites](polish.md) · [Technology](tech.md) · [Programming](programming.md) · [Games and deals](games-deals.md) · [YouTube](youtube.md) · [Free time](leisure.md).
 
-Checked **2026-12-23** with Beta 9dd0a9d: 44 feeds, two entries of each went all the way to the finished Discord post (sent to a stand-in for Discord).
+Checked **2026-12-23** with Beta 9dd0a9d: 44 feeds, two entries of each went all the way to the finished Discord post (sent to a stand-in for Discord). On **2027-01-01** 3 more were added, looked at as posts of Beta f0459bc.
 
 - ⭐: worth starting with.
 - **Posts**: how often the site wrote in the last four weeks (or in the time its feed covers).
@@ -22,6 +22,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 44 feeds, two entries of each went all
 | ⭐ | Our World in Data | https://ourworldindata.org/atom.xml | 2 a week | `FullText`, `OgImage` | The world in charts, with the data |
 | ⭐ | Knowable Magazine | https://knowablemagazine.org/rss | 2 a week | — | Reviews of research in plain language |
 | ⭐ | bioGraphic | https://biographic.com/feed/ | 2 a week | — | Nature in photographs and long texts |
+| ⭐ | Practical Engineering | https://practical.engineering/blog?format=rss | 2 a month | — | How dams, pipes and bridges work, and why they fail |
 |  | Nautilus | https://nautil.us/feed | 7 a day | `FullText` | Science with a story |
 |  | Science News | https://www.sciencenews.org/feed | 2 a day | `FullText` | New studies in short |
 |  | Big Think | https://bigthink.com/feed/ | 2 a day | — | Physics, philosophy, the mind |
@@ -55,6 +56,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 44 feeds, two entries of each went all
 | ⭐ | Public Domain Review | https://publicdomainreview.org/rss.xml | 2 a week | `FullText` | Strange old books and pictures |
 | ⭐ | Colossal | https://www.thisiscolossal.com/feed/ | 2 a day | — | Art and craft in photographs |
 | ⭐ | 99% Invisible | https://99percentinvisible.org/feed/ | 2 a week | — | Design nobody notices (podcast) |
+| ⭐ | ACOUP | https://acoup.blog/feed/ | 1 a week | — | A historian on armies, farming and what films and games get wrong |
 | ⭐ | xkcd | https://xkcd.com/atom.xml | 3 a week | — | The comic, three times a week |
 |  | Futility Closet | https://www.futilitycloset.com/feed/ | 2 a day | — | Short puzzles and oddities |
 |  | Open Culture | https://www.openculture.com/feed | 8 a week | — | Culture for free: films, lectures, archives |
@@ -71,6 +73,7 @@ Checked **2026-12-23** with Beta 9dd0a9d: 44 feeds, two entries of each went all
 |  | Longreads | https://longreads.com/feed/ | 2 a day | `OgImage` | The best long texts of the week |
 |  | Neatorama | https://www.neatorama.com/feed | 5 a day | — | Light curiosities, a few a day |
 |  | Dezeen | https://www.dezeen.com/feed/ | 6 a day | — | Architecture and design |
+|  | Flightradar24 | https://www.flightradar24.com/blog/feed/ | 5 a week | — | Aircraft, airports, unusual flights, and a podcast |
 
 ## Notes
 
@@ -94,7 +97,8 @@ The webhook addresses go into `.env`; leave out a channel you do not want.
         "https://aeon.co/feed.rss",
         "https://ourworldindata.org/atom.xml",
         "https://knowablemagazine.org/rss",
-        "https://biographic.com/feed/"
+        "https://biographic.com/feed/",
+        "https://practical.engineering/blog?format=rss"
       ],
       "FullText": true,
       "OgImage": true
@@ -118,6 +122,7 @@ The webhook addresses go into `.env`; leave out a channel you do not want.
         "https://publicdomainreview.org/rss.xml",
         "https://www.thisiscolossal.com/feed/",
         "https://99percentinvisible.org/feed/",
+        "https://acoup.blog/feed/",
         "https://xkcd.com/atom.xml"
       ],
       "FullText": true,

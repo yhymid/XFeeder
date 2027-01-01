@@ -89,6 +89,7 @@ XFeeder czyta je wszystkie od Beta b2a65e2 (`alarms.rs`): jeden post na każde o
 
 | Służba | Adres | Format | Uwagi |
 |---|---|---|---|
+| Zorza: burze magnetyczne (NOAA) | `https://services.swpc.noaa.gov/products/alerts.json#kp=6` | JSON | ✅ od wersji Beta cceed0c: post, gdy burza jest możliwa, nadchodzi albo trwa, i gdzie w Polsce jest szansa na zorzę. `#kp=6`: od siły, przy której w Polsce jest szansa; cztery posty w grudniu 2026. Bez tego od Kp 5 (klasa G1) |
 | Trzęsienia ziemi (USGS) | `https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/significant_week.atom` | Atom | także `4.5_day.atom`, `2.5_day.atom`, … ✅ czytany jak każdy feed |
 | Niemiecka służba pogody | `https://www.dwd.de/DWD/warnungen/cap-feed/de/atom.xml` | Atom | ✅ całe teksty, dla całych Niemiec; prosi o 10 sekund między zapytaniami |
 | Pogoda w USA (NWS) | `https://api.weather.gov/alerts/active.atom?area=FL` | Atom | ✅ według stanów; jego robots.txt nie wpuszcza robotów, więc jedno sprawdzenie jednego stanu i nic więcej |

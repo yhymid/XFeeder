@@ -4,7 +4,7 @@
 
 Kanały warte powiadomienia. Dla kanału, którego tu nie ma, wystarczy adres z przeglądarki (`https://www.youtube.com/@nazwa/videos`): XFeeder sam znajdzie feed, raz, jednym zapytaniem (2-3 MB); adresy poniżej je oszczędzają.
 
-Inne strony tego działu: [Polskie strony](polish.pl.md) · [Technologia](tech.pl.md) · [Programowanie](programming.pl.md) · [Gry i przeceny](games-deals.pl.md) · [Nauka i ciekawostki](curiosities.pl.md).
+Inne strony tego działu: [Polskie strony](polish.pl.md) · [Technologia](tech.pl.md) · [Programowanie](programming.pl.md) · [Gry i przeceny](games-deals.pl.md) · [Nauka i ciekawostki](curiosities.pl.md) · [Czas wolny](leisure.pl.md).
 
 Sprawdzone **23.12.2026** wersją Beta a2ded12: 46 kanałów, po dwa filmy z każdego przeszły całą drogę do gotowego posta (wysłanego do atrapy Discorda).
 

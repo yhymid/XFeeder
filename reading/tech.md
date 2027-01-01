@@ -4,9 +4,9 @@
 
 Technology news, Linux and the Steam Deck, hardware, security and self-hosting, in English.
 
-The other pages of this section: [Polish sites](polish.md) · [Programming](programming.md) · [Games and deals](games-deals.md) · [Science and curiosities](curiosities.md) · [YouTube](youtube.md).
+The other pages of this section: [Polish sites](polish.md) · [Programming](programming.md) · [Games and deals](games-deals.md) · [Science and curiosities](curiosities.md) · [YouTube](youtube.md) · [Free time](leisure.md).
 
-Checked **2026-12-23** with Beta 9dd0a9d: 73 feeds, two entries of each went all the way to the finished Discord post (sent to a stand-in for Discord).
+Checked **2026-12-23** with Beta 9dd0a9d: 73 feeds, two entries of each went all the way to the finished Discord post (sent to a stand-in for Discord). On **2027-01-01** 3 more were added, looked at as posts of Beta f0459bc.
 
 - ⭐: worth starting with.
 - **Posts**: how often the site wrote in the last four weeks (or in the time its feed covers).
@@ -28,6 +28,9 @@ Checked **2026-12-23** with Beta 9dd0a9d: 73 feeds, two entries of each went all
 |  | The Verge | https://www.theverge.com/rss/index.xml | 20 a day | — | Devices, platforms, culture |
 |  | TorrentFreak | https://torrentfreak.com/feed/ | 8 a week | — | Copyright, piracy, blocking |
 |  | Pluralistic | https://pluralistic.net/feed/ | 4 a week | — | Cory Doctorow's essays about technology and monopolies |
+|  | GSMArena | https://www.gsmarena.com/rss-news-reviews.php3 | 12 a day | — | Phones: news, leaks and reviews with whole texts |
+|  | 9to5Google | https://9to5google.com/feed/ | 7 a day | `FullText` | Android, Pixel, Chrome: what is coming, from the code |
+|  | MacRumors | https://feeds.macrumors.com/MacRumors-All | 21 a day | — | Apple, many posts |
 
 ## Linux and the Steam Deck
 

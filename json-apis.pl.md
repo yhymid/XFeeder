@@ -47,6 +47,32 @@ Każde inne API potrzebuje kilku linii w `Settings.JsonLists` ([jak je napisać]
 ```
 
 - **Katalog GOG** przyjmuje filtry strony sklepu: `query=like:…`, `discounted=eq:true`, `price=between:0,20`, `genres=in:rpg`, `order=desc:trending`, `order=desc:storeReleaseDate`. Tytuły i gatunki są w języku z `locale`, ceny w `currencyCode`.
+**Nowe ustawy**, tak jak ogłasza je Sejm (sprawdzone 1.01.2027; bez klucza, `robots.txt` na to pozwala):
+
+| Co | Adres |
+|---|---|
+| Ustawy, od najnowszej | https://api.sejm.gov.pl/eli/acts/search?publisher=DU&type=Ustawa&limit=20&sortBy=promulgation&sortDir=desc |
+| Wszystkie akty z Dziennika Ustaw, także rozporządzenia: kilka dziennie | ten sam bez `type=Ustawa&` |
+
+```json
+{
+  "Settings": {
+    "JsonLists": {
+      "https://api.sejm.gov.pl/eli/acts/search": {
+        "items": "items",
+        "title": "title",
+        "text": "**{displayAddress}** · {status}<br>**W życie od:** {entryIntoForce}<br>**Wydał:** {releasedBy}",
+        "link": "https://isap.sejm.gov.pl/isap.nsf/DocDetails.xsp?id={address}",
+        "id": "address",
+        "date": "promulgation",
+        "categories": "keywords"
+      }
+    }
+  }
+}
+```
+
+- **Ustawy**: kategorie posta to hasła nadane przez Sejm, więc `"Filters": { "Include": ["podat", "zasiłek"] }` zostawia to, co dotyczy podatków i zasiłków. Strona pod „Otwórz” ma tekst jako PDF; sprawdza, czy czyta ją człowiek, więc `FullText` nic tu nie doda.
 - Część API XFeeder czyta sam, gdy wszystko nazywa się w nich tak jak zwykle. Najpierw spróbuj `xfeeder preview <adres>`.
 
 ## Pominięte

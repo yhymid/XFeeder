@@ -4,7 +4,7 @@
 
 Channels worth a notification. For a channel that is not here its address from the browser is enough (`https://www.youtube.com/@name/videos`): XFeeder finds the feed itself, once, with a request of 2-3 MB; the addresses below save it.
 
-The other pages of this section: [Polish sites](polish.md) · [Technology](tech.md) · [Programming](programming.md) · [Games and deals](games-deals.md) · [Science and curiosities](curiosities.md).
+The other pages of this section: [Polish sites](polish.md) · [Technology](tech.md) · [Programming](programming.md) · [Games and deals](games-deals.md) · [Science and curiosities](curiosities.md) · [Free time](leisure.md).
 
 Checked **2026-12-23** with Beta a2ded12: 46 channels, two videos of each went all the way to the finished Discord post (sent to a stand-in for Discord).
 

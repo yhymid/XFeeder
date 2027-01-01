@@ -47,6 +47,32 @@ Any other API needs a few lines in `Settings.JsonLists` ([how to write them](htt
 ```
 
 - **GOG's catalog** takes the filters of the shop's own page: `query=like:…`, `discounted=eq:true`, `price=between:0,20`, `genres=in:rpg`, `order=desc:trending`, `order=desc:storeReleaseDate`. Titles and genres come in the language of `locale`, prices in `currencyCode`.
+**New laws in Poland**, as the Sejm publishes them (checked 2027-01-01; no key, its `robots.txt` allows it):
+
+| What | Address |
+|---|---|
+| Laws (*ustawy*), the newest first | https://api.sejm.gov.pl/eli/acts/search?publisher=DU&type=Ustawa&limit=20&sortBy=promulgation&sortDir=desc |
+| All acts of the *Dziennik Ustaw*, regulations too: several a day | the same without `type=Ustawa&` |
+
+```json
+{
+  "Settings": {
+    "JsonLists": {
+      "https://api.sejm.gov.pl/eli/acts/search": {
+        "items": "items",
+        "title": "title",
+        "text": "**{displayAddress}** · {status}<br>**In force from:** {entryIntoForce}<br>**By:** {releasedBy}",
+        "link": "https://isap.sejm.gov.pl/isap.nsf/DocDetails.xsp?id={address}",
+        "id": "address",
+        "date": "promulgation",
+        "categories": "keywords"
+      }
+    }
+  }
+}
+```
+
+- **Laws**: the categories of a post are the Sejm's keywords, so `"Filters": { "Include": ["podat", "zasiłek"] }` keeps what is about taxes and benefits. The page behind "Open" has the text as a PDF; it checks for bots, so `FullText` adds nothing.
 - XFeeder reads some APIs by itself, when they call things by the usual names. Try `xfeeder preview <address>` first.
 
 ## Left out

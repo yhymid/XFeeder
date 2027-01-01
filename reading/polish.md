@@ -4,7 +4,7 @@
 
 Sites in Polish: security, technology, games, deals, science and curiosities.
 
-The other pages of this section: [Technology](tech.md) · [Programming](programming.md) · [Games and deals](games-deals.md) · [Science and curiosities](curiosities.md) · [YouTube](youtube.md).
+The other pages of this section: [Technology](tech.md) · [Programming](programming.md) · [Games and deals](games-deals.md) · [Science and curiosities](curiosities.md) · [YouTube](youtube.md) · [Free time](leisure.md).
 
 Checked **2026-12-23** with Beta 9dd0a9d: 69 feeds, two entries of each went all the way to the finished Discord post (sent to a stand-in for Discord).
 

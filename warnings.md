@@ -89,6 +89,7 @@ XFeeder reads all of them since Beta b2a65e2 (`alarms.rs`): one post for each wa
 
 | Service | Address | Format | Notes |
 |---|---|---|---|
+| The aurora: magnetic storms (NOAA) | `https://services.swpc.noaa.gov/products/alerts.json#kp=6` | JSON | ✅ since Beta cceed0c: a post when a storm is possible, coming or there, and how far south the lights can be seen. `#kp=6`: from the strength with a chance in Poland on; four posts in December 2026. Without it from Kp 5 (class G1) |
 | Earthquakes (USGS) | `https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/significant_week.atom` | Atom | also `4.5_day.atom`, `2.5_day.atom`, … ✅ read as any feed |
 | German weather service | `https://www.dwd.de/DWD/warnungen/cap-feed/de/atom.xml` | Atom | ✅ whole texts, for all of Germany; asks for 10 seconds between two questions |
 | Weather in the USA (NWS) | `https://api.weather.gov/alerts/active.atom?area=FL` | Atom | ✅ by state; its robots.txt keeps crawlers out, so one check of one state and no more |

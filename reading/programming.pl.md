@@ -4,9 +4,9 @@
 
 Rust, inżynieria oprogramowania, sztuczna inteligencja, tworzenie gier i sieć WWW, po angielsku. Dzienniki zmian samych twórców (Claude, OpenAI, Cursor, Unreal, Unity, Godot i inne) są w [ai.pl.md](../ai.pl.md) i [game-dev.pl.md](../game-dev.pl.md).
 
-Inne strony tego działu: [Polskie strony](polish.pl.md) · [Technologia](tech.pl.md) · [Gry i przeceny](games-deals.pl.md) · [Nauka i ciekawostki](curiosities.pl.md) · [YouTube](youtube.pl.md).
+Inne strony tego działu: [Polskie strony](polish.pl.md) · [Technologia](tech.pl.md) · [Gry i przeceny](games-deals.pl.md) · [Nauka i ciekawostki](curiosities.pl.md) · [YouTube](youtube.pl.md) · [Czas wolny](leisure.pl.md).
 
-Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 70 feedów, po dwa wpisy z każdego przeszły całą drogę do gotowego posta (wysłanego do atrapy Discorda).
+Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 70 feedów, po dwa wpisy z każdego przeszły całą drogę do gotowego posta (wysłanego do atrapy Discorda). **1.01.2027** doszedł jeszcze jeden, obejrzany jako post wersji Beta f0459bc.
 
 - ⭐: od tych warto zacząć.
 - **Wpisy**: jak często strona pisała przez ostatnie cztery tygodnie (albo przez czas, który obejmuje jej feed).
@@ -51,6 +51,7 @@ Sprawdzone **23.12.2026** wersją Beta 9dd0a9d: 70 feedów, po dwa wpisy z każd
 | ⭐ | Cloudflare | https://blog.cloudflare.com/rss/ | 7 w tygodniu | — | Sieć od środka, opisy awarii |
 | ⭐ | Computer Things (Hillel Wayne) | https://buttondown.com/hillelwayne/rss | 2 w miesiącu | — | Historia i teoria programowania w krótkich listach |
 |  | Discord | https://discord.com/blog/rss.xml | 1 w tygodniu | `FullText` | Nowości i inżynieria Discorda |
+|  | Discord: zmiany dla programistów | https://docs.discord.com/developers/change-log/rss.xml | 2 w tygodniu | — | Co boty i webhooki umieją od dziś (tam ogłoszono rozwijane części posta) |
 |  | Tailscale | https://tailscale.com/blog/index.xml | 2 w tygodniu | `FullText` | Sieci, VPN, narzędzia |
 |  | Fly.io | https://fly.io/blog/feed.xml | 3 w miesiącu | — | Serwery blisko użytkowników, piaskownice |
 |  | GitHub Blog | https://blog.github.com/feed/ | 5 w tygodniu | `OgImage` | Jak zbudowany jest GitHub, bezpieczeństwo, AI, open source |

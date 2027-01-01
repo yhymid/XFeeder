@@ -574,11 +574,18 @@ fn links(element: ElementRef, page: &Place) -> (usize, Vec<Leads>) {
 }
 
 /// Whose picture stands above the article.
-const CREDITS: [&str; 13] = [
+const CREDITS: [&str; 20] = [
     "lead image:",
+    "lead image by ",
     "featured image:",
+    "featured image by ",
     "header image:",
+    "header image by ",
+    "header photo by ",
     "cover image:",
+    "cover image by ",
+    "cover photo by ",
+    "image by ",
     "image credit:",
     "photo credit:",
     "photo by ",
@@ -740,7 +747,11 @@ fn is_chrome(part: ElementRef, page: &Place) -> bool {
                 "dołącz do",
                 "google news",
             ];
-            if length <= 320 && FOLLOW.iter().any(|ask| text.contains(ask)) && only_accounts(part) {
+            // "Check out 9to5Mac on YouTube for more Apple news:"
+            let channel = selector("a[href*=\"sub_confirmation=1\"]");
+            let asks = FOLLOW.iter().any(|ask| text.contains(ask))
+                || part.select(&channel).next().is_some();
+            if length <= 320 && asks && only_accounts(part) {
                 return true;
             }
             let asks = [
@@ -805,6 +816,7 @@ fn named_chrome<'a>(root: ElementRef<'a>) -> Vec<ElementRef<'a>> {
                 | newsletter | sidebar | pagination | tags | byline | nav | navigation
                 | footer | powered
                 | content-part-video | metadata | multiaudio-warning
+                | (?:top|promoted)[_-]comments? | disclaimer[_-]affiliate | affiliate[_-]disclaimer
                 | ez-toc-container | toc_container | table-of-contents
                 | adsbygoogle | advert | advertisement | copyrights?(?:text)?
                 | (?:wp|image|img|photo|media)[_-]caption | caption-text
@@ -1305,6 +1317,7 @@ pub fn article(
             pieces.drain(..above);
         }
         without_head(&mut pieces);
+        without_shop(&mut pieces, &title);
         without_tail(&mut pieces);
         if part.is_none() {
             without_the_sites(&mut pieces, page_url, others);
@@ -1571,6 +1584,110 @@ const OTHERS: [&str; 54] = [
     "à lire aussi",
     "artículos relacionados",
 ];
+
+/// Whether a site earns on what is bought behind this address.
+fn earns(address: &str) -> bool {
+    const HOSTS: [&str; 10] = [
+        "amzn.to",
+        "anrdoezrs.net",
+        "awin1.com",
+        "dpbolvw.net",
+        "geni.us",
+        "jdoqocy.com",
+        "kqzyfj.com",
+        "linksynergy.com",
+        "shareasale.com",
+        "tkqlhce.com",
+    ];
+    let Ok(url) = url::Url::parse(&crate::text::decode_entities(address)) else {
+        return false;
+    };
+    let host = url.host_str().unwrap_or_default();
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    let known = |name: &&str| {
+        host.strip_suffix(name)
+            .is_some_and(|of| of.is_empty() || of.ends_with('.'))
+    };
+    HOSTS.iter().any(known)
+        || host.starts_with("amazon.") && url.query_pairs().any(|(name, _)| name == "tag")
+}
+
+/// How many such links a piece has, when it has nothing else.
+fn only_earns(piece: &Piece) -> Option<usize> {
+    static LINK: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?s)<a\s[^>]*?href="([^"]*)"[^>]*>.*?</a>"#).expect("static")
+    });
+    let rest = crate::text::strip_html(&LINK.replace_all(&piece.html, ""));
+    if rest.contains(char::is_alphanumeric) {
+        return None;
+    }
+    let mut links = LINK.captures_iter(&piece.html);
+    let all = links.all(|link| earns(&link[1]));
+    let found = LINK.find_iter(&piece.html).count();
+    (all && found > 0).then_some(found)
+}
+
+/// Leaves out the things to buy under an article on something else ("Worth
+/// checking out on Amazon", 9to5Mac): at least two links that the site earns
+/// on, and no other words, under a heading. In an article on what to buy they
+/// are what it is about.
+fn without_shop(pieces: &mut Vec<Piece>, titles: &[String]) {
+    const BUYING: [&str; 28] = [
+        "accessories",
+        "best",
+        "buy",
+        "cheap",
+        "cheaper",
+        "cheapest",
+        "deal",
+        "deals",
+        "discount",
+        "discounts",
+        "drops",
+        "gift",
+        "gifts",
+        "guide",
+        "lowest",
+        "off",
+        "pick",
+        "picks",
+        "price",
+        "prices",
+        "pricing",
+        "sale",
+        "sales",
+        "save",
+        "saves",
+        "savings",
+        "worth",
+        "under",
+    ];
+    let buying = |title: &String| title.split(' ').any(|word| BUYING.contains(&word));
+    if titles.iter().any(buying) {
+        return;
+    }
+    let mut at = pieces.len();
+    let mut links = 0;
+    while let Some(found) = at.checked_sub(1).and_then(|last| only_earns(&pieces[last])) {
+        links += found;
+        at -= 1;
+    }
+    let (article, shop) = pieces.split_at(at);
+    let length = |pieces: &[Piece]| -> usize { pieces.iter().map(|p| chars_of(&p.html)).sum() };
+    let under = article.last().is_some_and(|above| {
+        let text = above.text();
+        let text = text.trim();
+        let html = above.html.replace("<em>", "").replace("</em>", "");
+        let bold = html.starts_with("<p><strong>") && html.ends_with("</strong></p>");
+        above.kind == Kind::Heading
+            || above.kind == Kind::Text(true)
+                && text.chars().count() <= 60
+                && (text.ends_with(':') || bold)
+    });
+    if links >= 2 && under && length(shop) * 2 <= length(article) {
+        pieces.truncate(at - 1);
+    }
+}
 
 /// Leaves out what stands after an article: headings with nothing under
 /// them, and a list of other articles (titles that link to them, each with a
@@ -2033,6 +2150,7 @@ mod tests {
               <p><em>Enjoying</em> <a href="/">Example</a>? Subscribe to our free
                  <a href="https://example.com/newsletter/?_sp=1">newsletter</a>.</p>
               <p><em>Lead image: <em>NASA</em></em></p>
+              <p>Header image by <a href="https://ann.example/">Ann Driggers</a></p>
               <div class="ArticleShareFooter_metaFooter__PfCD7"><p>Tell your friends</p></div>
               <ul><li><a href="https://www.facebook.com/sharer.php?u=1">Share on Facebook</a></li>
                   <li><a href="http://www.reddit.com/submit/?url=1">Share on Reddit</a></li>
@@ -2374,6 +2492,90 @@ mod tests {
         assert!(text.starts_with("One.\nPosits are"), "{text}");
         assert!(paper(&page("Too short.")).is_none());
         assert!(paper("<html><head></head><body></body></html>").is_none());
+    }
+
+    /// 9to5Mac, 9to5Google, Electrek.
+    #[test]
+    fn the_shop_under_an_article() {
+        let page = |title: &str, end: &str| {
+            let (one, two) = (long("first"), long("second"));
+            let html = format!(
+                "<html><head><title>{title} - 9to5Mac</title></head><body><article><h1>{title}</h1>\
+                 <p>{one}</p><p>{two}</p>{end}\
+                 <div class=\"ad-disclaimer-container\"><p class=\"disclaimer-affiliate\"><em>FTC: We use \
+                 income earning auto affiliate links.</em> <a href=\"https://a.example/about/#affiliate\">More.\
+                 </a></p></div><p><a href=\"https://www.youtube.com/c/9to5mac?sub_confirmation=1\">Check out \
+                 9to5Mac on YouTube for more Apple news:</a></p></article></body></html>"
+            );
+            let text = crate::parsers::rich(&extract(&html, "https://a.example/x/1").unwrap());
+            let lines = text.lines().filter(|line| !line.is_empty());
+            lines.skip(2).collect::<Vec<_>>().join(" / ")
+        };
+        let list = "<ul><li><a href=\"https://amzn.to/4s5\">Apple TV 4K</a></li>\
+                    <li><strong><a href=\"https://www.amazon.com/x/dp/B0F?tag=m-20&#038;th=1\">AirPods \
+                    Pro 3</a></strong></li><li><a href=\"https://amzn.to/1\">AirTag 2</a> \
+                    (<a href=\"https://amzn.to/2\">1-pack</a>)</li></ul>";
+        let news = "Every MacBook Pro with a Touch Bar is now obsolete";
+        for heading in [
+            "<h2>Worth checking out on Amazon</h2>",
+            "<p><em><strong>Do more with your Apple products</strong></em></p>",
+            "<p>Our favorites:</p>",
+        ] {
+            assert_eq!(page(news, &format!("{heading}{list}")), "", "{heading}");
+        }
+        // As paragraphs; and a heading over other articles of the site.
+        let parts = "<h2>Do more</h2><p><a href=\"https://amzn.to/1\">AirPods 5</a></p>\
+                     <p><a href=\"https://click.linksynergy.com/d?id=1\">A case</a></p>";
+        assert_eq!(page(news, parts), "");
+        let others = "<h3>More on Macs:</h3><ul><li><a href=\"/x/2\">One more that is obsolete</a></li>\
+                      <li><a href=\"/x/3\">And another one</a></li></ul>";
+        assert_eq!(page(news, others), "");
+        // An article on what to buy, links with words of their own, one link,
+        // other links, and a list that the text goes on to without a heading.
+        let heading = "<h2>At Amazon</h2>";
+        for (title, end) in [
+            ("AirPods Pro 3 are $50 off", format!("{heading}{list}")),
+            ("The best gifts for a runner", format!("{heading}{list}")),
+            (
+                news,
+                format!(
+                    "{heading}<ul><li>Scooter: <a href=\"https://amzn.to/1\">$520</a></li><li><a href=\"https://amzn.to/2\">B</a></li></ul>"
+                ),
+            ),
+            (
+                news,
+                format!("{heading}<ul><li><a href=\"https://amzn.to/2\">B</a></li></ul>"),
+            ),
+            (
+                news,
+                format!(
+                    "{heading}<ul><li><a href=\"https://b.example/1\">A</a></li><li><a href=\"https://amzn.to/2\">B</a></li></ul>"
+                ),
+            ),
+            (news, list.to_string()),
+        ] {
+            assert_ne!(page(title, &end), "", "{title} {end}");
+        }
+    }
+
+    /// Electrek has one in the middle of its articles.
+    #[test]
+    fn a_comment_that_a_site_shows_in_its_article() {
+        let html = format!(
+            "<html><head><title>T</title></head><body><article><h1>T</h1><p>{}</p>\
+             <div class=\"top-comment\"><h2 class=\"h4 top-comment__heading\">Top comment by <a \
+             href=\"#comments\">Richard</a></h2><div class=\"top-comment__body\"><p>Two wind farms.</p>\
+             <p>New turbines.</p></div><a href=\"#comments\">View all comments</a></div><p>{}</p>\
+             </article></body></html>",
+            long("first"),
+            long("second"),
+        );
+        let text = crate::parsers::rich(&extract(&html, "https://a.example/x/1").unwrap());
+        assert!(
+            !text.contains("comment") && !text.contains("turbines"),
+            "{text}"
+        );
+        assert!(text.contains("first") && text.contains("second"));
     }
 
     #[test]

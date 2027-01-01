@@ -110,6 +110,9 @@ Worker and dashboard go on as the new version by themselves, without a console a
 
 ### Fixed
 
+- `FullText` leaves out the things to buy under an article on something else ("Worth checking out on
+  Amazon"), notes on affiliate links, readers' comments in the middle of an article and "Header image
+  by …" (9to5Mac, 9to5Google, Electrek, Bikepacking).
 - **The dashboard after its program was replaced by hand.** When a new program was moved over the old
   one while the dashboard ran, **Test** on a feed did nothing until the next restart, and the page with
   the diagnostics said "installed –": the system calls such a program "xfeeder (deleted)", and a path of

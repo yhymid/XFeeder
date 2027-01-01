@@ -161,10 +161,14 @@ fn is_buttons(line: &str) -> bool {
     let pictures = links
         .iter()
         .all(|(_, address)| PICTURES.iter().any(|picture| address.contains(picture)));
+    // "Check out 9to5Mac on YouTube for more Apple news:", with its button.
+    let subscribes = links
+        .iter()
+        .all(|(_, address)| address.contains("sub_confirmation=1"));
     let known = |names: &[&str], label: &String| names.contains(&label.as_str());
     let all = |known: &dyn Fn(&String) -> bool| labels.iter().all(known);
     match labels.len() {
-        _ if pictures => true,
+        _ if pictures || subscribes => true,
         1 => known(&BUTTONS, &labels[0]),
         _ => {
             all(&|label| known(&BUTTONS, label) || known(&TOOLS, label))
@@ -280,6 +284,12 @@ mod tests {
                 "Text one.\n\n[Subscribe now](https://a.example/subscribe?)\n\nText two.\n[Share](https://a.example/p/one?action=share)"
             ),
             "Text one.\n\nText two."
+        );
+        assert_eq!(
+            left(
+                "Text.\n[Check out 9to5Mac on YouTube for more Apple news:](https://www.youtube.com/c/9to5mac?sub_confirmation=1)"
+            ),
+            "Text."
         );
         assert_eq!(
             left(

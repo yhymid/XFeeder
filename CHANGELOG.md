@@ -50,8 +50,9 @@ Worker and dashboard go on as the new version by themselves, without a console a
 
 - **Posts on time** (`Settings.OnTime`, on): where a source says when something begins, the worker looks
   at it in that second and not at the next check: the next game that Epic gives away, a free weekend, a
-  sale or a fest on Steam. In December two of Epic's games came five and seven minutes late; now it is a
-  second. A mystery game is asked for every minute until Epic says what it is.
+  sale or a fest on Steam, a game of your wishlist that comes out. In December two of Epic's games came
+  five and seven minutes late; now it is a second. A mystery game is asked for every minute until Epic
+  says what it is.
 
 - **Different people for different things in one channel**: `Ping` takes a list of rules, each with
   its own roles, words, feeds and text, so one role hears of Epic and another of GOG. New in a rule

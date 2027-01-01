@@ -7,6 +7,8 @@
 //! that keeps more to itself says so with [`expect`]. Something that should
 //! have begun and is still announced is asked for every minute, for half an
 //! hour: on the days before Christmas Epic says only then what the game is.
+//! A game on somebody's wishlist, or of a studio, comes out when its makers
+//! press a button, mostly at the time they gave: every five minutes.
 //!
 //! `Settings.OnTime: false` leaves it to the checks. Calendars have their own
 //! times (`calendar::due`) and always did.
@@ -48,11 +50,16 @@ pub fn expect(url: &str, at: i64) {
 
 /// The times of the entries that are announced.
 pub fn note(url: &str, entries: &[Value], now: u64) {
+    // (Of all games of the store some come out every few minutes.)
+    let of_somebody = crate::steam_wishlist::is_url(url) || crate::steam_new::is_studio(url);
     for entry in entries {
         let offer = &entry["offer"];
-        let begins = offer["starts"]
-            .as_str()
-            .filter(|_| offer["status"] == "Upcoming");
+        let again = match offer["status"].as_str() {
+            Some("Upcoming") => MINUTE,
+            Some("Coming soon") if of_somebody => 5 * MINUTE,
+            _ => continue,
+        };
+        let begins = offer["starts"].as_str();
         let begins = begins.and_then(crate::text::parse_date_str);
         let Some(begins) = begins.and_then(|at| u64::try_from(at.timestamp_millis()).ok()) else {
             continue;
@@ -60,7 +67,7 @@ pub fn note(url: &str, entries: &[Value], now: u64) {
         if begins + AFTER > now {
             expect(url, begins as i64);
         } else if now < begins + LATE {
-            expect(url, (now + MINUTE - AFTER) as i64);
+            expect(url, (now + again - AFTER) as i64);
         }
     }
 }
@@ -132,6 +139,19 @@ mod tests {
             note(url, &hidden, at(now));
             assert_eq!(next(now), then.map(at), "{now}");
         }
+        // A game on a wishlist: not that often. Of the whole store: not at all.
+        let game = [game("Coming soon", "2027-01-20T18:00:00.000Z")];
+        let wishlist = "https://store.steampowered.com/wishlist/profiles/76561197960287930/";
+        for (now, then) in [
+            ("2027-01-20T12:00:00Z", Some("2027-01-20T18:00:01Z")),
+            ("2027-01-20T18:00:02Z", Some("2027-01-20T18:05:02Z")),
+            ("2027-01-20T18:30:00Z", None),
+        ] {
+            note(wishlist, &game, at(now));
+            assert_eq!(due(wishlist, at(now)), then.map(at), "{now}");
+        }
+        note(url, &game, at("2027-01-20T12:00:00Z"));
+        assert_eq!(next("2027-01-20T12:00:00Z"), None);
         // A list may know of more than its entries say.
         expect(url, at("2027-02-01T18:00:00Z") as i64);
         assert_eq!(

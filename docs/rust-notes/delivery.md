@@ -64,8 +64,30 @@ A post must not come twice and should not get lost. Nobody can promise both; thi
   tries again after a second meets it again and again: half of all requests were refused. A bucket
   kept on this side (30 places, one back every 2 s, corrected by each refusal) meets it once.
 
+## How a post is laid out (seen on 1 January 2027)
+
+A post can be right and still look wrong. This comes from a recording of 350 posts in the desktop
+app, looked at line by line, and from counting the same things in 8,350 posts.
+
+| What | What the app makes of it | What helps |
+| --- | --- | --- |
+| A link of many words in a sentence | It is one piece: it begins on a line of its own with a gap in front of it, and so does what follows | At most 45 characters inside a sentence: the link stands on its first words, and the rest is text. 194 posts had a longer one |
+| A time (`<t:…:R>`) | One piece as well, which can part from its opening bracket | One relative time in a line: of two dates only the next says how far away it is |
+| `1 299 zł`, `EUR 20` | Broken at the space | No-break spaces between thousands and before a currency |
+| Emoji that are drawn dark (🎮) | Invisible on a dark theme | One with a colour of its own |
+| A picture that is a spoiler | Sharp for everybody whose settings show spoilers | Nothing: blurred is not hidden. Who wants none filters the category `Sensitive` |
+| A part that unfolds (type 24) | It opens and closes as it should; 1 to 10 components in it, a label of 100 characters | The text in it counts for the 4000, its components for the 40 of the message. A webhook of no application may send it |
+| The address of a sound file | A player, but only in a message without layout components and without an embed of its own | The other addresses in the message stand in `<…>`, or one of them gets the preview |
+
+- None of this can be seen in what the API answers. Posts drawn from the stored messages show what
+  is wrong with a text, and not where the app breaks a line: that took the app itself.
+- What looks like a fault of one post is a rule that is missing. Counting it in some thousand posts
+  first says whether it is worth one: 50 of 58 posts with two dates, 11 of 8,350 with words that run
+  into a link.
+
 ## In XFeeder
 
+- `src/breaks.rs` has the rules for links and numbers, `Settings.TidyPosts: false` turns them off.
 - A post without an answer counts as sent (`Settings.RetryUnconfirmed` turns that round).
 - History is written after each confirmed post, before the next one, so a crash can repeat one
   post at most.

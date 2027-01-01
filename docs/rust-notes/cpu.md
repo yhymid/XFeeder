@@ -75,3 +75,21 @@ in the morning and 22.1 at noon, with the same posts:
   every half an hour cost about 12 seconds of CPU a day now, so this would save half a second.
 - `zlib-rs` instead of `miniz_oxide` for gzip: decompression is 13 % of a check without news, so
   5 to 7 % could be won, with a decoder that has much `unsafe` code and reads untrusted input.
+- **A profile-guided build** (PGO, 1 January 2027). In the
+  [internals forum](https://internals.rust-lang.org/t/profile-guided-optimization-how-well-does-it-work-for-you/11108)
+  nobody gained more than 4 %, most nothing beyond link-time optimisation. Here it was more:
+
+| Program | 530 feeds, 5 times | Worker, 668 feeds and pages, 5 minutes | Its memory |
+| --- | --- | --- | --- |
+| release (musl, LTO) | 2.51 s | 11.4 s | 56 MB |
+| the same, guided by a profile | 2.28 s (-9 %) | 10.2 s (-11 %) | 54 MB |
+| glibc's allocator, LTO | 1.61 s (-36 %) | 8.0 s (-30 %) | 64 MB |
+| glibc's allocator, no LTO | 1.66 s (-34 %) | | |
+
+  A release would need `llvm-tools`, a second build, a run with some hundred saved feeds in
+  between, and could not be built again bit for bit without the profile. For one second of CPU a day
+  that is too much. Worth trying first if the time ever matters: it takes `-Cprofile-generate`, a
+  worker that ends by itself (the profile is written at its end), `llvm-profdata merge` and
+  `-Cprofile-use`, and nothing in the source.
+- **What costs is the allocator, not the compiler.** Link-time optimisation brings 3 %, a profile
+  9 %, another allocator a third ([Memory](memory.md) says what it asks for).

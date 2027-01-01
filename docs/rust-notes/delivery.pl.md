@@ -66,8 +66,30 @@ zostaje.
   prowadzony po swojej stronie (30 miejsc, jedno wraca co 2 s, poprawiany przy każdej odmowie)
   trafia na nią raz.
 
+## Jak post wygląda (obejrzane 1 stycznia 2027)
+
+Post może być poprawny i mimo to wyglądać źle. To pochodzi z nagrania 350 postów w aplikacji na
+komputerze, obejrzanego linia po linii, i z policzenia tego samego w 8350 postach.
+
+| Co | Co robi z tym aplikacja | Co pomaga |
+| --- | --- | --- |
+| Link z wielu słów w środku zdania | To jeden kawałek: zaczyna się w osobnej linii, przed nim jest dziura, a to, co dalej, też schodzi niżej | W zdaniu najwyżej 45 znaków: link stoi na pierwszych słowach, reszta jest zwykłym tekstem. Dłuższy miały 194 posty |
+| Czas (`<t:…:R>`) | Też jeden kawałek, który potrafi odejść od nawiasu przed sobą | Jeden czas względny w linii: z dwóch dat tylko najbliższa mówi, za ile |
+| `1 299 zł`, `EUR 20` | Złamane na spacji | Twarde spacje między tysiącami i przed walutą |
+| Emoji narysowane na ciemno (🎮) | Niewidoczne na ciemnym motywie | Takie z własnym kolorem |
+| Obrazek jako spoiler | Ostry dla każdego, kto w ustawieniach ma pokazywanie spoilerów | Nic: rozmazany to nie ukryty. Kto nie chce żadnych, filtruje kategorię `Sensitive` |
+| Część do rozwinięcia (typ 24) | Otwiera się i zamyka jak należy; w środku od 1 do 10 komponentów, etykieta do 100 znaków | Tekst w środku liczy się do 4000 znaków, a komponenty do 40 w wiadomości. Może ją wysłać webhook bez aplikacji |
+| Adres pliku dźwiękowego | Odtwarzacz, ale tylko w wiadomości bez komponentów układu i bez własnego embeda | Inne adresy w tej wiadomości stoją w `<…>`, bo inaczej podgląd dostanie któryś z nich |
+
+- Niczego z tego nie widać w odpowiedzi API. Posty narysowane z zapisanych wiadomości pokazują, co
+  jest nie tak z tekstem, ale nie to, gdzie aplikacja łamie linię: do tego trzeba było jej samej.
+- To, co wygląda na błąd jednego posta, jest brakującą regułą. Najpierw warto ją policzyć w kilku
+  tysiącach postów, wtedy widać, czy jest jej warta: 50 z 58 postów z dwiema datami, 11 z 8350 ze
+  słowami wpadającymi na link.
+
 ## W XFeederze
 
+- `src/breaks.rs` ma reguły dla linków i liczb, `Settings.TidyPosts: false` je wyłącza.
 - Post bez odpowiedzi liczy się jako wysłany (`Settings.RetryUnconfirmed` to odwraca).
 - Historia jest zapisywana po każdym potwierdzonym poście, przed następnym, więc awaria może
   powtórzyć najwyżej jeden post.

@@ -80,3 +80,22 @@ instrukcji, a w południe 22,1, przy tych samych postach:
 - `zlib-rs` zamiast `miniz_oxide` do gzipa: rozpakowywanie to 13 % sprawdzenia bez nowości, więc
   byłoby do wygrania od 5 do 7 %, za cenę dekodera z dużą ilością kodu `unsafe`, który czyta dane z
   zewnątrz.
+- **Budowanie z profilem** (PGO, 1 stycznia 2027). Na
+  [forum internals](https://internals.rust-lang.org/t/profile-guided-optimization-how-well-does-it-work-for-you/11108)
+  nikt nie zyskał więcej niż 4 %, większość nic ponad optymalizację przy linkowaniu. Tutaj wyszło
+  więcej:
+
+| Program | 530 feedów, 5 razy | Worker, 668 feedów i stron, 5 minut | Jego pamięć |
+| --- | --- | --- | --- |
+| wydanie (musl, LTO) | 2,51 s | 11,4 s | 56 MB |
+| to samo, prowadzone profilem | 2,28 s (-9 %) | 10,2 s (-11 %) | 54 MB |
+| alokator z glibc, LTO | 1,61 s (-36 %) | 8,0 s (-30 %) | 64 MB |
+| alokator z glibc, bez LTO | 1,66 s (-34 %) | | |
+
+  Wydanie potrzebowałoby `llvm-tools`, drugiej kompilacji, a między nimi przebiegu na kilkuset
+  zapisanych feedach, i bez profilu nikt nie zbuduje go ponownie bit w bit. Za jedną sekundę CPU na
+  dobę to za dużo. Gdyby ten czas kiedyś miał znaczenie, warto zacząć od tego: trzeba
+  `-Cprofile-generate`, workera, który sam się kończy (profil powstaje na końcu),
+  `llvm-profdata merge` i `-Cprofile-use`, a w źródłach niczego.
+- **Kosztuje alokator, a nie kompilator.** Optymalizacja przy linkowaniu daje 3 %, profil 9 %, inny
+  alokator jedną trzecią ([Pamięć](memory.pl.md) mówi, czego za to chce).

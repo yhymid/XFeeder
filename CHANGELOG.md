@@ -110,6 +110,7 @@ Worker and dashboard go on as the new version by themselves, without a console a
 
 ### Fixed
 
+- `FullText` leaves out a page's list of facts about itself (length, date, views: media.ccc.de).
 - Deals of the Pepper sites whose authors pasted the description twice have it once.
 - `FullText` reads articles in lines of a `<div>` also where the page has a list beside them
   (MyAnimeList: the whole news in place of 500 characters).

@@ -804,7 +804,7 @@ fn named_chrome<'a>(root: ElementRef<'a>) -> Vec<ElementRef<'a>> {
                 | social | socials | shares | relatedposts | related | recommended | recirc
                 | newsletter | sidebar | pagination | tags | byline | nav | navigation
                 | footer | powered
-                | content-part-video
+                | content-part-video | metadata | multiaudio-warning
                 | ez-toc-container | toc_container | table-of-contents
                 | adsbygoogle | advert | advertisement | copyrights?(?:text)?
                 | (?:wp|image|img|photo|media)[_-]caption | caption-text
@@ -2291,6 +2291,23 @@ mod tests {
             assert!(again.contains("two two") && again.contains("/v2"), "{url}");
         }
         assert_eq!(others.len(), LAST_PAGES);
+    }
+
+    /// A talk at media.ccc.de.
+    #[test]
+    fn the_facts_about_a_page_are_not_its_text() {
+        let long = "The chip was an accelerator for machine learning, and this talk is about what it gets right. ".repeat(4);
+        let page = format!(
+            "<html><head><title>A talk</title></head><body><main><h1>A talk</h1>\
+             <ul class=\"metadata\"><li class=\"duration digits\">40 min</li><li class=\"date digits\">2026-12-28</li><li>550</li></ul>\
+             <div class=\"description\"><p>{long}</p><p>And some words on the people who made it.</p></div>\
+             <div class=\"row multiaudio-warning\"><h4>These files contain multiple languages.</h4><p>Your player can choose.</p></div></main></body></html>"
+        );
+        let text = crate::parsers::rich(&extract(&page, "https://media.example/v/1").unwrap());
+        assert_eq!(
+            text,
+            format!("{}\nAnd some words on the people who made it.", long.trim())
+        );
     }
 
     /// MyAnimeList: lines in a `<div>`, and a list of other news beside them

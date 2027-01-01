@@ -4,6 +4,9 @@
 //! scripts, and with it what a reader looks for: the code, the next best
 //! price, the end. A page that asks first for a check of the browser gives
 //! nothing, and the text of the feed stays.
+use std::sync::LazyLock;
+
+use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use url::Url;
@@ -47,7 +50,8 @@ pub fn of(html: &str, address: &str) -> Option<Deal> {
     let mut data = serde_json::Deserializer::from_str(data);
     let State { deal } = State::deserialize(&mut data).ok()?;
     let text = get(get(&deal, "threadDetails"), "preparedHtmlDescription");
-    let text = shown(js::trimmed_str(text)?, &page);
+    let title = js::trimmed_str(get(&deal, "title")).unwrap_or_default();
+    let text = without_copies(shown(js::trimmed_str(text)?, &page), title);
     let amount = |key: &str| get(&deal, key).as_f64().filter(|sum| *sum > 0.0);
     let money = |sum: f64| money(sum, site);
     let price = amount("price");
@@ -84,7 +88,6 @@ pub fn of(html: &str, address: &str) -> Option<Deal> {
     // Its first line: the price and the shop as in the feed, the code, what
     // the delivery costs.
     let shop = js::trimmed_str(get(get(&deal, "merchant"), "merchantName"));
-    let title = js::trimmed_str(get(&deal, "title")).unwrap_or_default();
     let free = get(&deal, "price").as_f64() == Some(0.0) && !only_less(title);
     let price = match price.map(money) {
         Some(_) if offer.is_some() => None,
@@ -119,6 +122,66 @@ pub fn of(html: &str, address: &str) -> Option<Deal> {
     };
     let html = format!("<p>{line}</p>{text}");
     Some(Deal { html, offer })
+}
+
+/// A text without what its author copied along: the title once more as its
+/// first line, and the headings of Amazon's page around the description
+/// ("About this item"; "Customer Reviews" was the last line of every eleventh
+/// deal).
+fn without_copies(html: String, title: &str) -> String {
+    const ABOUT: [&str; 7] = [
+        "about this item",
+        "à propos de ce produit",
+        "à propos de cet article",
+        "a propos de cet article",
+        "info zu diesem artikel",
+        "informationen zu diesem artikel",
+        "informacje o tym produkcie",
+    ];
+    const REVIEWS: [&str; 9] = [
+        "customer reviews",
+        "commentaires client",
+        "commentaires clients",
+        "kundenrezensionen",
+        "opinie o produkcie",
+        "opinie klientów",
+        "opiniones de clientes",
+        "recensioni clienti",
+        "klantenrecensies",
+    ];
+    static BLOCK: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)</?(?:p|br|div|[uo]l|li|h[1-6]|blockquote|t[rdh])(?-u:\b)[^>]*>")
+            .expect("static")
+    });
+    let mut pieces = Vec::new();
+    let mut from = 0;
+    let end = html.len()..html.len();
+    for tag in BLOCK.find_iter(&html).map(|tag| tag.range()).chain([end]) {
+        let words = crate::once::words(&crate::text::strip_html(&html[from..tag.start]));
+        if !words.is_empty() {
+            pieces.push((from..tag.start, words));
+        }
+        from = tag.end;
+    }
+    let title = crate::once::words(title);
+    let is_title = |words: &str| {
+        words == title
+            || words.chars().count() >= 25
+                && title
+                    .strip_prefix(words)
+                    .is_some_and(|rest| rest.starts_with(' '))
+    };
+    let count = pieces.len();
+    let reviews = |words: &str| REVIEWS.contains(&words);
+    let last = pieces.iter().rev().take_while(|(_, words)| reviews(words));
+    let last = count - last.count();
+    let mut out = html.clone();
+    for (at, (piece, words)) in pieces.iter().enumerate().rev() {
+        if at >= last || at == 0 && is_title(words) || ABOUT.contains(&words.as_str()) {
+            out.replace_range(piece.clone(), "");
+        }
+    }
+    out
 }
 
 /// A sale of many things has no price of its own, and some authors write 0:
@@ -163,7 +226,9 @@ fn is_code(said: &str) -> bool {
             && part.chars().skip(1).any(char::is_lowercase)
     };
     let mut parts = said.split_whitespace();
-    parts.clone().count() < 2 || !parts.any(word)
+    // ("-15,96%")
+    let less = said.ends_with('%') && !said.contains(char::is_alphabetic);
+    !less && (parts.clone().count() < 2 || !parts.any(word))
 }
 
 fn escape(text: &str) -> String {
@@ -386,6 +451,44 @@ mod tests {
             ),
         ] {
             assert_eq!(text(uk, deal), (shown.to_string(), offer));
+        }
+    }
+
+    /// Of 671 deals 61 ended so, and 46 began with their title.
+    #[test]
+    fn a_text_without_what_was_copied_along() {
+        let uk = "https://www.hotukdeals.com/deals/balm-1";
+        for (title, html, shown) in [
+            (
+                "Lip Smacker, Snow White Apple Case",
+                "<p>• A <b>fun</b> case</p><p>Customer Reviews</p>",
+                "• A fun case",
+            ),
+            (
+                "Echo Dot (5th Gen), Glacier White",
+                "<p><strong>Echo Dot (5th Gen) – Glacier White</strong><br>About this item</p><ul><li>One</li></ul><h2>Commentaires client </h2><p> </p>",
+                "• One",
+            ),
+            (
+                "Haier H55S80GUF 55 inch QLED 4K TV - w/Code",
+                "Haier H55S80GUF 55 inch QLED 4K TV<br>£269 with code SAVE80",
+                "£269 with code SAVE80",
+            ),
+            // More than the title, a short beginning of it, a word about them.
+            (
+                "Lyles golden syrup 454g instore",
+                "<p>Lyles golden syrup 454g from £1.74<br>Asda</p>",
+                "Lyles golden syrup 454g from £1.74\nAsda",
+            ),
+            (
+                "Persona Collection",
+                "Persona<br>Customer Reviews: 4.7",
+                "Persona\nCustomer Reviews: 4.7",
+            ),
+        ] {
+            let about = json!({ "preparedHtmlDescription": html });
+            let deal = json!({ "title": title, "merchant": { "merchantName": "Shop" }, "threadDetails": about });
+            assert_eq!(text(uk, deal).0, format!("**Shop**\n{shown}"));
         }
     }
 

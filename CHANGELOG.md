@@ -110,6 +110,8 @@ Worker and dashboard go on as the new version by themselves, without a console a
 
 ### Fixed
 
+- Deals of the Pepper sites without what their authors copied along: "Customer Reviews" at the end (9%
+  of 671 deals), "About this item" and the title once more as the first line (7%).
 - A list or some commands in a post at Hacker News were one paragraph: its authors type them with line
   breaks, which the site and XFeeder took for spaces. They are lines, and "> " is a quote.
 - `OgImage` does not give every post of a site the same picture. What two other pages of a site have

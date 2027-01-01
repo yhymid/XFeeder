@@ -127,6 +127,8 @@ Worker and dashboard go on as the new version by themselves, without a console a
 
 ### Fixed
 
+- The script that comes along when somebody copies a product's table from Amazon into a deal is left out
+  ("4,2 (1 456) var dpAcr…; P.when('A').execute(…"), and "5:1 -&gt; 5:7" has an arrow.
 - The dashboard said "not looked at yet" for ever of a source that has nothing now: nobody is live, no
   warning is in force, no new build of a game. It says that it works, or when its last post was. Of a
   calendar it says what comes next, and calls it by its name ("Ekstraklasa", not "ics.fixtur.es").

@@ -1194,17 +1194,24 @@ pub(crate) fn without_shortcodes(text: &str) -> std::borrow::Cow<'_, str> {
 }
 
 /// Text escaped twice has "Killzone&apos;a" (gry-online.pl). Between two
-/// letters it is an apostrophe; other entities may be what a text is about.
+/// letters it is an apostrophe, and "5:1 -&gt; 5:7" has an arrow (Weszło);
+/// other entities may be what a text is about.
 fn with_apostrophes(line: &str) -> Option<String> {
     const NAMES: [&str; 6] = ["apos;", "#39;", "#039;", "#x27;", "rsquo;", "#8217;"];
     let mut out = String::new();
     let mut last = 0;
     for (at, _) in line.match_indices('&') {
         let rest = &line[at + 1..];
+        let before = line[..at].chars().next_back();
+        if rest.starts_with("gt; ") && matches!(before, Some('-' | '=')) {
+            out.push_str(&line[last..at]);
+            out.push('>');
+            last = at + 1 + "gt;".len();
+            continue;
+        }
         let Some(name) = NAMES.iter().find(|name| rest.starts_with(**name)) else {
             continue;
         };
-        let before = line[..at].chars().next_back();
         let after = rest[name.len()..].chars().next();
         if [before, after]
             .iter()
@@ -1216,6 +1223,20 @@ fn with_apostrophes(line: &str) -> Option<String> {
         }
     }
     (last > 0).then(|| out + &line[last..])
+}
+
+/// Who copies the table of a product from Amazon into a deal copies a script
+/// of the page along: "4,2 (1 456) var dpAcr…; P.when('A').execute(function(A)
+/// { … }); 4,2 of 5 stars" (dealabs).
+fn without_script(line: &str) -> Option<String> {
+    let (before, script) = line.split_once("P.when(")?;
+    let after = script[script.rfind("});")? + 3..].trim_start();
+    let before = before.trim_end();
+    let before = match before.rsplit_once(" var ") {
+        Some((text, name)) if name.ends_with(';') && !name.contains(' ') => text,
+        _ => before,
+    };
+    Some(format!("{before} {after}").trim_end().to_string())
 }
 
 /// Menus, buttons and drawings are no text: a button says "Copy to
@@ -1634,6 +1655,10 @@ fn rich_from(input: &str, tidy: bool) -> String {
             continue;
         }
         let line = match tidy.then(|| with_apostrophes(&line)).flatten() {
+            Some(line) => line,
+            None => line,
+        };
+        let line = match tidy.then(|| without_script(&line)).flatten() {
             Some(line) => line,
             None => line,
         };
@@ -6844,6 +6869,10 @@ pub(crate) mod tests {
                 "Escape &lt;, &amp; and &apos;.",
             ),
             ("<pre>it&amp;#39;s</pre>", "```\nit&#39;s\n```"),
+            (
+                "<p>A tag ends with &amp;gt; and 1 &amp;gt; 0, a-&amp;gt;b.</p>",
+                "A tag ends with &gt; and 1 &gt; 0, a-&gt;b.",
+            ),
         ] {
             assert_eq!(text(html), kept, "{html}");
         }
@@ -6851,6 +6880,23 @@ pub(crate) mod tests {
             rich_from("<p>Killzone&amp;apos;a</p>", false),
             "Killzone&apos;a"
         );
+        assert_eq!(text("<p>5:1 -&amp;gt; 5:7</p>"), "5:1 -> 5:7");
+    }
+
+    #[test]
+    fn a_table_copied_with_the_script_of_its_page() {
+        let html = "<ul><li>Note: 4,2 sur 5 (1 456) var dpAcrHasRegistered; P.when('A', 'ready')\
+                    .execute(function(A) { if (dpAcrHasRegistered !== true) { A.declarative('a', \
+                    function (event) { if (window.ue) { ue.count(\"a\", 1); } } ); } }); \
+                    P.when('A', 'cf').execute(function(A) { A.b('c', function(e){ }); }); \
+                    4,2 sur 5 étoiles</li><li>Poids: 358 g</li></ul>";
+        let said = rich_from(html, true);
+        assert_eq!(
+            said,
+            "• Note: 4,2 sur 5 (1 456) 4,2 sur 5 étoiles\n• Poids: 358 g"
+        );
+        assert!(rich_from(html, false).contains("P.when("));
+        assert_eq!(without_script("It is P.when( that does it"), None);
     }
 
     #[test]

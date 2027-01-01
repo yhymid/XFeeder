@@ -27,6 +27,11 @@ docker compose up -d
 docker compose logs -f worker
 ```
 
+The images of the releases are on ghcr.io, so nothing has to be built: put
+`XFEEDER_IMAGE=ghcr.io/yhymid/xfeeder:latest` into a `.env` next to `compose.yaml` (`:scrapling` and
+`:full` for the others, `:3.2`, `:3.2-full` … for one version) and take `docker compose pull` in the place
+of `docker compose build`.
+
 Other images: `XFEEDER_TARGET=full XFEEDER_IMAGE=xfeeder:full docker compose build`, then
 `XFEEDER_IMAGE=xfeeder:full docker compose up -d` (or put both in a `.env` next to
 `compose.yaml`).
@@ -87,5 +92,4 @@ prints it). Docker only shows it; it starts a container again when it ends, not 
 
 ## Not covered yet
 
-- Images on ghcr.io: planned for the next release; until then build them yourself.
 - arm64 is not tested; `full` cannot run on arm64.

@@ -116,8 +116,11 @@ mkdir -p data
 cp config.json.example data/config.json   # potem go edytuj
 cp .env.example data/.env                 # webhooki, tokeny
 sudo chown -R 65532:65532 data            # obrazy działają jako UID 65532
-docker compose build && docker compose up -d
+echo 'XFEEDER_IMAGE=ghcr.io/yhymid/xfeeder:latest' > .env
+docker compose pull && docker compose up -d
 ```
+
+Żeby zbudować go samemu, pomiń `.env` i zamiast `pull` daj `docker compose build`.
 
 Trzy obrazy: `slim` (~17 MB), `scrapling` (z przeglądarką dla stron za Cloudflare) i `full`
 (ze SteamCMD, dla `steampics://` z kontem Steam). Szczegóły: [docs/docker.pl.md](docs/docker.pl.md).

@@ -27,6 +27,11 @@ docker compose up -d
 docker compose logs -f worker
 ```
 
+Obrazy wydań są na ghcr.io, więc nic nie trzeba budować: wpisz
+`XFEEDER_IMAGE=ghcr.io/yhymid/xfeeder:latest` do `.env` obok `compose.yaml` (`:scrapling` i `:full` dla
+pozostałych, `:3.2`, `:3.2-full` … dla jednej wersji) i zamiast `docker compose build` daj
+`docker compose pull`.
+
 Inne obrazy: `XFEEDER_TARGET=full XFEEDER_IMAGE=xfeeder:full docker compose build`, potem
 `XFEEDER_IMAGE=xfeeder:full docker compose up -d` (albo wpisz obie zmienne do `.env` obok
 `compose.yaml`).
@@ -89,5 +94,4 @@ skończy, a nie gdy jest `unhealthy`.
 
 ## Czego jeszcze nie ma
 
-- Obrazy na ghcr.io: planowane przy następnym wydaniu; do tego czasu buduj je sam.
 - arm64 nie jest sprawdzone; `full` na arm64 nie zadziała.

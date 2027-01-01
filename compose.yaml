@@ -6,7 +6,8 @@
 #   docker compose --profile dashboard up -d # + dashboard on 127.0.0.1:3000
 #
 # Image: XFEEDER_IMAGE=xfeeder:slim (default), xfeeder:scrapling or xfeeder:full,
-# built with docker/Dockerfile (`docker compose build` builds the one named here).
+# built with docker/Dockerfile (`docker compose build` builds the one named here),
+# or the one of the releases: XFEEDER_IMAGE=ghcr.io/yhymid/xfeeder:latest.
 
 x-xfeeder: &xfeeder
   image: ${XFEEDER_IMAGE:-xfeeder:slim}

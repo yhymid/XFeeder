@@ -110,6 +110,8 @@ Worker and dashboard go on as the new version by themselves, without a console a
 
 ### Fixed
 
+- Deals of Slickdeals link their shop ("→ amazon.com"); 69 posts had
+  "amazon.com/Amazon-Gro...to_dp_puis (slickdeals.net/…)".
 - "Read also: [Another article](…)" between two paragraphs is left out also where the feed has the
   whole text, and so is the `https://t.co/…` of a picture at the end of a post from X in an article.
 - **Lines that broke where they should not.** Discord on a computer begins a new line for a link with

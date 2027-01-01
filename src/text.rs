@@ -2993,6 +2993,11 @@ fn masked_link(text: &str, address: &str, alone: bool, tidy: bool) -> String {
         // Text that looks like an address shows the real one: no
         // "[https://bank.example](https://evil.example)".
         match tidy.then(|| written_address(&raw, url)).flatten() {
+            // Its own counter, which leads to the shop that it names.
+            Some(written) if url.starts_with("https://slickdeals.net/click") => {
+                let shop = written.split(['/', '?', '…']).next().unwrap_or(&written);
+                format!("[→ {}]({url})", escape_markdown(shop))
+            }
             Some(written) => format!("{} ({url})", escape_markdown(&written)),
             None => url.to_string(),
         }

@@ -39,7 +39,8 @@ Options:
   --saved          With --channel: the same of the entries that the worker has
                    saved of these feeds (cache.feeds.json next to config.json).
                    Nobody is asked, so it takes a moment also for all feeds;
-                   the newest 40 that pass, or --items N.
+                   the newest 40 that pass, or --items N. With --json: one
+                   object for each feed, so many entries of each.
   --profile NAME   Feeds of a profile: profiles/NAME.json (news, games, dev)
                    or a path to a profile file.
   --items N        Entries shown per feed (default 3, 0 = timings only).
@@ -110,8 +111,8 @@ fn parse_args(args: Vec<String>) -> Result<Args, String> {
     if out.urls.is_empty() && out.channel.is_none() {
         return Err("Give at least one feed URL, --channel or --profile".into());
     }
-    if out.saved && (out.channel.is_none() || out.json || out.pages) {
-        return Err("--saved goes with --channel, and not with --json or --pages".into());
+    if out.saved && (out.channel.is_none() || out.pages) {
+        return Err("--saved goes with --channel, and not with --pages".into());
     }
     Ok(out)
 }
@@ -446,12 +447,8 @@ fn print_filtered(channel: &config::Channel, url: &str, items: &[Value]) {
 
 /// `--saved`: what a channel's filters make of the entries that the worker has
 /// saved of its feeds.
-fn print_saved(
-    channel: &config::Channel,
-    urls: &[String],
-    base: &Path,
-    most: usize,
-) -> Result<(), String> {
+fn print_saved(channel: &config::Channel, args: &Args, base: &Path) -> Result<(), String> {
+    let (urls, most) = (&args.urls, args.items);
     let path = crate::state::feed_state_path(&base.join("cache.json"));
     if !path.exists() {
         return Err(format!(
@@ -460,6 +457,10 @@ fn print_saved(
         ));
     }
     let saved = FeedStore::open(&path, Keep::Packed).map_err(|error| error.0)?;
+    if args.json {
+        print_saved_json(channel, urls, &saved, most, args.payload);
+        return Ok(());
+    }
     let now = chrono::Utc::now();
     let (mut all, mut feeds) = (0, 0);
     let mut seen = HashSet::new();
@@ -635,6 +636,48 @@ fn print_text(url: &str, runs: &[Run], items_shown: usize, hints: &[String]) {
     }
 }
 
+/// The post of an entry as a channel with these settings has it.
+fn post(channel_raw: &Value, item: &Value) -> Value {
+    let templated = crate::template::attach(channel_raw, item);
+    crate::deliver::preview_payload(templated.as_ref().unwrap_or(item))
+}
+
+/// `--saved --json`: the newest entries of each feed that pass, as the worker
+/// has saved them, and with `payload` their posts.
+fn print_saved_json(
+    channel: &config::Channel,
+    urls: &[String],
+    saved: &FeedStore,
+    most: usize,
+    payload: bool,
+) {
+    let now = chrono::Utc::now().timestamp_millis();
+    for url in urls {
+        let items = crate::parsers::finish(url, saved.entries(url));
+        let filter = channel.filter.as_ref();
+        let pass = items
+            .into_iter()
+            .filter(|item| filter.is_none_or(|filter| filter.why_not(item, url, now).is_none()));
+        let pass: Vec<Value> = pass
+            .take(most)
+            .map(|item| {
+                let corrected = channel.replace.as_ref().and_then(|r| r.applied(&item));
+                let mut item = corrected.unwrap_or(item);
+                if payload {
+                    item["payload"] = post(&channel.raw, &item);
+                }
+                item
+            })
+            .collect();
+        if !pass.is_empty() {
+            crate::out!(
+                "{}",
+                json!({ "url": crate::diag::sanitize_url(url), "items": pass })
+            );
+        }
+    }
+}
+
 /// `payload`: how the posts of the channel look, or of one that says nothing.
 fn print_json(
     url: &str,
@@ -651,9 +694,7 @@ fn print_json(
         .map(|item| {
             let mut item = item.clone();
             if let Some(channel) = payload {
-                let templated = crate::template::attach(channel, &item);
-                let entry = templated.as_ref().unwrap_or(&item);
-                item["payload"] = crate::deliver::preview_payload(entry);
+                item["payload"] = post(channel, &item);
             }
             item
         })
@@ -724,7 +765,7 @@ pub async fn run(args: Vec<String>) -> ExitCode {
     if let Some(channel) = channel.filter(|_| args.saved) {
         crate::diag::set_verbose(false);
         crate::app::apply_settings(&config);
-        return match print_saved(channel, &args.urls, &base, args.items) {
+        return match print_saved(channel, &args, &base) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 crate::err!("{error}");
@@ -887,7 +928,7 @@ mod tests {
         };
         assert!(args(&[]).is_ok_and(|args| args.saved && args.items == 40));
         assert!(args(&["--items", "5"]).is_ok_and(|args| args.items == 5));
-        assert!(args(&["--json"]).is_err());
+        assert!(args(&["--json"]).is_ok());
         assert!(parse_args(vec!["--saved".into(), "https://a.example".into()]).is_err());
     }
 

@@ -169,13 +169,15 @@ pub(super) async fn show(server: &Server, req: &Req<'_>) -> Response {
         kind.is_none() || kind != obstacle.as_ref().map(|problem| problem.kind)
     });
     let mut body = result(say, &updates, job.as_ref(), &own);
-    let _ = write!(
-        body,
-        "<p>{} XFeeder {}.</p>{}",
-        say.s("You have", "Masz"),
-        esc(&own.shown()),
-        bot(server, say, &own)
-    );
+    if body.is_empty() || updates.failed().is_some() || !is_done(job.as_ref(), &own) {
+        let _ = write!(
+            body,
+            "<p>{} XFeeder {}.</p>",
+            say.s("You have", "Masz"),
+            esc(&own.shown())
+        );
+    }
+    body.push_str(&bot(server, say, &own));
     let said = match (server.news.said(branch, FRESH), cfg!(test)) {
         (Some(said), _) => said,
         (None, false) => server.news.ask(branch, &server.paths.config).await,
@@ -471,6 +473,15 @@ fn release(say: Say, news: &News) -> String {
     )
 }
 
+/// Whether the last update has just brought what runs.
+fn is_done(job: Option<&Job>, own: &Build) -> bool {
+    const AN_HOUR: i64 = 3_600_000;
+    job.is_some_and(|job| {
+        let ago = chrono::Utc::now().timestamp_millis() - job.ended;
+        job.step == Step::Done && job.build.is(own) && ago < AN_HOUR
+    })
+}
+
 /// What became of the last update.
 fn result(say: Say, updates: &Updates, job: Option<&Job>, own: &Build) -> String {
     let mut out = String::new();
@@ -497,12 +508,12 @@ fn result(say: Say, updates: &Updates, job: Option<&Job>, own: &Build) -> String
     } else if let Some(job) = job {
         match &job.problem {
             Some(problem) => out.push_str(&problem_shown(say, problem)),
-            None if job.step == Step::Done && job.build.is(own) => {
+            None if is_done(Some(job), own) => {
                 let _ = write!(
                     out,
                     "<p class=\"said\">{} XFeeder {}.</p>",
                     say.s("Done. This is", "Gotowe. Działa"),
-                    esc(&own.version)
+                    esc(&own.shown())
                 );
                 if updates.is_tried(own) {
                     let _ = write!(
@@ -1040,9 +1051,18 @@ mod tests {
         // It is there, and runs.
         now.step = Step::Done;
         now.build = Build::own();
+        now.ended = chrono::Utc::now().timestamp_millis();
         job(&dir, &now, false);
         let (_, _, page) = call(&server, Method::GET, PAGE, "", &[]).await;
-        assert!(text(&page).contains("Done. This is XFeeder"), "{page}");
+        let said = text(&page);
+        assert!(said.contains("Done. This is XFeeder"), "{said}");
+        assert!(!said.contains("You have"), "{said}");
+        // (Some other day it is no news.)
+        now.ended -= 7_200_000;
+        job(&dir, &now, false);
+        let (_, _, page) = call(&server, Method::GET, PAGE, "", &[]).await;
+        let said = text(&page);
+        assert!(said.contains("You have XFeeder") && !said.contains("Done."));
     }
 
     #[tokio::test]

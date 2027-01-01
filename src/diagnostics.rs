@@ -29,6 +29,9 @@ use crate::js;
 /// Records that may wait for the writer.
 const QUEUE: usize = 50_000;
 const MAX_SAMPLES: usize = 20_000;
+/// Kinds of warnings that are counted in a day, each on its own. (766 came up
+/// with 668 feeds in some days; the rest goes by the config.)
+const LOG_KINDS: usize = 5_000;
 /// Entries first seen more than this after publication are backlog (first
 /// run, long outage), not polling latency; they are reported separately.
 const STALE_MS: f64 = 24.0 * 3_600_000.0;
@@ -745,6 +748,10 @@ impl Aggregates {
                         .filter(|c| !c.is_ascii_digit())
                         .take(140)
                         .collect();
+                    let key = match self.logs.len() < LOG_KINDS || self.logs.contains_key(&key) {
+                        true => key,
+                        false => format!("{level} (others)"),
+                    };
                     let entry = self.logs.entry(key).or_insert((0, String::new()));
                     entry.0 += 1;
                     entry.1 = message.chars().take(300).collect();
@@ -1210,6 +1217,23 @@ mod tests {
                 .is_none()
         );
         assert!(Options::from_settings(&json!({}), base, true).is_some());
+    }
+
+    #[test]
+    fn so_many_kinds_of_warnings_and_no_more() {
+        let mut agg = Aggregates::default();
+        for index in 0..LOG_KINDS + 10 {
+            // (Messages that differ only in numbers are one kind.)
+            let digits = format!("{index:05}");
+            let word: String = digits.bytes().map(|b| (b - b'0' + b'a') as char).collect();
+            for message in [&word, "aaaaa"] {
+                let log = json!({ "level": "warn", "scope": "x", "message": message });
+                agg.observe(&rec("log", log));
+            }
+        }
+        assert_eq!(agg.logs.len(), LOG_KINDS + 1);
+        assert_eq!(agg.logs["warn (others)"].0, 10);
+        assert_eq!(agg.logs["warn [x] aaaaa"].0, LOG_KINDS as u64 + 11);
     }
 
     #[test]

@@ -889,12 +889,12 @@ innego programu i bez konta. Wszystkie gry z configu to jedno pytanie i około s
 | `Changelists` | `false` | `true` wysyła też każdy numer zmiany bez nowego buildu i gałęzi, z nazwami tego, co się zmieniło (kategoria `Changelist`). |
 | `Details` | `false` | `true` pisze w poście słowami, co jeszcze się zmieniło, tak jak strona History w SteamDB: `Reviews: 86% → 85%`, `Systems: Windows → Windows, macOS`, `Steam Deck: Playable → Verified`, `Languages added: Polish`, `Pictures: header, logo`. W poście o nowym buildzie, a z `Changelists` we własnym poście, zamiast nazw Steama (`review_percentage`). |
 | `Tokens` | brak | Tokeny dostępu gier, które Steam ukrywa, `{ "1422450": "…" }`; zobacz niżej. |
-| `RawLog` | `true` | Każda zmiana gry, łącznie z szumem, trafia do `steam_pics.changes.jsonl` obok `cache.json`; rotacja przy 20 MB. |
+| `RawLog` | `true` | Każda zmiana gry, łącznie z szumem, trafia do `steam_pics.changes.jsonl` obok `cache.json`; zanim przekroczy 20 MB, jest odkładany jako `….jsonl.1`. |
 | `Command` | `/usr/games/steamcmd`, jeśli istnieje, inaczej `steamcmd` | SteamCMD. |
 | `TimeoutSeconds` | `180` | Ile może trwać przebieg SteamCMD; pierwszy w ciągu dnia aktualizuje sam SteamCMD. |
 | `Login`, `Password` | brak | Tylko przy SteamCMD: konto Steam zamiast anonimowego, patrz niżej. |
 
-Stan jest w `steam_pics.json`.
+Stan jest w `steam_pics.json`. Gra, której od 30 dni nie ma żaden kanał, jest z niego usuwana.
 
 **Gry, które Steam ukrywa.** O niektórych grach anonimowo pytający nie dowie się ani o buildach,
 ani o gałęziach (Deadlock, Risk of Rain 2); log je wymienia. Są dwa sposoby.

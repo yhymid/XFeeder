@@ -82,6 +82,9 @@ pub const SCHEME: &str = "steampics://";
 /// the 241-app test, 2026-11-26).
 const EVENTS_KEPT: usize = 50;
 const RAW_LOG_MAX_BYTES: u64 = 20 * 1024 * 1024;
+/// How long the state of a game is kept after its last channel let go of it:
+/// one that comes back before that goes on where it was.
+const UNWATCHED_S: i64 = 30 * 86_400;
 const RAW_CHANGES_MAX: usize = 5000;
 const DEFAULT_IGNORE: &str = "^dprp?$";
 
@@ -1088,7 +1091,27 @@ impl Runner {
             });
     }
 
+    /// Lets go of the games that no channel has had for a month.
+    fn forget_unwatched(&mut self, watched: &BTreeSet<u32>, now: i64) {
+        self.apps.retain(|appid, state| {
+            let Some(state) = state.as_object_mut() else {
+                return false;
+            };
+            if appid.parse().is_ok_and(|appid| watched.contains(&appid)) {
+                state.shift_remove("unwatchedSince");
+                return true;
+            }
+            let since = state.get("unwatchedSince").and_then(Value::as_i64);
+            let since = since.unwrap_or(now);
+            state.insert("unwatchedSince".into(), json!(since));
+            now - since < UNWATCHED_S
+        });
+    }
+
     fn save(&mut self) -> std::io::Result<()> {
+        if let Some(watch) = watch() {
+            self.forget_unwatched(&watch.apps, chrono::Utc::now().timestamp());
+        }
         self.last_saved = Some(Instant::now());
         let Some(path) = &self.path else {
             self.unsaved = false;
@@ -1288,7 +1311,7 @@ impl Runner {
         self.unsaved = true;
         if watch.persist
             && watch.cfg.raw_log
-            && let Err(error) = append_raw_log(&raw_log_path(&watch.base), &log)
+            && let Err(error) = append_raw_log(&raw_log_path(&watch.base), &log, RAW_LOG_MAX_BYTES)
         {
             crate::warn!("SteamPics", "cannot write the change log: {error}");
         }
@@ -1322,12 +1345,20 @@ impl Runner {
     }
 }
 
-fn append_raw_log(path: &Path, lines: &[Value]) -> std::io::Result<()> {
+/// Adds the lines to the log. One that would get longer than `most` is put
+/// aside first, in the place of the one before it.
+fn append_raw_log(path: &Path, lines: &[Value], most: u64) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     if lines.is_empty() {
         return Ok(());
     }
-    if std::fs::metadata(path).is_ok_and(|m| m.len() > RAW_LOG_MAX_BYTES) {
+    let mut out = Vec::new();
+    for line in lines {
+        serde_json::to_writer(&mut out, line).map_err(std::io::Error::other)?;
+        out.push(b'\n');
+    }
+    let length = std::fs::metadata(path).map_or(0, |file| file.len());
+    if length > 0 && length + out.len() as u64 > most {
         let mut old = path.as_os_str().to_owned();
         old.push(".1");
         std::fs::rename(path, PathBuf::from(old))?;
@@ -1337,11 +1368,6 @@ fn append_raw_log(path: &Path, lines: &[Value]) -> std::io::Result<()> {
         .append(true)
         .mode(0o600)
         .open(path)?;
-    let mut out = Vec::new();
-    for line in lines {
-        serde_json::to_writer(&mut out, line).map_err(std::io::Error::other)?;
-        out.push(b'\n');
-    }
     file.write_all(&out)
 }
 
@@ -2707,6 +2733,55 @@ pub(crate) mod tests {
         .await;
         assert!(matches!(unknown, Err(RunError::Login(_))));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_game_that_nobody_follows_is_forgotten_after_a_month() {
+        let mut runner = Runner::default();
+        for appid in ["440", "570", "730"] {
+            runner.apps.insert(appid.into(), json!({ "change": 1 }));
+        }
+        let all = BTreeSet::from([440, 570, 730]);
+        let kept = |runner: &Runner| runner.apps.keys().cloned().collect::<Vec<_>>();
+        let day = |day: i64| 1_800_000_000 + day * 86_400;
+        runner.forget_unwatched(&all, day(0));
+        assert!(
+            runner
+                .apps
+                .values()
+                .all(|app| app.get("unwatchedSince").is_none())
+        );
+        // Two are let go of, one of them comes back in time.
+        runner.forget_unwatched(&BTreeSet::from([730]), day(1));
+        runner.forget_unwatched(&BTreeSet::from([730]), day(29));
+        assert_eq!(kept(&runner), ["440", "570", "730"]);
+        runner.forget_unwatched(&BTreeSet::from([570, 730]), day(30));
+        assert_eq!(runner.apps["570"], json!({ "change": 1 }));
+        runner.forget_unwatched(&BTreeSet::from([570, 730]), day(31));
+        assert_eq!(kept(&runner), ["570", "730"]);
+    }
+
+    #[test]
+    fn the_raw_log_stays_below_its_limit() {
+        let dir = std::env::temp_dir().join(format!("xfeeder-rawlog-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = raw_log_path(&dir);
+        let old = PathBuf::from(format!("{}.1", path.display()));
+        let length = |path: &Path| std::fs::metadata(path).map_or(0, |file| file.len());
+        let line = json!({ "a": "x".repeat(31) });
+        for _ in 0..7 {
+            // (40 bytes each: two fit.)
+            append_raw_log(&path, std::slice::from_ref(&line), 100).unwrap();
+            assert!(length(&path) <= 100 && length(&old) <= 100);
+        }
+        assert_eq!((length(&path), length(&old)), (40, 80));
+        // More at once than fit: alone in a file, and put aside before the next.
+        append_raw_log(&path, &[line.clone(), line.clone(), line.clone()], 100).unwrap();
+        assert_eq!((length(&path), length(&old)), (120, 40));
+        append_raw_log(&path, &[line], 100).unwrap();
+        assert_eq!((length(&path), length(&old)), (40, 120));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

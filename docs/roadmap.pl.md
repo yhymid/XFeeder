@@ -166,6 +166,9 @@ według ich numerów:
 - DASHBOARD-004: dziesięć haseł na minutę było dla wszystkich razem, więc obcy, który zgadywał, blokował
   logowanie właścicielowi publicznego panelu. Przeglądarka, z której już się logowano, ma teraz własne
   dziesięć.
+- STEAMPICS-003, -004, DIAG-001: stan Steam trzymał gry, których nikt już nie śledzi (teraz przez miesiąc),
+  jego log mógł jednym zapisem przekroczyć 20 MB, a dzienna diagnostyka mieściła dowolnie wiele ostrzeżeń
+  (teraz 5000 rodzajów; przy 668 feedach było ich 766).
 
 **Otwarte**
 
@@ -173,8 +176,6 @@ według ich numerów:
   proxy, które nie wpuszcza do swojej sieci.
 - SUPPLY-001, BUILD-001, DEPLOY-001: sumy kontrolne pakietów Pythona w obrazie z przeglądarką, stałe obrazy
   bazowe, ostrzejsza usługa systemd.
-- STEAMPICS-003, -004, DIAG-001: stan Steam trzyma gry, których nikt już nie śledzi, jego log może jednym
-  zapisem przekroczyć 20 MB, a dzienna diagnostyka liczy każdy host.
 
 **Błędne**
 

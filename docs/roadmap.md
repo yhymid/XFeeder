@@ -165,6 +165,9 @@ their numbers:
   it, and the older one could be saved last. The second one waits for the answer to the first now.
 - DASHBOARD-004: ten passwords a minute were for everybody together, so a stranger who guessed kept the
   owner of a public dashboard out. A browser that has logged in before has ten of its own now.
+- STEAMPICS-003, -004, DIAG-001: Steam's state kept the games that nobody follows any more (a month now),
+  its log could pass 20 MB by one write, and a day's diagnostics had room for any number of warnings (5,000
+  kinds now; 766 came up with 668 feeds).
 
 **Open**
 
@@ -172,8 +175,6 @@ their numbers:
   that keeps you out of its own network.
 - SUPPLY-001, BUILD-001, DEPLOY-001: checksums for the Python packages of the browser image, fixed base
   images, a stricter systemd unit.
-- STEAMPICS-003, -004, DIAG-001: Steam's state keeps the games that nobody follows any more, its log may
-  grow past 20 MB for one write, and the daily diagnostics count every host.
 
 **Wrong**
 

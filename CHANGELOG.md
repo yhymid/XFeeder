@@ -25,6 +25,10 @@ above the first `###` heading.
 - A `Ping` whose only pattern could not be read pinged for every post. It pings for none, and the
   start and `--check-config` say why, as before.
 
+- Three things that could only grow have an end: `steam_pics.json` lets go of a game that no channel
+  has had for 30 days, `steam_pics.changes.jsonl` is put aside before it passes 20 MB, and a day's
+  diagnostics count 5,000 kinds of warnings, each on its own.
+
 - Two channels with the same feed that are checked at the same moment ask for it once. The second one
   waits for the answer to the first, also when that is an error: 30 feeds in two channels were 60
   requests and are 30, and a feed that never answers was asked six times in such a round and is asked

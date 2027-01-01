@@ -317,9 +317,9 @@ fn hints(url: &str, items: &[Value]) -> Vec<String> {
         }
         None => {}
     }
-    if let Some(events) = crate::calendar::coming(url) {
+    if let Some(calendar) = crate::calendar::ahead(url) {
         out.push("a calendar: an event is an entry when it begins (#before=1h, #new)".into());
-        out.extend(events.iter().map(|event| {
+        out.extend(calendar.events.iter().map(|event| {
             let when = crate::calendar::local(event.at);
             format!("next: {when} {}", event.title)
         }));
@@ -708,10 +708,10 @@ fn print_json(
             item
         })
         .collect();
-    let events = crate::calendar::coming(url).map(|events| -> Vec<Value> {
-        let events = events.into_iter();
+    let calendar = crate::calendar::ahead(url).map(|calendar| {
         let event = |event: crate::calendar::Next| json!({ "title": event.title, "at": event.at });
-        events.map(event).collect()
+        let events: Vec<Value> = calendar.events.into_iter().map(event).collect();
+        json!({ "name": calendar.name, "events": events })
     });
     let col = |f: fn(&Timing) -> u64| stats(&runs.iter().map(|r| f(&r.timing)).collect::<Vec<_>>());
     let out = json!({
@@ -732,7 +732,7 @@ fn print_json(
             "imageCheck": col(|t| t.image_ms),
         },
         "hints": hints,
-        "calendar": events,
+        "calendar": calendar,
         "adaptiveMinutes": first.interval.0,
         "adaptiveReason": first.interval.1,
         "items": items,

@@ -125,6 +125,9 @@ Worker and dashboard go on as the new version by themselves, without a console a
 
 ### Fixed
 
+- The dashboard said "not looked at yet" for ever of a source that has nothing now: nobody is live, no
+  warning is in force, no new build of a game. It says that it works, or when its last post was. Of a
+  calendar it says what comes next, and calls it by its name ("Ekstraklasa", not "ics.fixtur.es").
 - Deals do not end with headings of pictures that the post does not have ("Preisverlauf", mydealz).
 - `FullText` leaves out the things to buy under an article on something else ("Worth checking out on
   Amazon"), notes on affiliate links, readers' comments in the middle of an article and "Header image

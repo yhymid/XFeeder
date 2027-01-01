@@ -374,10 +374,12 @@ pub struct Next {
 
 /// What lies ahead in a calendar, as its last answer had it.
 #[derive(Clone, Debug, Default, PartialEq)]
-struct Ahead {
+pub struct Ahead {
+    /// As the calendar calls itself: "Ekstraklasa".
+    pub name: String,
     post: Option<Next>,
-    /// The first ones of its events.
-    events: Vec<Next>,
+    /// The next ones of its events, three at most.
+    pub events: Vec<Next>,
 }
 
 static AHEAD_OF: LazyLock<Mutex<HashMap<String, Ahead>>> = LazyLock::new(Mutex::default);
@@ -387,10 +389,9 @@ pub fn next(url: &str) -> Option<Next> {
     AHEAD_OF.lock().expect("lock").get(url)?.post.clone()
 }
 
-/// The next events of a calendar, three at most. `None`: it is none.
-pub fn coming(url: &str) -> Option<Vec<Next>> {
-    let known = AHEAD_OF.lock().expect("lock");
-    Some(known.get(url)?.events.clone())
+/// What is known of the calendar at this address. `None`: it is none.
+pub fn ahead(url: &str) -> Option<Ahead> {
+    AHEAD_OF.lock().expect("lock").get(url).cloned()
 }
 
 /// When to look at this calendar for its next post (ms), a second after it is
@@ -519,7 +520,12 @@ fn entries(url: &str, text: &str, now: DateTime<Utc>) -> (Vec<Value>, Ahead) {
     let mut seen = HashSet::new();
     let entries = posts.into_iter().map(|(_, entry)| entry);
     let entries = entries.filter(|entry| seen.insert(entry["guid"].to_string()));
-    (entries.collect(), Ahead { post: next, events })
+    let ahead = Ahead {
+        name: calendar.name.clone(),
+        post: next,
+        events,
+    };
+    (entries.collect(), ahead)
 }
 
 impl Time<'_> {

@@ -675,6 +675,9 @@ fn site_name(url: &str, saved: &Value, posts: &[Listed]) -> String {
     if let Some(name) = crate::subject::of_feed(url, entries) {
         return name;
     }
+    if let Some(name) = js::trimmed_str(&saved["calendar"]["name"]) {
+        return js::prefix16(name, 60).to_string();
+    }
     let parts: Vec<&str> = url.split('/').skip(2).collect();
     match parts[..] {
         ["api.github.com", "repos", owner, name, ..] | ["github.com", owner, name, ..] => {
@@ -729,6 +732,15 @@ fn site(say: Say, url: &str, saved: &Value, posts: &[Listed]) -> Site {
     let entries = saved["items"].as_array().map_or(&[][..], Vec::as_slice);
     let newest = entries.iter().filter_map(|entry| at(&entry["isoDate"]));
     let newest = newest.filter(|at| *at <= now).max();
+    // (Builds of a game, who is live: their entries are kept elsewhere.)
+    let posted = || posts.iter().find(|post| post.source == url);
+    let newest = newest.or_else(|| posted().map(|post| post.sent_at));
+    // (Of a calendar.)
+    let event = &saved["calendar"];
+    let event = event["at"]
+        .as_i64()
+        .filter(|at| *at > now)
+        .zip(event["title"].as_str());
     let state = if let Some(since) = since {
         let time = say.time(now - since);
         let said = say.s("has not answered for", "nie odpowiada od");
@@ -736,10 +748,14 @@ fn site(say: Say, url: &str, saved: &Value, posts: &[Listed]) -> Site {
     } else if nothing_there {
         let said = say.s("nothing to follow here", "nie ma tu czego śledzić");
         ("stop", said.to_string())
+    } else if let Some((at, title)) = event {
+        let said = say.s("next", "następne");
+        let title = js::prefix16(title, 80);
+        ("", format!("{said} {}: {title}", say.clock(at)))
     } else if let Some(newest) = newest {
         let said = say.s("something new", "nowy wpis");
         ("", format!("{said} {}", say.ago(newest)))
-    } else if entries.is_empty() {
+    } else if entries.is_empty() && saved["answers"] != true {
         let said = say.s("not looked at yet", "jeszcze niesprawdzona");
         ("", said.to_string())
     } else {
@@ -4840,6 +4856,39 @@ mod tests {
                     "{failures}: {page}"
                 );
             }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What a channel's page says of a site that has no entries: that it was
+    /// not looked at yet, that there is nothing now, and what comes next.
+    #[tokio::test]
+    async fn a_site_without_entries() {
+        let mut config = games();
+        let sites =
+            ["new", "quiet", "calendar", "builds"].map(|n| format!("https://{n}.example/x"));
+        config["channels"]["Games"]["RSS"] = json!(sites);
+        let (dir, server) = folder("no-entries", &config);
+        let now = chrono::Utc::now().timestamp_millis();
+        let feeds = json!({ "__xfeeder": { "feedSnapshots": {
+            "https://quiet.example/x": { "answers": true },
+            "https://calendar.example/x": { "answers": true,
+                "calendar": { "name": "Ekstraklasa", "at": now + 3_600_000, "title": "Legia - Lech" } } } } });
+        std::fs::write(dir.join("cache.feeds.json"), feeds.to_string()).unwrap();
+        let posts = json!([{ "channel": "channels:Games", "source": "https://builds.example/x",
+            "sentAt": now - 7_200_000, "entry": { "title": "Build 1", "link": "https://builds.example/1" } }]);
+        let path = crate::sent::path_for(&dir.join("cache.json"));
+        std::fs::write(&path, posts.to_string()).unwrap();
+        let page = "/c?group=channels&key=Games";
+        let (_, _, page) = call(&server, Method::GET, page, "", &[ORIGIN]).await;
+        for said in [
+            "not looked at yet",
+            ">works<",
+            ">Ekstraklasa<",
+            ": Legia - Lech",
+            "something new 2 hours ago",
+        ] {
+            assert_eq!(page.matches(said).count(), 1, "{said}: {page}");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

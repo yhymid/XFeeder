@@ -951,6 +951,28 @@ impl StateStore {
         self.feeds_changed(Changed::Validators);
     }
 
+    /// Keeps that a source answers which has no entries now (nobody is live, no
+    /// warning is in force, a studio has nothing new), and of a calendar its
+    /// name and next event: for the dashboard, which said "not looked at yet"
+    /// for ever.
+    pub fn note_answer(&self, url: &str, calendar: Option<Value>) {
+        let changed = self.feeds.with(|feeds| {
+            let feed = feeds.entry(url.to_string()).or_default();
+            let first = feed
+                .fields()
+                .insert("answers".into(), json!(true))
+                .is_none();
+            let before = match &calendar {
+                Some(calendar) => feed.fields().insert("calendar".into(), calendar.clone()),
+                None => feed.fields().remove("calendar"),
+            };
+            first || before != calendar
+        });
+        if changed {
+            self.feeds_changed(Changed::Validators);
+        }
+    }
+
     pub fn feed_items(&self, url: &str) -> Vec<Value> {
         self.feeds.entries(url)
     }

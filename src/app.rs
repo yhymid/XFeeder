@@ -3063,6 +3063,19 @@ impl App {
                 } else {
                     steady
                 };
+                if outcome.failure.is_none() {
+                    let calendar = crate::calendar::ahead(url);
+                    let nothing =
+                        outcome.empty || crate::steam_pics::is_url(url) && outcome.items.is_empty();
+                    if calendar.is_some() || nothing {
+                        let calendar = calendar.map(|calendar| {
+                            let next = calendar.events.first();
+                            json!({ "name": calendar.name, "at": next.map(|next| next.at),
+                                    "title": next.map(|next| &next.title) })
+                        });
+                        self.state.note_answer(url, calendar);
+                    }
+                }
                 // The next event of a calendar waits for no interval.
                 let event = crate::calendar::due(url, fetched_at);
                 if let Some(event) = event {

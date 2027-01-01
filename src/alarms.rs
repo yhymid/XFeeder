@@ -5,6 +5,7 @@
 //! https://danepubliczne.imgw.pl/api/data/warningshydro#malopolskie rivers in Poland, for a voivodeship
 //! https://komunikaty.tvp.pl/komunikaty/malopolskie/wszystkie       all kinds in a voivodeship (RSO)
 //! https://feeds.meteoalarm.org/api/v1/warnings/feeds-czechia#Praha Europe, by country (MeteoAlarm)
+//! https://services.swpc.noaa.gov/products/alerts.json#kp=6          magnetic storms (`aurora.rs`)
 //! ```
 //!
 //! No key, no login (looked at on 25.12.2026). Each warning is one entry, with
@@ -174,10 +175,15 @@ enum Source {
     /// The regional warning system: the region and the kind in its address.
     Regional(String, String),
     MeteoAlarm,
+    /// Magnetic storms.
+    Storms,
 }
 
 fn source(url: &str) -> Option<Source> {
     let url = url::Url::parse(url).ok()?;
+    if crate::aurora::is_alerts(&url) {
+        return Some(Source::Storms);
+    }
     let parts: Vec<&str> = url.path_segments()?.filter(|p| !p.is_empty()).collect();
     let plain = |word: &str| word.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
     match (url.host_str()?, parts.as_slice()) {
@@ -229,6 +235,7 @@ pub fn answered(url: &str, body: &Body) -> bool {
         }
         Some(Source::Regional(..)) => get(json, "newses").is_array(),
         Some(Source::MeteoAlarm) => get(json, "warnings").is_array(),
+        Some(Source::Storms) => json.is_array(),
         None => false,
     }
 }
@@ -249,6 +256,11 @@ fn parse_at(url: &str, body: &Body, now: DateTime<Utc>) -> Vec<Value> {
             .filter_map(|message| regional(message, &region, &kind, asked.level))
             .collect(),
         Source::MeteoAlarm => meteoalarm(url, json, &asked, now),
+        Source::Storms => {
+            let storms = crate::aurora::storms(json, asked.kp).into_iter();
+            let asked_for = storms.filter(|storm| storm.level >= asked.level);
+            asked_for.map(Warning::entry).collect()
+        }
     };
     entries.sort_by(|a, b| b["isoDate"].as_str().cmp(&a["isoDate"].as_str()));
     entries
@@ -264,6 +276,8 @@ struct Asked {
     codes: Vec<String>,
     /// From this level on.
     level: u8,
+    /// Magnetic storms from this index on.
+    kp: u8,
     language: Option<String>,
 }
 
@@ -276,6 +290,9 @@ impl Asked {
             match word.split_once('=').map(|(key, value)| (fold(key), value)) {
                 Some((key, value)) if matches!(key.as_str(), "level" | "stopien") => {
                     asked.level = value.trim().parse().unwrap_or(0);
+                }
+                Some((key, value)) if key == "kp" => {
+                    asked.kp = value.trim().parse().unwrap_or(0);
                 }
                 Some((key, value)) if key == "lang" => {
                     asked.language = Some(value.trim().to_lowercase());
@@ -319,6 +336,9 @@ pub fn problem(url: &str) -> Option<String> {
             format!("\"{word}\" after # does nothing in {url}: its region is in the address")
         }),
         Source::MeteoAlarm => None,
+        Source::Storms => asked.words.first().map(|word| {
+            format!("\"{word}\" after # does nothing in {url}: storms are asked for with #kp=6")
+        }),
     }
 }
 
@@ -457,20 +477,20 @@ fn in_poland(value: &Value) -> Option<DateTime<Utc>> {
 
 /// One warning, before it is an entry.
 #[derive(Default)]
-struct Warning {
-    key: String,
-    title: String,
+pub struct Warning {
+    pub key: String,
+    pub title: String,
     /// 1–3, 0 for none.
-    level: u8,
+    pub level: u8,
     /// HTML.
-    body: String,
-    link: String,
-    author: String,
-    issued: Option<DateTime<Utc>>,
-    from: Option<DateTime<Utc>>,
-    until: Option<DateTime<Utc>>,
+    pub body: String,
+    pub link: String,
+    pub author: String,
+    pub issued: Option<DateTime<Utc>>,
+    pub from: Option<DateTime<Utc>>,
+    pub until: Option<DateTime<Utc>>,
     /// Voivodeships or the like, for `Filter` and the tags of a forum.
-    regions: Vec<String>,
+    pub regions: Vec<String>,
 }
 
 impl Warning {

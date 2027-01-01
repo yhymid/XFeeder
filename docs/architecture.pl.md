@@ -103,6 +103,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `pics_live.rs` | `SteamPics.Live`: połączenie ze Steamem, które mówi o nowym buildzie w kilka sekund. |
 | `steam_new.rs` | Co nowego w sklepie Steam: gry studia, to, co należy do gry, to, na co czekają gracze; zapowiedź, dzień premiery, premiera. |
 | `service_status.rs` | Czy usługa działa: strony statusu (Statuspage, Riot, PlayStation, Xbox, Nintendo) wymieniają to, co nie działa teraz; po porównaniu z ostatnią listą problem ma post, gdy się zaczyna, i drugi, gdy się kończy. |
+| `aurora.rs` | Burze magnetyczne i zorza: alerty NOAA, czytane razem z innymi ostrzeżeniami. |
 | `alarms.rs` | Ostrzeżenia: listy IMGW o pogodzie i rzekach w Polsce, Regionalny System Ostrzegania (RSO), MeteoAlarm dla Europy; 380 polskich powiatów z nazwy i numeru. |
 | `steam_tokens.rs` | `xfeeder steam-tokens`: tokeny dostępu ukrytych gier, z plików klienta Steam. |
 | `steam_free.rs` | `steampics://free`: rozdawnictwa i darmowe weekendy wszystkich gier, z pakietów Steama. |

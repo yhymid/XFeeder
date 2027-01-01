@@ -103,6 +103,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `pics_live.rs` | `SteamPics.Live`: a connection to Steam that tells of a new build within seconds. |
 | `steam_new.rs` | What is new in Steam's store: games of a studio, what belongs to a game, what players look forward to; announced, dated, out. |
 | `service_status.rs` | Whether a service works: status pages (Statuspage, Riot, PlayStation, Xbox, Nintendo) list what is wrong now; compared with the last list, a problem has a post when it begins and one when it is over. |
+| `aurora.rs` | Magnetic storms and the aurora: NOAA's alerts, read with the other warnings. |
 | `alarms.rs` | Warnings: IMGW's lists of weather and rivers in Poland, the regional warning system (RSO), MeteoAlarm for Europe; the 380 counties of Poland by name and number. |
 | `steam_tokens.rs` | `xfeeder steam-tokens`: access tokens of hidden games, from the files of the Steam client. |
 | `steam_free.rs` | `steampics://free`: giveaways and free weekends of all games, from Steam's packages. |

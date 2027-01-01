@@ -57,6 +57,11 @@ Worker and dashboard go on as the new version by themselves, without a console a
   a post has no frame, picture or button. Tried with episodes of four publishers, also behind the
   redirects that count listeners. Without the option the button "Listen (52 min)" stays.
 
+- **When there is a chance to see the aurora**: NOAA's alerts of magnetic storms as posts in plain words
+  (`https://services.swpc.noaa.gov/products/alerts.json#kp=6`): a storm is possible on a day, is coming
+  or has begun, how strong it is, and how far south an aurora can be expected, in Polish posts where in
+  Poland. Everything else on that list is left out.
+
 - **Pictures that a feed marks as adult are blurred until somebody presses them**
   (`Settings.HideAdultPictures`, on): Mastodon says it of every post its author calls sensitive,
   DeviantArt of mature works, PeerTube of its films. Discord and Telegram have spoilers for that; on

@@ -14,6 +14,7 @@ mod alarms;
 mod alive;
 mod amd;
 mod app;
+mod aurora;
 mod bargain;
 mod beginning;
 mod blizzard;

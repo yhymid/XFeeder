@@ -3304,6 +3304,23 @@ pub fn markdown_url(url: &str) -> std::borrow::Cow<'_, str> {
         .into()
 }
 
+/// `text` with its addresses in `<…>`, of which Discord makes no previews.
+pub fn without_previews(text: &str) -> std::borrow::Cow<'_, str> {
+    static ADDRESS: OnceLock<Regex> = OnceLock::new();
+    let address = re(
+        &ADDRESS,
+        r"<?https?://[^\s<>()\[\]`]+(?:\([^\s<>()]*\)[^\s<>()\[\]`]*)*",
+    );
+    address.replace_all(text, |found: &regex::Captures| match &found[0] {
+        done if done.starts_with('<') => done.to_string(),
+        found => {
+            // (The end of a sentence is none of the address.)
+            let address = found.trim_end_matches(['.', ',', ';', ':', '!', '?', '\'', '"', '…']);
+            format!("<{address}>{}", &found[address.len()..])
+        }
+    })
+}
+
 /// `text` with the texts of its links as Discord reads them. A `\` escapes
 /// nothing there: the reader saw it ("j\_asava"). And a text that holds an
 /// address (`www.` is enough) makes no link: the reader saw the brackets.

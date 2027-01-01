@@ -49,7 +49,7 @@ const HANDLED: [&str; 11] = [
 const SENDER: [(&str, &str); 2] = [("Username", "username"), ("AvatarUrl", "avatar_url")];
 
 /// Channel switches the form shows: key, field, label.
-const SWITCHES: [(&str, &str, &str); 5] = [
+const SWITCHES: [(&str, &str, &str); 6] = [
     ("Silent", "silent", "Silent posts"),
     ("OgImage", "og_image", "Picture from the article page"),
     ("FullText", "full_text", "Text from the article page"),
@@ -58,6 +58,11 @@ const SWITCHES: [(&str, &str, &str); 5] = [
         "YouTubePlayer",
         "youtube_player",
         "YouTube videos play in Discord",
+    ),
+    (
+        "AudioPlayer",
+        "audio_player",
+        "Podcast episodes play in Discord",
     ),
 ];
 
@@ -4299,6 +4304,7 @@ fn channel_form_html(form: &ChannelForm, rev: &str, groups: &[String], notice: &
         "For entries with little text of their own, or only its beginning.",
         "On Discord: the beginning is in view, and “Read more” shows the rest.",
         "With Discord's own player in the post, in place of a picture and a button.",
+        "The post of an entry with a sound file gets a player, in place of a picture and a button.",
     ];
     let switches: String = SWITCHES
         .iter()
@@ -6253,7 +6259,7 @@ mod tests {
             "QuietHours": { "From": "23:00", "To": "07:00", "UtcOffset": "+01:00", "Silent": true },
         });
         let mut form = ChannelForm::from_value("channels", "0", &raw);
-        assert_eq!(form.switches, ["0", "1", "", "", ""]);
+        assert_eq!(form.switches, ["0", "1", "", "", "", ""]);
         assert_eq!(
             (form.quiet.from.as_str(), form.quiet.mode.as_str()),
             ("23:00", "silent")
@@ -6272,7 +6278,7 @@ mod tests {
         // The third way of `FullText`, and Polish for all that the form says.
         let short = json!({ "RSS": ["https://a.example/feed"], "FullText": "short" });
         let of_short = ChannelForm::from_value("channels", "0", &short);
-        assert_eq!(of_short.switches, ["", "", "short", "", ""]);
+        assert_eq!(of_short.switches, ["", "", "short", "", "", ""]);
         assert!(of_short.extra.is_empty());
         assert_eq!(of_short.build(Some(&short)).unwrap(), short);
         assert!(channel_form_html(&of_short, "r", &[], "").contains("\"short\" selected"));

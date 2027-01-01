@@ -21,7 +21,7 @@ const LIMIT: usize = 2_000;
 /// Entry fields kept for rebuilding a message: every one the layouts read,
 /// but those of Discord messages (their pictures' addresses expire, so such
 /// posts are not rebuilt).
-const FIELDS: [&str; 23] = [
+const FIELDS: [&str; 24] = [
     "title",
     "link",
     "sourceLink",
@@ -33,6 +33,7 @@ const FIELDS: [&str; 23] = [
     "enclosure",
     "images",
     "video",
+    "audio",
     "imageFallback",
     "imageFallbackCheck",
     "author",
@@ -349,8 +350,17 @@ pub(crate) mod tests {
     /// is edited (the other pictures of a Bluesky post were, until 3.1).
     #[test]
     fn every_field_the_layouts_read_is_kept() {
-        let source = include_str!("deliver.rs");
-        let layouts = &source[..source.find("#[cfg(test)]\nmod tests").unwrap()];
+        let layouts: String = [
+            include_str!("deliver.rs"),
+            include_str!("video.rs"),
+            include_str!("adult.rs"),
+            include_str!("subject.rs"),
+            include_str!("discussion.rs"),
+            include_str!("sender.rs"),
+        ]
+        .iter()
+        .map(|source| &source[..source.find("#[cfg(test)]\nmod tests").unwrap()])
+        .collect();
         let read = regex::Regex::new(r#"get\(\s*entry,\s*"(\w+)"\s*\)"#).unwrap();
         // Only in Discord messages (`rerender::rebuild` leaves them alone).
         let discord = [
@@ -362,7 +372,7 @@ pub(crate) mod tests {
             "timestamp",
         ];
         let mut seen = 0;
-        for field in read.captures_iter(layouts).map(|c| c[1].to_string()) {
+        for field in read.captures_iter(&layouts).map(|c| c[1].to_string()) {
             assert!(
                 FIELDS.contains(&field.as_str()) || discord.contains(&field.as_str()),
                 "{field} is read by a layout, but not kept in sent.json"

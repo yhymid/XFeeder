@@ -12,8 +12,9 @@
 //! Discord cannot load a video, its still takes the place again
 //! (`deliver::watch_pictures`).
 //!
-//! Discord plays no sound from an address, so an episode, or an article read
-//! aloud, has a second button: "Listen (52 min)".
+//! The sound file of an episode, or of an article read aloud, is a second
+//! button, "Listen (52 min)": a message with components gets no player for
+//! one. A classic message does (`AudioPlayer`, in `deliver.rs`).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 

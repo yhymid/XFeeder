@@ -51,6 +51,12 @@ Worker and dashboard go on as the new version by themselves, without a console a
   under "Read more". Of 7,718 posts of 530 feeds 44% fold: 480 characters in view at the median, up
   to 3,500 in all. `true`, or so many characters.
 
+- **Podcasts that play in Discord** (`AudioPlayer` of a channel, off): the post of an episode, or of an
+  article read aloud, has Discord's own player under its text, on a computer and on a phone. Discord
+  makes one for the address of a sound file since 23 November 2026, in a classic message only, so such
+  a post has no frame, picture or button. Tried with episodes of four publishers, also behind the
+  redirects that count listeners. Without the option the button "Listen (52 min)" stays.
+
 - **Pictures that a feed marks as adult are blurred until somebody presses them**
   (`Settings.HideAdultPictures`, on): Mastodon says it of every post its author calls sensitive,
   DeviantArt of mature works, PeerTube of its films. Discord and Telegram have spoilers for that; on
@@ -86,6 +92,9 @@ Worker and dashboard go on as the new version by themselves, without a console a
   no other one. An environment that exists goes on working.
 
 ### Fixed
+
+- A post of an episode that is edited (`xfeeder rerender`) keeps its "Listen" button: the sound file was
+  missing in what `sent.json` keeps of a post.
 
 - **A stranger who guesses passwords does not keep you out of the dashboard**: ten tries a minute
   were for everybody together, so ten wrong ones from anywhere were enough for "Too many tries. Wait

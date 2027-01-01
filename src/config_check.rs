@@ -202,6 +202,7 @@ const CHANNEL: &[&str] = &[
     "FullText",
     "FoldText",
     "YouTubePlayer",
+    "AudioPlayer",
     "ImageProxy",
     "ImageProxyHosts",
     "AdaptivePolling",

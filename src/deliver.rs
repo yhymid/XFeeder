@@ -853,15 +853,54 @@ fn with_player(entry: &Value, title: &Value, link: &str) -> Value {
     json!({ "content": lines.join("\n") })
 }
 
-/// The post of a YouTube video in the other of its two layouts. A message
-/// stays of the kind it was sent as, whatever the channel wants now.
+/// An episode that plays in Discord (`AudioPlayer`): since 23 November 2026
+/// the address of a sound file in a classic message gets a player, but not
+/// beside an embed of our own. It is the one address of the message that
+/// Discord may look at, the others stand in `<…>`.
+fn with_sound(entry: &Value) -> Option<Value> {
+    // Of 2,000 characters: a mention of `Ping` goes above it.
+    const MOST: usize = 1800;
+    let (listen, file) = crate::video::listen(entry)?;
+    let player = format!("[{listen}]({})", discord_url(file, 1000)?);
+    // (A bracket in the text of a link would end it.)
+    let title = digest_title(entry).replace('[', "(").replace(']', ")");
+    let title = crate::text::escape_markdown(&title);
+    let title = match digest_link(entry) {
+        Some(link) => format!("[{title}](<{}>)", crate::text::markdown_url(&link)),
+        None => title,
+    };
+    let sign = js::trimmed_str(get(entry, "sign")).unwrap_or("🎧");
+    let heading = format!("{sign} **{title}**");
+    let end: Vec<String> = who_and_when(entry).into_iter().chain([player]).collect();
+    let end = end.join("\n");
+    let room = MOST.saturating_sub(len16(&heading) + len16(&end) + 2);
+    let body = post_body(entry);
+    let mut length = room;
+    let body = loop {
+        let text = crate::text::cut_text(&body, length);
+        let text = crate::text::without_previews(&text).into_owned();
+        match len16(&text).saturating_sub(room) {
+            0 => break text,
+            over => length = length.saturating_sub(over),
+        }
+    };
+    let parts = [heading, body, end];
+    let parts: Vec<&str> = parts.iter().map(|part| part.trim()).collect();
+    let parts: Vec<&str> = parts.into_iter().filter(|part| !part.is_empty()).collect();
+    Some(json!({ "content": parts.join("\n") }))
+}
+
+/// The post of a YouTube video or an episode in the other of its two layouts.
+/// A message stays of the kind it was sent as, whatever the channel wants now.
 fn other_layout(entry: &Value) -> Option<Value> {
-    let link = get(entry, "link").as_str()?;
-    if !crate::parsers::on_youtube(link) {
-        return None;
-    }
+    let link = get(entry, "link").as_str().unwrap_or("");
+    let player = match crate::parsers::on_youtube(link) {
+        true => crate::template::PLAYER,
+        false if truthy(get(entry, "audio")) => crate::template::SOUND,
+        false => return None,
+    };
     let mut entry = entry.clone();
-    entry[crate::template::PLAYER] = json!(!truthy(get(&entry, crate::template::PLAYER)));
+    entry[player] = json!(!truthy(get(&entry, player)));
     Some(entry)
 }
 
@@ -978,6 +1017,14 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
         c.button(open, link);
         label = format!("Discord message from {}", js::to_string(&username));
     } else {
+        // `AudioPlayer`: the episode plays under its post.
+        if truthy(get(entry, crate::template::SOUND))
+            && crate::template::of(entry, "Discord").is_none()
+            && let Some(post) = with_sound(entry)
+        {
+            let label = js::to_string(js::or(&[title, link, &json!("(no title)")]));
+            return (post, label);
+        }
         let heading = news(format!("**{}**", post_title(title)), entry);
         // The body gets what the heading and the lines under it leave of the
         // 4000 a message may hold, cut at a line like PostText does.
@@ -6354,6 +6401,50 @@ mod telegram_tests {
             quietly(json!({ "embeds": [] }), false),
             json!({ "embeds": [] })
         );
+    }
+
+    #[test]
+    fn an_episode_plays_in_its_post() {
+        let sound = "https://dts.podtrac.com/redirect.mp3/media3.risky.biz/RBNEWS648.mp3";
+        let mut entry = json!({ "title": "Episode 5 [live]", "link": "https://risky.biz/RB(5)/",
+            "contentText": "With [Ann](https://a.example/ann) of https://b.example/x_(y), and <https://c.example/>.",
+            "author": "Pat", "isoDate": "2026-12-22T10:00:00.000Z",
+            "enclosure": "https://a.example/0.png", "audio": { "url": sound, "seconds": 632 } });
+        let wanted = json!({ "AudioPlayer": true });
+        let attached = |raw: &Value, entry: &Value| {
+            let templated = crate::template::attach(raw, entry);
+            preview_payload(&templated.unwrap_or(entry.clone()))
+        };
+        let post = attached(&wanted, &entry);
+        assert_eq!(
+            post["content"].as_str().unwrap(),
+            format!(
+                "🎧 **[Episode 5 (live)](<https://risky.biz/RB%285%29/>)**\n\
+                 With [Ann](<https://a.example/ann>) of <https://b.example/x_(y)>, and <https://c.example/>.\n\
+                 👤 Pat • 🕒 <t:1797933600:f>\n\
+                 [Listen (11 min)]({sound})"
+            )
+        );
+        assert!(post["components"].is_null() && post["embeds"].is_null());
+        // A long text, full of links: room for a mention is left.
+        entry["contentText"] = json!("[word](https://a.example/12345) and ".repeat(90));
+        let long = attached(&wanted, &entry)["content"].to_string();
+        assert!((1500..1850).contains(&len16(&long)), "{}", len16(&long));
+        assert!(long.contains("…\\n👤 Pat") && long.ends_with(".mp3)\""));
+        // As before: without the option, with a template, without a sound.
+        assert!(attached(&json!({}), &entry)["components"].is_array());
+        let template = json!({ "AudioPlayer": true, "Template": { "Discord": "{title}" } });
+        assert!(attached(&template, &entry)["components"].is_array());
+        // An edit of a post of the other kind, from what was kept of it.
+        let kept = crate::sent::slim(&entry);
+        assert_eq!(kept["audio"], entry["audio"]);
+        let other = other_layout(&kept).unwrap();
+        assert!(preview_payload(&other)["content"].is_string());
+        let back = other_layout(&other).unwrap();
+        assert!(preview_payload(&back)["components"].is_array());
+        entry["audio"] = Value::Null;
+        assert!(attached(&wanted, &entry)["components"].is_array());
+        assert!(other_layout(&entry).is_none());
     }
 
     #[test]

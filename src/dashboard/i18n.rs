@@ -203,6 +203,14 @@ const EXACT: &[(&str, &str)] = &[
     ("Text from the article page", "Tekst ze strony artykułu"),
     ("Long texts unfold", "Długie teksty zwinięte"),
     (
+        "Podcast episodes play in Discord",
+        "Odcinki podcastów grają na Discordzie",
+    ),
+    (
+        "The post of an entry with a sound file gets a player, in place of a picture and a button.",
+        "Post wpisu z plikiem dźwiękowym dostaje odtwarzacz, zamiast obrazka i przycisku.",
+    ),
+    (
         "On Discord: the beginning is in view, and “Read more” shows the rest.",
         "Na Discordzie: widać początek, a resztę pokaże „Czytaj dalej”.",
     ),

@@ -33,17 +33,22 @@ pub const FIELD: &str = "xfeederTemplate";
 /// (`YouTubePlayer`).
 pub const PLAYER: &str = "xfeederPlayer";
 
+/// The entry field that says its channel wants a player for sound files
+/// (`AudioPlayer`).
+pub const SOUND: &str = "xfeederSound";
+
 /// The entry with how its channel wants posts to look (`Template`,
-/// `YouTubePlayer`, `FoldText`), or `None` when the channel says nothing
-/// about it.
+/// `YouTubePlayer`, `AudioPlayer`, `FoldText`), or `None` when the channel
+/// says nothing about it.
 pub fn attach(channel_raw: &Value, entry: &Value) -> Option<Value> {
     let template = get(channel_raw, "Template");
     let discord = js::trimmed_str(get(template, "Discord"));
     let telegram = js::trimmed_str(get(template, "Telegram"));
     let templated = discord.is_some() || telegram.is_some();
     let player = get(channel_raw, "YouTubePlayer") == &json!(true);
+    let sound = get(channel_raw, "AudioPlayer") == &json!(true);
     let fold = crate::fold::wanted(channel_raw);
-    if !templated && !player && fold.is_none() {
+    if !templated && !player && !sound && fold.is_none() {
         return None;
     }
     let mut entry = entry.clone();
@@ -52,6 +57,9 @@ pub fn attach(channel_raw: &Value, entry: &Value) -> Option<Value> {
     }
     if player {
         entry[PLAYER] = json!(true);
+    }
+    if sound && js::truthy(get(&entry, "audio")) {
+        entry[SOUND] = json!(true);
     }
     if let Some(shown) = fold {
         entry[crate::fold::FIELD] = json!(shown);

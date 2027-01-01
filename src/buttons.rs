@@ -3,7 +3,9 @@
 //! newsletter at Substack, "[History](…) ⋅ [Edit](…) ⋅ [JSON (OSV)](…)" above
 //! every advisory of RustSec, the same notice in other languages
 //! ("[한국어](…) · [日本語](…) · [Deutsch](…)", Throne and Liberty), the name of
-//! a picture that Wikipedia has there ("[Gerald Ford](…/wiki/File:…)").
+//! a picture that Wikipedia has there ("[Gerald Ford](…/wiki/File:…)"), and
+//! the way to another article between two paragraphs ("Przeczytaj także:
+//! [Jak wyczyścić historię na YouTube?](…)", android.com.pl).
 
 const BUTTONS: [&str; 11] = [
     "subscribe",
@@ -68,6 +70,25 @@ const LANGUAGES: [&str; 30] = [
     "português (brasil)",
 ];
 
+/// In front of the link to another article. (Not "see also", under which a
+/// change log names its documentation.)
+const READ_ALSO: [&str; 14] = [
+    "czytaj też",
+    "czytaj także",
+    "czytaj również",
+    "przeczytaj też",
+    "przeczytaj także",
+    "przeczytaj również",
+    "zobacz też",
+    "zobacz także",
+    "zobacz również",
+    "read also",
+    "also read",
+    "lesen sie auch",
+    "lies auch",
+    "à lire aussi",
+];
+
 /// The page of a picture in a wiki, and the picture itself.
 const PICTURES: [&str; 3] = ["/wiki/File:", "/wiki/Plik:", "//upload.wikimedia.org/"];
 
@@ -88,37 +109,59 @@ pub fn leave_out(lines: &mut Vec<String>) {
 }
 
 fn is_buttons(line: &str) -> bool {
-    if !line.starts_with('[') || !line.ends_with(')') {
+    if !line.trim_end_matches('*').ends_with(')') {
         return false;
     }
-    let mut labels = Vec::new();
-    let mut pictures = true;
-    let mut rest = line;
-    while let Some(link) = rest.strip_prefix('[') {
-        let Some((label, address)) = link.split_once("](") else {
-            return false;
-        };
-        let Some((address, after)) = address.split_once(')') else {
-            return false;
-        };
-        if label.contains(']') || !address.starts_with("http") {
-            return false;
-        }
-        labels.push(label.trim().to_lowercase());
-        pictures &= PICTURES.iter().any(|picture| address.contains(picture));
-        rest = after.trim_start_matches([' ', '·', '⋅', '•', '|', '/', '\\', ',']);
+    if !line.starts_with('[') {
+        return read_also(line).is_some_and(|links| only_links(links).is_some());
     }
+    let Some(links) = only_links(line) else {
+        return false;
+    };
+    let labels: Vec<String> = links
+        .iter()
+        .map(|(label, _)| label.trim().to_lowercase())
+        .collect();
+    let pictures = links
+        .iter()
+        .all(|(_, address)| PICTURES.iter().any(|picture| address.contains(picture)));
     let known = |names: &[&str], label: &String| names.contains(&label.as_str());
     let all = |known: &dyn Fn(&String) -> bool| labels.iter().all(known);
-    rest.is_empty()
-        && match labels.len() {
-            _ if pictures => true,
-            1 => known(&BUTTONS, &labels[0]),
-            _ => {
-                all(&|label| known(&BUTTONS, label) || known(&TOOLS, label))
-                    || all(&|label| known(&LANGUAGES, label))
-            }
+    match labels.len() {
+        _ if pictures => true,
+        1 => known(&BUTTONS, &labels[0]),
+        _ => {
+            all(&|label| known(&BUTTONS, label) || known(&TOOLS, label))
+                || all(&|label| known(&LANGUAGES, label))
         }
+    }
+}
+
+/// The texts and addresses of a line of links and nothing else.
+fn only_links(line: &str) -> Option<Vec<(&str, &str)>> {
+    let mut links = Vec::new();
+    let mut rest = line;
+    while let Some(link) = rest.strip_prefix('[') {
+        let (label, address) = link.split_once("](")?;
+        let (address, after) = address.split_once(')')?;
+        if label.contains(']') || !address.starts_with("http") {
+            return None;
+        }
+        links.push((label, address));
+        rest = after.trim_start_matches([' ', '·', '⋅', '•', '|', '/', '\\', ',']);
+    }
+    (rest.is_empty() && !links.is_empty()).then_some(links)
+}
+
+/// What stands after "Przeczytaj także:".
+fn read_also(line: &str) -> Option<&str> {
+    let line = line.trim_start_matches(['•', ' ', '*']);
+    let words = READ_ALSO.iter().find(|words| {
+        let start = line.get(..words.len());
+        start.is_some_and(|start| start.to_lowercase() == **words)
+    })?;
+    let rest = line[words.len()..].trim_start_matches([':', '*', ' ', '–', '-', '»', '→']);
+    Some(rest.trim_end_matches('*'))
 }
 
 #[cfg(test)]
@@ -129,6 +172,28 @@ mod tests {
         let mut lines: Vec<String> = text.split('\n').map(String::from).collect();
         leave_out(&mut lines);
         lines.join("\n")
+    }
+
+    #[test]
+    fn the_way_to_another_article_goes() {
+        let other = "[Jak wyczyścić historię na YouTube? Wystarczą trzy kliknięcia](https://android.com.pl/porady/1)";
+        for line in [
+            format!("Przeczytaj także: {other}"),
+            format!("• Czytaj także: {other}"),
+            format!("**Zobacz też:** {other} · {other}"),
+            format!("**CZYTAJ TEŻ: {other}**"),
+        ] {
+            assert_eq!(left(&format!("One.\n{line}\nTwo.")), "One.\nTwo.", "{line}");
+            assert_eq!(left(&line), line, "all there is");
+        }
+        for stays in [
+            format!("Zobacz też {other}, bo warto."),
+            format!("See also: {other}"),
+            "Przeczytaj także o tym.".to_string(),
+        ] {
+            let text = format!("One.\n{stays}\nTwo.");
+            assert_eq!(left(&text), text);
+        }
     }
 
     #[test]

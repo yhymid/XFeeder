@@ -110,6 +110,8 @@ Worker and dashboard go on as the new version by themselves, without a console a
 
 ### Fixed
 
+- "Read also: [Another article](…)" between two paragraphs is left out also where the feed has the
+  whole text, and so is the `https://t.co/…` of a picture at the end of a post from X in an article.
 - **Lines that broke where they should not.** Discord on a computer begins a new line for a link with
   many words, so a sentence with one fell into three pieces: such a link is on its first words, and
   the others follow as text. Addresses over 50 characters show their site and last part, a price does

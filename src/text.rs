@@ -1654,6 +1654,7 @@ fn rich_from(input: &str, tidy: bool) -> String {
     }
     if tidy {
         out.iter_mut().for_each(without_broken_picture);
+        out.iter_mut().for_each(crate::addresses::without_picture);
         crate::typed::headings(&mut out);
         crate::typed::lists(&mut out);
         crate::contents::leave_out(&mut out);

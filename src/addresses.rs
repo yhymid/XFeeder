@@ -8,6 +8,8 @@
 //!   a `utm_source` of a newsletter or a chat. The marks of an author stay:
 //!   by `tag`, `ref` and `utm_source=swiatczytnikow.pl` a shop knows whom it
 //!   owes a commission, and a sponsor whom he pays.
+//! - The one that X puts at the end of a post for its picture:
+//!   "Merry Christmas from the set. https://t.co/S8VOu2DlJ8".
 use std::borrow::Cow;
 
 /// Parts of a query that only count visits.
@@ -22,6 +24,30 @@ pub fn clean(address: &str) -> Cow<'_, str> {
     match without_counters(bare) {
         Some(short) => short.into(),
         None => bare.into(),
+    }
+}
+
+/// Takes the address of a picture off the end of a post from X that stands in
+/// an article. One that the text leads to ("Read it here: https://t.co/…")
+/// stays, and so does one alone.
+pub fn without_picture(line: &mut String) {
+    const X: &str = "https://t.co/";
+    while let Some(at) = line.rfind(X) {
+        let code = line[at + X.len()..].trim_end();
+        let before = line[..at].trim_end();
+        let words = before
+            .split(' ')
+            .filter(|word| word.contains(char::is_alphabetic));
+        let code = code.split_once('?').map_or(code, |(code, _)| code);
+        if !(6..=12).contains(&code.len())
+            || !code.bytes().all(|b| b.is_ascii_alphanumeric())
+            || before.len() == at
+            || words.count() < 3
+            || before.ends_with([':', '👉', '👇', '→', '⬇', '➡', '\u{fe0f}', '('])
+        {
+            return;
+        }
+        line.truncate(before.len());
     }
 }
 
@@ -135,6 +161,44 @@ fn without_counters(address: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Posts from X in articles of ppe.pl, instalki.pl and others.
+    #[test]
+    fn the_picture_of_a_post_from_x_is_no_link() {
+        for (line, shown) in [
+            (
+                "> Merry Christmas from the set of Pluribus. https://t.co/S8VOu2DlJ8",
+                "> Merry Christmas from the set of Pluribus.",
+            ),
+            (
+                "We will show it today. https://t.co/RyCtUgghfE https://t.co/BdmnB8KlFd",
+                "We will show it today.",
+            ),
+            (
+                "What should we build next? 👇 https://t.co/ttxMGgsLzE https://t.co/oFOlfPlpth",
+                "What should we build next? 👇 https://t.co/ttxMGgsLzE",
+            ),
+            (
+                "all of them... https://t.co/3jL6PqLlLv?ref=404media.co",
+                "all of them...",
+            ),
+        ] {
+            let mut line = line.to_string();
+            without_picture(&mut line);
+            assert_eq!(line, shown);
+        }
+        for stays in [
+            "Read all about it here: https://t.co/S8VOu2DlJ8",
+            "Later https://t.co/2jjRpqfpPk",
+            "https://t.co/2jjRpqfpPk",
+            "Studios are LIVE on https://t.co/Bg6Nf0uxh5 🔥",
+            "See [the post of today](https://t.co/Bg6Nf0uxh5)",
+        ] {
+            let mut line = stays.to_string();
+            without_picture(&mut line);
+            assert_eq!(line, stays);
+        }
+    }
 
     #[test]
     fn a_file_is_no_site() {

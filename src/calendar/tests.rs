@@ -199,6 +199,43 @@ fn what_all_events_say_is_about_the_calendar() {
     assert_eq!(link, "https://us02web.zoom.us/j/1");
 }
 
+/// "6.8.5" in KDE's calendar; ten lines on the organiser in the ski federation's.
+#[test]
+fn a_version_says_whose_it_is() {
+    let day = |day: &str, rest: &str| format!("UID:{day}\nDTSTART;VALUE=DATE:202701{day}\n{rest}");
+    let events = [
+        day("05", "SUMMARY:6.8.5"),
+        day("06", "SUMMARY:v6.8.80 (feature freeze)"),
+        day("07", "SUMMARY:1. FC Köln - Bayern"),
+        day(
+            "08",
+            "SUMMARY:Ljubno\nDESCRIPTION:Gender: Men\\nRound 1 loc: 16:00\\nOrganisation: \\n\
+             SSK Ljubno\\nSavina 25\\nPhone: +386 41 759\\nWeb: https://ljubno.example/",
+        ),
+        day("09", "SUMMARY:Trip\nDESCRIPTION:Contact:\\nask in the chat"),
+    ];
+    let text = calendar(&events.each_ref().map(String::as_str));
+    let now = utc("2027-01-01 12:00");
+    let (titles, _) = at("#new", &text, now);
+    assert_eq!(
+        titles.iter().rev().collect::<Vec<_>>(),
+        [
+            "Legia: 6.8.5",
+            "Legia: v6.8.80 (feature freeze)",
+            "1. FC Köln - Bayern",
+            "Ljubno",
+            "Trip"
+        ]
+    );
+    let (entries, ahead) = entries(&format!("{URL}#new"), &text, now);
+    assert_eq!(ahead.events[0].title, "Legia: 6.8.5");
+    // (The key goes by the event's own name.)
+    let key = entries[4]["guid"].as_str().unwrap();
+    assert!(key.ends_with("#new 2027-01-05 6 8 5"), "{key}");
+    assert_eq!(entries[1]["contentText"], "Gender: Men\nRound 1 loc: 16:00");
+    assert_eq!(entries[0]["contentText"], "Contact:\nask in the chat");
+}
+
 #[test]
 fn an_event_with_another_name_is_the_same() {
     let read = |lines: &str| {

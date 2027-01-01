@@ -471,7 +471,7 @@ fn entries(url: &str, text: &str, now: DateTime<Utc>) -> (Vec<Value>, Ahead) {
     let first = ahead.clone().filter(|time| !time.event.cancelled).take(3);
     let events = first.map(|time| Next {
         at: time.begins.timestamp_millis(),
-        title: title(time.event),
+        title: title(&calendar, time.event),
     });
     let events = events.collect();
     if !options.before.is_empty() {
@@ -481,7 +481,7 @@ fn entries(url: &str, text: &str, now: DateTime<Utc>) -> (Vec<Value>, Ahead) {
             if let Some(at) = coming.map(|at| at.timestamp_millis())
                 && next.as_ref().is_none_or(|next| at < next.at)
             {
-                let title = title(time.event);
+                let title = title(&calendar, time.event);
                 next = Some(Next { at, title });
             }
             // Of several posts only the last one that is due: after a day off
@@ -544,11 +544,23 @@ enum Said {
     New,
 }
 
-fn title(event: &Event) -> String {
+fn name(event: &Event) -> String {
     let words: Vec<&str> = event.summary.split_whitespace().collect();
     match words.is_empty() {
         true => pick("An event without a name", "Wydarzenie bez nazwy").to_string(),
         false => words.join(" "),
+    }
+}
+
+/// The name of an event; of one that is only a version whose it is: "KDE
+/// Plasma Release Schedule: 6.8.5".
+fn title(calendar: &Calendar, event: &Event) -> String {
+    static VERSION: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^v?[0-9]+(?:\.[0-9]+)+(?:\s|$)").expect("static regex"));
+    let name = name(event);
+    match VERSION.is_match(&name) && !calendar.name.is_empty() {
+        true => format!("{}: {name}", calendar.name),
+        false => name,
     }
 }
 
@@ -587,7 +599,7 @@ fn entry(calendar: &Calendar, time: &Time, place: &str, said: Said) -> Value {
     };
     let starts = when(&time.start, time.begins);
     let until = time.until.as_ref().map(|until| when(until, time.over));
-    let name = title(event);
+    let (name, full) = (name(event), title(calendar, event));
     let of_day = match day {
         true => time.start.clock.date().to_string(),
         false => time.begins.format("%Y-%m-%dT%H:%MZ").to_string(),
@@ -598,8 +610,8 @@ fn entry(calendar: &Calendar, time: &Time, place: &str, said: Said) -> Value {
         words => words,
     };
     let (when, sign, title) = match said {
-        Said::Before(lead) if lead.is_zero() => (of_day, "🔔", name),
-        Said::Before(lead) => (format!("{of_day} -{}m", lead.num_minutes()), "🔔", name),
+        Said::Before(lead) if lead.is_zero() => (of_day, "🔔", full),
+        Said::Before(lead) => (format!("{of_day} -{}m", lead.num_minutes()), "🔔", full),
         Said::New => {
             let first = event.start.as_ref().filter(|_| event.rule.is_some());
             let of = first.map_or(of_day, |first| format!("series {}", first.clock.date()));
@@ -607,9 +619,9 @@ fn entry(calendar: &Calendar, time: &Time, place: &str, said: Said) -> Value {
                 true => (
                     format!("cancelled {of}"),
                     "🚫",
-                    format!("{}: {name}", pick("Cancelled", "Odwołane")),
+                    format!("{}: {full}", pick("Cancelled", "Odwołane")),
                 ),
-                false => (format!("new {of}"), "🗓️", name),
+                false => (format!("new {of}"), "🗓️", full),
             }
         }
     };

@@ -408,6 +408,9 @@ pub(super) fn read(text: &str, now: DateTime<Utc>) -> Calendar {
                 && let Some(mut event) = event.take()
                 && event.start.is_some()
             {
+                if crate::text::tidy() {
+                    event.about = without_address(&event.about).to_string();
+                }
                 if event.whole_days {
                     let times = [&mut event.start, &mut event.end, &mut event.instead_of];
                     times
@@ -437,6 +440,34 @@ pub(super) fn read(text: &str, now: DateTime<Utc>) -> Calendar {
     }
     without_refrain(&mut calendar.events);
     calendar
+}
+
+/// Where the organiser lives and his telephone are no news: the ski federation
+/// ends each event with ten lines of them.
+fn without_address(about: &str) -> &str {
+    const HEADINGS: [&str; 5] = [
+        "Organisation",
+        "Organization",
+        "Organiser",
+        "Organizer",
+        "Contact",
+    ];
+    let mut at = 0;
+    for line in about.split_inclusive('\n') {
+        let heading = line.trim().strip_suffix(':').unwrap_or("").trim();
+        let rest = &about[at + line.len()..];
+        if HEADINGS
+            .iter()
+            .any(|known| known.eq_ignore_ascii_case(heading))
+            && ["Phone:", "Tel:", "Tel.", "E-mail:", "Email:"]
+                .iter()
+                .any(|word| rest.contains(word))
+        {
+            return about[..at].trim_end();
+        }
+        at += line.len();
+    }
+    about
 }
 
 /// A line that nearly all events have is about the calendar ("Calendar not up

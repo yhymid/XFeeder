@@ -163,6 +163,9 @@ według ich numerów:
 
 - FEEDSTORE-001, -002: dwa kanały, które pytały o ten sam feed w tej samej chwili, mogły dostać dwie jego
   wersje, a jako ostatnia mogła zapisać się starsza. Teraz drugi czeka na odpowiedź dla pierwszego.
+- DASHBOARD-004: dziesięć haseł na minutę było dla wszystkich razem, więc obcy, który zgadywał, blokował
+  logowanie właścicielowi publicznego panelu. Przeglądarka, z której już się logowano, ma teraz własne
+  dziesięć.
 
 **Otwarte**
 
@@ -188,7 +191,6 @@ według ich numerów:
 - STOP-001: bez listy feedów, które wywracają program, próbowane są wszystkie, a to jest bezpieczna strona.
 - STEAMNET-001 do -004: wymagają, żeby same serwery Steam wysyłały zepsute odpowiedzi, przez TLS.
 - STEAM-001, -002: hasło SteamCMD leży w `.env` z takimi samymi prawami jak w jego skrypcie.
-- DASHBOARD-004: dziesięć logowań na minutę dla wszystkich razem.
 - DASHBOARD-005: cofnięcie nowego webhooka zostawia jego adres w `.env`, gdzie nic go nie używa.
 - MARKUP-001, RESOURCE-001: nie znaleźliśmy sposobu, żeby z nich zrobić szkodę; limit każdej odpowiedzi to
   16 MiB.

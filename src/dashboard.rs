@@ -13,7 +13,7 @@ mod ui;
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use axum::body::{Body, to_bytes};
@@ -32,6 +32,12 @@ const MAX_BODY: usize = 2 * 1024 * 1024;
 /// What somebody who has not logged in may send: a password.
 const MAX_LOGIN: usize = 16 * 1024;
 const COOKIE: &str = "xfeeder_session";
+/// A browser that has logged in has this one for half a year.
+const KNOWN: &str = "xfeeder_known";
+const KNOWN_FOR: u64 = 180 * 24 * 60 * 60;
+/// Passwords that can be tried within a minute: by each browser with
+/// [`KNOWN`], and by all others together.
+const TRIES: u32 = 10;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub struct Options {
@@ -62,7 +68,26 @@ struct Auth {
     ttl: Duration,
     secure: bool,
     sessions: Mutex<HashMap<String, Instant>>,
-    window: Mutex<(Instant, u32)>,
+    tries: Mutex<Tries>,
+    /// Signs [`KNOWN`].
+    key: OnceLock<[u8; 32]>,
+}
+
+/// The passwords tried in this minute.
+struct Tries {
+    since: Instant,
+    others: u32,
+    known: HashMap<String, u32>,
+}
+
+impl Tries {
+    fn new() -> Self {
+        Self {
+            since: Instant::now(),
+            others: 0,
+            known: HashMap::new(),
+        }
+    }
 }
 
 struct Worker {
@@ -120,7 +145,10 @@ fn reply(status: StatusCode, body: &Value, extra: &[(&str, String)]) -> Response
             header::HeaderName::from_bytes(name.as_bytes()),
             HeaderValue::from_str(value),
         ) {
-            headers.insert(name, value);
+            match name {
+                header::SET_COOKIE => _ = headers.append(name, value),
+                _ => _ = headers.insert(name, value),
+            }
         }
     }
     response
@@ -159,7 +187,8 @@ impl Auth {
             ttl: Duration::from_secs_f64(hours * 3600.0),
             secure: public_origin.starts_with("https://"),
             sessions: Mutex::new(HashMap::new()),
-            window: Mutex::new((Instant::now(), 0)),
+            tries: Mutex::new(Tries::new()),
+            key: OnceLock::new(),
         })
     }
 
@@ -167,16 +196,40 @@ impl Auth {
         !self.password.is_empty()
     }
 
-    fn session_id(headers: &HeaderMap) -> String {
+    fn sent(headers: &HeaderMap, cookie: &str) -> String {
         headers
             .get_all(header::COOKIE)
             .iter()
             .filter_map(|v| v.to_str().ok())
             .flat_map(|v| v.split(';'))
             .filter_map(|c| c.split_once('='))
-            .find(|(k, _)| k.trim() == COOKIE)
+            .find(|(k, _)| k.trim() == cookie)
             .map(|(_, v)| v.trim().to_string())
             .unwrap_or_default()
+    }
+
+    fn session_id(headers: &HeaderMap) -> String {
+        Self::sent(headers, COOKIE)
+    }
+
+    /// What shows that a cookie [`KNOWN`] is from here. It is made of the
+    /// password: it holds after a restart, and not with another password.
+    /// Slow on purpose, so that nobody finds the password in such a cookie.
+    fn sign(&self, id: &str) -> String {
+        const ROUNDS: u32 = if cfg!(debug_assertions) { 10 } else { 200_000 };
+        let key = self.key.get_or_init(|| {
+            let first = Sha256::digest(format!("xfeeder: a known browser\n{}", self.password));
+            (0..ROUNDS).fold(first.into(), |key: [u8; 32], _| Sha256::digest(key).into())
+        });
+        hex::encode(Sha256::digest([key, id.as_bytes()].concat()))
+    }
+
+    /// The browser, if it has logged in before.
+    fn known(&self, headers: &HeaderMap) -> Option<String> {
+        let sent = Self::sent(headers, KNOWN);
+        let (id, sign) = sent.split_once('.')?;
+        let whole = id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit());
+        (whole && equal(sign, &self.sign(id))).then(|| id.to_string())
     }
 
     fn state(&self, headers: &HeaderMap) -> Value {
@@ -197,24 +250,33 @@ impl Auth {
         json!({ "required": true, "authenticated": authenticated, "mode": "password" })
     }
 
-    fn reserve_login(&self) -> u64 {
-        let mut window = self.window.lock().expect("lock");
-        if window.0.elapsed() >= Duration::from_secs(60) {
-            *window = (Instant::now(), 0);
-        }
+    /// Notes that a password is tried. Returns the seconds to wait when there
+    /// were too many. A browser that was let in before is counted on its own:
+    /// the guesses of strangers do not keep its owner out.
+    fn reserve_login(&self, headers: &HeaderMap) -> u64 {
         if !self.required() {
             return 0;
         }
-        if window.1 >= 10 {
-            return (60 - window.0.elapsed().as_secs()).max(1);
+        let known = self.known(headers);
+        let mut tries = self.tries.lock().expect("lock");
+        if tries.since.elapsed() >= Duration::from_secs(60) {
+            *tries = Tries::new();
         }
-        window.1 += 1;
+        let wait = (60 - tries.since.elapsed().as_secs()).max(1);
+        let count = match known {
+            Some(id) => tries.known.entry(id).or_default(),
+            None => &mut tries.others,
+        };
+        if *count >= TRIES {
+            return wait;
+        }
+        *count += 1;
         0
     }
 
-    fn cookie(&self, value: &str, max_age: u64) -> String {
+    fn cookie(&self, name: &str, value: &str, max_age: u64) -> String {
         let mut parts = vec![
-            format!("{COOKIE}={value}"),
+            format!("{name}={value}"),
             "Path=/".into(),
             "HttpOnly".into(),
             "SameSite=Strict".into(),
@@ -226,18 +288,12 @@ impl Auth {
         parts.join("; ")
     }
 
-    fn login(&self, candidate: &str) -> Option<Option<String>> {
+    /// The cookies for the right password, the session's first.
+    fn login(&self, candidate: &str, headers: &HeaderMap) -> Option<Vec<String>> {
         if !self.required() {
-            return Some(None);
+            return Some(Vec::new());
         }
-        let a = Sha256::digest(candidate.as_bytes());
-        let b = Sha256::digest(self.password.as_bytes());
-        let equal = candidate.len() == self.password.len()
-            && a.iter()
-                .zip(b.iter())
-                .fold(0u8, |acc, (x, y)| acc | (x ^ y))
-                == 0;
-        if !equal {
+        if !equal(candidate, &self.password) {
             return None;
         }
         let mut sessions = self.sessions.lock().expect("lock");
@@ -251,7 +307,14 @@ impl Auth {
         }
         let id = hex::encode(rand::random::<[u8; 16]>());
         sessions.insert(id.clone(), Instant::now() + self.ttl);
-        Some(Some(self.cookie(&id, self.ttl.as_secs())))
+        let known = self
+            .known(headers)
+            .unwrap_or_else(|| hex::encode(rand::random::<[u8; 16]>()));
+        let known = format!("{known}.{}", self.sign(&known));
+        Some(vec![
+            self.cookie(COOKIE, &id, self.ttl.as_secs()),
+            self.cookie(KNOWN, &known, KNOWN_FOR),
+        ])
     }
 
     fn logout(&self, headers: &HeaderMap) -> String {
@@ -259,8 +322,15 @@ impl Auth {
             .lock()
             .expect("lock")
             .remove(&Self::session_id(headers));
-        self.cookie("", 0)
+        self.cookie(COOKIE, "", 0)
     }
+}
+
+/// Whether two secrets are equal, in a time that says nothing about them.
+fn equal(a: &str, b: &str) -> bool {
+    let (x, y) = (Sha256::digest(a), Sha256::digest(b));
+    let differ = x.iter().zip(y.iter()).fold(0, |all, (x, y)| all | (x ^ y));
+    a.len() == b.len() && differ == 0
 }
 
 fn write_private(path: &Path, content: &str) -> std::io::Result<()> {
@@ -1019,7 +1089,7 @@ impl Server {
                 reply(StatusCode::OK, &json!({ "auth": auth }), &[])
             }
             (Method::POST, "/api/login") => {
-                let retry = self.auth.reserve_login();
+                let retry = self.auth.reserve_login(&headers);
                 if retry > 0 {
                     return reply(
                         StatusCode::TOO_MANY_REQUESTS,
@@ -1031,15 +1101,16 @@ impl Server {
                     Ok(v) => v,
                     Err(r) => return r,
                 };
-                match self.auth.login(payload["password"].as_str().unwrap_or("")) {
+                let password = payload["password"].as_str().unwrap_or("");
+                match self.auth.login(password, &headers) {
                     None => reply(
                         StatusCode::UNAUTHORIZED,
                         &json!({ "error": "Invalid dashboard password.", "auth": auth }),
                         &[],
                     ),
-                    Some(cookie) => {
+                    Some(cookies) => {
                         let extra: Vec<(&str, String)> =
-                            cookie.map(|c| ("Set-Cookie", c)).into_iter().collect();
+                            cookies.into_iter().map(|c| ("Set-Cookie", c)).collect();
                         let mode = if self.auth.required() {
                             "password"
                         } else {
@@ -2338,6 +2409,66 @@ mod tests {
                 .contains("error=")
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// DASHBOARD-004 of the audit of 31.12.2026: ten passwords a minute were
+    /// for everybody together.
+    #[tokio::test]
+    async fn guesses_of_strangers_do_not_keep_the_owner_out() {
+        let dir = std::env::temp_dir().join(format!("xfeeder-tries-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // The status of a try, and the cookie of a known browser that came.
+        async fn asked(server: &Arc<Server>, password: &str, known: &str) -> (u16, String) {
+            let from = [("origin", "http://127.0.0.1:3000"), ("cookie", known)];
+            let form = format!("password={password}");
+            let (status, headers, _) = call(server, Method::POST, "/login", &form, &from).await;
+            let sent: Vec<&str> = headers
+                .get_all(header::SET_COOKIE)
+                .iter()
+                .filter_map(|cookie| cookie.to_str().ok()?.split(';').next())
+                .collect();
+            assert!(sent.is_empty() || sent.len() == 2 && sent[0].starts_with(COOKIE));
+            let known = sent.get(1).map_or(String::new(), |known| known.to_string());
+            (status.as_u16(), known)
+        }
+        let server = test_server(&dir, "pw");
+        let (status, known) = asked(&server, "pw", "").await;
+        assert_eq!(status, 303);
+        for _ in 1..TRIES {
+            assert_eq!(asked(&server, "guess", "").await.0, 401);
+        }
+        // Nobody else gets in now, with the right password either,
+        assert_eq!(asked(&server, "pw", "").await.0, 401);
+        // nor with a cookie that is not from here.
+        let (name, value) = known.split_once('=').unwrap();
+        assert_eq!(name, KNOWN);
+        let (id, sign) = value.split_once('.').unwrap();
+        for made_up in [
+            format!("{KNOWN}={id}"),
+            format!("{KNOWN}={id}."),
+            format!("{KNOWN}={}.{sign}", "0".repeat(32)),
+            format!("{KNOWN}={id}0.{sign}"),
+            format!("{KNOWN}={id}.{}", "0".repeat(64)),
+        ] {
+            assert_eq!(asked(&server, "pw", &made_up).await.0, 401, "{made_up}");
+        }
+        // The browser that was let in before is, and it keeps its cookie.
+        assert_eq!(asked(&server, "pw", &known).await, (303, known.clone()));
+        // It cannot guess for ever either.
+        for _ in 1..TRIES {
+            assert_eq!(asked(&server, "guess", &known).await.0, 401);
+        }
+        assert_eq!(asked(&server, "pw", &known).await.0, 401);
+        // After a restart it is still known; with another password it is not.
+        for (password, status) in [("pw", 303), ("new", 401)] {
+            let server = test_server(&dir, password);
+            for _ in 0..TRIES {
+                asked(&server, "guess", "").await;
+            }
+            assert_eq!(asked(&server, password, &known).await.0, status);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[tokio::test]

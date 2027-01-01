@@ -822,14 +822,18 @@ fn login_page(req: &Req, error: &str) -> Response {
 }
 
 fn login(server: &Server, req: &Req) -> Response {
-    if server.auth.reserve_login() > 0 {
+    if server.auth.reserve_login(req.headers) > 0 {
         return login_page(req, "Too many login attempts. Try again in a minute.");
     }
-    match server.auth.login(req.f("password")) {
-        None => login_page(req, "Invalid dashboard password."),
-        Some(Some(cookie)) => redirect_with_cookie("/", &cookie),
-        Some(None) => redirect("/", "", false),
+    let Some(cookies) = server.auth.login(req.f("password"), req.headers) else {
+        return login_page(req, "Invalid dashboard password.");
+    };
+    let mut response = redirect("/", "", false);
+    for cookie in cookies {
+        let cookie = cookie.parse().expect("a cookie");
+        response.headers_mut().append(header::SET_COOKIE, cookie);
     }
+    response
 }
 
 // --------------------------------------------------------------- overview --

@@ -163,6 +163,8 @@ their numbers:
 
 - FEEDSTORE-001, -002: two channels that asked for the same feed at the same moment could get two states of
   it, and the older one could be saved last. The second one waits for the answer to the first now.
+- DASHBOARD-004: ten passwords a minute were for everybody together, so a stranger who guessed kept the
+  owner of a public dashboard out. A browser that has logged in before has ten of its own now.
 
 **Open**
 
@@ -189,6 +191,5 @@ their numbers:
 - STOP-001: without its list of crashed feeds the worker tries them all again, which is the safe side.
 - STEAMNET-001 to -004: they need Steam's own servers to send broken answers, over TLS.
 - STEAM-001, -002: the password of SteamCMD stands in `.env` with the same rights as in its script.
-- DASHBOARD-004: ten logins a minute for everybody together.
 - DASHBOARD-005: the undo of a new webhook leaves its address in `.env`, where nothing uses it.
 - MARKUP-001, RESOURCE-001: no way was found to turn them into harm; 16 MiB is the limit of each answer.

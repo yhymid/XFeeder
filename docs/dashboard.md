@@ -37,7 +37,10 @@ itself and never writes the worker's history files (`cache.json`, `sent.json`): 
 - Requests are accepted only for the expected host name (on loopback: `127.0.0.1`,
   `localhost`, `[::1]` with any port) and form posts only from the same origin.
 - The login cookie is `HttpOnly`, `SameSite=Strict` (and `Secure` over HTTPS) and lasts
-  `XFEEDER_DASHBOARD_SESSION_TTL_HOURS` (12 h). Repeated wrong passwords are limited.
+  `XFEEDER_DASHBOARD_SESSION_TTL_HOURS` (12 h).
+- Ten passwords can be tried in a minute. A browser that has logged in before has ten of its
+  own, so strangers who guess do not keep you out. It is known by the cookie
+  `xfeeder_known`, for 180 days or until the password changes; that one alone logs nobody in.
 - Pages are plain HTML with a strict Content-Security-Policy (`default-src 'none'`): no
   scripts are loaded or run.
 - Secret values from `.env` are never shown; only whether they are set. Webhook URLs,

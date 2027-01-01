@@ -36,8 +36,11 @@ pliki (zob. [Prośby do workera](#prośby-do-workera)).
 - Przyjmowane są tylko zapytania z oczekiwaną nazwą hosta (lokalnie: `127.0.0.1`,
   `localhost`, `[::1]` z dowolnym portem), a formularze tylko z tego samego źródła.
 - Ciasteczko logowania jest `HttpOnly`, `SameSite=Strict` (i `Secure` przez HTTPS) i
-  ważne przez `XFEEDER_DASHBOARD_SESSION_TTL_HOURS` (12 h). Liczba błędnych prób hasła
-  jest ograniczona.
+  ważne przez `XFEEDER_DASHBOARD_SESSION_TTL_HOURS` (12 h).
+- W ciągu minuty można spróbować dziesięciu haseł. Przeglądarka, z której już się
+  logowano, ma dziesięć własnych, więc obcy, którzy zgadują, nie zablokują ci logowania.
+  Poznaje ją ciasteczko `xfeeder_known`, przez 180 dni albo do zmiany hasła; samo nikogo
+  nie loguje.
 - Strony to zwykły HTML ze ścisłą polityką Content-Security-Policy
   (`default-src 'none'`): żadne skrypty nie są ładowane ani uruchamiane.
 - Wartości sekretów z `.env` nigdy nie są pokazywane, tylko informacja, czy są ustawione.

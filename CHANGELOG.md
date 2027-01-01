@@ -16,6 +16,12 @@ above the first `###` heading.
 
 ### Fixed
 
+- **A stranger who guesses passwords does not keep you out of the dashboard**: ten tries a minute were for
+  everybody together, so ten wrong ones from anywhere were enough for "Too many tries. Wait a minute." on
+  a dashboard that the internet can reach. A browser that has logged in before has ten of its own now; a
+  cookie of half a year tells it, which holds after a restart and ends with the password. For all others
+  nothing changes.
+
 - A `Ping` whose only pattern could not be read pinged for every post. It pings for none, and the start
   and `--check-config` say why, as before.
 

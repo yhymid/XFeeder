@@ -28,9 +28,9 @@ Worker and dashboard go on as the new version by themselves, without a console a
   - A version that ends three times within two minutes is given up, and what ran before is back. **Back
     to …** does it by hand, and a program that somebody installs by hand wins over all of it.
   - Compiling took two minutes on two cores, 50 s the next time, and 1.3 GB of memory. Where 2.5 GB
-    are free it may take three minutes and 1.7 GB, for a program that read 530 feeds in 1.6 s; the one
-    made with less memory took 2.2 s, that of a release 2.4 s. It has the lowest priority, and the
-    system ends it, never the worker, if memory runs out.
+    are free it may take three minutes and 1.7 GB, for a program that read 530 feeds in 1.6 s; the
+    one made with less memory took 2.2 s, that of a release 2.4 s. It has the lowest priority, and
+    the system ends it, never the worker, if memory runs out.
   - `XFEEDER_UPDATES=off` turns it off; the Docker images say how a new image is got instead.
   - XFeeder 3.2 and older have to be replaced by hand once.
 
@@ -48,6 +48,13 @@ Worker and dashboard go on as the new version by themselves, without a console a
   directory and the network. systemd's own rating goes from 8.8 to 1.5 (lower is better).
 
 ### Changed
+
+- **A program that you compile yourself, or that an update from Beta compiles, needs a third less
+  memory.** It has the allocator of your system (glibc), which kept what the release gives back. The
+  worker with 668 feeds and pages, a tenth of them with news: 121 MB before, 76 MB now, for 4 % more
+  CPU time. The release (musl) is as it was: 65 MB, and 40 % more CPU time than either. glibc's own
+  variables (`MALLOC_ARENA_MAX`, `MALLOC_MMAP_THRESHOLD_`, `MALLOC_TRIM_THRESHOLD_`) have the last
+  word: `MALLOC_ARENA_MAX=8 MALLOC_MMAP_THRESHOLD_=33554432` is about as before.
 
 - The dashboard tells search engines to leave it out (`X-Robots-Tag: noindex`), for those who have it
   on a public address.

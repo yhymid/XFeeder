@@ -36,6 +36,15 @@ Why a Rust process holds more memory than its data, and what helps.
 - The static binary uses musl's allocator with two worker threads, so there is little to contend
   for. jemalloc was measured on 18 December: 22 % less CPU, but a peak of 62 MB instead of 39 MB.
   Since checks without news allocate very little now, the gain is smaller still.
+- **glibc keeps what musl gives back.** A program that somebody compiles himself has glibc's
+  allocator. It has a heap for every thread, and its limit for taking large pieces straight from the
+  system grows with the first one that is given back (up to 32 MB), so the bodies of feeds are cut
+  out of the heap and everything after them holds them there. 668 saved feeds and pages, a tenth of
+  them with news, 5 minutes: 107 MB of its own memory and 7.6 s of CPU time; with one heap 90 MB;
+  with one heap and both limits fixed at 128 KB (`mallopt`) 62 MB and 7.9 s; the release with musl
+  54 MB and 11.1 s. Setting a limit, even to what it is by default, is what stops it from growing.
+  (Look at the environment of the machine that measures first: this one had `MALLOC_MMAP_THRESHOLD_`
+  set to 64 MB.)
 - **Patterns held more than the data.** A `Regex` is compiled once, and then every thread that uses
   it gets tables of its own, which stay for good. After all saved feeds and pages were read once,
   some 200 of them held 14 MB per thread, against 3 MB for the entries of 278 feeds. What was large:

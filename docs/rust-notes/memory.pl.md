@@ -38,6 +38,14 @@ Dlaczego proces w Ruście zajmuje więcej pamięci niż jego dane i co na to pom
 - Statyczny program używa alokatora musl z dwoma wątkami roboczymi, więc o blokadę prawie nikt się
   nie bije. jemalloc był zmierzony 18 grudnia: 22 % mniej CPU, ale szczyt 62 MB zamiast 39 MB.
   Odkąd sprawdzenia bez nowości prawie nic nie alokują, zysk jest jeszcze mniejszy.
+- **glibc trzyma to, co musl oddaje.** Program, który ktoś skompiluje sam, ma alokator glibc. Ma on
+  osobną stertę dla każdego wątku, a jego próg, od którego duże kawałki bierze prosto z systemu,
+  rośnie razem z pierwszym takim oddanym kawałkiem (do 32 MB). Treści feedów są więc wycinane ze
+  sterty i trzyma je tam wszystko, co powstało po nich. 668 zapisanych feedów i stron, co dziesiąty z
+  nowością, 5 minut: 107 MB własnej pamięci i 7,6 s czasu procesora; z jedną stertą 90 MB; z jedną
+  stertą i oboma progami ustawionymi na 128 KB (`mallopt`) 62 MB i 7,9 s; wydanie z muslem 54 MB i
+  11,1 s. Już samo ustawienie progu, nawet na wartość domyślną, zatrzymuje jego wzrost. (Najpierw
+  spójrz na środowisko maszyny, która mierzy: ta miała `MALLOC_MMAP_THRESHOLD_` równe 64 MB.)
 - **Wzorce zajmowały więcej niż dane.** `Regex` jest kompilowany raz, a potem każdy wątek, który go
   używa, dostaje własne tablice, i one zostają na zawsze. Po jednym przeczytaniu wszystkich
   zapisanych feedów i stron około 200 wzorców trzymało 14 MB na wątek, a wpisy 278 feedów 3 MB. Co

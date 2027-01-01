@@ -1283,6 +1283,7 @@ Variables can be set in the system or in `.env`.
 | `XFEEDER_DASHBOARD_SESSION_TTL_HOURS` | How long a login lasts (default 12 h). |
 | `XFEEDER_DASHBOARD_LAYOUT` | `classic` = the dashboard with nothing but the pages of its Developer section, as it was before 3.2. |
 | `XFEEDER_SERVICE_UNIT` | systemd unit whose journal the dashboard's Logs page shows (default `xfeeder`). |
+| `MALLOC_ARENA_MAX`, `MALLOC_MMAP_THRESHOLD_`, `MALLOC_TRIM_THRESHOLD_` | glibc's own, for a program that was compiled on this system (not for the releases and the images). Without them XFeeder sets 1, 131072 and 131072, so that memory goes back to the system. |
 | `XFEEDER_UPDATES` | `off` = no [updates](deployment.md#updating) by XFeeder itself, and the installed program is the one that runs. `docker` (set in the images) = the same, and the dashboard says how a new image is got. |
 | `XFEEDER_UPDATE_REPO` | For forks: whose releases and source updates take, `owner/name` on GitHub. Only from the environment of the process, never from `.env`, which the dashboard can write. |
 

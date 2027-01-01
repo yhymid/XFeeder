@@ -1283,6 +1283,7 @@ Zmienne można ustawić w systemie albo w `.env`.
 | `XFEEDER_DASHBOARD_SESSION_TTL_HOURS` | Jak długo trwa zalogowanie (domyślnie 12 h). |
 | `XFEEDER_DASHBOARD_LAYOUT` | `classic` = dashboard tylko ze stronami z sekcji Developer, taki jak przed wersją 3.2. |
 | `XFEEDER_SERVICE_UNIT` | Usługa systemd, której dziennik pokazuje strona Logi w dashboardzie (domyślnie `xfeeder`). |
+| `MALLOC_ARENA_MAX`, `MALLOC_MMAP_THRESHOLD_`, `MALLOC_TRIM_THRESHOLD_` | Zmienne samego glibc, dla programu skompilowanego na tym systemie (nie dla wydań i obrazów). Bez nich XFeeder ustawia 1, 131072 i 131072, żeby pamięć wracała do systemu. |
 | `XFEEDER_UPDATES` | `off` = XFeeder nie [aktualizuje się](deployment.pl.md#aktualizacja) sam, a działa program zainstalowany. `docker` (ustawione w obrazach) = to samo, a dashboard mówi, skąd wziąć nowy obraz. |
 | `XFEEDER_UPDATE_REPO` | Dla forków: czyje wydania i kod biorą aktualizacje, `właściciel/nazwa` na GitHubie. Tylko ze środowiska procesu, nigdy z `.env`, które może zmienić dashboard. |
 

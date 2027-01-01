@@ -208,7 +208,35 @@ fn threads(asked: Option<String>) -> usize {
     asked.filter(|n| (1..=16).contains(n)).unwrap_or(2)
 }
 
+/// glibc has a heap for every thread, and after the first large piece that is
+/// given back it cuts the next ones out of them, where what lies above keeps
+/// them from the system. Feeds are such pieces: the worker held 107 MB where
+/// the release, made with musl, holds 54. With one heap, and everything from
+/// 128 KB straight from the system, it holds 62, for 4 % more CPU time.
+/// (`docs/rust-notes/memory.md`)
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn give_memory_back() {
+    const LIMIT: libc::c_int = 128 << 10;
+    // glibc's own variables have the last word.
+    if std::env::var_os("GLIBC_TUNABLES").is_some() {
+        return;
+    }
+    for (name, setting, value) in [
+        ("MALLOC_ARENA_MAX", libc::M_ARENA_MAX, 1),
+        ("MALLOC_MMAP_THRESHOLD_", libc::M_MMAP_THRESHOLD, LIMIT),
+        ("MALLOC_TRIM_THRESHOLD_", libc::M_TRIM_THRESHOLD, LIMIT),
+    ] {
+        if std::env::var_os(name).is_none() {
+            unsafe { libc::mallopt(setting, value) };
+        }
+    }
+}
+
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+fn give_memory_back() {}
+
 fn main() -> ExitCode {
+    give_memory_back();
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     // Commands with a `--help` of their own.
     let preview = matches!(

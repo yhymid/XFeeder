@@ -3324,7 +3324,7 @@ fn parse_html_page(url: &str, body: &Body) -> Vec<Value> {
 // ---------------------------------------------------------- blocked page --
 
 /// How the title, heading or whole text of a challenge or error page begins.
-const INTERSTITIAL: &str = r"(?:(?:one|just) a?\s*moment(?:,? please)?|checking (?:your browser|if (?:the )?site connection is secure)|(?:please )?verify (?:that )?you are (?:a )?human|are you human|attention required|access denied|request blocked|(?:403\s*[-:|]?\s*)?forbidden|(?:404\s*[-:|]?\s*)?(?:page )?not found|(?:503\s*[-:|]?\s*)?service unavailable|(?:500\s*[-:|]?\s*)?internal server error|(?:502\s*[-:|]?\s*)?bad gateway|security (?:check|verification)|error 1020|making sure you(?:'|’)re not a bot|request unsuccessful\.?(?:\s*incapsula incident id:?\s*[0-9a-z-]+)?)";
+const INTERSTITIAL: &str = r"(?:(?:one|just) a?\s*moment(?:,? please)?|checking (?:your browser|if (?:the )?site connection is secure)|(?:please )?verify (?:that )?you are (?:a )?human|are you human|attention required|access denied|request blocked|(?:403\s*[-:|]?\s*)?forbidden|(?:404\s*[-:|]?\s*)?(?:page )?not found|(?:503\s*[-:|]?\s*)?service unavailable|(?:500\s*[-:|]?\s*)?internal server error|(?:502\s*[-:|]?\s*)?bad gateway|security (?:check|verification)|error 1020|making sure you(?:'|’)re not a bot|pardon our interruption|robot or human\?|(?:vercel )?security checkpoint|human verification|client challenge|request unsuccessful\.?(?:\s*incapsula incident id:?\s*[0-9a-z-]+)?)";
 
 /// Whether a text begins like that; `Some(true)`: it says nothing else.
 fn interstitial(text: &str) -> Option<bool> {

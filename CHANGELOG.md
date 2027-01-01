@@ -110,6 +110,8 @@ Worker and dashboard go on as the new version by themselves, without a console a
 
 ### Fixed
 
+- `FullText` took the page that checks for bots for an article ("something about your browser made us
+  think you were a bot", isap.sejm.gov.pl). The entry keeps the text of its feed.
 - The sign in front of a game's name is one that shows on a dark theme (👾, not the dark grey 🎮).
 - `FullText` gives a scientific paper its abstract (arXiv, journals), not the tools of its page.
 - Deals of Slickdeals link their shop ("→ amazon.com"); 69 posts had

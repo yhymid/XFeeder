@@ -1676,7 +1676,9 @@ fn of_page(answer: &http::Response, link: &str, excerpt: Option<&str>) -> Option
         let t = t.trim_start().to_ascii_lowercase();
         t.starts_with("text/html") || t.starts_with("application/xhtml")
     });
-    if !html {
+    // (Its words were the text of a post: "something about your browser made us
+    // think you were a bot", isap.sejm.gov.pl.)
+    if !html || crate::parsers::is_blocked_page(&answer.body, answer.status, &answer.headers) {
         return None;
     }
     let tidy = crate::text::tidy();
@@ -2285,6 +2287,23 @@ mod tests {
             assert!(again.contains("two two") && again.contains("/v2"), "{url}");
         }
         assert_eq!(others.len(), LAST_PAGES);
+    }
+
+    /// The page that isap.sejm.gov.pl answered with on 1 January 2027, with 200.
+    #[test]
+    fn a_page_that_takes_the_reader_for_a_bot_is_no_article() {
+        let said = "As you were browsing something about your browser made us think you were a bot. There are a few reasons this might happen: You're a power user moving through this website with super-human speed. ".repeat(3);
+        let answer = |title: &str| http::Response {
+            status: 200,
+            headers: Default::default(),
+            body: format!(
+                "<!DOCTYPE html><html><head><title>{title}</title></head><body><div><h1>{title}</h1><p>{said}</p><p>{said}</p></div></body></html>"
+            ),
+            redirect: None,
+        };
+        let link = "https://isap.example/isap.nsf/DocDetails.xsp?id=1";
+        assert!(of_page(&answer("Pardon Our Interruption"), link, None).is_none());
+        assert!(of_page(&answer("Ustawa"), link, None).is_some());
     }
 
     /// arXiv, and a publisher with markup in it.

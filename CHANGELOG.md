@@ -110,6 +110,7 @@ Worker and dashboard go on as the new version by themselves, without a console a
 
 ### Fixed
 
+- A word that runs into a link, or out of one, is parted from it ("what time it is" + "that").
 - The last lines of an article that lead to the site's lists and forum are left out ("Related
   Roundup:", "Tag:", "Discuss this article in our forums", MacRumors).
 - `FullText` took the page that checks for bots for an article ("something about your browser made us

@@ -1526,13 +1526,24 @@ fn rich_from(input: &str, tidy: bool) -> String {
             true => "<br>",
             false => " ",
         };
-        let before = match glued {
+        // A word that runs into the link, or out of it: "like<a …>ZooKeeper",
+        // "what time it is</a>that". (Not the ending of one: "commit</a>s".)
+        let word = |text: &mut dyn Iterator<Item = char>| {
+            text.take_while(|c| c.is_alphabetic()).take(4).count() == 4
+        };
+        let linked = |c: Option<char>| tidy && !bare && c.is_some_and(char::is_alphabetic);
+        let runs_in =
+            linked(text.chars().next()) && word(&mut html[..link.whole.start].chars().rev());
+        let runs_out =
+            linked(text.chars().next_back()) && word(&mut html[link.whole.end..].chars());
+        let before = match glued || runs_in {
             true => " ",
             false if bare && letter_before(&html[..link.whole.start]).is_some_and(ends_word) => gap,
             false => apart(starts, html[..link.whole.start].chars().next_back()),
         };
         let after = match bare && letter_after(&html[link.whole.end..]).is_some_and(begins_word) {
             true => gap,
+            false if runs_out => " ",
             false => apart(ends, html[link.whole.end..].chars().next()),
         };
         format!("{before}{LINK_OPEN}{text}{LINK_MID}{href}{LINK_CLOSE}{after}")
@@ -5588,6 +5599,11 @@ pub(crate) mod tests {
             (
                 r#"<p>Later <a href="https://t.co/2jjRpqfpPk">pic.twitter.com/2jjRpqfpPk</a></p>"#.into(),
                 "Later https://t.co/2jjRpqfpPk",
+            ),
+            // Words that run into a link, and an ending that belongs to it.
+            (
+                r#"<p>like<a href="https://a.example/1">ZooKeeper</a>that runs, three <a href="https://a.example/2">commit</a>s, <b>see</b><a href="https://a.example/3">this</a></p>"#.into(),
+                "like [ZooKeeper](https://a.example/1) that runs, three [commit](https://a.example/2)s, see[this](https://a.example/3)",
             ),
             // A name with dots in it is no site.
             (

@@ -92,8 +92,44 @@ const READ_ALSO: [&str; 14] = [
 /// The page of a picture in a wiki, and the picture itself.
 const PICTURES: [&str; 3] = ["/wiki/File:", "/wiki/Plik:", "//upload.wikimedia.org/"];
 
+/// In front of links at the end of a text ("Related Roundup: [CarPlay](…)",
+/// "Tag: [CarPlay Ultra](…)", MacRumors).
+const AT_THE_END: [&str; 9] = [
+    "tag",
+    "tags",
+    "tagi",
+    "filed under",
+    "related roundup",
+    "related roundups",
+    "related forum",
+    "related forums",
+    "buyer's guide",
+];
+
+/// A line at the end of a text that leads to the site's own lists and forum,
+/// or only says where the text is from.
+fn leads_out(line: &str) -> bool {
+    let links = |text: &str| only_links(text.trim()).is_some();
+    let named = line.split_once(':').is_some_and(|(name, rest)| {
+        let name = name.trim().trim_matches('*').to_lowercase();
+        let name = name.replace('’', "'");
+        AT_THE_END.contains(&name.as_str()) && links(rest.trim_start_matches('*'))
+    });
+    named
+        || line.starts_with("[Discuss this article](")
+        || line.starts_with("This article, ") && line.contains(" first appeared on [")
+}
+
 /// Leaves such lines out. A text that has nothing else keeps them.
 pub fn leave_out(lines: &mut Vec<String>) {
+    let out = lines.iter().rev().take_while(|line| leads_out(line));
+    let out = out.count();
+    if out > 0 && out < lines.len() {
+        lines.truncate(lines.len() - out);
+        while lines.last().is_some_and(String::is_empty) {
+            lines.pop();
+        }
+    }
     let some = lines.iter().any(|line| is_buttons(line));
     if some
         && lines
@@ -172,6 +208,28 @@ mod tests {
         let mut lines: Vec<String> = text.split('\n').map(String::from).collect();
         leave_out(&mut lines);
         lines.join("\n")
+    }
+
+    #[test]
+    fn the_end_of_macrumors() {
+        let of = |page: &str| format!("https://www.macrumors.com/{page}/");
+        let end = format!(
+            "Related Roundup: [CarPlay]({})\nTag: [CarPlay Ultra]({})\nRelated Forum: [HomePod]({})\n\
+             This article, \"[CarPlay Ultra's Rollout Stalled]({})\" first appeared on [MacRumors.com]({})\n\
+             [Discuss this article]({}) in our forums",
+            of("roundup/carplay"),
+            of("guide/ultra"),
+            of("forums/1"),
+            of("2027/01/01/x"),
+            of(""),
+            of("threads/1")
+        );
+        assert_eq!(left(&format!("One.\nTwo.\n\n{end}")), "One.\nTwo.");
+        // In the middle of a text, and alone.
+        let middle = format!("Tag: [CarPlay Ultra]({})\nMore.", of("guide/ultra"));
+        assert_eq!(left(&middle), middle);
+        let alone = format!("Tag: [CarPlay Ultra]({})", of("guide/ultra"));
+        assert_eq!(left(&alone), alone);
     }
 
     #[test]

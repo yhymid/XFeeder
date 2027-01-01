@@ -2616,13 +2616,14 @@ fn offer_in(entry: &Value, to: To, brief: bool) -> Option<String> {
     };
     // (An event of which only the day is known.)
     let day_only = get(offer, "day") == &json!(true);
-    let written = |raw: &str, day_only: bool| {
+    // `far`: with "in 5 days".
+    let written = |raw: &str, day_only: bool, far: bool| {
         let time = crate::text::parse_date_str(raw)?;
         let at = time.timestamp();
         let day = raw.get(..10).unwrap_or(raw);
         let form = if day_only { "D" } else { "f" };
         Some(match to {
-            To::Discord if brief => format!("<t:{at}:{form}>"),
+            To::Discord if brief || !far => format!("<t:{at}:{form}>"),
             To::Discord => format!("<t:{at}:{form}> (<t:{at}:R>)"),
             To::Telegram if day_only => {
                 format!(r#"<tg-time unix="{at}" format="D">{day}</tg-time>"#)
@@ -2632,13 +2633,27 @@ fn offer_in(entry: &Value, to: To, brief: bool) -> Option<String> {
             To::Words => crate::text::by_the_clock(time, &chrono::Local),
         })
     };
-    let time = |key: &str| written(js::trimmed_str(get(offer, key))?, day_only);
+    let time = |key: &str| written(js::trimmed_str(get(offer, key))?, day_only, true);
+    // Of a beginning and an end only the next one says how far it is: with
+    // both, the line went over the edge of a post, in the middle of a bracket.
+    let begins_later = crate::bargain::is_later(entry, now_ms());
+    let both = || {
+        let time = |key: &str, next: bool| {
+            let raw = js::trimmed_str(get(offer, key))?;
+            written(raw, day_only, next || !crate::text::tidy())
+        };
+        Some((time("starts", begins_later)?, time("until", !begins_later)?))
+    };
     // The day of a game to come (`steam_new.rs`), with the hour when Steam
     // knows it: midnight in Seattle stands for the day alone.
     let day = || {
         let raw = js::trimmed_str(get(offer, "starts"))?;
         let at = crate::text::parse_date_str(raw)?.timestamp();
-        written(raw, day_only || matches!(at % 86_400, 25_200 | 28_800))
+        written(
+            raw,
+            day_only || matches!(at % 86_400, 25_200 | 28_800),
+            true,
+        )
     };
     let words = || short("when").map(plain);
     let (icon, when) = match status {
@@ -2651,9 +2666,9 @@ fn offer_in(entry: &Value, to: To, brief: bool) -> Option<String> {
         // (What was in force has a beginning too.)
         crate::bargain::ENDED => (
             "⌛",
-            match (time("starts"), time("until")) {
-                (Some(starts), Some(until)) => Some(format!("{starts} – {until}")),
-                (_, until) => until,
+            match both() {
+                Some((starts, until)) => Some(format!("{starts} – {until}")),
+                None => time("until"),
             },
         ),
         "Maintenance" | "In force" | "Not working" => (
@@ -2662,24 +2677,24 @@ fn offer_in(entry: &Value, to: To, brief: bool) -> Option<String> {
             } else {
                 "⚠️"
             },
-            match (time("starts"), time("until")) {
-                (Some(starts), Some(until)) => Some(format!(
+            match both() {
+                Some((starts, until)) => Some(format!(
                     "{} {starts} {} {until}",
                     pick("from", "od"),
                     pick("until", "do")
                 )),
-                (starts, _) => starts.map(|t| format!("{} {t}", pick("from", "od"))),
+                None => time("starts").map(|t| format!("{} {t}", pick("from", "od"))),
             },
         ),
         // (`Settings.JsonLists`)
         "When" => (
             "🗓️",
-            match (words(), time("starts"), time("until")) {
+            match (words(), both()) {
                 // (An hour of the place, of which nobody said the zone.)
-                (Some(words), ..) => Some(words),
-                (_, Some(starts), Some(until)) => Some(format!("{starts} – {until}")),
-                (_, Some(starts), None) => Some(starts),
-                (_, None, until) => until.map(|t| format!("{} {t}", pick("until", "do"))),
+                (Some(words), _) => Some(words),
+                (_, Some((starts, until))) => Some(format!("{starts} – {until}")),
+                _ => time("starts")
+                    .or_else(|| time("until").map(|t| format!("{} {t}", pick("until", "do")))),
             },
         ),
         _ => {
@@ -2689,9 +2704,12 @@ fn offer_in(entry: &Value, to: To, brief: bool) -> Option<String> {
                 "Free now" | "Free weekend" => "🎁",
                 _ => "📣",
             };
-            let starts = time("starts").filter(|_| later);
+            let (starts, until) = match both().filter(|_| later) {
+                Some((starts, until)) => (Some(starts), Some(until)),
+                None => (time("starts").filter(|_| later), time("until")),
+            };
             let starts = starts.map(|t| format!("{} {t}", pick("from", "od")));
-            let until = time("until").map(|t| format!("{} {t}", pick("until", "do")));
+            let until = until.map(|t| format!("{} {t}", pick("until", "do")));
             let when: Vec<String> = [starts, until].into_iter().flatten().collect();
             (icon, (!when.is_empty()).then(|| when.join(" ")))
         }
@@ -5049,15 +5067,19 @@ mod tests {
             json!({ "title": "🟡 Gęsta mgła – 1. stopień", "link": "https://a.example/1",
                     "offer": { "status": status, "starts": "2026-12-25T21:00:00.000Z", "until": until } })
         };
-        let (starts, until) = (
-            "<t:1798232400:f> (<t:1798232400:R>)",
-            "<t:1798272000:f> (<t:1798272000:R>)",
-        );
+        // (Now is 2001: it begins later, and that is what the line counts to.)
+        let (starts, until) = ("<t:1798232400:f> (<t:1798232400:R>)", "<t:1798272000:f>");
         let end = json!("2026-12-26T08:00:00.000Z");
         let warning = entry("In force", end.clone());
         assert_eq!(
             offer_line(&warning, false).unwrap(),
             format!("⚠️ **In force** · from {starts} until {until}")
+        );
+        let mut begun = warning.clone();
+        begun["offer"]["starts"] = json!("2001-09-08T00:00:00.000Z");
+        assert_eq!(
+            offer_line(&begun, false).unwrap(),
+            "⚠️ **In force** · from <t:999907200:f> until <t:1798272000:f> (<t:1798272000:R>)"
         );
         crate::words::in_polish(|| {
             assert_eq!(
@@ -5183,7 +5205,7 @@ mod tests {
               "until": "2027-01-16T19:00:00.000Z", "now": "1,29€" } });
         let post = webhook_payload(&deal).0.to_string();
         let said = "🏷️ **Sale** · from <t:1799650800:f> (<t:1799650800:R>) \
-                    until <t:1800126000:f> (<t:1800126000:R>) · 1,29€";
+                    until <t:1800126000:f> · 1,29€";
         assert!(post.contains(said), "{post}");
         assert_eq!(
             offer_said(&deal, false, true).unwrap(),

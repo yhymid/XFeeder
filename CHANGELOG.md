@@ -110,6 +110,8 @@ Worker and dashboard go on as the new version by themselves, without a console a
 
 ### Fixed
 
+- The line with a beginning and an end ("In force", "Sale", "Maintenance") says "in 3 days" for the
+  one that comes next only. With both it broke in the middle of a bracket.
 - Deals of the Pepper sites without what their authors copied along: "Customer Reviews" at the end (9%
   of 671 deals), "About this item" and the title once more as the first line (7%).
 - A list or some commands in a post at Hacker News were one paragraph: its authors type them with line

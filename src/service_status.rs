@@ -1110,7 +1110,7 @@ mod tests {
         assert_eq!(list[0]["isoDate"], NOW);
         let text = crate::deliver::preview_payload(&list[0]).to_string();
         assert!(
-            text.contains("🔧 **Maintenance** · from <t:1798448400:f> (<t:1798448400:R>) until <t:1798459200:f> (<t:1798459200:R>)"),
+            text.contains("🔧 **Maintenance** · from <t:1798448400:f> (<t:1798448400:R>) until <t:1798459200:f>"),
             "{text}"
         );
         assert!(!text.contains("Claim"));

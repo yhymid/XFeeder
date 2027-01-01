@@ -384,7 +384,8 @@ async fn read_pages(source: &str, items: &mut [Value], shown: usize, cancel: &Ca
         if let Some(with) = crate::page_links::from_its_page(item, cancel).await {
             *item = with;
         }
-        if let Some(with) = crate::og_image::with_page_image(&channel, item, cancel).await {
+        let with = crate::og_image::with_page_image(&channel, item, all.iter(), cancel);
+        if let Some(with) = with.await {
             *item = with;
         }
         let with = crate::full_text::with_text(&channel, source, item, all.iter(), cancel);

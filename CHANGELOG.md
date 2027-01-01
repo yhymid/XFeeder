@@ -110,6 +110,10 @@ Worker and dashboard go on as the new version by themselves, without a console a
 
 ### Fixed
 
+- `OgImage` does not give every post of a site the same picture. What two other pages of a site have
+  named already is the sign of the site (the eye of seclists.org, 43 posts), and entries that are
+  places in one page (OpenAI's changelog, 30 posts) have none of their own. (`TidyPosts: false` = as
+  before.)
 - Three leftovers in the text of articles: the question of a player that asks about cookies first
   (GamingOnLinux; its video is a link now), videos about something else between the paragraphs
   (dobreprogramy.pl, benchmark.pl: "WIDEO" and a title) and the end of a broken picture tag

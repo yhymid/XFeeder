@@ -2382,7 +2382,8 @@ impl App {
             let page_image = if self.dry_run {
                 None
             } else {
-                crate::og_image::with_page_image(&channel.raw, entry, &self.cancel).await
+                let entries = identified.iter().map(|(_, entry)| entry);
+                crate::og_image::with_page_image(&channel.raw, entry, entries, &self.cancel).await
             };
             let entry = page_image.as_ref().unwrap_or(entry);
             // `FullText`: the article's text for an entry with little text

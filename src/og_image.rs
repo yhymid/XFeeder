@@ -280,21 +280,54 @@ pub async fn with_page_title(entry: &Value, cancel: &CancellationToken) -> Optio
     Some(entry)
 }
 
+/// Whether two entries of the feed lead to the same page, or to places in it
+/// (`…/changelog#december-21`): its picture is of the page then, and was the
+/// same for each of them (developers.openai.com).
+fn shares_its_page<'e>(link: &str, entries: impl Iterator<Item = &'e Value>) -> bool {
+    let page = |link: &str| link.split('#').next().unwrap_or("").to_string();
+    let this = page(link);
+    let links = entries.filter_map(|entry| js::trimmed_str(js::get(entry, "link")));
+    links.filter(|link| page(link) == this).take(2).count() == 2
+}
+
+/// Whether two other pages of the same site name this picture as well: it is
+/// the sign of the site (the eye of seclists.org), not of the article.
+fn is_of_the_site(link: &str, image: &str) -> bool {
+    let host = |link: &str| {
+        let url = url::Url::parse(link).ok()?;
+        url.host_str().map(str::to_string)
+    };
+    let site = host(link);
+    let pages = PAGES.lock().unwrap_or_else(|e| e.into_inner());
+    let same = pages.iter().filter(|(other, (head, at))| {
+        *other != link
+            && head.image.as_deref() == Some(image)
+            && at.elapsed() < TTL
+            && host(other) == site
+    });
+    same.take(2).count() == 2
+}
+
 /// The entry with its image filled from the article page, when the channel
-/// asks for it and the entry has none.
-pub async fn with_page_image(
+/// asks for it and the entry has none. `entries`: all of its feed.
+pub async fn with_page_image<'e>(
     channel_raw: &Value,
     entry: &Value,
+    entries: impl Iterator<Item = &'e Value>,
     cancel: &CancellationToken,
 ) -> Option<Value> {
     if !wanted(channel_raw) || js::trimmed_str(js::get(entry, "enclosure")).is_some() {
         return None;
     }
     let link = js::trimmed_str(js::get(entry, "link"))?;
-    if !crate::whole::may_ask(link) {
+    let tidy = crate::text::tidy();
+    if !crate::whole::may_ask(link) || tidy && shares_its_page(link, entries) {
         return None;
     }
     let image = lookup(link, false, cancel).await.image?;
+    if tidy && is_of_the_site(link, &image) {
+        return None;
+    }
     let mut entry = entry.clone();
     entry["enclosure"] = Value::String(image);
     Some(entry)
@@ -304,6 +337,41 @@ pub async fn with_page_image(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_picture_that_is_of_the_site() {
+        let entries = [
+            json!({ "link": "https://a.example/changelog#december-21" }),
+            json!({ "link": "https://a.example/changelog#december-20" }),
+            json!({ "link": "https://a.example/news/1#top" }),
+            json!({ "link": "https://b.example/log", "title": "One" }),
+            json!({ "link": "https://b.example/log", "title": "Two" }),
+        ];
+        let shares = |link: &str| shares_its_page(link, entries.iter());
+        assert!(shares("https://a.example/changelog#december-21"));
+        assert!(shares("https://b.example/log"));
+        assert!(!shares("https://a.example/news/1#top"));
+        assert!(!shares("https://a.example/news/2"));
+        let logo = "https://lists-test.example/logo.png";
+        let seen = |page: &str, image: &str| {
+            let head = Head {
+                image: Some(image.to_string()),
+                ..Head::default()
+            };
+            let mut pages = PAGES.lock().unwrap();
+            pages.insert(page.to_string(), (head, Instant::now()));
+        };
+        seen("https://lists-test.example/1", logo);
+        seen("https://other-test.example/1", logo);
+        assert!(!is_of_the_site("https://lists-test.example/3", logo));
+        seen("https://lists-test.example/2", logo);
+        assert!(is_of_the_site("https://lists-test.example/3", logo));
+        assert!(!is_of_the_site("https://lists-test.example/2", logo));
+        assert!(!is_of_the_site(
+            "https://lists-test.example/3",
+            "https://lists-test.example/3.png"
+        ));
+    }
 
     /// bevy.org, pcsx2.net and shkspr.mobi write them without quotes, NVIDIA
     /// has a `>` in one: "https:" was read, and what follows was lost.
@@ -464,9 +532,14 @@ mod tests {
         let cancel = CancellationToken::new();
         let entry = json!({ "link": link, "enclosure": "" });
         assert!(
-            with_page_image(&json!({ "OgImage": true }), &entry, &cancel)
-                .await
-                .is_none()
+            with_page_image(
+                &json!({ "OgImage": true }),
+                &entry,
+                std::iter::once(&entry),
+                &cancel
+            )
+            .await
+            .is_none()
         );
         assert!(listener.accept().is_err(), "no connection was made");
     }
@@ -476,19 +549,33 @@ mod tests {
         let cancel = CancellationToken::new();
         let entry = json!({ "link": "file:///etc/passwd", "enclosure": null });
         // Not asked for: untouched, nothing fetched.
-        assert!(with_page_image(&json!({}), &entry, &cancel).await.is_none());
-        // Asked for, but the entry has an image.
-        let with_image = json!({ "link": "https://a/1", "enclosure": "https://a/1.jpg" });
         assert!(
-            with_page_image(&json!({ "OgImage": true }), &with_image, &cancel)
+            with_page_image(&json!({}), &entry, std::iter::once(&entry), &cancel)
                 .await
                 .is_none()
         );
+        // Asked for, but the entry has an image.
+        let with_image = json!({ "link": "https://a/1", "enclosure": "https://a/1.jpg" });
+        assert!(
+            with_page_image(
+                &json!({ "OgImage": true }),
+                &with_image,
+                std::iter::once(&with_image),
+                &cancel
+            )
+            .await
+            .is_none()
+        );
         // Asked for, but the link is not http(s): never fetched.
         assert!(
-            with_page_image(&json!({ "OgImage": true }), &entry, &cancel)
-                .await
-                .is_none()
+            with_page_image(
+                &json!({ "OgImage": true }),
+                &entry,
+                std::iter::once(&entry),
+                &cancel
+            )
+            .await
+            .is_none()
         );
     }
 }

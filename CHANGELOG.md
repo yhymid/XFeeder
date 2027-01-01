@@ -14,6 +14,13 @@ above the first `###` heading.
   or price does not ping for one. A digest mentions by each rule once. What was written before means
   what it meant.
 
+### Changed
+
+- The Python environment of the browser worker (Scrapling) has the 23 packages that XFeeder needs
+  instead of 75, so the Docker images with a browser lose 77 MB, and no web server, notebook or other
+  tool of Scrapling's is installed with it. Each file of the list has its checksum now, and pip takes
+  no other one. An environment that exists goes on working.
+
 ### Fixed
 
 - **A stranger who guesses passwords does not keep you out of the dashboard**: ten tries a minute

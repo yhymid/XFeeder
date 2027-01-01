@@ -57,7 +57,7 @@ COPY scrapling/requirements.lock.txt /tmp/requirements.lock.txt
 RUN apt-get update -q \
  && apt-get install -y -q --no-install-recommends tini ca-certificates \
  && python -m venv /opt/scrapling \
- && /opt/scrapling/bin/pip install --no-deps -r /tmp/requirements.lock.txt \
+ && /opt/scrapling/bin/pip install --no-deps --require-hashes -r /tmp/requirements.lock.txt \
  && /opt/scrapling/bin/pip check \
  && /opt/scrapling/bin/python -m patchright install --with-deps chromium \
  && rm -rf /var/lib/apt/lists/* /tmp/requirements.lock.txt /root/.cache \

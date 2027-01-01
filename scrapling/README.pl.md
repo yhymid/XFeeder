@@ -48,7 +48,9 @@ Na Linuksie mogą być potrzebne biblioteki systemowe Chromium
 Po instalacji zrestartuj workera. W logu pojawi się
 `[Scrapling] Runtime available (scrapling X.Y.Z)`.
 
-`requirements.lock.txt` zawiera przypięte wersje zestawu `scrapling[all]`.
+`requirements.lock.txt` zawiera 23 pakiety, których worker potrzebuje (`scrapling[fetchers]`), w stałych
+wersjach i z sumami kontrolnymi plików: pip odrzuci każdy inny plik. Środowisko zrobione ze starszej listy
+działa dalej. Polecenie, które tworzy tę listę (przez uv), stoi na jej początku.
 
 ## Konfiguracja
 
@@ -111,10 +113,11 @@ Opcje `DefaultOptions` / `PerUrlConfig` (przekazywane do Scraplinga; działają 
 
 ## MCP
 
-XFeeder nie uruchamia serwera MCP Scraplinga. Można go odpalić ręcznie z tego samego
-środowiska:
+XFeeder nie uruchamia serwera MCP Scraplinga i nie potrzebuje jego pakietów. Można go odpalić ręcznie, po
+dodaniu ich do środowiska:
 
 ```bash
+scrapling/.venv/bin/pip install 'scrapling[ai]==0.4.15'
 scrapling/.venv/bin/scrapling mcp
 SCRAPLING_MCP_AUTH_TOKEN=długi-losowy-token scrapling/.venv/bin/scrapling mcp --http --host 127.0.0.1 --port 8000
 ```

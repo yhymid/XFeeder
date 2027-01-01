@@ -169,13 +169,13 @@ według ich numerów:
 - STEAMPICS-003, -004, DIAG-001: stan Steam trzymał gry, których nikt już nie śledzi (teraz przez miesiąc),
   jego log mógł jednym zapisem przekroczyć 20 MB, a dzienna diagnostyka mieściła dowolnie wiele ostrzeżeń
   (teraz 5000 rodzajów; przy 668 feedach było ich 766).
+- SUPPLY-001: pakiety Pythona dla przeglądarki mają teraz sumy kontrolne i jest ich 23 zamiast 75.
 
 **Otwarte**
 
 - SSRF-002, NET-003: przy `Proxy.Content` proxy samo jeszcze raz szuka adresu strony. Podawaj tam tylko
   proxy, które nie wpuszcza do swojej sieci.
-- SUPPLY-001, BUILD-001, DEPLOY-001: sumy kontrolne pakietów Pythona w obrazie z przeglądarką, stałe obrazy
-  bazowe, ostrzejsza usługa systemd.
+- DEPLOY-001: ostrzejsza usługa systemd.
 
 **Błędne**
 
@@ -205,6 +205,8 @@ Wypróbowane 1 stycznia 2027: na programie, który celowo wywraca się na jednym
 - MOVED-001, ONCE-001, -003: wpis jest uznany za znany, gdy zgadza się kilka rzeczy: adres albo tytuł oraz
   data albo treść. Dwa z jednym adresem, których tytuły różnią się dopiero za 160. znakiem, to jedna
   historia. Żadnego takiego nie było wśród 26 342 wpisów.
+- BUILD-001: obrazy bazowe Dockera nie są przypięte, dzięki czemu każde budowanie bierze poprawki
+  bezpieczeństwa z danego dnia. Z czego powstał opublikowany obraz, stoi w jego danych o pochodzeniu.
 - STOP-001: bez listy feedów, które wywracają program, próbowane są wszystkie, a to jest bezpieczna strona.
 - STEAMNET-001 do -004: wymagają, żeby same serwery Steam wysyłały zepsute odpowiedzi, przez TLS.
 - STEAM-001, -002: hasło SteamCMD leży w `.env` z takimi samymi prawami jak w jego skrypcie.

@@ -168,13 +168,13 @@ their numbers:
 - STEAMPICS-003, -004, DIAG-001: Steam's state kept the games that nobody follows any more (a month now),
   its log could pass 20 MB by one write, and a day's diagnostics had room for any number of warnings (5,000
   kinds now; 766 came up with 668 feeds).
+- SUPPLY-001: the Python packages of the browser worker have checksums now, and there are 23 instead of 75.
 
 **Open**
 
 - SSRF-002, NET-003: with `Proxy.Content` the proxy looks up the name of a page again. Give it only a proxy
   that keeps you out of its own network.
-- SUPPLY-001, BUILD-001, DEPLOY-001: checksums for the Python packages of the browser image, fixed base
-  images, a stricter systemd unit.
+- DEPLOY-001: a stricter systemd unit.
 
 **Wrong**
 
@@ -204,6 +204,8 @@ These were tried on 1 January 2027: with a program that is made to crash on one 
 - MOVED-001, ONCE-001, -003: an entry counts as known when several things agree, its address or its title
   and its date or its text. Two with one address whose titles differ only behind the 160th character are one
   story. Neither was among the 26,342 entries.
+- BUILD-001: the base images of the Docker images are not fixed, so that each build takes the security
+  updates of that day. Which ones a published image was built from stands in its provenance.
 - STOP-001: without its list of crashed feeds the worker tries them all again, which is the safe side.
 - STEAMNET-001 to -004: they need Steam's own servers to send broken answers, over TLS.
 - STEAM-001, -002: the password of SteamCMD stands in `.env` with the same rights as in its script.

@@ -47,7 +47,9 @@ On Linux, Chromium's system libraries may be needed
 Restart the worker after installing. The log then shows
 `[Scrapling] Runtime available (scrapling X.Y.Z)`.
 
-`requirements.lock.txt` pins the versions of the `scrapling[all]` set.
+`requirements.lock.txt` has the 23 packages that the worker needs (`scrapling[fetchers]`) in fixed
+versions, with the checksums of their files: pip refuses any other file. An environment that was made
+with an older list goes on working. The command that writes the list (with uv) stands at its top.
 
 ## Configuration
 
@@ -110,10 +112,11 @@ The download pipeline (`src/feed.rs`):
 
 ## MCP
 
-XFeeder does not start Scrapling's MCP server. It can be started by hand from the same
-environment:
+XFeeder does not start Scrapling's MCP server and does not need its packages. It can be started by
+hand, after adding them to the environment:
 
 ```bash
+scrapling/.venv/bin/pip install 'scrapling[ai]==0.4.15'
 scrapling/.venv/bin/scrapling mcp
 SCRAPLING_MCP_AUTH_TOKEN=a-long-random-token scrapling/.venv/bin/scrapling mcp --http --host 127.0.0.1 --port 8000
 ```

@@ -50,7 +50,7 @@ const CONTAINERS: [&str; 8] = [
 /// their numbers and nesting (`text::html_to_rich`).
 const PARTS: &str = "h1, h2, h3, h4, h5, h6, p, ul, ol, blockquote, pre";
 /// The videos among them, and as many as an article has at most.
-const PLAYERS: &str = "iframe, lite-youtube, video";
+const PLAYERS: &str = "iframe, lite-youtube, video, [data-video-url]";
 const VIDEOS: usize = 20;
 
 /// Elements inside a paragraph.
@@ -804,6 +804,7 @@ fn named_chrome<'a>(root: ElementRef<'a>) -> Vec<ElementRef<'a>> {
                 | social | socials | shares | relatedposts | related | recommended | recirc
                 | newsletter | sidebar | pagination | tags | byline | nav | navigation
                 | footer | powered
+                | content-part-video
                 | ez-toc-container | toc_container | table-of-contents
                 | adsbygoogle | advert | advertisement | copyrights?(?:text)?
                 | (?:wp|image|img|photo|media)[_-]caption | caption-text
@@ -1176,15 +1177,21 @@ pub fn article(
             continue;
         }
         let tag = part.value().name();
-        if matches!(tag, "iframe" | "lite-youtube" | "video") {
+        let waits = part.value().attr("data-video-url").is_some();
+        if waits || matches!(tag, "iframe" | "lite-youtube" | "video") {
             let around = part.ancestors().any(|a| {
                 let tag = a.value().as_element();
                 let figure = tag.is_some_and(|tag| tag.name() == "figure");
                 skipped.contains(&a.id()) && !figure
             });
+            let video = player(part, &place.base);
+            // (Its question about cookies is none of the article.)
+            if waits && video.is_some() {
+                kept.insert(part.id());
+            }
             if videos < VIDEOS
                 && !around
-                && let Some(html) = player(part, &place.base)
+                && let Some(html) = video
                 && pieces.iter().all(|before| before.html != html)
                 && {
                     videos += 1;
@@ -2303,6 +2310,27 @@ mod tests {
             ),
             "{text}"
         );
+        // One that asks about cookies first (GamingOnLinux), and the videos
+        // that the portals of Wirtualna Polska put between the paragraphs.
+        let body = format!(
+            "<p>{}</p><p>See the trailer below:</p>\
+             <div class=\"hidden_video\" data-video-id=\"w8eCaNFeBrY\" data-video-url=\"https://www.youtube-nocookie.com/embed/w8eCaNFeBrY\">\
+             <div class=\"hidden_video_content\"><strong>Load this video from YouTube?</strong><p>YouTube will connect and may use cookies when you accept.</p></div></div>\
+             <div class=\"wp-content-part contents\"><div class=\"wp-content-part-video-container\"><div class=\"wp-content-text-raw\"><h2 class=\"wp-content-title\"><div><span>WIDEO</span></div><span>Another thing </span></h2></div></div></div>\
+             <p>{}</p>",
+            long("first"),
+            long("second"),
+        );
+        let text = crate::parsers::rich(&extract(&page(&body), "https://a.example/x/1").unwrap());
+        assert!(
+            text.contains(
+                "See the trailer below:\n[YouTube video](https://youtu.be/w8eCaNFeBrY)\n"
+            ),
+            "{text}"
+        );
+        for no in ["cookies", "WIDEO", "Another"] {
+            assert!(!text.contains(no), "{text}");
+        }
         // Not: beside the article, moving pictures, the site's last videos,
         // other frames, the same once more.
         let video = youtube("8jkeh6O1Rzs", "src");

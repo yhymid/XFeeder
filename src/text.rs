@@ -1653,6 +1653,7 @@ fn rich_from(input: &str, tidy: bool) -> String {
         out.push(line);
     }
     if tidy {
+        out.iter_mut().for_each(without_broken_picture);
         crate::typed::headings(&mut out);
         crate::typed::lists(&mut out);
         crate::contents::leave_out(&mut out);
@@ -1660,6 +1661,22 @@ fn rich_from(input: &str, tidy: bool) -> String {
         crate::short_lines::join(&mut out);
     }
     out.join("\n")
+}
+
+/// Takes the end of a picture's tag out of a line: with a curly quote in it
+/// (WordPress's own doing) the tag ends too early, and the post said "wp-image-
+/// 471309″ />" (mlecznepodroze.pl).
+fn without_broken_picture(line: &mut String) {
+    static END: OnceLock<Regex> = OnceLock::new();
+    if line.contains("wp-image-") {
+        let end = re(
+            &END,
+            r#"\s*(?:[a-z0-9_-]+\s+)*wp-image-\d+\s*[″”“"']?\s*/?>"#,
+        );
+        if let std::borrow::Cow::Owned(rest) = end.replace_all(line, "") {
+            *line = rest.trim_end().to_string();
+        }
+    }
 }
 
 /// A list of terms: "**Reported:** December 21, 2026" in a line each
@@ -2172,8 +2189,9 @@ pub(crate) fn embedded_video(player: &str) -> Option<String> {
         if name == "videoid" {
             return video(value);
         }
-        // `src`, `data-src`, `data-lazy-src`.
-        let is_address = name == "src" || name.starts_with("data-") && name.ends_with("-src");
+        // `src`, `data-src`, `data-lazy-src`; `data-video-url` of a block that
+        // asks about cookies first (GamingOnLinux).
+        let is_address = name == "src" || name.starts_with("data-");
         is_address.then(|| page(value))?
     })
 }
@@ -5693,6 +5711,23 @@ pub(crate) mod tests {
                 true
             ),
             "• Paper"
+        );
+        // A picture whose tag ends too early, by a curly quote.
+        let link = |n: u8| {
+            format!(
+                "<p><a href=\"https://a.example/{n}\">SEE THE OFFER</a> wp-image-471309″ /&gt;</p>"
+            )
+        };
+        assert_eq!(
+            rich_from(
+                &format!(
+                    "<p>One.</p>{}{}<p>A wp-image-1 is one.</p>",
+                    link(1),
+                    link(2)
+                ),
+                true
+            ),
+            "One.\n[SEE THE OFFER](https://a.example/1) · [2](https://a.example/2)\nA wp-image-1 is one."
         );
     }
 

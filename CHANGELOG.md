@@ -110,6 +110,10 @@ Worker and dashboard go on as the new version by themselves, without a console a
 
 ### Fixed
 
+- Three leftovers in the text of articles: the question of a player that asks about cookies first
+  (GamingOnLinux; its video is a link now), videos about something else between the paragraphs
+  (dobreprogramy.pl, benchmark.pl: "WIDEO" and a title) and the end of a broken picture tag
+  (`wp-image-471309″ />`, mlecznepodroze.pl).
 - `Replace` takes a link away with its words. Where a pattern took out all the words of one,
   `[](https://…)` stood in the post.
 - A post of an episode that is edited (`xfeeder rerender`) keeps its "Listen" button: the sound file was

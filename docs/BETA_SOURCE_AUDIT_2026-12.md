@@ -5,6 +5,10 @@
 **Audited source snapshot:** `caaa413905b7e83251f4e4b5d9305e90a77b1355` (2026-12-31 10:12 UTC; subsequent commits in this audit changed documentation only)  
 **Package:** 3.1.0 · Rust 2024 edition · declared MSRV 1.88
 
+> **What became of it:** every finding was looked up and, where that was possible, tried afterwards. Most
+> were fixed in 3.2 or right after it; some hold on paper only, and a few are wrong. The
+> [roadmap](roadmap.md#beta-source-audit-2026-12-31) says which, finding by finding.
+
 > This audit uses Beta as the source of truth, not main. No source code was changed. No CLI, build, test, Clippy, Docker build, benchmark or CI workflow was executed. Findings are static-review results; runtime impact is marked where it has not been reproduced.
 
 ## 1. Scope and repository inventory

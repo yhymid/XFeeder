@@ -93,6 +93,9 @@ Worker and dashboard go on as the new version by themselves, without a console a
 
 ### Changed
 
+- What begins and ends on one day says that day once: "February 12, 2027 20:30 – 22:30" (events,
+  maintenance, warnings, offers). `Settings.TidyPosts: false` writes both dates in full.
+
 - **Paragraphs of an article have an empty line between them** (`Settings.ParagraphGaps`, on). One right
   under the other they were a wall of text on a phone, as a look at the posts of 400 sites showed.
   Lists, headings with their text, the notes of a patch, quotes and code stay together. The posts get 3%

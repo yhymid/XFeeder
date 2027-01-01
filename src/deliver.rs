@@ -2666,11 +2666,31 @@ fn offer_in(entry: &Value, to: To, brief: bool) -> Option<String> {
     // both, the line went over the edge of a post, in the middle of a bracket.
     let begins_later = crate::bargain::is_later(entry, now_ms());
     let both = || {
-        let time = |key: &str, next: bool| {
-            let raw = js::trimmed_str(get(offer, key))?;
-            written(raw, day_only, next || !crate::text::tidy())
+        let raw = |key: &str| js::trimmed_str(get(offer, key));
+        let time =
+            |key: &str, next: bool| written(raw(key)?, day_only, next || !crate::text::tidy());
+        // "February 12, 2027 20:30 – 22:30": an end on the same day is an hour.
+        let hour = || {
+            let day = |key: &str| {
+                let at = crate::text::parse_date_str(raw(key)?)?;
+                Some(at.with_timezone(&chrono::Local).date_naive())
+            };
+            let same = crate::text::tidy() && !day_only && day("starts")? == day("until")?;
+            let end = crate::text::parse_date_str(raw("until")?).filter(|_| same)?;
+            let at = end.timestamp();
+            let shown = end.with_timezone(&chrono::Local).format("%H:%M");
+            Some(match to {
+                To::Discord if brief || begins_later => format!("<t:{at}:t>"),
+                To::Discord => format!("<t:{at}:t> (<t:{at}:R>)"),
+                To::Telegram => {
+                    let shown = end.format("%H:%M UTC");
+                    format!(r#"<tg-time unix="{at}" format="t">{shown}</tg-time>"#)
+                }
+                To::Words => shown.to_string(),
+            })
         };
-        Some((time("starts", begins_later)?, time("until", !begins_later)?))
+        let until = hour().or_else(|| time("until", !begins_later));
+        Some((time("starts", begins_later)?, until?))
     };
     // The day of a game to come (`steam_new.rs`), with the hour when Steam
     // knows it: midnight in Seattle stands for the day alone.
@@ -5089,6 +5109,61 @@ mod tests {
     }
 
     /// Maintenance (`service_status.rs`) and warnings (`alarms.rs`).
+    /// An evening from eight to ten says its day once.
+    #[test]
+    fn an_end_on_the_same_day_is_an_hour() {
+        let event = |starts: &str, until: &str, day: bool| {
+            json!({ "title": "Legia - Lech", "offer": { "status": "When", "starts": starts,
+                    "until": until, "day": day } })
+        };
+        let evening = event(
+            "2027-02-12T11:00:00.000Z",
+            "2027-02-12T13:30:00.000Z",
+            false,
+        );
+        assert_eq!(
+            offer_line(&evening, false).unwrap(),
+            "🗓️ **When** · <t:1802430000:f> (<t:1802430000:R>) – <t:1802439000:t>"
+        );
+        assert!(
+            offer_line(&evening, true)
+                .unwrap()
+                .ends_with(r#" – <tg-time unix="1802439000" format="t">13:30 UTC</tg-time>"#)
+        );
+        let end = crate::text::parse_date_str("2027-02-12T13:30:00.000Z").unwrap();
+        let end = end.with_timezone(&chrono::Local).format(" – %H:%M");
+        let said = offer_in(&evening, To::Words, false).unwrap();
+        assert!(said.ends_with(&end.to_string()), "{said}");
+        // While it goes on, its end is what comes next.
+        let begun = event(
+            "2001-09-09T01:00:00.000Z",
+            "2001-09-09T02:30:00.000Z",
+            false,
+        );
+        let line = offer_line(&begun, false).unwrap();
+        assert!(
+            line.ends_with(" – <t:1000002600:t> (<t:1000002600:R>)"),
+            "{line}"
+        );
+        // Another day, and days without hours.
+        let two = event(
+            "2027-02-12T11:00:00.000Z",
+            "2027-02-14T11:00:00.000Z",
+            false,
+        );
+        assert!(
+            offer_line(&two, false)
+                .unwrap()
+                .ends_with(" – <t:1802602800:f>")
+        );
+        let days = event("2027-02-12T12:00:00.000Z", "2027-02-14T12:00:00.000Z", true);
+        assert!(
+            offer_line(&days, false)
+                .unwrap()
+                .ends_with(" – <t:1802606400:D>")
+        );
+    }
+
     #[test]
     fn from_when_until_when() {
         let entry = |status: &str, until: Value| {

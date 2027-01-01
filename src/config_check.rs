@@ -293,7 +293,10 @@ const PING: &[&str] = &[
     "Everyone",
     "Here",
     "Include",
+    "Exclude",
     "Feeds",
+    "MinDiscount",
+    "MaxPrice",
     "Fields",
     "CaseSensitive",
     "Text",
@@ -593,6 +596,10 @@ pub fn problems(shape: &Value, channels: &[Channel], env: &Env) -> Vec<String> {
         for (feed, filters) in filters.into_iter().flatten() {
             let path = format!("{path}.Filters.Feeds.{feed}");
             names(filters, &path, FILTERS, &mut out);
+        }
+        let pings = js::get(raw, "Ping").as_array().into_iter().flatten();
+        for (at, ping) in pings.enumerate() {
+            names(ping, &format!("{path}.Ping[{at}]"), PING, &mut out);
         }
         for (name, known) in [
             ("Telegram", TELEGRAM),

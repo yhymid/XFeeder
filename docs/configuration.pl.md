@@ -621,13 +621,28 @@ ogranicza, które posty pingują:
 | `Everyone` | `true` pinguje `@everyone`. Webhook potrzebuje uprawnienia *Wspominanie @everyone*. |
 | `Here` | `true` pinguje `@here` (tylko osoby online). To samo uprawnienie co przy `Everyone`. |
 | `Feeds` | Tylko wpisy z feedów, których adres zawiera jeden z tych tekstów. Pusto = wszystkie feedy. |
-| `Include` | Tylko wpisy pasujące do wzorca, jak w [`Filters.Include`](#23-filters-filtrowanie-wpisów) (działają też `Fields`, `CaseSensitive`). |
+| `Include`, `Exclude` | Tylko wpisy pasujące do wzorca i żadne pasujące do drugiego, jak w [`Filters`](#23-filters-filtrowanie-wpisów) (działają też `Fields`, `CaseSensitive`). |
+| `MinDiscount`, `MaxPrice` | Tylko wpis, który podaje zniżkę co najmniej tylu procent albo cenę najwyżej taką (co jest za darmo, ma 100 % zniżki). Inaczej niż w `Filters` wpis bez podanej zniżki lub ceny nie pinguje. |
 | `Text` | Tekst przed wzmiankami. |
+
+Lista takich obiektów pinguje w jednym kanale różne osoby o różne rzeczy, każda reguła działa osobno.
+Wpis, który pasuje do dwóch, wspomina obie strony, a samo ID na liście jest dla każdego posta:
+
+```json
+"Ping": [
+  { "Roles": ["123456789012345678"], "Include": ["epic"], "Text": "🎁" },
+  { "Roles": ["234567890123456789"], "MinDiscount": 90, "Text": "🔥" },
+  { "Users": ["345678901234567890"], "Feeds": ["gog.com"], "MaxPrice": 20 }
+]
+```
+
+Reguła z błędem (wzorzec nie do odczytania, 120 %) jest pomijana, a program mówi o niej przy starcie
+i w `--check-config`: bez tego, na co czeka, pingowałaby przy każdym poście.
 
 Rola dostaje ping tylko wtedy, gdy jest *wzmiankowalna* (Ustawienia serwera → Role) albo
 webhook może wspominać wszystkich. Zbiorcza wiadomość (`DigestAt`, `DigestFrom`,
-`QuietHours.Digest`) wspomina raz, gdy zrobiłby to któryś z jej wpisów, choćby zajęła kilka
-wiadomości. Powiadamiają wyłącznie wzmianki ustawione tutaj:
+`QuietHours.Digest`) wspomina według każdej reguły raz, gdy zrobiłby to któryś z jej wpisów, choćby
+zajęła kilka wiadomości. Powiadamiają wyłącznie wzmianki ustawione tutaj:
 `@everyone`, `<@&…>` czy `<@…>` wpisane w treści feedu są pokazywane jako tekst i nigdy
 nie pingują. Edycje (`xfeeder rerender`, `SteamMerge`) nie pingują ponownie. `--dry-run`
 pokazuje `(ping …)` przy wpisach, które by pingowały.

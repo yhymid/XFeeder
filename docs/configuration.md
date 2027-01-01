@@ -621,12 +621,27 @@ The full form limits which posts ping:
 | `Everyone` | `true` pings `@everyone`. The webhook needs the *Mention @everyone* permission. |
 | `Here` | `true` pings `@here` (only members who are online). Same permission as `Everyone`. |
 | `Feeds` | Only entries of feeds whose URL contains one of these texts. Empty = all feeds. |
-| `Include` | Only entries matching a pattern, as in [`Filters.Include`](#23-filters-filtering-entries) (`Fields`, `CaseSensitive` work too). |
+| `Include`, `Exclude` | Only entries matching a pattern, and none matching one, as in [`Filters`](#23-filters-filtering-entries) (`Fields`, `CaseSensitive` work too). |
+| `MinDiscount`, `MaxPrice` | Only an entry that says it is at least so many percent off, or costs at most so much (what is free is 100 % off). Unlike in `Filters`, one that names no discount or price does not ping. |
 | `Text` | Text before the mentions. |
+
+A list of such objects pings different people for different things in one channel, each rule on
+its own. An entry that fits two rules mentions both, and a bare ID in the list is for every post:
+
+```json
+"Ping": [
+  { "Roles": ["123456789012345678"], "Include": ["epic"], "Text": "🎁" },
+  { "Roles": ["234567890123456789"], "MinDiscount": 90, "Text": "🔥" },
+  { "Users": ["345678901234567890"], "Feeds": ["gog.com"], "MaxPrice": 20 }
+]
+```
+
+A rule with a mistake (a pattern that cannot be read, 120 %) is left out and named at the start and by
+`--check-config`: without what it waits for it would ping for every post.
 
 A role is pinged only when it is *mentionable* (Server settings → Roles) or the webhook may
 mention everyone. A digest (`DigestAt`, `DigestFrom`,
-`QuietHours.Digest`) mentions once when one of its entries would, however many messages it takes.
+`QuietHours.Digest`) mentions by each rule once when one of its entries would, however many messages it takes.
 Only the mentions set here notify anyone: `@everyone`, `<@&…>` or
 `<@…>` written in a feed entry are shown as text and never ping. Edits (`xfeeder rerender`,
 `SteamMerge`) never ping again. `--dry-run` shows `(ping …)` next to entries that would ping.

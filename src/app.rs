@@ -2594,7 +2594,7 @@ impl App {
                 _ => deliver::digest_telegram(&entries, heading, &groups),
             };
             // Once for all of its messages.
-            let mut mentioned = false;
+            let mut mentioned = Vec::new();
             for (index, (text, members)) in messages.iter().enumerate() {
                 if self.cancel.is_cancelled() {
                     return Err(Stop::Cancelled);
@@ -2635,12 +2635,10 @@ impl App {
                         }
                         Ok(())
                     } else if target == Target::Webhook {
-                        let ping = targets.ping.as_ref().filter(|_| !mentioned);
-                        let mention = ping.and_then(|p| {
-                            let mut shown = shown.iter();
-                            shown.find_map(|(i, source)| p.mention(entries[*i], source))
+                        let mention = targets.ping.as_ref().and_then(|ping| {
+                            let shown = shown.iter().map(|(i, source)| (entries[*i], &**source));
+                            ping.mention_for(&shown.collect::<Vec<_>>(), &mut mentioned)
                         });
-                        mentioned |= mention.is_some();
                         deliver::send_webhook_digest(
                             &targets.webhook,
                             targets.thread.as_deref(),

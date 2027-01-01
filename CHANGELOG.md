@@ -6,7 +6,18 @@ above the first `###` heading.
 
 ## Unreleased
 
+### Added
+
+- **Different people for different things in one channel**: `Ping` takes a list of rules, each with its
+  own roles, words, feeds and text, so one role hears of Epic and another of GOG. New in a rule are
+  `Exclude`, `MinDiscount` ("only from 90% off") and `MaxPrice`; an entry that names no discount or
+  price does not ping for one. A digest mentions by each rule once. What was written before means what
+  it meant.
+
 ### Fixed
+
+- A `Ping` whose only pattern could not be read pinged for every post. It pings for none, and the start
+  and `--check-config` say why, as before.
 
 - Two channels with the same feed that are checked at the same moment ask for it once. The second one
   waits for the answer to the first, also when that is an error: 30 feeds in two channels were 60

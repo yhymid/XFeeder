@@ -2275,10 +2275,13 @@ mod tests {
     async fn a_channel_page_says_what_waits() {
         let dir = std::env::temp_dir().join(format!("xfeeder-dash-waits-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
+        // (Not at eighteen sharp: then it is "just now".)
+        let digest = chrono::Local::now() + chrono::TimeDelta::hours(3);
         std::fs::write(
             dir.join("config.json"),
-            r#"{"channels":{"a":{"RSS":["https://a.example/"],"Webhook":"https://hook.example/x","DigestAt":"18:00","Filters":{"Exclude":["sponsored"]}},
-                "b":{"RSS":["https://a.example/"],"Webhook":"https://hook.example/y"}}}"#,
+            r#"{"channels":{"a":{"RSS":["https://a.example/"],"Webhook":"https://hook.example/x","DigestAt":"TIME","Filters":{"Exclude":["sponsored"]}},
+                "b":{"RSS":["https://a.example/"],"Webhook":"https://hook.example/y"}}}"#
+                .replace("TIME", &digest.format("%H:%M").to_string()),
         )
         .unwrap();
         std::fs::write(

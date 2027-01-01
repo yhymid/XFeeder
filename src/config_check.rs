@@ -248,6 +248,7 @@ const SETTINGS: &[&str] = &[
     "MovedEntries",
     "OncePerChannel",
     "GiveawayStarts",
+    "OnTime",
     "GiveawayEnds",
     "SkipOldEntries",
     "SkipUnchangedBody",

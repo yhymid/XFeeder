@@ -68,7 +68,7 @@ const SWITCHES: [(&str, &str, &str); 6] = [
 
 /// Switches of the whole installation the settings page shows: key, field,
 /// default, label.
-const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 19] = [
+const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 20] = [
     (
         "TidyPosts",
         "tidy_posts",
@@ -164,6 +164,12 @@ const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 19] = [
         "giveaway_starts",
         true,
         "Post an announced free game again when it can be claimed",
+    ),
+    (
+        "OnTime",
+        "on_time",
+        true,
+        "Post a free game and a sale on Steam in the second they begin",
     ),
     (
         "SendJournal",

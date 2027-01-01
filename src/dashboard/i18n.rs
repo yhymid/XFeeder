@@ -370,6 +370,10 @@ const EXACT: &[(&str, &str)] = &[
         "Wyślij zapowiedzianą darmową grę jeszcze raz, gdy można ją odebrać",
     ),
     (
+        "Post a free game and a sale on Steam in the second they begin",
+        "Wysyłaj darmową grę i wyprzedaż na Steamie w tej sekundzie, w której się zaczynają",
+    ),
+    (
         "Play an entry's video in its Discord post",
         "Odtwarzaj film wpisu w poście na Discordzie",
     ),

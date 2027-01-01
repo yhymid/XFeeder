@@ -259,10 +259,22 @@ pub fn answered(body: &Body) -> bool {
 }
 
 pub fn parse(url: &str, body: &Body) -> Vec<Value> {
-    match is_page(url) {
-        true => entries(&body.text, Utc::now()),
-        false => Vec::new(),
+    if !is_page(url) {
+        return Vec::new();
     }
+    let now = Utc::now();
+    // (A fest is an entry only when it has begun.)
+    if let Some(next) = next(&body.text, now) {
+        crate::on_time::expect(url, next.timestamp_millis());
+    }
+    entries(&body.text, now)
+}
+
+/// When the next one begins.
+fn next(page: &str, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    let events = events(page).into_iter().filter(|event| !event.cancelled);
+    let begins = events.map(|event| at_ten(event.first));
+    begins.filter(|at| *at > now).min()
 }
 
 #[cfg(test)]
@@ -342,6 +354,21 @@ mod tests {
                 day.and_hms_opt(hour, 0, 0).unwrap().and_utc(),
                 "{day}"
             );
+        }
+    }
+
+    /// The worker looks at the page when the next one begins, fests too; not
+    /// for one that is called off.
+    #[test]
+    fn when_the_next_one_begins() {
+        for (now, begins) in [
+            ("2026-12-17T17:59:59Z", Some("2026-12-17T18:00:00Z")),
+            ("2026-12-17T18:00:00Z", Some("2027-01-14T18:00:00Z")),
+            ("2027-02-20T00:00:00Z", Some("2027-03-18T17:00:00Z")),
+            ("2027-06-14T17:00:00Z", None),
+        ] {
+            let at = |time: &str| crate::text::parse_date_str(time).unwrap();
+            assert_eq!(next(CALENDAR, at(now)), begins.map(at), "{now}");
         }
     }
 

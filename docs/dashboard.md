@@ -268,7 +268,7 @@ the unit has another name.
   (`SteamMerge`), **Posts and feeds** (`Language`, `SteamLanguage`, `GiveawayEnds`, `TidyPosts`,
   `PostSubject`, `DropBrokenImages`, `PostVideos`, `FindFeeds`, `QuickRecovery`, `RoundTimes`,
   `HonestUserAgent`, `MovedEntries`, `SkipOldEntries`, `OncePerChannel`, `GiveawayStarts`,
-  `SendJournal`, `RetryUnconfirmed`, `SkipCrashingFeeds`), **Cloudflare**
+  `OnTime`, `SendJournal`, `RetryUnconfirmed`, `SkipCrashingFeeds`), **Cloudflare**
   (`Scrapling.ReuseClearance`) and **Telegram** (defaults for all channels). Each one writes the setting described in the
   [configuration guide](configuration.md), so switching it off restores the earlier
   behaviour.

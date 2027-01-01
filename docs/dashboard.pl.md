@@ -273,7 +273,7 @@ przed wyświetleniem. Użytkownik dashboardu potrzebuje dostępu do odczytu dzie
   poście** (`SteamMerge`), **Posty i feedy** (`Language`, `SteamLanguage`, `GiveawayEnds`,
   `TidyPosts`, `PostSubject`, `DropBrokenImages`, `PostVideos`, `FindFeeds`, `QuickRecovery`,
   `RoundTimes`, `HonestUserAgent`, `MovedEntries`, `SkipOldEntries`, `OncePerChannel`,
-  `GiveawayStarts`, `SendJournal`, `RetryUnconfirmed`, `SkipCrashingFeeds`), **Cloudflare**
+  `GiveawayStarts`, `OnTime`, `SendJournal`, `RetryUnconfirmed`, `SkipCrashingFeeds`), **Cloudflare**
   (`Scrapling.ReuseClearance`) i **Telegram** (domyślne dla wszystkich kanałów). Każda sekcja zapisuje ustawienie opisane w
   [przewodniku konfiguracji](configuration.pl.md), więc wyłączenie przywraca wcześniejsze
   działanie.

@@ -513,12 +513,25 @@ fn epic(json: &Value, now: i64) -> Vec<Value> {
             .into_iter()
             .filter(|(start, end)| *start <= now && now < *end)
             .filter(|_| price.get("discountPrice").and_then(Value::as_i64) == Some(0));
+        // Epic's list is made anew some minutes after an offer has begun: until
+        // then it stands with those to come. One whose game is not known yet
+        // stays there and is asked for every minute (`on_time`).
+        let on_time = crate::on_time::on();
         let upcoming = epic_free(game, "upcomingPromotionalOffers")
             .into_iter()
-            .filter(|(start, _)| *start > now);
+            .filter_map(|(start, end)| match start > now {
+                true => Some(((start, end), "Upcoming")),
+                false if !on_time || end <= now => None,
+                false if hidden => {
+                    (starts() && now < start + 30 * 60).then_some(((start, end), "Upcoming"))
+                }
+                false => Some(((start, end), "Free now")),
+            });
+        let mut seen = std::collections::HashSet::new();
         for ((start, end), status) in current
             .map(|o| (o, "Free now"))
-            .chain(upcoming.map(|o| (o, "Upcoming")))
+            .chain(upcoming)
+            .filter(|(offer, _)| seen.insert(*offer))
         {
             let guid = format!(
                 "epic:{id}:{start}{}",
@@ -1488,6 +1501,75 @@ mod tests {
         f2p["urlSlug"] = json!("some-f2p-game");
         let json = json!({ "data": { "Catalog": { "searchStore": { "elements": [f2p] } } } });
         assert!(epic(&json, now).is_empty());
+    }
+
+    /// Epic's list is some minutes old when an offer begins: what it has under
+    /// "upcoming" is free by then.
+    #[test]
+    fn an_epic_game_is_free_when_its_time_has_come() {
+        let begins = 1_798_041_600; // 2026-12-23T16:00:00Z
+        let game = |title: &str, slug: &str, price: i64, now: Value, coming: Value| {
+            json!({ "title": title, "id": title, "offerType": "BASE_GAME", "productSlug": slug,
+                "categories": [{ "path": "freegames/vaulted" }],
+                "price": { "totalPrice": { "discountPrice": price, "originalPrice": price,
+                    "fmtPrice": { "originalPrice": "20 zł", "discountPrice": "20 zł" } } },
+                "promotions": { "promotionalOffers": [now], "upcomingPromotionalOffers": [coming] } })
+        };
+        let none = || json!({ "promotionalOffers": [] });
+        let day = || offer("2026-12-23T16:00:00.000Z", "2026-12-24T16:00:00.000Z", 0);
+        let list = |games: Value| json!({ "data": { "Catalog": { "searchStore": { "elements": games } } } });
+        let seen = |games: &Value, now: i64| -> Vec<String> {
+            let entries = epic(&list(games.clone()), now);
+            let said = entries.iter().map(|entry| {
+                let status = entry["offer"]["status"].as_str().unwrap();
+                let hidden = if crate::moved::is_old(entry) {
+                    ", hidden"
+                } else {
+                    ""
+                };
+                format!(
+                    "{}: {status}{hidden}, {}",
+                    entry["title"].as_str().unwrap(),
+                    entry["guid"].as_str().unwrap()
+                )
+            });
+            said.collect()
+        };
+        let before = json!([game(
+            "Fortune Seller",
+            "fortune-seller",
+            2_000,
+            none(),
+            day()
+        )]);
+        let after = json!([game("Fortune Seller", "fortune-seller", 0, day(), none())]);
+        let free = ["Fortune Seller: Free now, epic:Fortune Seller:1798041600"];
+        assert_eq!(
+            seen(&before, begins - 1),
+            ["Fortune Seller: Upcoming, epic:Fortune Seller:1798041600:upcoming"]
+        );
+        assert_eq!(seen(&before, begins + 1), free);
+        // The same entry when the list knows it, and once when both have it.
+        let mut priced = after.clone();
+        priced[0]["price"]["totalPrice"]["originalPrice"] = json!(2_000);
+        assert_eq!(seen(&priced, begins + 300), free);
+        priced[0]["promotions"]["upcomingPromotionalOffers"] = json!([day()]);
+        assert_eq!(seen(&priced, begins + 300), free);
+        assert!(seen(&before, begins + 24 * 3_600).is_empty());
+
+        // One without a name stays what it was, and is asked for until it has
+        // one, but not for ever.
+        let hidden = json!([game("Mystery Game 8", "[]", 0, none(), day())]);
+        let link = "https://store.epicgames.com/en-US/free-games";
+        for (now, there) in [
+            (begins - 60, true),
+            (begins + 60, true),
+            (begins + 1_801, false),
+        ] {
+            let said = seen(&hidden, now);
+            let expected = format!("Mystery Game 8: Upcoming, hidden, {link}");
+            assert_eq!(said, if there { vec![expected] } else { vec![] }, "{now}");
+        }
     }
 
     #[test]

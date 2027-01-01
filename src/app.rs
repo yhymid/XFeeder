@@ -413,6 +413,7 @@ pub fn apply_settings(config: &Config) {
     crate::deliver::set_post_text(&config.root);
     crate::free_games::set_starts(&config.root);
     crate::free_games::set_ends(&config.root);
+    crate::on_time::set(&config.root);
     crate::deliver::set_pacing(&config.root);
     crate::deliver::set_drop_broken(&config.root);
     crate::video::set(&config.root);
@@ -3076,8 +3077,11 @@ impl App {
                         self.state.note_answer(url, calendar);
                     }
                 }
-                // The next event of a calendar waits for no interval.
-                let event = crate::calendar::due(url, fetched_at);
+                // The next event of a calendar waits for no interval, nor does
+                // the next free game.
+                crate::on_time::note(url, &outcome.items, fetched_at);
+                let event = crate::calendar::due(url, fetched_at)
+                    .or_else(|| crate::on_time::due(url, fetched_at));
                 if let Some(event) = event {
                     next_due.fetch_min(event, Ordering::Relaxed);
                 }

@@ -76,6 +76,7 @@ mod mojang;
 mod moved;
 mod nvidia;
 mod og_image;
+mod on_time;
 mod once;
 mod opml;
 mod osu;

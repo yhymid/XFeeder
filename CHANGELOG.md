@@ -110,6 +110,8 @@ Worker and dashboard go on as the new version by themselves, without a console a
 
 ### Fixed
 
+- `Replace` takes a link away with its words. Where a pattern took out all the words of one,
+  `[](https://…)` stood in the post.
 - A post of an episode that is edited (`xfeeder rerender`) keeps its "Listen" button: the sound file was
   missing in what `sent.json` keeps of a post.
 

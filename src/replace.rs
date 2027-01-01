@@ -17,6 +17,7 @@
 //! and other feeds' entries are compared with what the site wrote, so a new
 //! rule posts nothing again.
 use std::borrow::Cow;
+use std::sync::LazyLock;
 
 use regex::{NoExpand, Regex, RegexBuilder};
 use serde_json::{Value, json};
@@ -104,20 +105,27 @@ fn as_in_a_post(text: &str) -> String {
 }
 
 /// The text without the marks of what was taken out, and without lines that
-/// had nothing else.
+/// had nothing else. A link of which the words are gone goes with them: its
+/// brackets and its address were left to read.
 fn tidy(text: &str) -> String {
+    static WORDLESS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"\[[\s*_~]*\x00[\s*_~\x00]*\]\([^()\s]*\)").expect("static regex")
+    });
+    let gone = GONE.to_string();
     let mut lines = Vec::new();
     for line in text.split('\n') {
         if !line.contains(GONE) {
             lines.push(Cow::Borrowed(line));
             continue;
         }
+        let line = WORDLESS.replace_all(line, NoExpand(&gone));
         // "has it [amazon.com]." is "has it.", and not "has it ."
         let mut parts = line.split(GONE);
         let mut rest = parts.next().unwrap_or_default().to_string();
         for part in parts {
             if !rest.is_empty() && !rest.ends_with(' ') {
-                rest += part;
+                let opens = rest.ends_with(['[', '(']);
+                rest += if opens { part.trim_start() } else { part };
                 continue;
             }
             rest.truncate(rest.trim_end().len());
@@ -288,6 +296,13 @@ mod tests {
         assert_eq!(text("A Advertisement B"), "A B");
         assert_eq!(text("A\n ◦ B Advertisement (C)"), "A\n ◦ B (C)");
         assert_eq!(text("Advertisement"), "");
+        // The words of a link (gsmmaniak.pl), all of them or some.
+        let link = "A\n[**Advertisement**](https://a.example/1)\nB";
+        assert_eq!(text(link), "A\nB");
+        let link = "See [Advertisement](https://a.example/1), [B](https://a.example/2).";
+        assert_eq!(text(link), "See, [B](https://a.example/2).");
+        let link = "[Advertisement of A](https://a.example/1)";
+        assert_eq!(text(link), "[of A](https://a.example/1)");
         let entry = json!({ "title": "Advertisement: A", "contentText": "B" });
         assert_eq!(all.found(&entry), ["Advertisement"]);
         // Not a post without a title.

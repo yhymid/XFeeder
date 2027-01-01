@@ -135,7 +135,7 @@ wybiera się, skąd brać nowe wersje (`Settings.UpdateBranch`):
 | Gałąź | Co pobiera | Czas | Czego potrzebuje |
 |---|---|---|---|
 | **Main** | program z najnowszego [wydania](https://github.com/yhymid/XFeeder/releases), sprawdzony z sumą kontrolną GitHuba | sekundy | Linux na x86-64 |
-| **Beta** | kod najnowszej zmiany, która przeszła testy, kompilowany na twoim serwerze | około czterech minut na dwóch rdzeniach, następnym razem trzech | kompilator C (`sudo apt install build-essential`), 1,6 GB wolnej pamięci razem ze swapem i 2 GB dysku |
+| **Beta** | kod najnowszej zmiany, która przeszła testy, kompilowany na twoim serwerze | dwie do trzech minut na dwóch rdzeniach, następnym razem jedna do dwóch | kompilator C (`sudo apt install build-essential`), 1,4 GB wolnej pamięci razem ze swapem i 2 GB dysku |
 
 Kompilator Rusta jest dla Bety pobierany, gdy go nie ma (potrzebny 1.88 albo nowszy), do `updates/`,
 tylko dla XFeedera. Kompilacja ma najniższy priorytet, a gdy zabraknie pamięci, system kończy

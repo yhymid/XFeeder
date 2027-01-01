@@ -514,18 +514,24 @@ async fn follow(
     Ok((well, said))
 }
 
-/// How the program is compiled: with what there is of memory.
+/// What compiling needs, for XFeeder itself, the last part: it got through with
+/// 1,300 MB and not with 1,200.
+const MEMORY: u64 = 1_400 * MB;
+
+/// How the program is compiled: with what there is of memory. Never as the
+/// releases are, whose link-time optimisation takes longer and 1.8 GB. (Both
+/// programs are faster than that of a release all the same, which has musl's
+/// allocator: 530 feeds were read in 1.6 s, 2.2 s and, by the release, 2.4 s.)
 fn profile(memory: Option<u64>) -> &'static [(&'static str, &'static str)] {
     match memory {
-        // As the releases are. That took 1.8 GB at most, and the worker and the
-        // system want to grow as well.
-        Some(free) if free >= 3_000 * MB => &[],
-        // 1.5 GB, all of it for XFeeder itself, the last part.
+        // (The worker and the system want to grow as well.)
+        Some(free) if free >= 2_500 * MB => &[("CARGO_PROFILE_RELEASE_LTO", "off")],
+        // Half the time, and a quarter less memory.
         _ => &[
             ("CARGO_PROFILE_RELEASE_LTO", "off"),
-            ("CARGO_PROFILE_RELEASE_OPT_LEVEL", "2"),
+            ("CARGO_PROFILE_RELEASE_OPT_LEVEL", "1"),
             ("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "256"),
-            ("CARGO_BUILD_JOBS", "1"),
+            ("CARGO_BUILD_JOBS", "2"),
         ],
     }
 }
@@ -557,7 +563,7 @@ pub fn obstacle(updates: &Updates, branch: Branch) -> Option<Problem> {
     if let Some(detail) = lacks(place.and_then(free), needed) {
         return Some(Problem::new(Kind::Disk, detail));
     }
-    let detail = lacks(memory().filter(|_| beta), 1_600 * MB)?;
+    let detail = lacks(memory().filter(|_| beta), MEMORY)?;
     Some(Problem::new(Kind::Memory, detail))
 }
 
@@ -589,7 +595,9 @@ async fn compile(
     // Some of them are for other systems.
     let parts = packages.matches("[[package]]").count() as u64 * 7 / 9;
     let target = updates.dir.join("target");
-    if keep_if_useful(&target, &format!("{:?}\n{packages}", tools.said())) {
+    let profile = profile(memory());
+    let made_of = format!("{:?}\n{profile:?}\n{packages}", tools.said());
+    if keep_if_useful(&target, &made_of) {
         // Only XFeeder itself is left, the last part.
         teller.change(true, |job| (job.done, job.of) = (1, 1));
     }
@@ -607,7 +615,7 @@ async fn compile(
         .current_dir(source)
         .envs(tools.env.iter().cloned())
         .envs(proxy.iter().map(|(name, value)| (name, value)))
-        .envs(profile(memory()).iter().copied())
+        .envs(profile.iter().copied())
         .env("CARGO_TARGET_DIR", &target)
         .env("XFEEDER_GIT_COMMIT", commit)
         .env("CARGO_TERM_COLOR", "never")
@@ -894,9 +902,9 @@ mod tests {
         assert_eq!(obstacle(&updates, Branch::Main), None);
         assert!(free(Path::new("/")).is_some_and(|free| free > 0));
         assert!(memory().is_some_and(|free| free > MB));
-        assert!(profile(Some(8_000 * MB)).is_empty());
-        for little in [None, Some(1_700 * MB)] {
-            assert!(profile(little).contains(&("CARGO_BUILD_JOBS", "1")));
+        assert_eq!(profile(Some(8_000 * MB)).len(), 1);
+        for little in [None, Some(MEMORY)] {
+            assert!(profile(little).contains(&("CARGO_PROFILE_RELEASE_OPT_LEVEL", "1")));
         }
     }
 }

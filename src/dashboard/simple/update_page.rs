@@ -519,8 +519,8 @@ fn result(say: Say, updates: &Updates, job: Option<&Job>, own: &Build) -> String
             None if job.step != Step::Done => {
                 let why = match job.step {
                     Step::Compile => say.s(
-                        "Nothing was changed. Either the server was started again, or the system ended the compiler because memory ran out: it needs 1.6 GB.",
-                        "Nic się nie zmieniło. Albo serwer został uruchomiony ponownie, albo system wyłączył kompilator, bo zabrakło pamięci: potrzebuje 1,6 GB.",
+                        "Nothing was changed. Either the server was started again, or the system ended the compiler because memory ran out: it needs 1.4 GB.",
+                        "Nic się nie zmieniło. Albo serwer został uruchomiony ponownie, albo system wyłączył kompilator, bo zabrakło pamięci: potrzebuje 1,4 GB.",
                     ),
                     _ => say.s("Nothing was changed.", "Nic się nie zmieniło."),
                 };
@@ -640,11 +640,11 @@ fn problem_text(say: Say, kind: Kind) -> (&'static str, &'static str, &'static s
         Kind::Memory => both(
             [
                 "There is too little memory for compiling.",
-                "It takes 1.6 GB for some minutes. Choose Main, or lend the server some of its disk (until it is started again):",
+                "It takes 1.4 GB for some minutes. Choose Main, or lend the server some of its disk (until it is started again):",
             ],
             [
                 "Za mało pamięci na kompilację.",
-                "Potrzeba 1,6 GB na kilka minut. Wybierz Main albo pożycz serwerowi trochę dysku (do jego następnego uruchomienia):",
+                "Potrzeba 1,4 GB na kilka minut. Wybierz Main albo pożycz serwerowi trochę dysku (do jego następnego uruchomienia):",
             ],
             SWAP,
         ),

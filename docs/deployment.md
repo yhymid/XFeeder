@@ -137,7 +137,7 @@ chosen on the same page (`Settings.UpdateBranch`):
 | Branch | What it takes | Time | What it needs |
 |---|---|---|---|
 | **Main** | the program of the newest [release](https://github.com/yhymid/XFeeder/releases), checked against GitHub's checksum | seconds | Linux on x86-64 |
-| **Beta** | the source of the newest commit whose tests have passed, compiled on your server | about four minutes on two cores, three the next time | a compiler for C (`sudo apt install build-essential`), 1.6 GB of free memory, swap included, and 2 GB of disk |
+| **Beta** | the source of the newest commit whose tests have passed, compiled on your server | two to three minutes on two cores, one to two the next time | a compiler for C (`sudo apt install build-essential`), 1.4 GB of free memory, swap included, and 2 GB of disk |
 
 Rust's own compiler is fetched for Beta when there is none (1.88 or newer), into `updates/`, for
 XFeeder alone. Compiling has the lowest priority, and if memory runs out the system ends the compiler

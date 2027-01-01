@@ -27,8 +27,10 @@ Worker and dashboard go on as the new version by themselves, without a console a
     before.
   - A version that ends three times within two minutes is given up, and what ran before is back. **Back
     to …** does it by hand, and a program that somebody installs by hand wins over all of it.
-  - Compiling took four minutes on two cores and 1.5 to 1.8 GB of memory, for the last part alone. It
-    has the lowest priority, and the system ends it, never the worker, if memory runs out.
+  - Compiling took two minutes on two cores, 50 s the next time, and 1.3 GB of memory. Where 2.5 GB
+    are free it may take three minutes and 1.7 GB, for a program that read 530 feeds in 1.6 s; the one
+    made with less memory took 2.2 s, that of a release 2.4 s. It has the lowest priority, and the
+    system ends it, never the worker, if memory runs out.
   - `XFEEDER_UPDATES=off` turns it off; the Docker images say how a new image is got instead.
   - XFeeder 3.2 and older have to be replaced by hand once.
 

@@ -114,6 +114,10 @@ div.row { cursor: default; }
 .ask .choice { display: flex; align-items: center; gap: 0.875rem; min-height: 3.5rem; padding: 0.625rem 1rem; border-radius: var(--round); background: var(--key); font-weight: 500; cursor: pointer; }
 .ask .choice:hover, .ask .choice:has(:checked) { background: var(--key-on); }
 .choice input { flex: none; width: 1.375rem; height: 1.375rem; margin: 0; accent-color: var(--paper); }
+/* What goes with one answer only is there once it is given. */
+@supports selector(:has(*)) {
+  .ask:not(:has([value="role"]:checked)) .role, .ask:has([value="none"]:checked) .words { display: none; }
+}
 fieldset { display: grid; gap: 2px; min-width: 0; margin: 0; padding: 0; border: 0; }
 legend { margin-bottom: 0.75rem; padding: 0; color: var(--paper); font-weight: 600; }
 .ask fieldset .choice { border-radius: 0; }

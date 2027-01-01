@@ -578,6 +578,7 @@ pub(super) async fn handle(server: &Server, req: &Req<'_>) -> Option<Response> {
         (true, "/c/remove") => site_remove(server, req),
         (_, "/c/quiet") => quiet_hours(server, req),
         (_, "/c/words" | "/c/without") => words(server, req),
+        (_, "/c/ping") => who_to_ping(server, req),
         (_, "/c/once") => once_a_day(server, req),
         (_, "/c/often") => how_often(server, req),
         (_, "/c/delete") => channel_delete(server, req),
@@ -1398,6 +1399,56 @@ fn plain_words(filters: &Value, key: &str) -> Option<Vec<String>> {
     list.iter().map(word).collect()
 }
 
+/// The ID of a role, as it is or as Discord writes a mention of it.
+fn role_id(text: &str) -> Option<String> {
+    let text = text.trim();
+    let id = text
+        .strip_prefix("<@&")
+        .and_then(|text| text.strip_suffix('>'))
+        .unwrap_or(text);
+    let whole = (15..=21).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit());
+    whole.then(|| id.to_string())
+}
+
+/// Who a channel mentions and for which words, when it is no more than its
+/// page asks for: nobody (empty), `@here`, `@everyone` or the ID of one role.
+/// Several, people, prices and the like are for the full form.
+fn plain_ping(ping: &Value) -> Option<(String, Vec<String>)> {
+    let named = |value: &Value| match js::to_string_or_empty(value).trim() {
+        all @ ("@here" | "@everyone") => Some(all.to_string()),
+        role => role_id(role),
+    };
+    match ping {
+        Value::Null | Value::Bool(false) => Some((String::new(), Vec::new())),
+        Value::String(_) | Value::Number(_) => Some((named(ping)?, Vec::new())),
+        Value::Array(list) if list.len() == 1 => plain_ping(&list[0]),
+        Value::Object(rule) => {
+            let known = ["Roles", "Everyone", "Here", "Include"];
+            if rule
+                .iter()
+                .any(|(key, set)| !set.is_null() && !known.contains(&key.as_str()))
+            {
+                return None;
+            }
+            let mut who = match js::get(ping, "Roles") {
+                Value::Null => Vec::new(),
+                Value::Array(roles) => roles.iter().map(named).collect::<Option<Vec<_>>>()?,
+                role => vec![named(role)?],
+            };
+            for (key, all) in [("Here", "@here"), ("Everyone", "@everyone")] {
+                who.extend(is_on(js::get(ping, key)).then(|| all.to_string()));
+            }
+            let words = plain_words(ping, "Include")?;
+            match who.len() {
+                0 => Some((String::new(), Vec::new())),
+                1 => Some((who.remove(0), words)),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 async fn channel(server: &Server, req: &Req<'_>) -> Response {
     let say = Say::of(req);
     let loaded = Loaded::of(server);
@@ -1586,6 +1637,25 @@ async fn one_channel(
         let fields = fields.clone() + &hidden("what", key);
         let on = is_on(set(channel, root, key));
         body.push_str(&switch_row("/c/switch", &fields, name, what, on));
+    }
+    if channel.has_webhook() {
+        let now = match plain_ping(set(channel, root, "Ping")) {
+            Some((who, words)) => {
+                let who = match who.as_str() {
+                    "" => say.s("nobody", "nikogo"),
+                    "@here" => say.s("everybody who is online", "wszystkich, którzy są online"),
+                    "@everyone" => say.s("everybody", "wszystkich"),
+                    _ => say.s("one role", "jedną rolę"),
+                };
+                match words.is_empty() {
+                    true => who.to_string(),
+                    false => format!("{who}: {}", words.join(", ")),
+                }
+            }
+            None => words("", ""),
+        };
+        let name = say.s("Who to ping", "Kogo pingować");
+        body.push_str(&row(&format!("/c/ping?{query}"), name, &now));
     }
     let off = say.s("off", "wyłączona");
     for (to, name, now) in [
@@ -2063,6 +2133,148 @@ fn words(server: &Server, req: &Req) -> Response {
             say.s("Full settings", "Pełne ustawienia"),
         ),
     };
+    ask.page(server, req, title, &body)
+}
+
+fn who_to_ping(server: &Server, req: &Req) -> Response {
+    let say = Say::of(req);
+    let loaded = Loaded::of(server);
+    let mut wrong = "";
+    if *req.method == Method::POST {
+        let words: Vec<&str> = req
+            .f("words")
+            .split([',', '\n'])
+            .map(str::trim)
+            .filter(|word| !word.is_empty())
+            .collect();
+        let ping = match req.f("who") {
+            "here" => Some(match words.is_empty() {
+                true => json!("@here"),
+                false => json!({ "Here": true, "Include": words }),
+            }),
+            "everyone" => Some(match words.is_empty() {
+                true => json!("@everyone"),
+                false => json!({ "Everyone": true, "Include": words }),
+            }),
+            "role" => role_id(req.f("role")).map(|role| match words.is_empty() {
+                true => json!(role),
+                false => json!({ "Roles": [role], "Include": words }),
+            }),
+            _ => Some(Value::Null),
+        };
+        match ping {
+            Some(ping) => {
+                // (`false`: nobody, also where the defaults name somebody.)
+                let all = !default_of(&loaded.value, "Ping").is_null();
+                return answer(server, req, say.s("Saved.", "Zapisane."), |channel| match (
+                    ping.is_null(),
+                    all,
+                ) {
+                    (true, false) => _ = channel.shift_remove("Ping"),
+                    (true, true) => _ = channel.insert("Ping".into(), json!(false)),
+                    (false, _) => _ = channel.insert("Ping".into(), ping),
+                });
+            }
+            None => {
+                wrong = say.s(
+                    "This is not the ID of a role. It has 17 to 20 digits.",
+                    "To nie jest ID roli. Ma ono od 17 do 20 cyfr.",
+                );
+            }
+        }
+    }
+    let from = |key: &str| match req.f(key) {
+        "" => req.q(key),
+        value => value,
+    };
+    let Some(place) = loaded.asked(from("group"), from("key")) else {
+        return gone(say);
+    };
+    let ask = Question {
+        say,
+        loaded: &loaded,
+        place: Some(place),
+    };
+    let title = say.s("Who to ping", "Kogo pingować");
+    let Some((now, words)) = plain_ping(ask.now("Ping")) else {
+        let body = format!(
+            "{}<h1>{title}</h1><p>{}</p><p><a class=\"button\" href=\"/channels/edit?{}\">{}</a></p>",
+            ask.back(),
+            say.s(
+                "This channel has rules that are more than one ping. They are changed in its full settings.",
+                "Ten kanał ma bardziej złożone reguły pingów. Zmienisz je w pełnych ustawieniach.",
+            ),
+            esc(&ask.place.as_ref().map_or_else(String::new, Place::query)),
+            say.s("Full settings", "Pełne ustawienia"),
+        );
+        return ask.page(server, req, title, &body);
+    };
+    let role = now.bytes().all(|b| b.is_ascii_digit()) && !now.is_empty();
+    // What was sent, when something was wrong with it; else what is set.
+    let (who, role, words) = match wrong.is_empty() {
+        true => match (now.as_str(), role) {
+            (id, true) => ("role", id, words.join(", ")),
+            ("", _) => ("none", "", String::new()),
+            (all, _) => (all.trim_start_matches('@'), "", words.join(", ")),
+        },
+        false => (req.f("who"), req.f("role"), req.f("words").to_string()),
+    };
+    let mut choice = String::new();
+    for (value, name) in [
+        ("none", say.s("Nobody", "Nikogo")),
+        (
+            "here",
+            say.s("Everybody who is online", "Wszystkich, którzy są online"),
+        ),
+        (
+            "everyone",
+            say.s("Everybody on the server", "Wszystkich na serwerze"),
+        ),
+        ("role", say.s("One role", "Jedną rolę")),
+    ] {
+        let _ = write!(
+            choice,
+            "<label class=\"choice\"><input type=\"radio\" name=\"who\" value=\"{value}\"{}>{name}</label>",
+            if value == who { " checked" } else { "" },
+        );
+    }
+    let silent = match is_on(ask.now("Silent")) {
+        true => format!(
+            "<p class=\"quiet\">{}</p>",
+            say.s(
+                "The posts of this channel come without a sound, so a ping only shows the red number.",
+                "Posty tego kanału przychodzą bez dźwięku, więc ping pokaże tylko czerwoną liczbę.",
+            )
+        ),
+        false => String::new(),
+    };
+    let body = format!(
+        "{}<h1>{title}</h1>{}{silent}<form class=\"ask\" method=\"post\" action=\"/c/ping\">{}\
+         <fieldset><legend>{}</legend>{choice}</fieldset>\
+         <label class=\"role\">{}<input name=\"role\" value=\"{}\" inputmode=\"numeric\" placeholder=\"123456789012345678\" autocomplete=\"off\"><small>{}</small></label>\
+         <label class=\"words\">{}<input name=\"words\" value=\"{}\" placeholder=\"Epic, Steam\" autocomplete=\"off\"><small>{}</small></label>\
+         <button class=\"button main\">{}</button></form>",
+        ask.back(),
+        match wrong {
+            "" => String::new(),
+            wrong => format!("<p class=\"said wrong\">{wrong}</p>"),
+        },
+        ask.fields(),
+        say.s(
+            "Who should Discord notify of a new post in this channel?",
+            "Kogo Discord ma powiadomić o nowym poście z tego kanału?",
+        ),
+        say.s("The ID of the role", "ID roli"),
+        esc(role),
+        say.s(
+            "On Discord: Server Settings, Roles, the three dots next to the role, Copy Role ID. Not there? Turn on Developer Mode in Discord's settings, below Advanced.",
+            "Na Discordzie: Ustawienia serwera, Role, trzy kropki przy roli, Kopiuj ID roli. Nie ma tego? Włącz tryb dewelopera w ustawieniach Discorda, w Zaawansowanych.",
+        ),
+        say.s("Only for posts with one of these words", "Tylko przy postach z jednym z tych słów"),
+        esc(&words),
+        say.s("Left empty: for every post.", "Puste pole: przy każdym poście."),
+        say.s("Save", "Zapisz"),
+    );
     ask.page(server, req, title, &body)
 }
 
@@ -3497,6 +3709,139 @@ mod tests {
         }
     }
 
+    #[test]
+    fn pings_that_the_page_can_ask_for() {
+        const ROLE: &str = "123456789012345678";
+        let who = |ping: Value| plain_ping(&ping).map(|(who, words)| (who, words.join("+")));
+        let plain = |who: &str, words: &str| Some((who.to_string(), words.to_string()));
+        for (ping, known) in [
+            (Value::Null, plain("", "")),
+            (json!(false), plain("", "")),
+            (json!(ROLE), plain(ROLE, "")),
+            (json!([format!("<@&{ROLE}>")]), plain(ROLE, "")),
+            (json!("@here"), plain("@here", "")),
+            (
+                json!({ "Everyone": true, "Here": false }),
+                plain("@everyone", ""),
+            ),
+            (
+                json!([{ "Roles": [ROLE], "Include": "epic" }]),
+                plain(ROLE, "epic"),
+            ),
+            (
+                json!({ "Here": true, "Include": ["a", "b"] }),
+                plain("@here", "a+b"),
+            ),
+            (json!({ "Include": ["a"] }), plain("", "")),
+        ] {
+            assert_eq!(who(ping.clone()), known, "{ping}");
+            // What the page takes for nobody is nobody for the worker, too.
+            let worker = crate::ping::Ping::parse(&ping).0;
+            assert_eq!(worker.is_none(), known.unwrap().0.is_empty(), "{ping}");
+        }
+        for more in [
+            json!("<@234567890123456789>"),
+            json!("everyone"),
+            json!([ROLE, "@here"]),
+            json!({ "Roles": [ROLE, "234567890123456789"] }),
+            json!({ "Roles": [ROLE], "Here": true }),
+            json!({ "Roles": [ROLE], "MinDiscount": 90 }),
+            json!({ "Roles": [ROLE], "Include": ["/epic/i"] }),
+            json!({ "Users": ["234567890123456789"] }),
+            json!([{ "Roles": [ROLE] }, { "Here": true }]),
+        ] {
+            assert_eq!(who(more.clone()), None, "{more}");
+        }
+    }
+
+    #[tokio::test]
+    async fn who_gets_a_ping() {
+        const ROLE: &str = "123456789012345678";
+        let channel = json!({ "RSS": ["https://a.example/feed"], "Webhook": HOOK });
+        let (dir, server) = folder("ping", &json!({ "channels": { "Games": channel } }));
+        let games = [("group", "channels"), ("key", "Games")];
+        let now = |dir: &Path| saved(dir)["channels"]["Games"]["Ping"].clone();
+        for (form, ping, shown) in [
+            (
+                vec![("who", "here")],
+                json!("@here"),
+                "everybody who is online",
+            ),
+            (
+                vec![("who", "everyone"), ("words", " , ")],
+                json!("@everyone"),
+                "everybody",
+            ),
+            (
+                vec![("who", "role"), ("role", " <@&123456789012345678> ")],
+                json!(ROLE),
+                "one role",
+            ),
+            (
+                vec![
+                    ("who", "role"),
+                    ("role", ROLE),
+                    ("words", "Epic, steam deck"),
+                ],
+                json!({ "Roles": [ROLE], "Include": ["Epic", "steam deck"] }),
+                "one role: Epic, steam deck",
+            ),
+            (
+                // (The fields that the page does not show are sent all the same.)
+                vec![("who", "here"), ("role", "x"), ("words", "free")],
+                json!({ "Here": true, "Include": ["free"] }),
+                "everybody who is online: free",
+            ),
+            (vec![("who", "none"), ("role", ROLE)], Value::Null, "nobody"),
+        ] {
+            let form = [&games[..], &form].concat();
+            let (_, page) = press(&server, "/c/ping", &form).await;
+            assert_eq!(now(&dir), ping, "{form:?}");
+            assert!(
+                page.contains(&format!("<span>{shown}</span>")),
+                "{shown} {page}"
+            );
+            // The page shows what it saved.
+            let path = "/c/ping?group=channels&key=Games";
+            let (_, _, page) = call(&server, Method::GET, path, "", &[ORIGIN]).await;
+            let who = form[2].1;
+            assert!(
+                page.contains(&format!("value=\"{who}\" checked")),
+                "{who} {page}"
+            );
+            assert_eq!(page.matches(" checked").count(), 1);
+        }
+        // What is no role's ID is not saved, and what was typed stays.
+        let form = [("who", "role"), ("role", "@Players"), ("words", "free")];
+        let (to, page) = press(&server, "/c/ping", &[&games[..], &form].concat()).await;
+        assert_eq!((to.as_str(), now(&dir)), ("", Value::Null));
+        for part in [
+            "This is not the ID of a role.",
+            "value=\"role\" checked",
+            "@Players",
+            "free",
+        ] {
+            assert!(page.contains(part), "{part} {page}");
+        }
+        // Nobody, where the defaults name somebody; and rules of its own.
+        let mut config = saved(&dir);
+        config["ChannelDefaults"] = json!({ "Ping": "@here" });
+        std::fs::write(dir.join("config.json"), config.to_string()).unwrap();
+        press(
+            &server,
+            "/c/ping",
+            &[&games[..], &[("who", "none")]].concat(),
+        )
+        .await;
+        assert_eq!(now(&dir), json!(false));
+        config["channels"]["Games"]["Ping"] = json!({ "Roles": [ROLE], "MinDiscount": 90 });
+        std::fs::write(dir.join("config.json"), config.to_string()).unwrap();
+        let path = "/c/ping?group=channels&key=Games";
+        let (_, _, page) = call(&server, Method::GET, path, "", &[ORIGIN]).await;
+        assert!(page.contains("more than one ping") && !page.contains("name=\"who\""));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// From an empty folder to the first site, and back.
     #[tokio::test]
     async fn the_first_channel() {
@@ -3959,6 +4304,7 @@ mod tests {
             [
                 "/c",
                 "/c/quiet",
+                "/c/ping",
                 "/c/words",
                 "/c/without",
                 "/c/once",

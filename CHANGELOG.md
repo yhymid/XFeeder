@@ -14,6 +14,9 @@ above the first `###` heading.
   or price does not ping for one. A digest mentions by each rule once. What was written before means
   what it meant.
 
+- **Who gets a ping, in the dashboard**: the page of a channel asks who Discord should notify of a new
+  post: nobody, everybody who is online, everybody, or one role; and for which words, if not for all.
+
 - **A tighter fence for the systemd services**, if you want it:
   `deploy/systemd/hardening.conf.example` leaves the worker and the dashboard nothing but their own
   directory and the network. systemd's own rating goes from 8.8 to 1.5 (lower is better).

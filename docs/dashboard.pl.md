@@ -129,12 +129,13 @@ niego prowadzą, i o nazwę. Adres trafia do `.env` jako `DISCORD_WEBHOOK_1`, `_
 ### Kanały
 
 Wszystkie kanały z włącznikiem (`Enabled`), liczbą stron i czasem ostatniego posta. Strona
-kanału ma jego strony, krzyżyk, który usuwa jedną z nich, i osiem ustawień:
+kanału ma jego strony, krzyżyk, który usuwa jedną z nich, i dziewięć ustawień:
 
 | Na stronie | W `config.json` |
 |---|---|
 | Bez dźwięku | `Silent` |
 | Całe artykuły | `FullText` |
+| Kogo pingować | `Ping`: nikogo, wszystkich online, wszystkich albo jedną rolę; przy każdym poście albo przy wybranych słowach. Kilka reguł, pojedyncze osoby, zniżki i ceny zostają w pełnym formularzu. Tylko z webhookiem. |
 | Cisza nocna | `QuietHours`, z `Collect`, gdy jest nowa |
 | Tylko wpisy ze słowami, Pomijaj wpisy ze słowami | `Filters.Include`, `Filters.Exclude`. Wzorce i reguły dla pojedynczych pól zostają w pełnym formularzu. |
 | Jedna wiadomość dziennie | `DigestAt` |

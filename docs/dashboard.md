@@ -129,12 +129,13 @@ and so on; `config.json` has only that name. An empty installation begins with t
 ### Channels
 
 All channels with a switch (`Enabled`), how many sites each has and when it posted last. The
-page of a channel has its sites, a cross that removes one, and eight settings:
+page of a channel has its sites, a cross that removes one, and nine settings:
 
 | On the page | In `config.json` |
 |---|---|
 | Without a sound | `Silent` |
 | Whole articles | `FullText` |
+| Who to ping | `Ping`: nobody, everybody who is online, everybody or one role; for every post or for some words. Several rules, single people, discounts and prices are left to the full form. Only with a webhook. |
 | Quiet at night | `QuietHours`, with `Collect` when it is new |
 | Only with these words, Never with these words | `Filters.Include`, `Filters.Exclude`. Patterns and rules for single fields are left to the full form. |
 | One message a day | `DigestAt` |

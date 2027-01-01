@@ -4,6 +4,16 @@ Releases are cut by hand when enough has changed. Each release on GitHub uses th
 section below as its description; of a section that is too long for GitHub it takes what stands
 above the first `###` heading.
 
+## Unreleased
+
+### Fixed
+
+- Two channels with the same feed that are checked at the same moment ask for it once. The second one
+  waits for the answer to the first, also when that is an error: 30 feeds in two channels were 60
+  requests and are 30, and a feed that never answers was asked six times in such a round and is asked
+  three times. Before, when a site gave two states of a feed at once, the older one could be saved last.
+  (`ShareFeeds: false` = each channel for itself.)
+
 ## 3.2 - Midnight Update (2026-12-31)
 
 XFeeder has a new face: a black dashboard that needs no manual, on a phone and on a computer. Behind

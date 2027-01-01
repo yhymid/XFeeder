@@ -6,9 +6,12 @@
 //! asked the 61 feeds of two channels half as often again as the others. What
 //! one check has read and saved now does for the next channel too, as after an
 //! answer "not modified", and a channel whose feed has something new by the
-//! check of another is checked at once (`AdaptivePolling`).
+//! check of another is checked at once (`AdaptivePolling`). One that comes
+//! while another is still asking waits for that answer: two at once were two
+//! requests, and when they brought two states of the feed, the older one could
+//! be saved last.
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
@@ -38,7 +41,19 @@ pub enum News {
 }
 
 #[derive(Default)]
-pub struct Reads(Mutex<HashMap<String, Read>>);
+pub struct Reads {
+    last: Mutex<HashMap<String, Read>>,
+    /// Held by the channel that asks for a feed.
+    asked: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Feeds whose last read failed: when, and how.
+    failed: Mutex<HashMap<String, (u64, String)>>,
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 pub fn enabled(root: &Value) -> bool {
     js::get(js::get(root, "Settings"), "ShareFeeds") != &Value::Bool(false)
@@ -55,9 +70,18 @@ pub fn fresh_for(every: u64, collects: bool) -> u64 {
 
 impl Reads {
     fn of(&self) -> std::sync::MutexGuard<'_, HashMap<String, Read>> {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        locked(&self.last)
+    }
+
+    /// Waits until no other channel asks for the feed. Who has this asks for
+    /// it, notes what was read and lets go; nothing else may be waited for
+    /// meanwhile.
+    pub async fn alone(&self, url: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        let asked = locked(&self.asked)
+            .entry(url.to_string())
+            .or_default()
+            .clone();
+        asked.lock_owned().await
     }
 
     /// The last read of a feed, when it is not older than `fresh` ms.
@@ -79,6 +103,7 @@ impl Reads {
     /// Notes what was read just now. `same`: the site says that it is what it
     /// was before.
     pub fn note(&self, url: &str, read: Read, same: bool) -> News {
+        locked(&self.failed).remove(url);
         let body = read.body;
         match self.of().insert(url.to_string(), read) {
             None => News::First,
@@ -88,14 +113,32 @@ impl Reads {
         }
     }
 
-    /// The feed is asked again (it failed, or somebody wants to know).
+    /// The feed is asked again (what it gave is not saved, or somebody wants
+    /// to know).
     pub fn forget(&self, url: &str) {
         self.of().remove(url);
+        locked(&self.failed).remove(url);
+    }
+
+    /// The feed could not be read.
+    pub fn fail(&self, url: &str, at: u64, failure: &str) {
+        self.forget(url);
+        locked(&self.failed).insert(url.to_string(), (at, failure.to_string()));
+    }
+
+    /// Why the feed could not be read since then. Who has waited for another
+    /// channel meanwhile would wait as long again for the same.
+    pub fn failure_since(&self, url: &str, since: u64) -> Option<String> {
+        let failed = locked(&self.failed);
+        let (at, failure) = failed.get(url)?;
+        (*at >= since).then(|| failure.clone())
     }
 
     /// Feeds that are no longer in several channels go.
     pub fn keep(&self, feeds: &HashSet<String>) {
         self.of().retain(|url, _| feeds.contains(url));
+        locked(&self.asked).retain(|url, _| feeds.contains(url));
+        locked(&self.failed).retain(|url, _| feeds.contains(url));
     }
 }
 
@@ -128,8 +171,39 @@ mod tests {
         assert_eq!(reads.note(url, unknown(300_000), false), News::New);
         reads.keep(&HashSet::from([url.to_string()]));
         assert!(reads.fresh(url, 300_000, FRESH).is_some());
-        reads.forget(url);
+        reads.fail(url, 400_000, "no answer");
         assert_eq!(reads.fresh(url, 300_000, FRESH), None);
+        let why = Some("no answer".to_string());
+        assert_eq!(reads.failure_since(url, 400_000), why);
+        assert_eq!(reads.failure_since(url, 400_001), None);
+        reads.note(url, unknown(500_000), false);
+        assert_eq!(reads.failure_since(url, 0), None);
+    }
+
+    #[tokio::test]
+    async fn one_channel_at_a_time_asks_for_a_feed() {
+        let (reads, url) = (Reads::default(), "https://a.example/feed");
+        let asking = reads.alone(url).await;
+        // Another feed is not held up, this one is.
+        let other = std::time::Duration::from_millis(20);
+        let soon = |url: &'static str| tokio::time::timeout(other, reads.alone(url));
+        assert!(soon("https://b.example/feed").await.is_ok());
+        assert!(soon(url).await.is_err());
+        drop(asking);
+        assert!(soon(url).await.is_ok());
+        // One whose check is stopped lets go as well.
+        let asking = tokio::spawn({
+            let asking = reads.alone(url).await;
+            async move {
+                let _asking = asking;
+                std::future::pending::<()>().await;
+            }
+        });
+        assert!(soon(url).await.is_err());
+        asking.abort();
+        assert!(soon(url).await.is_ok());
+        reads.keep(&HashSet::new());
+        assert!(locked(&reads.asked).is_empty());
     }
 
     #[test]

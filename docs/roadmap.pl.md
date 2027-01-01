@@ -159,11 +159,13 @@ według ich numerów:
 | RELEASE-001 | Wydanie mogło mieć inny numer niż program | `cf76308` |
 | SCRAPLING-002, DOCS-001 | Dokumentacja mówiła co innego niż kod | w samym audycie |
 
+**Naprawione po 3.2**
+
+- FEEDSTORE-001, -002: dwa kanały, które pytały o ten sam feed w tej samej chwili, mogły dostać dwie jego
+  wersje, a jako ostatnia mogła zapisać się starsza. Teraz drugi czeka na odpowiedź dla pierwszego.
+
 **Otwarte**
 
-- FEEDSTORE-001, -002: gdy dwa kanały pytają o ten sam feed w tej samej chwili i dostaną dwie jego wersje,
-  jako ostatnia może zapisać się starsza. W pełnej rundzie próby na żywo (1094 odczyty, 61 feedów
-  w więcej niż jednym kanale) nie zdarzyło się to ani razu. Rozwiąże to jedno pytanie o feed dla wszystkich.
 - IDENTITY-001: linki, które różnią się tylko za `#` (`/#/article/a`), są jednym wpisem, gdy feed pokazuje
   po jednym naraz i nie ma guid. Takiego feedu nie znamy. Zmiana tego, czym jest wpis, wymaga
   przeniesienia wszystkich historii.

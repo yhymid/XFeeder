@@ -918,7 +918,10 @@ impl App {
             return;
         }
         // Only what is saved can be read again.
-        if !outcome.saved || outcome.failure.is_some() {
+        if let Some(failure) = &outcome.failure {
+            return self.reads.fail(url, at, failure);
+        }
+        if !outcome.saved {
             return self.reads.forget(url);
         }
         let read = crate::shared::Read {
@@ -2962,17 +2965,35 @@ impl App {
                 .cloned();
             let (sites, pipeline, label) = (&sites, &pipeline, &label);
             let settled = known.as_ref().map(|s| s.body);
-            let read = several.then(|| {
-                let fresh = follows.unwrap_or_else(|| crate::shared::fresh_for(max_ms, !posts));
-                self.reads.fresh(url, now_ms(), fresh)
-            });
-            let read = read.flatten();
-            let read = read.and_then(|read| pipeline.read_before(url, read, settled));
+            let fresh = follows.unwrap_or_else(|| crate::shared::fresh_for(max_ms, !posts));
+            let by_another = move || {
+                let read = several.then(|| self.reads.fresh(url, now_ms(), fresh));
+                pipeline.read_before(url, read.flatten()?, settled)
+            };
+            let config = &config;
+            let read = by_another();
             Some(async move {
                 if let Some(outcome) = read {
                     return (url, known, Ok(outcome), now_ms());
                 }
                 let _turn = sites.turn(url).await;
+                // (After the turn: who asks waits for nobody.)
+                let since = now_ms();
+                let _alone = match several {
+                    true => Some(self.reads.alone(url).await),
+                    false => None,
+                };
+                if let Some(outcome) = by_another() {
+                    return (url, known, Ok(outcome), now_ms());
+                }
+                if several && let Some(failure) = self.reads.failure_since(url, since) {
+                    let outcome = Outcome {
+                        failure: Some(failure),
+                        shared: true,
+                        ..Default::default()
+                    };
+                    return (url, known, Ok(outcome), now_ms());
+                }
                 if self.cancel.is_cancelled() || self.stopping() {
                     return (url, known, Err(Stop::Cancelled), now_ms());
                 }
@@ -2981,7 +3002,11 @@ impl App {
                     json!({ "channel": label, "url": url }),
                 );
                 let outcome = crate::stopper::on(url, pipeline.fetch(url, settled)).await;
-                (url, known, outcome, now_ms())
+                let at = now_ms();
+                if let Ok(outcome) = &outcome {
+                    self.share(config, channel, url, outcome, at);
+                }
+                (url, known, outcome, at)
             })
         });
         let follows_round_times = crate::adaptive::follows_round_times(&config.root);
@@ -2994,7 +3019,6 @@ impl App {
                 return Err(Stop::Cancelled);
             }
             let outcome = outcome?;
-            self.share(&config, channel, url, &outcome, fetched_at);
             let feed_key = format!("{}|{url}", channel.index);
             let take = async {
                 if follows_round_times && !outcome.settled && !outcome.items.is_empty() {

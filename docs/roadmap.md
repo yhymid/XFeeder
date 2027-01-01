@@ -159,11 +159,13 @@ their numbers:
 | RELEASE-001 | A release could have another number than the program | `cf76308` |
 | SCRAPLING-002, DOCS-001 | The documentation said something else than the code | in the audit itself |
 
+**Fixed after 3.2**
+
+- FEEDSTORE-001, -002: two channels that asked for the same feed at the same moment could get two states of
+  it, and the older one could be saved last. The second one waits for the answer to the first now.
+
 **Open**
 
-- FEEDSTORE-001, -002: when two channels ask for the same feed at the same moment and get two versions of
-  it, the older one may be saved last. In a full round of the live run (1,094 readings, 61 feeds in more
-  than one channel) it did not happen once. Asking for a feed once for all of them would settle it.
 - IDENTITY-001: links that differ only behind the `#` (`/#/article/a`) are one entry when the feed shows a
   single one at a time and has no guid. No such feed is known. A change of what an entry is needs a way to
   carry over all histories.

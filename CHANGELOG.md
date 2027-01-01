@@ -62,6 +62,9 @@ Worker and dashboard go on as the new version by themselves, without a console a
   or has begun, how strong it is, and how far south an aurora can be expected, in Polish posts where in
   Poland. Everything else on that list is left out.
 
+- **More to choose from without an address** ("No address? Choose" in the dashboard): the aurora, phones
+  (in English), Discord's own news, films, series and anime, sport.
+
 - **Pictures that a feed marks as adult are blurred until somebody presses them**
   (`Settings.HideAdultPictures`, on): Mastodon says it of every post its author calls sensitive,
   DeviantArt of mature works, PeerTube of its films. Discord and Telegram have spoilers for that; on

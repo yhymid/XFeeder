@@ -2870,7 +2870,8 @@ const fn pick(name: &'static str, about: &'static str, sites: &'static [&'static
 
 type Picks = &'static [(&'static str, &'static [Pick])];
 
-/// Few, and only what works without a word more: each was tried on 31.12.2026.
+/// Few, and only what works without a word more: each was tried on 31.12.2026
+/// or 01.01.2027.
 fn picks(say: Say) -> Picks {
     match say.0 {
         Lang::En => PICKS_EN,
@@ -2965,11 +2966,49 @@ const PICKS_EN: Picks = &[
                 "Phones, apps, films and games.",
                 &["https://www.theverge.com/rss/index.xml"],
             ),
+            pick(
+                "Phones",
+                "New phones and what they can do, from GSMArena.",
+                &["https://www.gsmarena.com/rss-news-reviews.php3"],
+            ),
+            pick(
+                "Discord",
+                "What is new in Discord itself.",
+                &["https://discord.com/blog/rss.xml"],
+            ),
         ],
+    ),
+    (
+        "Films and series",
+        &[
+            pick(
+                "Netflix",
+                "What is new and what is coming, from What's on Netflix.",
+                &["https://www.whats-on-netflix.com/feed/"],
+            ),
+            pick(
+                "Anime",
+                "New series, trailers and dates, from LiveChart.",
+                &["https://www.livechart.me/feeds/headlines"],
+            ),
+        ],
+    ),
+    (
+        "Sport",
+        &[pick(
+            "Formula 1",
+            "Races and what happens between them, from The Race.",
+            &["https://www.the-race.com/rss/"],
+        )],
     ),
     (
         "Curiosities",
         &[
+            pick(
+                "Northern lights",
+                "When a magnetic storm makes the aurora visible far from the pole.",
+                &["https://services.swpc.noaa.gov/products/alerts.json#kp=6"],
+            ),
             pick(
                 "Picture of the day",
                 "A picture of space or of the Earth from NASA.",
@@ -3086,11 +3125,56 @@ const PICKS_PL: Picks = &[
                 "Podzespoły, laptopy i sterowniki.",
                 &["https://www.purepc.pl/rss_all.xml"],
             ),
+            pick(
+                "Discord",
+                "Co nowego w samym Discordzie, po angielsku.",
+                &["https://discord.com/blog/rss.xml"],
+            ),
+        ],
+    ),
+    (
+        "Filmy i seriale",
+        &[
+            pick(
+                "Serialowa",
+                "Seriale: premiery, recenzje i zapowiedzi.",
+                &["https://www.serialowa.pl/feed/"],
+            ),
+            pick(
+                "Netflix",
+                "Co nowego i co będzie na Netfliksie, po angielsku.",
+                &["https://www.whats-on-netflix.com/feed/"],
+            ),
+            pick(
+                "Anime",
+                "Nowe serie, zwiastuny i daty, po angielsku.",
+                &["https://www.livechart.me/feeds/headlines"],
+            ),
+        ],
+    ),
+    (
+        "Sport",
+        &[
+            pick(
+                "Weszło",
+                "Piłka nożna, tenis, skoki i reszta.",
+                &["https://weszlo.com/feed/"],
+            ),
+            pick(
+                "Formuła 1",
+                "Wyścigi i to, co między nimi, po angielsku.",
+                &["https://www.the-race.com/rss/"],
+            ),
         ],
     ),
     (
         "Ciekawostki",
         &[
+            pick(
+                "Zorza polarna",
+                "Kiedy w Polsce jest szansa ją zobaczyć.",
+                &["https://services.swpc.noaa.gov/products/alerts.json#kp=6"],
+            ),
             pick(
                 "Zdjęcie dnia NASA",
                 "Kosmos albo Ziemia widziana z góry, po angielsku.",
@@ -4378,8 +4462,15 @@ mod tests {
             ];
             let same = english.iter().filter(|text| polish.contains(text));
             let same = same.filter(|text| !NAMES.iter().any(|name| text.contains(name)));
-            let games = ["Valorant", "Counter-Strike 2", "Genshin Impact"];
-            let same = same.filter(|text| !games.contains(&text.as_str()));
+            let picks = [
+                "Valorant",
+                "Counter-Strike 2",
+                "Genshin Impact",
+                "Netflix",
+                "Anime",
+                "Sport",
+            ];
+            let same = same.filter(|text| !picks.contains(&text.as_str()));
             let same: Vec<_> = same
                 .filter(|_| !path.contains("dev") && path != "/logs")
                 .collect();

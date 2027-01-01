@@ -585,6 +585,16 @@ impl Container {
             self.0.push(json!({ "type": 12, "items": items }));
         }
     }
+    /// The same for pictures that are not for everybody: a press shows them.
+    fn blurred_media(&mut self, items: Vec<(Value, Value)>) {
+        let before = self.0.len();
+        self.media(items);
+        for gallery in &mut self.0[before..] {
+            for item in gallery["items"].as_array_mut().into_iter().flatten() {
+                item["spoiler"] = json!(true);
+            }
+        }
+    }
     /// Texts with a small picture on the right (Section + Thumbnail).
     fn section(&mut self, texts: Vec<String>, thumbnail: &Value) {
         let mut texts_out: Vec<Value> = Vec::new();
@@ -1036,7 +1046,10 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
         } else {
             texts.into_iter().for_each(|text| c.text(text));
         }
-        c.media(gallery);
+        match crate::adult::hides(entry) {
+            true => c.blurred_media(gallery),
+            false => c.media(gallery),
+        }
         if templated.is_none()
             && let Some(line) = offer_line(entry, false)
         {
@@ -3092,6 +3105,8 @@ async fn telegram_post(
     // goes first). The entry counts as sent with the first message; a later
     // one that fails is reported, not retried (retrying would post the first
     // one again).
+    // (A preview of the page would show what is to be blurred.)
+    let hides = crate::adult::hides(entry);
     if config.long_posts
         && telegram_template(entry).is_none()
         && let Some(chunks) = telegram_long(entry)
@@ -3107,7 +3122,7 @@ async fn telegram_post(
             }
             let mut payload = base.clone();
             payload["text"] = json!(chunk);
-            if config.disable_preview || index > 0 {
+            if config.disable_preview || hides || index > 0 {
                 payload["link_preview_options"] = json!({ "is_disabled": true });
             } else if let Some(link) = http_url(get(entry, "link")) {
                 // The article, not the first link in its text.
@@ -3134,7 +3149,11 @@ async fn telegram_post(
     if config.send_photo && config.media_groups && len16(&text) <= TELEGRAM_CAPTION_MAX {
         let album = telegram_album(entry);
         if album.len() > 1 {
-            let payload = telegram_album_payload(&base, &album, &text);
+            let mut payload = telegram_album_payload(&base, &album, &text);
+            if hides {
+                let pictures = payload["media"].as_array_mut().into_iter().flatten();
+                pictures.for_each(|picture| picture["has_spoiler"] = json!(true));
+            }
             match telegram_call(config, "sendMediaGroup", &payload, cancel).await {
                 Ok(()) => return Ok(()),
                 Err((_, status, description)) if telegram_photo_rejected(status, &description) => {
@@ -3156,6 +3175,9 @@ async fn telegram_post(
         let mut payload = base.clone();
         payload["photo"] = json!(photo);
         payload["caption"] = json!(text);
+        if hides {
+            payload["has_spoiler"] = json!(true);
+        }
         match telegram_call(config, "sendPhoto", &payload, cancel).await {
             Ok(()) => return Ok(()),
             Err((_, status, description)) if telegram_photo_rejected(status, &description) => {
@@ -3170,7 +3192,7 @@ async fn telegram_post(
     }
     let mut payload = base;
     payload["text"] = json!(text);
-    if config.disable_preview {
+    if config.disable_preview || hides {
         payload["link_preview_options"] = json!({ "is_disabled": true });
     }
     telegram_call(config, "sendMessage", &payload, cancel).await
@@ -6294,6 +6316,70 @@ mod telegram_tests {
             quietly(json!({ "embeds": [] }), false),
             json!({ "embeds": [] })
         );
+    }
+
+    #[tokio::test]
+    async fn pictures_that_are_not_for_everybody() {
+        let mut entry = json!({ "title": "T", "link": "https://a.example/1", "contentText": "Text.",
+            "enclosure": "https://a.example/1.png", "images": ["https://a.example/2.png"] });
+        let gallery = |entry: &Value| {
+            let payload = preview_payload(entry);
+            let parts = payload["components"][0]["components"].as_array().cloned();
+            let gallery = parts.unwrap().into_iter().find(|c| c["type"] == 12);
+            gallery.unwrap()["items"].clone()
+        };
+        let plain = gallery(&entry);
+        assert!(
+            plain
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|i| i.get("spoiler").is_none())
+        );
+        entry["adult"] = json!(true);
+        let blurred = gallery(&entry);
+        assert_eq!(blurred.as_array().unwrap().len(), 2);
+        assert!(
+            blurred
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|i| i["spoiler"] == true)
+        );
+        // Telegram has the same, and no preview of the page shows it.
+        for (options, spoilers) in [
+            (json!({ "SendPhoto": true }), 1),
+            (json!({ "SendPhoto": true, "MediaGroups": true }), 2),
+            (json!({ "SendPhoto": false }), 0),
+            (json!({ "SendPhoto": false, "LongPosts": true }), 0),
+        ] {
+            let (api, calls) = bot_api(Vec::new()).await;
+            send(&telegram(options.clone()), &entry, &api)
+                .await
+                .unwrap();
+            let sent = calls.lock().unwrap()[0].1.to_string();
+            let count = sent.matches("\"has_spoiler\":true").count();
+            assert_eq!(count, spoilers, "{options}: {sent}");
+            assert_eq!(
+                sent.contains("\"is_disabled\":true"),
+                spoilers == 0,
+                "{sent}"
+            );
+        }
+        // Slack and Mattermost: the post without the picture; the JSON says it.
+        for chat in [crate::hooks::Chat::Slack, crate::hooks::Chat::Mattermost] {
+            let hook = crate::hooks::ChatHook {
+                chat,
+                webhook: "https://chat.example/hooks/x".into(),
+                username: None,
+                icon_url: None,
+            };
+            let payload = crate::hooks::chat_payload(&hook, &entry, "https://a.example/feed");
+            assert!(!payload.to_string().contains("1.png"), "{payload}");
+        }
+        let whole = crate::hooks::json_payload(&entry, "https://a.example/feed", "A");
+        assert_eq!(whole["adult"], true);
+        assert_eq!(whole["image"], "https://a.example/1.png");
     }
 
     fn refused(what: &str) -> (u16, Value) {

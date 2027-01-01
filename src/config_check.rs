@@ -234,6 +234,7 @@ const SETTINGS: &[&str] = &[
     "PageLists",
     "DropBrokenImages",
     "PostVideos",
+    "HideAdultPictures",
     "TidyPosts",
     "PostSubject",
     "ForumPosts",

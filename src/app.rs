@@ -416,6 +416,7 @@ pub fn apply_settings(config: &Config) {
     crate::deliver::set_pacing(&config.root);
     crate::deliver::set_drop_broken(&config.root);
     crate::video::set(&config.root);
+    crate::adult::set(&config.root);
     crate::forum::set_enabled(&config.root);
     crate::words::set_language(&config.root);
     crate::text::set_tidy(&config.root);

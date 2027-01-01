@@ -357,6 +357,10 @@ const EXACT: &[(&str, &str)] = &[
         "Odtwarzaj film wpisu w poście na Discordzie",
     ),
     (
+        "Blur pictures that a feed marks as adult until somebody presses them",
+        "Rozmyj obrazki, które feed oznacza jako dla dorosłych, aż ktoś je naciśnie",
+    ),
+    (
         "Leave a feed alone for some hours when XFeeder itself stopped at it",
         "Pomiń na kilka godzin feed, przy którym zatrzymał się sam XFeeder",
     ),

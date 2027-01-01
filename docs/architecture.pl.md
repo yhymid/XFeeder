@@ -45,6 +45,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `subject.rs` | Czego dotyczy post, gdy nie mówi tego tytuł (`Settings.PostSubject`): nazwa gry ze Steama, o którą XFeeder pyta raz; repozytorium albo pakiet z linku, gałąź commita z adresu jego feedu. |
 | `things.rs` | Czym są wpisy jednej wiadomości, która zbiera wiele: commity, gry, filmy, … |
 | `video.rs` | Film, który odtwarza się w poście wpisu na Discordzie (`Settings.PostVideos`): z tekstu, z elementów wpisu albo z Bluesky, i jego klatka. |
+| `adult.rs` | Obrazki, które feed oznacza jako nie dla każdego (`Settings.HideAdultPictures`): odczytane z elementów wpisu; układy postów je rozmywają albo pomijają. |
 | `stopper.rs` | Feed, przy którym zatrzymał się sam XFeeder (panic): jego adres trafia do `cache.stopped.json`, a następny start omija go przez kilka godzin (`Settings.SkipCrashingFeeds`). |
 | `trouble.rs` | `xfeeder://problems`: co jest nie tak z workerem i jego feedami, jako wpisy kanału. Stan feedów z zapisanego stanu, `config.json`, którego nie da się odczytać, webhooki, których już nie ma; lista z ostatniego sprawdzenia mówi, co już wyszło. |
 | `in_flight.rs` | Post w drodze (`Settings.SendJournal`): zapisany w `cache.sending.json` przed zapytaniem, rozliczany przy następnym starcie, gdy XFeeder skończył w trakcie. |

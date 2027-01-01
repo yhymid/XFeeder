@@ -8,6 +8,7 @@ mod about;
 mod achievements;
 mod adaptive;
 mod addresses;
+mod adult;
 mod ahead;
 mod alarms;
 mod alive;

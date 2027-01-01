@@ -1994,6 +1994,7 @@ pub fn parse_atom(url: &str, body: &Body) -> Vec<Value> {
                 item["formerIdentity"] = json!(former);
             }
             crate::video::attach_elements(&mut item, e);
+            crate::adult::attach_elements(&mut item, e);
             item
         })
         .filter(|item| truthy(&item["link"]) || truthy(&item["title"]))
@@ -2138,6 +2139,7 @@ pub fn parse_xml(url: &str, body: &Body) -> Vec<Value> {
                 url,
             );
             crate::video::attach_elements(&mut item, e);
+            crate::adult::attach_elements(&mut item, e);
             item
         })
         .collect();

@@ -210,7 +210,9 @@ pub fn chat_payload(hook: &ChatHook, entry: &Value, source: &str) -> Value {
     if !from.is_empty() {
         attachment["author_name"] = json!(from.join(" · "));
     }
-    if let Some(image) = http_url(get(entry, "enclosure")) {
+    if let Some(image) = http_url(get(entry, "enclosure"))
+        && !crate::adult::hides(entry)
+    {
         attachment["image_url"] = json!(image);
     }
     if let Some(ts) = unix(entry) {
@@ -243,6 +245,9 @@ pub fn json_payload(entry: &Value, source: &str, channel: &str) -> Value {
     });
     if let Some(offer) = entry.get("offer").filter(|offer| offer.is_object()) {
         whole["offer"] = offer.clone();
+    }
+    if js::truthy(get(entry, "adult")) {
+        whole["adult"] = json!(true);
     }
     whole
 }

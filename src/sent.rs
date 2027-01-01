@@ -21,7 +21,7 @@ const LIMIT: usize = 2_000;
 /// Entry fields kept for rebuilding a message: every one the layouts read,
 /// but those of Discord messages (their pictures' addresses expire, so such
 /// posts are not rebuilt).
-const FIELDS: [&str; 22] = [
+const FIELDS: [&str; 23] = [
     "title",
     "link",
     "sourceLink",
@@ -38,6 +38,7 @@ const FIELDS: [&str; 22] = [
     "author",
     "guid",
     "categories",
+    "adult",
     "merged",
     "steamPics",
     "offer",

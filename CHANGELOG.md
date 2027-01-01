@@ -43,6 +43,12 @@ Worker and dashboard go on as the new version by themselves, without a console a
 - **Who gets a ping, in the dashboard**: the page of a channel asks who Discord should notify of a new
   post: nobody, everybody who is online, everybody, or one role; and for which words, if not for all.
 
+- **Pictures that a feed marks as adult are blurred until somebody presses them**
+  (`Settings.HideAdultPictures`, on): Mastodon says it of every post its author calls sensitive,
+  DeviantArt of mature works, PeerTube of its films. Discord and Telegram have spoilers for that; on
+  Slack and Mattermost the post goes out without the picture. Such an entry has the category
+  `Sensitive`, so `Filters` can leave it out. (`false` = shown like any other, as before.)
+
 - **A tighter fence for the systemd services**, if you want it:
   `deploy/systemd/hardening.conf.example` leaves the worker and the dashboard nothing but their own
   directory and the network. systemd's own rating goes from 8.8 to 1.5 (lower is better).

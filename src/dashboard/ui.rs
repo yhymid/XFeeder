@@ -62,7 +62,7 @@ const SWITCHES: [(&str, &str, &str); 4] = [
 
 /// Switches of the whole installation the settings page shows: key, field,
 /// default, label.
-const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 17] = [
+const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 18] = [
     (
         "TidyPosts",
         "tidy_posts",
@@ -86,6 +86,12 @@ const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 17] = [
         "post_videos",
         true,
         "Play an entry's video in its Discord post",
+    ),
+    (
+        "HideAdultPictures",
+        "hide_adult",
+        true,
+        "Blur pictures that a feed marks as adult until somebody presses them",
     ),
     (
         "FindFeeds",

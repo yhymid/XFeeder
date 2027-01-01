@@ -169,12 +169,10 @@ their numbers:
   its log could pass 20 MB by one write, and a day's diagnostics had room for any number of warnings (5,000
   kinds now; 766 came up with 668 feeds).
 - SUPPLY-001: the Python packages of the browser worker have checksums now, and there are 23 instead of 75.
-
-**Open**
-
-- SSRF-002, NET-003: with `Proxy.Content` the proxy looks up the name of a page again. Give it only a proxy
-  that keeps you out of its own network.
-- DEPLOY-001: a stricter systemd unit.
+- DEPLOY-001: `deploy/systemd/hardening.conf.example` fences both services in. It is optional, and was tried
+  with a real systemd: start, feeds, posts, the dashboard and its journal, a hang, a stop.
+- SSRF-002, NET-003: with `Proxy.Content`, which is off unless you set it, the proxy looks up the name of a
+  page again. That cannot be helped from here; the configuration guide says which proxy to give it.
 
 **Wrong**
 

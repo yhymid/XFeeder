@@ -170,12 +170,11 @@ według ich numerów:
   jego log mógł jednym zapisem przekroczyć 20 MB, a dzienna diagnostyka mieściła dowolnie wiele ostrzeżeń
   (teraz 5000 rodzajów; przy 668 feedach było ich 766).
 - SUPPLY-001: pakiety Pythona dla przeglądarki mają teraz sumy kontrolne i jest ich 23 zamiast 75.
-
-**Otwarte**
-
-- SSRF-002, NET-003: przy `Proxy.Content` proxy samo jeszcze raz szuka adresu strony. Podawaj tam tylko
-  proxy, które nie wpuszcza do swojej sieci.
-- DEPLOY-001: ostrzejsza usługa systemd.
+- DEPLOY-001: `deploy/systemd/hardening.conf.example` ogradza obie usługi. Jest opcjonalny i wypróbowany na
+  prawdziwym systemd: start, feedy, posty, dashboard i jego dziennik, zawieszenie, stop.
+- SSRF-002, NET-003: przy `Proxy.Content`, które jest wyłączone, dopóki go nie włączysz, proxy samo jeszcze
+  raz szuka adresu strony. Stąd nie da się tego zmienić; przewodnik po konfiguracji mówi, jakie proxy tam
+  podać.
 
 **Błędne**
 

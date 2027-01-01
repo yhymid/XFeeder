@@ -1,0 +1,46 @@
+# Takes from XFeeder's services what they do not need: the rest of the disk, devices, the
+# kernel's settings, other people's processes. Nothing of it is needed for XFeeder to work;
+# it is there in case something in a feed gets the better of it.
+#
+#   sudo mkdir -p /etc/systemd/system/xfeeder.service.d /etc/systemd/system/xfeeder-dashboard.service.d
+#   for s in xfeeder xfeeder-dashboard; do
+#     sudo cp deploy/systemd/hardening.conf.example /etc/systemd/system/$s.service.d/hardening.conf
+#   done
+#   sudo systemctl daemon-reload && sudo systemctl restart xfeeder
+#
+# Back: remove the two files, then the last line again.
+
+[Service]
+# Only StateDirectory= (/var/lib/xfeeder) can be written, and a /tmp of its own.
+ProtectSystem=strict
+PrivateTmp=true
+# The data or the program are in a home directory, or the data elsewhere? Then these two instead
+# of the one below:
+#ProtectHome=read-only
+#ReadWritePaths=/home/me/xfeeder
+ProtectHome=true
+
+NoNewPrivileges=true
+CapabilityBoundingSet=
+RestrictSUIDSGID=true
+PrivateDevices=true
+ProtectProc=invisible
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+LockPersonality=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+# Not with Scrapling: its browser makes programs while it runs and has a fence of its own.
+MemoryDenyWriteExecute=true
+RestrictNamespaces=true
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+# Not with SteamCMD, which is a 32-bit program ("Direct", the way without it, is fine). With
+# SteamCMD the rest was not tried.
+SystemCallArchitectures=native

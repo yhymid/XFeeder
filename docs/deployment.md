@@ -70,6 +70,21 @@ systemd starts it again; what was being posted at that moment is not posted twic
 change the unit to `Type=simple` without `WatchdogSec`, or systemd would stop the worker as not
 started.
 
+### A tighter fence
+
+[`hardening.conf.example`](../deploy/systemd/hardening.conf.example) takes from both services what they
+do not need: writing anywhere but in `/var/lib/xfeeder` and a `/tmp` of their own, home directories,
+devices, the processes of others, the kernel's settings. It is optional; the file says how to put it in
+and how to take it out. `systemd-analyze security xfeeder` rates the service 1.5 with it instead of 8.8
+(lower is better), the dashboard 1.5 instead of 9.0.
+
+Some lines have to go in these cases, the file marks them:
+
+- the data or the program are in a home directory: `ProtectHome=read-only` and `ReadWritePaths=`;
+- Scrapling is in use: `MemoryDenyWriteExecute`, `RestrictNamespaces` and `SystemCallFilter` go, or its
+  browser does not start;
+- SteamCMD is in use: `SystemCallArchitectures` goes, since it is a 32-bit program. (Not tried.)
+
 ### Dashboard
 
 ```sh

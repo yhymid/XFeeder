@@ -14,6 +14,10 @@ above the first `###` heading.
   or price does not ping for one. A digest mentions by each rule once. What was written before means
   what it meant.
 
+- **A tighter fence for the systemd services**, if you want it:
+  `deploy/systemd/hardening.conf.example` leaves the worker and the dashboard nothing but their own
+  directory and the network. systemd's own rating goes from 8.8 to 1.5 (lower is better).
+
 ### Changed
 
 - The Python environment of the browser worker (Scrapling) has the 23 packages that XFeeder needs

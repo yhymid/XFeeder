@@ -69,6 +69,21 @@ to, co było wtedy wysyłane, nie pójdzie drugi raz. Plik z `Type=simple` dzia�
 i starsze nie znają ani jednego, ani drugiego: przed powrotem do takiej wersji zmień plik na
 `Type=simple` bez `WatchdogSec`, bo inaczej systemd zatrzyma workera jako nieuruchomionego.
 
+### Ciaśniejsze ogrodzenie
+
+[`hardening.conf.example`](../deploy/systemd/hardening.conf.example) odbiera obu usługom to, czego nie
+potrzebują: zapis gdziekolwiek poza `/var/lib/xfeeder` i własnym `/tmp`, katalogi domowe, urządzenia, cudze
+procesy, ustawienia jądra. Jest opcjonalny; w pliku stoi, jak go włożyć i jak zabrać.
+`systemd-analyze security xfeeder` ocenia z nim usługę na 1,5 zamiast 8,8 (im mniej, tym lepiej), a dashboard
+na 1,5 zamiast 9,0.
+
+W tych przypadkach część linii trzeba usunąć, plik je oznacza:
+
+- dane albo program leżą w katalogu domowym: `ProtectHome=read-only` i `ReadWritePaths=`;
+- działa Scrapling: wypadają `MemoryDenyWriteExecute`, `RestrictNamespaces` i `SystemCallFilter`, bo inaczej
+  jego przeglądarka nie wystartuje;
+- działa SteamCMD: wypada `SystemCallArchitectures`, bo to program 32-bitowy. (Niewypróbowane.)
+
 ### Dashboard
 
 ```sh

@@ -1056,7 +1056,7 @@ poszedłby dwa razy.
 |-----------|-----------|---------|
 | `Enabled` | `false`   | Kieruje zapytania HTTP XFeedera przez proxy: feedy, posty na Discorda, Telegrama i webhooki. |
 | `Url`     | –         | Adres proxy HTTP: `http://host:port` albo `https://host:port`, także z `user:hasło@`. SOCKS nie jest obsługiwany. Usługi na tej samej maszynie (`localhost`, `127.0.0.0/8`, `::1`) są pytane bezpośrednio. |
-| `Content` | `false`   | Adresy z treści feedów są pytane bezpośrednio z tej maszyny: strony artykułów (`FullText`, `OgImage`), sprawdzanie obrazków i feed, który wskazuje strona. Dzięki temu pytany jest dokładnie ten adres, który sprawdzono jako publiczny. `true` wysyła przez proxy także je: dla maszyny, która nie ma pokazywać swojego adresu albo której adres strony odrzucają. Proxy samo zamienia nazwy na adresy, więc XFeeder najpierw sprawdza każdą nazwę tutaj, przekierowania też, i pyta tylko o publiczne; maszyna musi mieć działający DNS. |
+| `Content` | `false`   | Adresy z treści feedów są pytane bezpośrednio z tej maszyny: strony artykułów (`FullText`, `OgImage`), sprawdzanie obrazków i feed, który wskazuje strona. Dzięki temu pytany jest dokładnie ten adres, który sprawdzono jako publiczny. `true` wysyła przez proxy także je: dla maszyny, która nie ma pokazywać swojego adresu albo której adres strony odrzucają. Proxy samo zamienia nazwy na adresy, więc XFeeder najpierw sprawdza każdą nazwę tutaj, przekierowania też, i pyta tylko o publiczne; maszyna musi mieć działający DNS. Zanim proxy sprawdzi nazwę, może ona wskazywać już gdzie indziej, więc podawaj tu tylko proxy, które nie wpuszcza nikogo do własnej sieci. |
 
 ```json
 "Proxy": { "Enabled": true, "Url": "http://127.0.0.1:8080", "Content": true }

@@ -125,9 +125,9 @@ pub fn of(html: &str, address: &str) -> Option<Deal> {
 }
 
 /// A text without what its author copied along: the title once more as its
-/// first line, and the headings of Amazon's page around the description
-/// ("About this item"; "Customer Reviews" was the last line of every eleventh
-/// deal).
+/// first line, the headings of Amazon's page around the description ("About
+/// this item"; "Customer Reviews" was the last line of every eleventh deal),
+/// and the description a second time.
 fn without_copies(html: String, title: &str) -> String {
     const ABOUT: [&str; 7] = [
         "about this item",
@@ -157,7 +157,10 @@ fn without_copies(html: String, title: &str) -> String {
     let mut from = 0;
     let end = html.len()..html.len();
     for tag in BLOCK.find_iter(&html).map(|tag| tag.range()).chain([end]) {
-        let words = crate::once::words(&crate::text::strip_html(&html[from..tag.start]));
+        let text = crate::text::strip_html(&html[from..tag.start]);
+        // ("(y)" is a thumb, no word.)
+        let text = crate::typed::smileys(&text).unwrap_or(text);
+        let words = crate::once::words(&text);
         if !words.is_empty() {
             pieces.push((from..tag.start, words));
         }
@@ -172,12 +175,28 @@ fn without_copies(html: String, title: &str) -> String {
                     .is_some_and(|rest| rest.starts_with(' '))
     };
     let count = pieces.len();
+    // Lines that stand there a second time, in the same order.
+    let mut again = vec![false; count];
+    for at in 1..count {
+        for before in 0..at {
+            let same = (0..count - at)
+                .take_while(|next| {
+                    before + next < at && pieces[before + next].1 == pieces[at + next].1
+                })
+                .count();
+            let length: usize = pieces[at..at + same].iter().map(|(_, w)| w.len()).sum();
+            if same >= 2 && length >= 40 {
+                again[at..at + same].fill(true);
+            }
+        }
+    }
     let reviews = |words: &str| REVIEWS.contains(&words);
     let last = pieces.iter().rev().take_while(|(_, words)| reviews(words));
     let last = count - last.count();
     let mut out = html.clone();
     for (at, (piece, words)) in pieces.iter().enumerate().rev() {
-        if at >= last || at == 0 && is_title(words) || ABOUT.contains(&words.as_str()) {
+        if at >= last || again[at] || at == 0 && is_title(words) || ABOUT.contains(&words.as_str())
+        {
             out.replace_range(piece.clone(), "");
         }
     }
@@ -473,6 +492,16 @@ mod tests {
                 "Haier H55S80GUF 55 inch QLED 4K TV - w/Code",
                 "Haier H55S80GUF 55 inch QLED 4K TV<br>£269 with code SAVE80",
                 "£269 with code SAVE80",
+            ),
+            (
+                "Oven Cleaner",
+                "<p>Keeps the oven clean from grease<br>Removes tough grime<br>Item form: liquid<br>Keeps the oven clean from grease<br>Removes tough grime<br>For ovens</p>",
+                "Keeps the oven clean from grease\nRemoves tough grime\nItem form: liquid\nFor ovens",
+            ),
+            (
+                "50% zwrotu na kartę w @auchan",
+                "50% zwrotu na kartę w @auchan (y)<br>Do niedzieli",
+                "Do niedzieli",
             ),
             // More than the title, a short beginning of it, a word about them.
             (

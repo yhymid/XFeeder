@@ -142,7 +142,7 @@ pub fn sign(link: &Value) -> &'static str {
     ];
     let link = link.as_str().unwrap_or("");
     match games.iter().any(|site| link.starts_with(site)) {
-        true => "🎮",
+        true => "👾",
         false => "📦",
     }
 }
@@ -347,11 +347,11 @@ mod tests {
         ] {
             assert_eq!(branch(source).unwrap_or_default(), name, "{source}");
         }
-        assert_eq!(sign(&json!(steam)), "🎮");
+        assert_eq!(sign(&json!(steam)), "👾");
         let rating = "https://www.protondb.com/app/1245620";
         assert_eq!(
             (sign(&json!(rating)), steam_app(rating)),
-            ("🎮", Some(1245620))
+            ("👾", Some(1245620))
         );
         assert_eq!(sign(&json!("https://pypi.org/project/ruff/1/")), "📦");
     }

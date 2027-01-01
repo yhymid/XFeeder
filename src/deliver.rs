@@ -5054,7 +5054,7 @@ mod tests {
         let discord = |entry: &Value| webhook_payload(entry).0.to_string();
         let text = discord(&game);
         assert!(
-            text.contains(r"🎮 ARC \\*Raiders\\* • 🕒 <t:1795093098:f>"),
+            text.contains(r"👾 ARC \\*Raiders\\* • 🕒 <t:1795093098:f>"),
             "{text}"
         );
         assert!(!text.contains("🌐"));

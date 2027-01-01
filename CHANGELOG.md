@@ -110,6 +110,7 @@ Worker and dashboard go on as the new version by themselves, without a console a
 
 ### Fixed
 
+- The sign in front of a game's name is one that shows on a dark theme (👾, not the dark grey 🎮).
 - `FullText` gives a scientific paper its abstract (arXiv, journals), not the tools of its page.
 - Deals of Slickdeals link their shop ("→ amazon.com"); 69 posts had
   "amazon.com/Amazon-Gro...to_dp_puis (slickdeals.net/…)".

@@ -110,6 +110,7 @@ Worker and dashboard go on as the new version by themselves, without a console a
 
 ### Fixed
 
+- `FullText` gives a scientific paper its abstract (arXiv, journals), not the tools of its page.
 - Deals of Slickdeals link their shop ("→ amazon.com"); 69 posts had
   "amazon.com/Amazon-Gro...to_dp_puis (slickdeals.net/…)".
 - "Read also: [Another article](…)" between two paragraphs is left out also where the feed has the

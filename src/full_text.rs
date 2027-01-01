@@ -1690,7 +1690,11 @@ fn of_page(answer: &http::Response, link: &str, excerpt: Option<&str>) -> Option
     let deal = tidy.then(|| crate::deal::of(&answer.body, &address));
     let (article, deal) = match deal.flatten() {
         Some(deal) => (Some(deal.html), Some(deal.offer.unwrap_or(Value::Null))),
-        None => (read(&answer.body, &address, excerpt), None),
+        None => {
+            let paper = tidy.then(|| paper(&answer.body)).flatten();
+            let article = paper.or_else(|| read(&answer.body, &address, excerpt));
+            (article, None)
+        }
     };
     let is_article = article.is_some();
     let text = article.or_else(|| crate::about::page(&answer.body, &address))?;
@@ -1700,6 +1704,23 @@ fn of_page(answer: &http::Response, link: &str, excerpt: Option<&str>) -> Option
         article: is_article,
         image: None,
         deal,
+    })
+}
+
+/// The abstract of a scientific paper, as its page has it for the search
+/// engines of scholars. What stands around it are the tools of the site
+/// ("Bibliographic and Citation Tools", "Current browse context": arXiv).
+fn paper(html: &str) -> Option<String> {
+    const SHORTEST: usize = 200;
+    let said = crate::og_image::metas(html, &["citation_abstract"]).pop()?;
+    if said.chars().count() < SHORTEST {
+        return None;
+    }
+    // (Some publishers write its HTML there.)
+    let decoded = crate::text::decode_entities(&said);
+    Some(match decoded.contains("</") {
+        true => decoded,
+        false => format!("<p>{said}</p>"),
     })
 }
 
@@ -2264,6 +2285,31 @@ mod tests {
             assert!(again.contains("two two") && again.contains("/v2"), "{url}");
         }
         assert_eq!(others.len(), LAST_PAGES);
+    }
+
+    /// arXiv, and a publisher with markup in it.
+    #[test]
+    fn the_abstract_of_a_paper() {
+        let about = "Posits are a promising alternative to IEEE 754 &amp; others, where x &lt; y. "
+            .repeat(4);
+        let page = |said: &str| {
+            format!(
+                "<html><head><title>[1] T</title><meta name=\"citation_abstract\" content=\"{said}\"/></head>\
+                 <body><blockquote class=\"abstract\"><span>Abstract:</span>{said}</blockquote><h3>Bibliographic Tools</h3></body></html>"
+            )
+        };
+        let text = crate::parsers::rich(&paper(&page(about.trim())).unwrap());
+        assert!(
+            text.starts_with(
+                "Posits are a promising alternative to IEEE 754 & others, where x < y."
+            )
+        );
+        assert!(!text.contains('\n'), "{text}");
+        let marked = format!("&lt;p&gt;One.&lt;/p&gt;&lt;p&gt;{about}&lt;/p&gt;");
+        let text = crate::parsers::rich(&paper(&page(&marked)).unwrap());
+        assert!(text.starts_with("One.\nPosits are"), "{text}");
+        assert!(paper(&page("Too short.")).is_none());
+        assert!(paper("<html><head></head><body></body></html>").is_none());
     }
 
     #[test]

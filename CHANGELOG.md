@@ -49,6 +49,13 @@ Worker and dashboard go on as the new version by themselves, without a console a
 
 ### Changed
 
+- **Feeds of one site that does not answer no longer hold up their own channel.** They are asked one
+  after the other, and while they waited for their turn they took the four places that a channel
+  has. Behind five feeds of a server that takes requests and never answers, the other eight were
+  posted after 93 s, and now after 3. The check of a channel with three sites of ten feeds each, one
+  site after the other, takes 3.4 s instead of 8.1. No site gets more requests than before.
+  (`OvertakeSlow: false` = as before.)
+
 - **A program that you compile yourself, or that an update from Beta compiles, needs a third less
   memory.** It has the allocator of your system (glibc), which kept what the release gives back. The
   worker with 668 feeds and pages, a tenth of them with news: 121 MB before, 76 MB now, for 4 % more

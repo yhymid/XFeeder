@@ -4,11 +4,13 @@
 //! that does not answer held up every feed after it. What is new is still
 //! posted one feed at a time and in the order of the config; only a feed that
 //! takes long is overtaken. Feeds of one site take turns: to a site nothing
-//! changes.
+//! changes. One that waits for its turn takes no place meanwhile, so five feeds
+//! of a silent site hold up nobody else.
 
 use std::collections::{HashMap, VecDeque};
 use std::future::{Future, poll_fn};
 use std::pin::{Pin, pin};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -18,6 +20,10 @@ use tokio::time::{Instant, Sleep};
 /// After this time a feed no longer keeps the ones behind it waiting.
 pub const PATIENCE: Duration = Duration::from_secs(3);
 
+/// So many feeds wait for the turn of their site, and the next one waits for
+/// a place again: each of them takes some memory.
+const QUEUE: usize = 32;
+
 enum Slot<F: Future> {
     Reading(Pin<Box<F>>),
     Read(F::Output),
@@ -25,24 +31,33 @@ enum Slot<F: Future> {
 
 /// Futures that go on together, `at_once` of them, and are handed over in
 /// their order.
-pub struct Ahead<I: Iterator<Item: Future>> {
+pub struct Ahead<'a, I: Iterator<Item: Future>> {
     waiting: std::iter::Fuse<I>,
     slots: VecDeque<(Instant, Slot<I::Item>)>,
     at_once: usize,
+    /// How many of those that are being read only wait for their turn.
+    queued: Option<&'a AtomicUsize>,
     patience: Duration,
     /// Wakes the task when the patience with the first ones ends.
     alarm: Option<Pin<Box<Sleep>>>,
 }
 
-impl<F: Future, I: Iterator<Item = F>> Ahead<I> {
+impl<'a, F: Future, I: Iterator<Item = F>> Ahead<'a, I> {
     pub fn new(readings: I, at_once: usize, patience: Duration) -> Self {
         Self {
             waiting: readings.fuse(),
             slots: VecDeque::new(),
             at_once,
+            queued: None,
             patience,
             alarm: None,
         }
+    }
+
+    /// Who waits for the turn of its site takes no place.
+    pub fn beside(mut self, sites: &'a Sites) -> Self {
+        self.queued = Some(&sites.queued);
+        self
     }
 
     /// Goes on with all that are being read and starts what has a place. Read
@@ -64,7 +79,11 @@ impl<F: Future, I: Iterator<Item = F>> Ahead<I> {
                 }
                 at += 1;
             }
-            if reading >= self.at_once || at >= slots {
+            let queued = self
+                .queued
+                .map_or(0, |queued| queued.load(Ordering::Relaxed));
+            let places = |count: usize| count.saturating_sub(queued);
+            if places(reading) >= self.at_once || places(at) >= slots || queued >= QUEUE {
                 return;
             }
             let Some(next) = self.waiting.next() else {
@@ -125,23 +144,39 @@ impl<F: Future, I: Iterator<Item = F>> Ahead<I> {
 }
 
 /// The sites of a channel, each asked by one feed at a time.
-pub struct Sites(HashMap<String, Mutex<()>>);
+pub struct Sites {
+    turns: HashMap<String, Mutex<()>>,
+    /// Feeds that wait for their turn.
+    queued: AtomicUsize,
+}
+
+/// One of them, for as long as it is there.
+struct Queued<'a>(&'a AtomicUsize);
+
+impl Drop for Queued<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
 
 impl Sites {
     pub fn of(urls: &[String]) -> Self {
-        Self(
-            urls.iter()
-                .map(|url| (site(url), Mutex::default()))
-                .collect(),
-        )
+        let turns = urls.iter().map(|url| (site(url), Mutex::default()));
+        Self {
+            turns: turns.collect(),
+            queued: AtomicUsize::new(0),
+        }
     }
 
     /// Waits until the feeds of the same site before this one are read.
     pub async fn turn(&self, url: &str) -> Option<MutexGuard<'_, ()>> {
-        match self.0.get(&site(url)) {
-            Some(turn) => Some(turn.lock().await),
-            None => None,
+        let turn = self.turns.get(&site(url))?;
+        if let Ok(turn) = turn.try_lock() {
+            return Some(turn);
         }
+        self.queued.fetch_add(1, Ordering::Relaxed);
+        let _queued = Queued(&self.queued);
+        Some(turn.lock().await)
     }
 }
 
@@ -188,7 +223,7 @@ mod tests {
         value
     }
 
-    async fn rest<F: Future, I: Iterator<Item = F>>(ahead: &mut Ahead<I>) -> Vec<F::Output> {
+    async fn rest<F: Future, I: Iterator<Item = F>>(ahead: &mut Ahead<'_, I>) -> Vec<F::Output> {
         let mut rest = Vec::new();
         while let Some(value) = ahead.next().await {
             rest.push(value);
@@ -312,6 +347,83 @@ mod tests {
             let one_by_one = [&urls[0], &urls[1], &urls[3]];
             let one_by_one = one_by_one.map(|url| [format!("{url} begins"), format!("{url} ends")]);
             assert_eq!(asked, one_by_one.concat());
+        });
+    }
+
+    /// Eight feeds of a site that takes its time before four of others.
+    async fn behind_a_slow_site(beside: bool) -> (Vec<usize>, usize, usize) {
+        let url = |n: usize| match n {
+            0..8 => format!("https://slow.example/{n}"),
+            _ => format!("https://quick{n}.example/"),
+        };
+        let urls: Vec<String> = (0..12).map(url).collect();
+        let sites = Sites::of(&urls);
+        let (now, most, slow) = (Cell::new(0), Cell::new(0), Cell::new(0));
+        let readings = (0..12).map(|n| {
+            let (sites, urls, now, most, slow) = (&sites, &urls, &now, &most, &slow);
+            async move {
+                let _turn = sites.turn(&urls[n]).await;
+                now.set(now.get() + 1);
+                most.set(most.get().max(now.get()));
+                if n < 8 {
+                    slow.set(slow.get() + 1);
+                }
+                after(if n < 8 { 40 } else { 5 }, ()).await;
+                now.set(now.get() - 1);
+                n
+            }
+        });
+        let mut ahead = Ahead::new(readings, 3, Duration::from_millis(60));
+        if beside {
+            ahead = ahead.beside(&sites);
+        }
+        let mut first = Vec::new();
+        while first.iter().filter(|n| **n >= 8).count() < 4 {
+            first.push(ahead.next().await.expect("more"));
+        }
+        let begun = slow.get();
+        let mut all = first.clone();
+        all.extend(rest(&mut ahead).await);
+        all.sort_unstable();
+        assert_eq!(all, Vec::from_iter(0..12), "each once");
+        assert_eq!(sites.queued.load(Ordering::Relaxed), 0);
+        (first, begun, most.get())
+    }
+
+    #[test]
+    fn who_waits_for_his_turn_takes_no_place() {
+        run(async {
+            // The last of the slow site has begun before the first other one
+            // is through.
+            let (first, begun, _) = behind_a_slow_site(false).await;
+            assert!(begun >= 6, "{begun} of the slow site first: {first:?}");
+            let (first, begun, most) = behind_a_slow_site(true).await;
+            assert!(begun <= 4, "{begun} of the slow site first: {first:?}");
+            assert_eq!(most, 3, "never more at once than are allowed");
+        });
+    }
+
+    #[test]
+    fn the_queue_has_an_end() {
+        run(async {
+            let urls: Vec<String> = (0..100)
+                .map(|n| format!("https://one.example/{n}"))
+                .collect();
+            let sites = Sites::of(&urls);
+            let begun = Cell::new(0);
+            let readings = urls.iter().map(|url| {
+                let (sites, begun) = (&sites, &begun);
+                async move {
+                    begun.set(begun.get() + 1);
+                    let _turn = sites.turn(url).await;
+                    after(1, url.as_str()).await
+                }
+            });
+            let mut ahead = Ahead::new(readings, 4, PATIENCE).beside(&sites);
+            assert_eq!(ahead.next().await, Some(urls[0].as_str()));
+            assert!(begun.get() <= QUEUE + 2, "{} begun", begun.get());
+            // In their order, as one site answers one at a time.
+            assert_eq!(rest(&mut ahead).await, urls[1..]);
         });
     }
 

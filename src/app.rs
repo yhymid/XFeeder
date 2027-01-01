@@ -2999,7 +2999,9 @@ impl App {
                     "channel.feed.begin",
                     json!({ "channel": label, "url": url }),
                 );
-                let outcome = crate::stopper::on(url, pipeline.fetch(url, settled)).await;
+                // (36 KB, and those that wait for their turn need none of it.)
+                let fetch = crate::stopper::on(url, pipeline.fetch(url, settled));
+                let outcome = Box::pin(fetch).await;
                 let at = now_ms();
                 if let Ok(outcome) = &outcome {
                     self.share(config, channel, url, outcome, at);
@@ -3012,6 +3014,9 @@ impl App {
             self.round_times.lock().expect("lock").clear();
         }
         let mut ahead = Ahead::new(readings, config.max_concurrent_feeds(), ahead::PATIENCE);
+        if config.overtakes_slow() {
+            ahead = ahead.beside(&sites);
+        }
         while let Some((url, known, outcome, fetched_at)) = ahead.next().await {
             if self.cancel.is_cancelled() || self.stopping() {
                 return Err(Stop::Cancelled);

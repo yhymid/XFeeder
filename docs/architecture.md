@@ -178,7 +178,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 - `MaxConcurrentChannels > 1` runs different channels in parallel. A channel that takes longer than
   10 s is not counted (`Settings.OvertakeSlow`), up to three of them. Within a channel
   `MaxConcurrentFeeds` feeds are read at once (`ahead.rs`), one per site, and posted in the order
-  of the config.
+  of the config. Those that wait for the turn of their site (32 at most) take no place.
 - A feed of several channels is asked once (`shared.rs`, `Settings.ShareFeeds`): a channel takes the
   saved entries, as after a 304, when another one read the feed up to two minutes ago.
 - On SIGTERM/SIGINT no new channel starts; running ones get

@@ -176,7 +176,7 @@ Układ `cache.json` (bez zmian od 2.x):
 - `MaxConcurrentChannels > 1` uruchamia różne kanały równolegle. Kanał, który trwa ponad 10 s, nie
   jest liczony (`Settings.OvertakeSlow`), najwyżej trzy takie. W kanale naraz czytanych jest
   `MaxConcurrentFeeds` feedów (`ahead.rs`), po jednym z każdej strony, a posty wychodzą w kolejności
-  z configu.
+  z configu. Te, które czekają na kolej swojej strony (najwyżej 32), nie zajmują miejsca.
 - O feed kilku kanałów XFeeder pyta raz (`shared.rs`, `Settings.ShareFeeds`): kanał bierze zapisane
   wpisy, jak po 304, gdy inny czytał ten feed najwyżej dwie minuty wcześniej.
 - Po SIGTERM/SIGINT żaden nowy kanał nie startuje; trwające dostają

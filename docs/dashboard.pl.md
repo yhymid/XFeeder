@@ -42,7 +42,8 @@ pliki (zob. [Prośby do workera](#prośby-do-workera)).
   Poznaje ją ciasteczko `xfeeder_known`, przez 180 dni albo do zmiany hasła; samo nikogo
   nie loguje.
 - Strony to zwykły HTML ze ścisłą polityką Content-Security-Policy
-  (`default-src 'none'`): żadne skrypty nie są ładowane ani uruchamiane.
+  (`default-src 'none'`): żadne skrypty nie są ładowane ani uruchamiane. Wyszukiwarki dostają
+  informację, żeby ich nie pokazywać (`X-Robots-Tag: noindex`).
 - Wartości sekretów z `.env` nigdy nie są pokazywane, tylko informacja, czy są ustawione.
   Adresy webhooków, tokeny i wartości ciasteczek są usuwane z logów, aktywności i
   diagnostyki.

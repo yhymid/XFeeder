@@ -42,7 +42,7 @@ itself and never writes the worker's history files (`cache.json`, `sent.json`): 
   own, so strangers who guess do not keep you out. It is known by the cookie
   `xfeeder_known`, for 180 days or until the password changes; that one alone logs nobody in.
 - Pages are plain HTML with a strict Content-Security-Policy (`default-src 'none'`): no
-  scripts are loaded or run.
+  scripts are loaded or run. Search engines are told to leave them out (`X-Robots-Tag: noindex`).
 - Secret values from `.env` are never shown; only whether they are set. Webhook URLs,
   tokens and cookie values are removed from logs, activity and diagnostics.
 

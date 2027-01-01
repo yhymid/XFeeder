@@ -947,6 +947,11 @@ impl Server {
         // same-origin (not no-referrer): browsers then send a real Origin
         // header on form posts, which the CSRF check relies on.
         headers.insert("referrer-policy", HeaderValue::from_static("same-origin"));
+        // A dashboard on a public address is nothing to be found by a search.
+        headers.insert(
+            "x-robots-tag",
+            HeaderValue::from_static("noindex, nofollow"),
+        );
         headers.insert(
             "content-security-policy",
             HeaderValue::from_static("default-src 'none'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"),
@@ -2490,6 +2495,7 @@ mod tests {
         let (status, headers, _) = call(&server, Method::GET, "/channels", "", &[]).await;
         assert_eq!(status, StatusCode::SEE_OTHER);
         assert_eq!(headers[header::LOCATION], "/login");
+        assert_eq!(headers["x-robots-tag"], "noindex, nofollow");
         let (status, headers, _) = call(&server, Method::GET, "/styles.css", "", &[]).await;
         assert_eq!(status, StatusCode::OK);
         assert!(

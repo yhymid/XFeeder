@@ -23,6 +23,9 @@ above the first `###` heading.
 
 ### Changed
 
+- The dashboard tells search engines to leave it out (`X-Robots-Tag: noindex`), for those who have it
+  on a public address.
+
 - The Python environment of the browser worker (Scrapling) has the 23 packages that XFeeder needs
   instead of 75, so the Docker images with a browser lose 77 MB, and no web server, notebook or other
   tool of Scrapling's is installed with it. Each file of the list has its checksum now, and pip takes

@@ -3523,7 +3523,7 @@ fn cut_end(text: &str, max: usize) -> String {
 /// saw the bracket (15 of 4,582 cut posts of the saved feeds). `whole` is the
 /// text before the cut, where such a link has its address. A spoiler stays
 /// hidden: it gets its end. `None`: all marks have theirs.
-fn without_open_marks(text: &str, whole: &str) -> Option<String> {
+pub(crate) fn without_open_marks(text: &str, whole: &str) -> Option<String> {
     static LINK: OnceLock<Regex> = OnceLock::new();
     let link = re(&LINK, r"^\[(?:\\.|[^\[\]\\\n])+\]\(https?://");
     let start = text.rfind('\n').map_or(0, |at| at + 1);
@@ -3599,7 +3599,7 @@ fn without_open_marks(text: &str, whole: &str) -> Option<String> {
 /// Whether the last line of a cut text only announces what was cut off: "This
 /// update includes:", a heading in capitals, in a quote, or a few words under
 /// a paragraph, a number or picture character by itself.
-fn only_announces(last: &str, before: &str) -> bool {
+pub(crate) fn only_announces(last: &str, before: &str) -> bool {
     let last = last.trim_start_matches(['>', ' ']);
     if last.starts_with("```") {
         return false;

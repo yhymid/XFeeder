@@ -232,7 +232,10 @@ pub fn slim(entry: &Value) -> Value {
             // sent.json stays small (it is rewritten on every send).
             let value = match (field, value.as_str()) {
                 ("contentText", Some(text)) => {
-                    let shown = crate::deliver::post_text_shown().max(1500);
+                    let shown = match crate::fold::of(entry) {
+                        Some(_) => crate::fold::LENGTH,
+                        None => crate::deliver::post_text_shown().max(1500),
+                    };
                     Value::String(crate::deliver::as_posted(text, shown))
                 }
                 _ => value.clone(),

@@ -201,6 +201,11 @@ const EXACT: &[(&str, &str)] = &[
         "Obrazek ze strony artykułu",
     ),
     ("Text from the article page", "Tekst ze strony artykułu"),
+    ("Long texts unfold", "Długie teksty zwinięte"),
+    (
+        "On Discord: the beginning is in view, and “Read more” shows the rest.",
+        "Na Discordzie: widać początek, a resztę pokaże „Czytaj dalej”.",
+    ),
     (
         "As in the channel defaults",
         "Jak w ustawieniach domyślnych kanałów",

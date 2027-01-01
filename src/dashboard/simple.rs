@@ -1635,6 +1635,11 @@ async fn one_channel(
             say.s("Whole articles", "Całe artykuły"),
             say.s("Not only how they begin", "Zamiast samego początku tekstu"),
         ),
+        (
+            "FoldText",
+            say.s("Fold long texts", "Zwijaj długie teksty"),
+            say.s("“Read more” shows the rest", "Resztę pokaże „Czytaj dalej”"),
+        ),
     ];
     let _ = write!(
         body,
@@ -1776,7 +1781,7 @@ fn channel_switch(server: &Server, req: &Req) -> Response {
     let say = Say::of(req);
     let to = channel_of(req) + "#how";
     let what = req.f("what");
-    if !["Silent", "FullText"].contains(&what) {
+    if !["Silent", "FullText", "FoldText"].contains(&what) {
         return redirect(&to, "", true);
     }
     let on = req.f("to") == "1";
@@ -2533,6 +2538,12 @@ fn settings(server: &Server, req: &Req) -> Response {
             is_on(default_of(root, "FullText")),
         ),
         (
+            "FoldText",
+            say.s("Fold long texts", "Zwijaj długie teksty"),
+            say.s("“Read more” shows the rest", "Resztę pokaże „Czytaj dalej”"),
+            is_on(default_of(root, "FoldText")),
+        ),
+        (
             "GiveawayEnds",
             say.s("Remind of a free game", "Przypomnij o darmowej grze"),
             say.s("Three hours before it ends", "Trzy godziny przed końcem"),
@@ -2624,10 +2635,12 @@ fn settings_switch(server: &Server, req: &Req) -> Response {
             };
             redirect_with_cookie(&format!("/settings?ok={}", enc(done)), &cookie)
         }
-        what @ ("Silent" | "FullText") => answer(server, req, saved, |defaults| match on {
-            true => _ = defaults.insert(what.to_string(), json!(true)),
-            false => _ = defaults.shift_remove(what),
-        }),
+        what @ ("Silent" | "FullText" | "FoldText") => {
+            answer(server, req, saved, |defaults| match on {
+                true => _ = defaults.insert(what.to_string(), json!(true)),
+                false => _ = defaults.shift_remove(what),
+            })
+        }
         "GiveawayEnds" => with_settings(server, req, saved, |settings| match on {
             true => _ = settings.insert("GiveawayEnds".into(), json!(REMINDER_HOURS)),
             false => _ = settings.shift_remove("GiveawayEnds"),

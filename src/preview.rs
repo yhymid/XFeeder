@@ -50,7 +50,8 @@ Options:
                    settings (default ./config.json when it exists).
   --json           Print one JSON object per feed instead of text.
   --payload        With --json: add the Discord webhook payload of each entry
-                   (as it would be posted, Settings.PostText from config).";
+                   (as it would be posted, Settings.PostText from config; with
+                   --channel also its Template, FoldText and YouTubePlayer).";
 
 struct Args {
     urls: Vec<String>,
@@ -634,7 +635,14 @@ fn print_text(url: &str, runs: &[Run], items_shown: usize, hints: &[String]) {
     }
 }
 
-fn print_json(url: &str, runs: &[Run], items_shown: usize, payload: bool, hints: &[String]) {
+/// `payload`: how the posts of the channel look, or of one that says nothing.
+fn print_json(
+    url: &str,
+    runs: &[Run],
+    items_shown: usize,
+    payload: Option<&Value>,
+    hints: &[String],
+) {
     let first = &runs[0];
     let items: Vec<Value> = first
         .items
@@ -642,8 +650,10 @@ fn print_json(url: &str, runs: &[Run], items_shown: usize, payload: bool, hints:
         .take(items_shown)
         .map(|item| {
             let mut item = item.clone();
-            if payload {
-                item["payload"] = crate::deliver::preview_payload(&item);
+            if let Some(channel) = payload {
+                let templated = crate::template::attach(channel, &item);
+                let entry = templated.as_ref().unwrap_or(&item);
+                item["payload"] = crate::deliver::preview_payload(entry);
             }
             item
         })
@@ -787,7 +797,9 @@ pub async fn run(args: Vec<String>) -> ExitCode {
             }
         }
         if args.json {
-            print_json(url, &runs, args.items, args.payload, &hints);
+            let look = channel.map_or(&Value::Null, |channel| &channel.raw);
+            let payload = args.payload.then_some(look);
+            print_json(url, &runs, args.items, payload, &hints);
         } else {
             match channel {
                 Some(channel) => {

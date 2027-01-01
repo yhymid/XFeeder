@@ -44,6 +44,7 @@ mod feed;
 mod feed_store;
 mod filter;
 mod find_feed;
+mod fold;
 mod formula;
 mod forum;
 mod free_games;

@@ -286,7 +286,11 @@ pub fn as_posted(text: &str, length: usize) -> String {
 }
 
 fn post_body(entry: &Value) -> String {
-    let length = post_text_shown();
+    // (What unfolds takes no room in the channel.)
+    let length = match crate::fold::of(entry) {
+        Some(_) => crate::fold::LENGTH,
+        None => post_text_shown(),
+    };
     match get(entry, "contentText").as_str() {
         Some(text) if length > 0 && !text.trim().is_empty() => as_posted(text.trim(), length),
         // The snippet is plain text (Telegram uses it as is): escaped here.
@@ -476,6 +480,13 @@ fn message_bytes(components: &[Value]) -> usize {
                 .map_or(0, |i| i.iter().map(picture).sum()),
             Some(11) => picture(c),
             Some(2) => len(&c["label"]) + len(&c["url"]) + 26,
+            Some(24) => {
+                let items = c["items"].as_array().into_iter().flatten();
+                let item = |i: &Value| {
+                    len(&i["label"]) + len(&i["description"]) + 60 + list(&i["components"])
+                };
+                items.map(item).sum::<usize>() + 20
+            }
             _ => 20,
         };
         let accessory = c
@@ -529,13 +540,12 @@ fn fit(components: &mut [Value]) {
         return;
     }
     let texts = components.iter_mut().flat_map(|c| {
-        if c["type"] == json!(9) {
-            c["components"]
-                .as_array_mut()
-                .map_or(&mut [][..], |t| &mut t[..])
-        } else {
-            std::slice::from_mut(c)
-        }
+        let inner = match c["type"].as_u64() {
+            Some(9) => &mut c["components"],
+            Some(24) => &mut c["items"][0]["components"],
+            _ => return std::slice::from_mut(c),
+        };
+        inner.as_array_mut().map_or(&mut [][..], |t| &mut t[..])
     });
     if let Some(Value::String(text)) = texts
         .filter_map(|c| c.get_mut("content"))
@@ -594,6 +604,17 @@ impl Container {
                 item["spoiler"] = json!(true);
             }
         }
+    }
+    /// The rest of a text, which unfolds.
+    fn fold(&mut self, rest: &str) {
+        let content = match self.room() {
+            room @ 16.. => safe_text(&json!(rest), room),
+            _ => return,
+        };
+        self.1 += len16(&content);
+        let more = pick("Read more", "Czytaj dalej");
+        let shown = text_display(&content);
+        self.0.push(crate::fold::component(more, &content, shown));
     }
     /// Texts with a small picture on the right (Section + Thumbnail).
     fn section(&mut self, texts: Vec<String>, thumbnail: &Value) {
@@ -1033,7 +1054,7 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
             Some((text, label, page)) => (text, Some((label, page))),
             None => (body, None),
         };
-        let texts = match &templated {
+        let mut texts = match &templated {
             Some(text) => vec![text.clone()],
             None if says_title(title, &body) => vec![news(body, entry)],
             None => match linked_title(title, &body) {
@@ -1041,10 +1062,21 @@ fn webhook_payload(entry: &Value) -> (Value, String) {
                 None => vec![heading, body],
             },
         };
+        // `FoldText`: the rest of a long text unfolds under its beginning.
+        let fold = crate::fold::of(entry).filter(|_| templated.is_none());
+        let rest = fold.zip(texts.last_mut()).and_then(|(shown, text)| {
+            let (start, rest) = crate::fold::split(text, shown)?;
+            let (start, rest) = (start.to_string(), rest.to_string());
+            *text = start;
+            Some(rest)
+        });
         if avatar {
             c.section(texts, image);
         } else {
             texts.into_iter().for_each(|text| c.text(text));
+        }
+        if let Some(rest) = rest {
+            c.fold(&rest);
         }
         match crate::adult::hides(entry) {
             true => c.blurred_media(gallery),
@@ -1926,6 +1958,12 @@ fn text_only(payload: &Value) -> Option<Value> {
         }
         for inner in c["components"].as_array().into_iter().flatten() {
             walk(inner, texts, links);
+        }
+        // What unfolds (`items` of a gallery have none).
+        for item in c["items"].as_array().into_iter().flatten() {
+            for inner in item["components"].as_array().into_iter().flatten() {
+                walk(inner, texts, links);
+            }
         }
     }
     let (mut texts, mut links) = (Vec::new(), Vec::new());
@@ -6316,6 +6354,67 @@ mod telegram_tests {
             quietly(json!({ "embeds": [] }), false),
             json!({ "embeds": [] })
         );
+    }
+
+    #[test]
+    fn a_long_text_unfolds() {
+        let paragraph = "Some words of a long article. ".repeat(12);
+        let text = [paragraph.trim(); 12].join("\n\n");
+        let entry = json!({ "title": "T", "link": "https://a.example/1", "contentText": text,
+            "author": "A", "enclosure": "https://a.example/1.png" });
+        let post = |raw: Value| {
+            let entry = crate::template::attach(&raw, &entry).unwrap_or(entry.clone());
+            preview_payload(&entry)
+        };
+        let parts = |post: &Value| {
+            post["components"][0]["components"]
+                .as_array()
+                .unwrap()
+                .clone()
+        };
+        let types = |post: &Value| -> Vec<u64> {
+            let parts = parts(post);
+            parts.iter().map(|c| c["type"].as_u64().unwrap()).collect()
+        };
+        // As before: 1,500 characters, all in view.
+        assert_eq!(types(&post(json!({}))), [10, 10, 12, 10, 1]);
+        let folded = post(json!({ "FoldText": true }));
+        assert_eq!(types(&folded), [10, 10, 24, 12, 10, 1]);
+        let parts_of_it = parts(&folded);
+        let content = |c: &Value| c["content"].as_str().unwrap().to_string();
+        let start = content(&parts_of_it[1]);
+        let item = &parts_of_it[2]["items"][0];
+        let rest = content(&item["components"][0]);
+        assert_eq!(item["label"], "Read more");
+        assert!(
+            len16(&start) <= 600 && len16(&start) > 300,
+            "{}",
+            len16(&start)
+        );
+        assert!(len16(&start) + len16(&rest) > 3000);
+        assert!(start.ends_with("article.") && rest.ends_with("…"));
+        let whole = message_bytes(folded["components"].as_array().unwrap());
+        assert!(whole > len16(&rest) && whole < TOTAL_BYTES, "{whole}");
+        // Another length; a text that is not long; a channel's own template.
+        let longer = post(json!({ "FoldText": 1200 }));
+        assert!(len16(&content(&parts(&longer)[1])) > 900);
+        let template = json!({ "FoldText": true, "Template": { "Discord": "{title}\n{text}" } });
+        assert!(!types(&post(template)).contains(&24));
+        // Discord refuses the post: the whole text, as far as it goes.
+        let plain = text_only(&folded).unwrap().to_string();
+        assert!(plain.contains(&start) && plain.matches("Some words").count() > 50);
+        // Three bytes a character: the rest is cut, the message fits.
+        let wide = vec!["字".repeat(300); 12].join("\n\n");
+        let wide = json!({ "title": "T", "contentText": wide });
+        let wide = crate::template::attach(&json!({ "FoldText": true }), &wide).unwrap();
+        let wide = preview_payload(&wide);
+        assert!(message_bytes(wide["components"].as_array().unwrap()) < TOTAL_BYTES);
+        assert!(types(&wide).contains(&24));
+        // What is kept of the post has all of its text, for a later edit.
+        let kept = crate::template::attach(&json!({ "FoldText": true }), &entry).unwrap();
+        let length =
+            |entry: &Value| len16(crate::sent::slim(entry)["contentText"].as_str().unwrap());
+        assert!(length(&kept) > 3000 && length(&entry) <= 1500);
     }
 
     #[tokio::test]

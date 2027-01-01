@@ -34,14 +34,16 @@ pub const FIELD: &str = "xfeederTemplate";
 pub const PLAYER: &str = "xfeederPlayer";
 
 /// The entry with how its channel wants posts to look (`Template`,
-/// `YouTubePlayer`), or `None` when the channel says nothing about it.
+/// `YouTubePlayer`, `FoldText`), or `None` when the channel says nothing
+/// about it.
 pub fn attach(channel_raw: &Value, entry: &Value) -> Option<Value> {
     let template = get(channel_raw, "Template");
     let discord = js::trimmed_str(get(template, "Discord"));
     let telegram = js::trimmed_str(get(template, "Telegram"));
     let templated = discord.is_some() || telegram.is_some();
     let player = get(channel_raw, "YouTubePlayer") == &json!(true);
-    if !templated && !player {
+    let fold = crate::fold::wanted(channel_raw);
+    if !templated && !player && fold.is_none() {
         return None;
     }
     let mut entry = entry.clone();
@@ -51,14 +53,19 @@ pub fn attach(channel_raw: &Value, entry: &Value) -> Option<Value> {
     if player {
         entry[PLAYER] = json!(true);
     }
+    if let Some(shown) = fold {
+        entry[crate::fold::FIELD] = json!(shown);
+    }
     Some(entry)
 }
 
 /// `entry` with the template that `from`, an entry of the same channel,
-/// carries.
+/// carries, and how much of its text stays in view.
 pub fn carried(from: &Value, mut entry: Value) -> Value {
-    if let Some(template) = from.get(FIELD) {
-        entry[FIELD] = template.clone();
+    for field in [FIELD, crate::fold::FIELD] {
+        if let Some(said) = from.get(field) {
+            entry[field] = said.clone();
+        }
     }
     entry
 }

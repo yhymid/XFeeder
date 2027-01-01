@@ -59,9 +59,11 @@ pliki (zob. [Prośby do workera](#prośby-do-workera)).
 | `XFEEDER_DASHBOARD_SESSION_TTL_HOURS` | `12` | Jak długo trwa logowanie. |
 | `XFEEDER_DASHBOARD_LAYOUT` | – | `classic`: tylko strony z [sekcji Developer](#sekcja-developer), pod adresami i z menu, które miały, zanim powstały inne. |
 | `XFEEDER_SERVICE_UNIT` | `xfeeder` | Usługa systemd, której dziennik czyta strona **Logi**. |
+| `XFEEDER_UPDATES` | – | `off`: bez [aktualizacji](deployment.pl.md#aktualizacja) z dashboardu. `docker`, jak w obrazach: strona mówi, skąd wziąć nowy obraz. |
 
 Można je ustawić w środowisku, w pliku usługi systemd albo w `.env`. Edytor `.env` w
-dashboardzie ukrywa i chroni linie `XFEEDER_DASHBOARD_*`.
+dashboardzie ukrywa i chroni linie `XFEEDER_DASHBOARD_*` i
+`XFEEDER_UPDATE*`.
 
 ### Pod ścieżką strony
 
@@ -154,6 +156,14 @@ Dla wszystkich kanałów (`ChannelDefaults`): bez dźwięku, całe artykuły, ci
 przypomnienie trzy godziny przed końcem darmowej gry (`Settings.GiveawayEnds`); język postów
 (`Settings.Language`). Dla tej przeglądarki: jej język i **Tryb developera**, który dodaje do
 menu sekcję poniżej (ciasteczko `xf_developer`; ukrywa strony, nie zamyka ich).
+
+**Aktualizacja** mówi, która wersja działa i co jest nowe, i ma do tego jeden przycisk. Nowe wersje
+pochodzą z **Main**, czyli gotowych wydań, albo z **Bety**, czyli najnowszego kodu, który jest
+kompilowany na serwerze (`Settings.UpdateBranch`). W trakcie strona pokazuje, jak daleko to zaszło;
+można ją wtedy zamknąć. Worker i dashboard same idą dalej jako nowa wersja, a wersja, która tu nie
+działa, sama się cofa; ręcznie robi to **Wróć do …**. Otwarcie tej strony pyta GitHuba, co jest
+nowe, a otwarcie ustawień najwyżej raz dziennie. Wszystko o tym i czego potrzebuje Beta:
+[deployment.pl.md](deployment.pl.md#aktualizacja).
 
 ## Sekcja Developer
 

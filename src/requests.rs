@@ -35,6 +35,18 @@ pub enum Request {
     Enable { feed: String },
 }
 
+/// Whether a worker runs: it holds the lock of its `cache.json` as long as it
+/// lives, also while it is too busy to say how it goes.
+pub fn worker_runs(cache: &Path) -> bool {
+    use std::os::fd::AsRawFd as _;
+    let lock = format!("{}.lock", cache.display());
+    std::fs::File::open(lock).is_ok_and(|file| {
+        // (Given back when the file is closed, at once.)
+        let free = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) } == 0;
+        !free && std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock
+    })
+}
+
 const MAX_FILE: u64 = 64 * 1024;
 const MAX_PER_TICK: usize = 100;
 

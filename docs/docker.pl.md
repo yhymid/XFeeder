@@ -64,6 +64,17 @@ przeglądarce (`http://127.0.0.1:3000`; `localhost` albo inny port daje `403 Unt
 zatrzymujesz przez `docker compose`, a nie przyciskami dashboardu. Zmiany konfiguracji są
 wczytywane bez restartu.
 
+## Nowa wersja
+
+Nowa wersja to nowy obraz; mówi to też strona **Aktualizacja** w dashboardzie, zamiast
+[aktualizować program](deployment.pl.md#aktualizacja) w kontenerze, który zniknie razem z następnym.
+
+```bash
+docker compose pull                              # obraz z ghcr.io
+git pull && docker compose build                 # albo własny
+docker compose --profile dashboard up -d         # bez dashboardu: docker compose up -d
+```
+
 ## Buildy Steama (`full`)
 
 SteamCMD przy pierwszym uruchomieniu aktualizuje się (~215 MB) do `/home/xfeeder`. Trzymaj

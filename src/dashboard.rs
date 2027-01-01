@@ -108,6 +108,8 @@ struct Server {
     health: simple::Health,
     /// Held while config.json is written.
     writing: std::sync::Mutex<()>,
+    /// What GitHub said about updates.
+    news: simple::News,
 }
 
 fn is_loopback(host: &str) -> bool {
@@ -248,6 +250,27 @@ impl Auth {
             None => false,
         };
         json!({ "required": true, "authenticated": authenticated, "mode": "password" })
+    }
+
+    /// Who is logged in, and for how many seconds: for the program that this
+    /// process goes on as.
+    fn sessions(&self) -> HashMap<String, u64> {
+        let now = Instant::now();
+        let sessions = self.sessions.lock().expect("lock");
+        let left = sessions.iter().filter_map(|(id, until)| {
+            let left = until.checked_duration_since(now)?;
+            Some((id.clone(), left.as_secs()))
+        });
+        left.collect()
+    }
+
+    fn take_sessions(&self, sessions: HashMap<String, u64>) {
+        let now = Instant::now();
+        let until = |left: u64| now + Duration::from_secs(left).min(self.ttl);
+        self.sessions
+            .lock()
+            .expect("lock")
+            .extend(sessions.into_iter().map(|(id, left)| (id, until(left))));
     }
 
     /// Notes that a password is tried. Returns the seconds to wait when there
@@ -419,7 +442,14 @@ fn secret_status(config: &Value, env_text: &str) -> Map<String, Value> {
 
 fn reserved_secret(name: &str) -> bool {
     let upper = name.to_uppercase();
-    ["NODE_", "LD_", "DYLD_", "XFEEDER_DASHBOARD_", "NPM_"]
+    [
+        "NODE_",
+        "LD_",
+        "DYLD_",
+        "XFEEDER_DASHBOARD_",
+        "XFEEDER_UPDATE",
+        "NPM_",
+    ]
         .iter()
         .any(|p| upper.starts_with(p))
         || matches!(
@@ -516,17 +546,9 @@ fn worker_ready(config_path: &Path) -> bool {
         && runtime["metrics"]["stopping"] == json!(false)
 }
 
-/// Does a worker run? It holds the lock of cache.json as long as it lives, also
-/// while it is too busy to say how it goes.
+/// Does a worker run?
 fn worker_runs(paths: &Paths) -> bool {
-    use std::os::fd::AsRawFd as _;
-    let lock = format!("{}.lock", paths.cache.display());
-    let held = std::fs::File::open(lock).is_ok_and(|file| {
-        // (Given back when the file is closed, at once.)
-        let free = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) } == 0;
-        !free && std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock
-    });
-    held || worker_ready(&paths.config)
+    crate::requests::worker_runs(&paths.cache) || worker_ready(&paths.config)
 }
 
 fn network_settings(config_path: &Path) -> (Value, Value) {
@@ -854,6 +876,22 @@ impl Server {
         json!({ "running": managed, "externalWorker": !managed && self.external_worker(), "busy": worker.busy, "managed": managed, "control": self.worker_control })
     }
 
+    /// What the program that this process goes on as should find: who is
+    /// logged in, and whether there was a worker of this dashboard's own.
+    async fn leave_to_next(&self, updates: &crate::update::Updates) {
+        // The update itself ends right after it has said what is to run.
+        for _ in 0..50 {
+            if !updates.busy() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        if self.worker.lock().await.child.is_some() && self.worker_run("stop").await.is_ok() {
+            crate::update::leave_to_next(crate::update::HAD_WORKER, "1".into());
+        }
+        updates.leave_sessions(&self.auth.sessions());
+    }
+
     async fn worker_action(&self, action: &str) -> Response {
         match self.worker_run(action).await {
             Ok(status) => reply(StatusCode::OK, &status, &[]),
@@ -909,8 +947,8 @@ impl Server {
                 "Worker is already running or managed externally".into(),
             ));
         }
-        let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("xfeeder"));
-        let spawned = tokio::process::Command::new(exe)
+        // (The installed program, which lets that of an update take over.)
+        let spawned = tokio::process::Command::new(crate::update::installed())
             .args(["run", "--config"])
             .arg(&self.paths.config)
             .arg("--cache")
@@ -1687,6 +1725,10 @@ pub async fn serve(options: Options) -> Result<(), String> {
         options.password.clone(),
         options.session_ttl_hours,
     )?;
+    let updates = crate::update::Updates::of(&options.data_dir);
+    if let Some(sessions) = updates.take_sessions() {
+        auth.take_sessions(sessions);
+    }
     let addr: SocketAddr = format!(
         "{}:{}",
         if options.host.contains(':') {
@@ -1698,9 +1740,11 @@ pub async fn serve(options: Options) -> Result<(), String> {
     )
     .parse()
     .map_err(|e| format!("Invalid dashboard address: {e}"))?;
-    let listener = tokio::net::TcpListener::bind(addr)
-        .await
-        .map_err(|e| format!("Cannot bind {addr}: {e}"))?;
+    let listener = match listener_from_before(addr) {
+        Some(listener) => tokio::net::TcpListener::from_std(listener),
+        None => tokio::net::TcpListener::bind(addr).await,
+    };
+    let listener = listener.map_err(|e| format!("Cannot bind {addr}: {e}"))?;
     let port = listener.local_addr().map_or(options.port, |a| a.port());
     let server = Arc::new(Server {
         host: options.host.clone(),
@@ -1721,6 +1765,7 @@ pub async fn serve(options: Options) -> Result<(), String> {
         classic: options.classic,
         health: simple::Health::default(),
         writing: std::sync::Mutex::default(),
+        news: simple::News::default(),
     });
     crate::out!(
         "[Dashboard] XFeeder dashboard running at http://{}:{port}{} ({})",
@@ -1732,16 +1777,74 @@ pub async fn serve(options: Options) -> Result<(), String> {
             "local-open"
         }
     );
+    if crate::update::left_by_before(crate::update::HAD_WORKER).is_some() {
+        let _ = server.worker_run("start").await;
+    }
+    // The same socket once more, for the program that this process goes on as.
+    let socket = std::os::fd::AsFd::as_fd(&listener).try_clone_to_owned();
+    let another = server.clone();
+    let end = async move {
+        tokio::select! {
+            _ = crate::shutdown_signal() => {}
+            () = crate::update::attend(options.data_dir, crate::update::Role::Dashboard) => {
+                crate::out!("[Update] Another program is to run: starting again...");
+                another.leave_to_next(&updates).await;
+                crate::update::set_again();
+            }
+        }
+    };
     let app = axum::Router::new().fallback(move |request: Request<Body>| {
         let server = server.clone();
         async move { server.handle(request).await }
     });
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async {
-            let _ = crate::shutdown_signal().await;
-        })
-        .await
-        .map_err(|e| e.to_string())
+    // (A browser that keeps its connection does not hold this up for ever.)
+    let long_enough = async {
+        while !crate::update::again() {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        tokio::time::sleep(Duration::from_secs(3)).await;
+    };
+    let served = tokio::select! {
+        served = async { axum::serve(listener, app).with_graceful_shutdown(end).await } => served,
+        () = long_enough => Ok(()),
+    };
+    if crate::update::again()
+        && let Ok(socket) = socket
+    {
+        use std::os::fd::IntoRawFd as _;
+        let socket = socket.into_raw_fd();
+        // It stays open through the change of the program.
+        unsafe { libc::fcntl(socket, libc::F_SETFD, 0) };
+        crate::update::leave_to_next(crate::update::LISTENS, socket.to_string());
+    }
+    served.map_err(|e| e.to_string())
+}
+
+/// The socket that the program before this one listened on, if it left it and
+/// it is for the same address.
+fn listener_from_before(addr: SocketAddr) -> Option<std::net::TcpListener> {
+    use std::os::fd::FromRawFd as _;
+    let socket: i32 = crate::update::left_by_before(crate::update::LISTENS)?
+        .parse()
+        .ok()
+        .filter(|socket| *socket > 2)?;
+    let (mut listens, mut length) = (0i32, 4);
+    let asked = unsafe {
+        libc::getsockopt(
+            socket,
+            libc::SOL_SOCKET,
+            libc::SO_ACCEPTCONN,
+            (&raw mut listens).cast(),
+            &raw mut length,
+        )
+    };
+    if asked != 0 || listens != 1 {
+        return None;
+    }
+    unsafe { libc::fcntl(socket, libc::F_SETFD, libc::FD_CLOEXEC) };
+    let listener = unsafe { std::net::TcpListener::from_raw_fd(socket) };
+    let same = listener.local_addr().is_ok_and(|own| own == addr);
+    (same && listener.set_nonblocking(true).is_ok()).then_some(listener)
 }
 
 #[cfg(test)]
@@ -1878,6 +1981,7 @@ mod tests {
             classic: true,
             health: simple::Health::default(),
             writing: std::sync::Mutex::default(),
+            news: simple::News::default(),
         })
     }
 

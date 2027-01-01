@@ -55,6 +55,9 @@ restart; the web dashboard shows and edits the same settings.
   suggest what to change.
 - **Web dashboard** for a phone and a computer: connect Discord, paste the address of a site, done.
   Black, light, no JavaScript; logs, charts, diagnostics and every setting are behind one switch.
+- **Updates itself** when you press the button: to the newest release, or to the newest code,
+  compiled on your server. A version that does not run there goes back by itself
+  ([docs/deployment.md](docs/deployment.md#updating)).
 
 <p align="center">
   <img src="docs/showcase/dashboard-computer.png" width="600" height="375" alt="The dashboard on a computer: the channels next to the one that is open">
@@ -104,7 +107,8 @@ The smallest working `config.json`:
 ```
 
 Upgrading from 2.x: keep `config.json`, `.env` and `cache.json` and start `xfeeder` in the
-same folder; nothing is posted again.
+same folder; nothing is posted again. From 3.2 and older: put the new program in the place of the old
+one, once; after that **Settings → Update** in the dashboard does it.
 
 ## Docker Install
 

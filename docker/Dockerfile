@@ -34,6 +34,8 @@ LABEL org.opencontainers.image.title="XFeeder" \
       org.opencontainers.image.licenses="MIT"
 COPY --from=build /out/usr /usr
 COPY --from=build --chown=65532:65532 /out/data /data
+# A new version is a new image; the dashboard says how.
+ENV XFEEDER_UPDATES=docker
 USER 65532:65532
 WORKDIR /data
 VOLUME ["/data"]
@@ -51,7 +53,7 @@ LABEL org.opencontainers.image.title="XFeeder" \
       org.opencontainers.image.licenses="MIT"
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
+    PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright XFEEDER_UPDATES=docker \
     PATH=/opt/scrapling/bin:$PATH
 COPY scrapling/requirements.lock.txt /tmp/requirements.lock.txt
 RUN apt-get update -q \

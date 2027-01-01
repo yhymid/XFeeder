@@ -132,6 +132,8 @@ mod twitch;
 mod typed;
 mod ubisoft_news;
 mod unity;
+mod unzip;
+mod update;
 mod video;
 mod whole;
 mod wordpress;
@@ -156,6 +158,7 @@ const HELP: &str = "Usage: xfeeder [run] [options]
        xfeeder preview <URL>... [--profile NAME] [--bench N]   (see xfeeder preview --help)
        xfeeder rerender [--channel NAME] [--hours N] [--apply]   rebuild sent Discord posts in the current layout
        xfeeder steam-tokens [APPID]...   access tokens of games that Steam hides, from the Steam client here
+       xfeeder update [main|beta|back] [--check] [--data-dir DIR]   the newest release, or the newest Beta compiled here
 
 Worker options:
   --dry-run       Simulate deliveries without persisting cache changes.
@@ -243,6 +246,7 @@ fn main() -> ExitCode {
     if args.first().map(String::as_str) == Some("steam-tokens") {
         return steam_tokens::run(&args[1..]);
     }
+    update::hand_over(&args);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(threads(std::env::var("XFEEDER_THREADS").ok()))
         .enable_all()
@@ -255,9 +259,13 @@ fn main() -> ExitCode {
         }
         return runtime.block_on(preview::run(args));
     }
+    if args.first().map(String::as_str) == Some("update") {
+        args.remove(0);
+        return runtime.block_on(run_update(args));
+    }
     if args.first().map(String::as_str) == Some("dashboard") {
         args.remove(0);
-        return runtime.block_on(run_dashboard(args));
+        return again_or(runtime.block_on(run_dashboard(args)));
     }
     if args.first().map(String::as_str) == Some("run") {
         args.remove(0);
@@ -297,7 +305,93 @@ fn main() -> ExitCode {
     options.once |= env_flag(&env, "XFEEDER_RUN_ONCE");
     options.expert |= env_flag(&env, "XFEEDER_DEBUG_EXPERT");
     options.diagnostics = env_flag(&env, "XFEEDER_DIAGNOSTICS");
-    runtime.block_on(run_worker(options))
+    again_or(runtime.block_on(run_worker(options)))
+}
+
+/// The end of the program, unless it begins again as another one.
+fn again_or(code: ExitCode) -> ExitCode {
+    if !update::again() {
+        return code;
+    }
+    let error = update::begin_again();
+    crate::err!("[Update] cannot start again: {error}");
+    ExitCode::FAILURE
+}
+
+/// `xfeeder update`: what the page "Update" of the dashboard does.
+async fn run_update(args: Vec<String>) -> ExitCode {
+    let mut order = update::make::Order::default();
+    let (mut data, mut look) = (PathBuf::from("."), false);
+    let mut iter = args.into_iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "main" | "beta" => order.branch = update::Branch::named(&arg),
+            "back" => order.back = true,
+            "--check" => look = true,
+            // (By the dashboard, which goes on as the new program, too.)
+            "--for-dashboard" => order.dashboard = true,
+            "--data-dir" => match iter.next() {
+                Some(folder) => data = PathBuf::from(folder),
+                None => {
+                    crate::err!("--data-dir requires a path");
+                    return ExitCode::from(2);
+                }
+            },
+            other => {
+                crate::err!("Unknown argument: {other}\n\n{HELP}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let data = config::absolute(&data);
+    let own = update::Build::own();
+    if look {
+        let config = config::load(&data.join("config.json")).ok();
+        if let Some(config) = &config {
+            app::apply_settings(config);
+        }
+        let chosen = config.map(|config| update::Branch::chosen(&config.root));
+        let branch = order.branch.or(chosen).unwrap_or_default();
+        return match update::news::look(branch, &own).await {
+            Ok(news) => {
+                crate::out!("This is {}. {}:", own.shown(), branch.name());
+                match news.same {
+                    true => crate::out!("the same."),
+                    false => crate::out!("{}, {}", news.build.shown(), news.at),
+                }
+                for change in &news.changes {
+                    crate::out!("- {change}");
+                }
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                crate::err!("[Update] {}", diag::sanitize_text(&error));
+                ExitCode::FAILURE
+            }
+        };
+    }
+    match update::make::make(&data, &order).await {
+        Ok(Some(build)) => {
+            crate::out!(
+                "XFeeder {} is there. What runs goes on with it within seconds; \
+                 `xfeeder update back` takes it back.",
+                build.shown()
+            );
+            ExitCode::SUCCESS
+        }
+        Ok(None) => {
+            crate::out!("XFeeder {} is the newest one.", own.shown());
+            ExitCode::SUCCESS
+        }
+        Err(problem) => {
+            let detail = diag::sanitize_text(&problem.detail);
+            crate::err!(
+                "[Update] {:?}: {detail}\nNothing has changed.",
+                problem.kind
+            );
+            ExitCode::FAILURE
+        }
+    }
 }
 
 async fn run_dashboard(args: Vec<String>) -> ExitCode {
@@ -313,6 +407,7 @@ async fn run_dashboard(args: Vec<String>) -> ExitCode {
         }
     }
     let data_dir = config::absolute(&data_dir);
+    let data = data_dir.clone();
     let env = config::env_for(&data_dir.join("config.json"));
     let var = |name: &str| {
         env.get(name)
@@ -337,7 +432,10 @@ async fn run_dashboard(args: Vec<String>) -> ExitCode {
         ),
         classic: var("XFEEDER_DASHBOARD_LAYOUT").eq_ignore_ascii_case("classic"),
     };
-    match dashboard::serve(options).await {
+    let served = dashboard::serve(options).await;
+    // (An address that is taken says nothing against a new program either.)
+    update::ended(&data, update::Role::Dashboard, false);
+    match served {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             crate::err!("[Dashboard] {}", diag::sanitize_text(&error));
@@ -439,6 +537,8 @@ async fn run_worker(options: Options) -> ExitCode {
             }
         };
     }
+    let data = config::absolute(&options.config);
+    let data = data.parent().unwrap_or(&data).to_path_buf();
     // One worker per cache: a second one (another service, a dashboard Start
     // in a second container) would overwrite the first one's history.
     let _worker_lock = if options.dry_run {
@@ -448,6 +548,7 @@ async fn run_worker(options: Options) -> ExitCode {
             Ok(lock) => lock,
             Err(message) => {
                 crate::err!("[Startup Error] {message}");
+                update::ended(&data, update::Role::Worker, false);
                 return ExitCode::FAILURE;
             }
         }
@@ -536,6 +637,7 @@ async fn run_worker(options: Options) -> ExitCode {
         return match result {
             Ok((checked, total)) => {
                 crate::out!("[Once] Completed {checked}/{total} channels.");
+                update::ended(&data, update::Role::Worker, true);
                 ExitCode::SUCCESS
             }
             Err(error) => {
@@ -605,6 +707,15 @@ async fn run_worker(options: Options) -> ExitCode {
     if queue {
         tokio::spawn(pics_live::run(app.stop.clone()));
     }
+    {
+        let (app, data) = (app.clone(), data.clone());
+        tokio::spawn(async move {
+            update::attend(data, update::Role::Worker).await;
+            crate::out!("\n[Update] Another program is to run: saving state and starting again...");
+            update::set_again();
+            app.begin_stop();
+        });
+    }
     app::run_queue(app.clone(), Duration::from_secs(30)).await;
     let unsafe_state = !app.state.usable();
     app.begin_stop();
@@ -624,6 +735,7 @@ async fn run_worker(options: Options) -> ExitCode {
         publisher.retire();
     })
     .await;
+    update::ended(&data, update::Role::Worker, false);
     if unsafe_state {
         ExitCode::FAILURE
     } else {

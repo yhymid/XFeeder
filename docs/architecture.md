@@ -75,6 +75,11 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `words.rs` | XFeeder's own words in posts, English and Polish (`Settings.Language`), and the language that Steam is asked in (`Settings.SteamLanguage`). |
 | `telemetry.rs` | Bounded, pseudonymised activity events and metrics for the dashboard: all of them once a minute, the news every 2 s (4 s when there is none). |
 | `dashboard.rs` | JSON API, password sessions, Host/Origin checks, `If-Match` revisions, worker control. |
+| `update.rs` | XFeeder updates itself: programs in `updates/` next to `config.json`, and the installed one, which lets the newest of them take over the process at every start and takes the place back from one that does not get through its first two minutes. |
+| `update/news.rs` | What there is to update to: the newest release, or the newest commit of Beta whose tests have passed, and how far that is ahead (GitHub's API). |
+| `update/make.rs` | `xfeeder update`, a process of its own: fetches a release or compiles the source (with a compiler that it fetches if there is none), tries the new program out, switches; how far it is stands in `updates/job.json`. |
+| `unzip.rs` | Reads ZIP files as GitHub makes them: a program of a release, the source of a commit; checks their sums, writes nothing outside its folder. |
+| `dashboard/simple/update_page.rs` | The page **Update**: branches, what is new, progress, what went wrong in plain words, the way back. |
 | `dashboard/base_path.rs` | The dashboard below a path of another site (`XFEEDER_DASHBOARD_BASE_PATH`): taken off a request, put before the links, forms, redirects and cookies of an answer. |
 | `dashboard/simple.rs` | The pages everybody sees: Start, Channels, Posts, Settings, adding a site; one question on a page, plain words in two languages, undo ([why](dashboard-design.md)). |
 | `dashboard/ui.rs` | The Developer section: server-rendered HTML pages and form posts (no JavaScript; CSP `default-src 'none'`), revision-checked saves, SVG charts, journal reader, read-only Discord webhook check. |

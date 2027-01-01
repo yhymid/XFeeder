@@ -36,6 +36,7 @@ service user (`chmod 600`). Everything else is created there by XFeeder:
 | `clearance.json` | worker | Saved Cloudflare cookies (`Scrapling.ReuseClearance`). Delete it to forget all. |
 | `config.json.*-runtime.json` | worker | Telemetry for the dashboard: the last events, written once a minute, and a small file with the news and the metrics, every 2 s when they change and every 4 s when they do not (`Settings.SkipUnchangedTelemetry`). |
 | `requests/` | dashboard | Requests waiting for the worker (Check now, Forget, a new site); emptied every 30 s. |
+| `updates/` | dashboard, `xfeeder update` | Programs of [updates](#updating), the one before for the way back, and for Beta the compiler and what it has compiled. Deleting it goes back to the installed program at the next start. |
 | `diagnostics/` | worker | Event files and reports (`Settings.Diagnostics`). |
 | `scrapling/` | worker, you | Browser worker script and its `.venv` ([Scrapling](../scrapling/README.md)). |
 | `config.json.bak`, `.env.bak` | dashboard | The previous version after a save from the dashboard. |
@@ -85,6 +86,8 @@ Some lines have to go in these cases, the file marks them:
   browser does not start;
 - SteamCMD is in use: `SystemCallArchitectures` goes, since it is a 32-bit program. (Not tried.)
 
+[Updates](#updating) work inside it, those of Beta too.
+
 ### Dashboard
 
 ```sh
@@ -125,6 +128,52 @@ The dry run lists every entry that would be posted; with an existing cache it
 should only show entries that are genuinely new.
 
 ## Updating
+
+### From the dashboard
+
+**Settings → Update** says what is new and has one button for it. Where new versions come from is
+chosen on the same page (`Settings.UpdateBranch`):
+
+| Branch | What it takes | Time | What it needs |
+|---|---|---|---|
+| **Main** | the program of the newest [release](https://github.com/yhymid/XFeeder/releases), checked against GitHub's checksum | seconds | Linux on x86-64 |
+| **Beta** | the source of the newest commit whose tests have passed, compiled on your server | about four minutes on two cores, three the next time | a compiler for C (`sudo apt install build-essential`), 1.6 GB of free memory, swap included, and 2 GB of disk |
+
+Rust's own compiler is fetched for Beta when there is none (1.88 or newer), into `updates/`, for
+XFeeder alone. Compiling has the lowest priority, and if memory runs out the system ends the compiler
+and not the worker. (With a dashboard unit of 3.2 or older the dashboard would end with it and start
+again; `OOMPolicy=continue` in the unit prevents that.) Choosing Main again takes all of it off the
+disk.
+
+What happens after the button:
+
+1. The new program goes into `updates/` next to `config.json`. It has to start here and to take your
+   `config.json`; if it does not, nothing changes and the page says why.
+2. The worker finishes the posts that are on their way, saves its state and goes on as the new
+   program. The dashboard does the same: nobody has to log in again and no request is turned away.
+   Both keep their process, so systemd sees no restart, and no `sudo` is needed.
+3. A new program that ends three times within two minutes of its start is given up. What ran before
+   runs again, and the page says so.
+4. After two minutes the new program takes the place of the installed one (`/usr/local/bin/xfeeder`),
+   if XFeeder may write there. Where it may not, as in most services, it stays in `updates/`, and the
+   installed program hands over to it at every start.
+
+**Back to …** on the page takes the last update back. Installing a program by hand, as below, wins
+over what is in `updates/`.
+
+The same without the dashboard, as the user of the service (`sudo -u xfeeder`):
+
+```sh
+xfeeder update --check --data-dir /var/lib/xfeeder   # what is there?
+xfeeder update --data-dir /var/lib/xfeeder           # as the settings say; or: update main, update beta
+xfeeder update back --data-dir /var/lib/xfeeder      # what ran before
+```
+
+`XFEEDER_UPDATES=off` in the environment or in `.env` turns all of this off. In Docker a new version is
+a new image ([docker.md](docker.md#a-new-version)). XFeeder 3.2 and older cannot do this yet: update
+them by hand once.
+
+### By hand
 
 ```sh
 cp cache.json cache.json.before-update           # in the data directory

@@ -64,6 +64,17 @@ the browser exactly (`http://127.0.0.1:3000`; `localhost` or another port gives
 it with `docker compose`, not with the dashboard's buttons. Configuration changes are picked
 up without a restart.
 
+## A new version
+
+A new version is a new image; the page **Update** of the dashboard says so, too, instead of
+[updating the program](deployment.md#updating) inside a container that is gone with the next one.
+
+```bash
+docker compose pull                              # an image of ghcr.io
+git pull && docker compose build                 # or your own one
+docker compose --profile dashboard up -d         # without the dashboard: docker compose up -d
+```
+
 ## Steam builds (`full`)
 
 SteamCMD updates itself on its first run (~215 MB) into `/home/xfeeder`. Keep that on a

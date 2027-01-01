@@ -6,7 +6,31 @@ above the first `###` heading.
 
 ## Unreleased
 
+**XFeeder updates itself** when you press a button in the dashboard: **Settings → Update**. You
+choose where new versions come from. **Main** is the finished release: a program of some megabytes,
+checked against its checksum, there in seconds. **Beta** is the newest code that has passed its
+tests, compiled on your server in some minutes, with Rust's compiler fetched for it if there is none.
+Worker and dashboard go on as the new version by themselves, without a console and a new login.
+
 ### Added
+
+- **Updates from the dashboard** (`Settings.UpdateBranch`, `"Main"` or `"Beta"`), and the same as a
+  command: `xfeeder update`, `xfeeder update back`. Nothing is updated without one of them.
+  - The page says what is new, how far an update is, and, when something is missing for it (a compiler
+    for C, memory, room on the disk), what to do about it before the button is pressed.
+  - The new program has to start on this computer and to take the `config.json` that there is, or
+    nothing changes. It is put into `updates/`, not over the installed one, so neither `sudo` nor a
+    change of the systemd units is needed; the installed one hands over to it. After two minutes it is
+    installed, where XFeeder may write there.
+  - Both go on as the same processes. In the tests 63 requests came to the dashboard while it
+    changed, and none was turned away; the longest waited 0.05 s. What was being posted is finished
+    before.
+  - A version that ends three times within two minutes is given up, and what ran before is back. **Back
+    to …** does it by hand, and a program that somebody installs by hand wins over all of it.
+  - Compiling took four minutes on two cores and 1.5 to 1.8 GB of memory, for the last part alone. It
+    has the lowest priority, and the system ends it, never the worker, if memory runs out.
+  - `XFEEDER_UPDATES=off` turns it off; the Docker images say how a new image is got instead.
+  - XFeeder 3.2 and older have to be replaced by hand once.
 
 - **Different people for different things in one channel**: `Ping` takes a list of rules, each with
   its own roles, words, feeds and text, so one role hears of Epic and another of GOG. New in a rule

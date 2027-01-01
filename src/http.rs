@@ -1398,6 +1398,47 @@ fn jitter() -> u64 {
     }
 }
 
+/// A file, kept in memory: a release of XFeeder or its source (`update.rs`).
+/// At most `most` bytes, which the limit of other answers does not bound.
+/// `seen` hears how many have come, and of how many.
+pub async fn download(
+    url: &str,
+    most: u64,
+    seen: impl Fn(u64, Option<u64>),
+) -> Result<Vec<u8>, HttpError> {
+    const SILENCE: Duration = Duration::from_secs(60);
+    let silence = || HttpError::Timeout("nothing received for 60 s".into());
+    let (client, _) = net().client()?;
+    let headers = header_map(&[("user-agent".to_string(), OWN_UA.to_string())]);
+    let request = client.get(parse_url(url)?).headers(headers).send();
+    let mut response = tokio::time::timeout(SILENCE, request)
+        .await
+        .map_err(|_| silence())?
+        .map_err(|error| classify(&error))?;
+    if !response.status().is_success() {
+        return Err(HttpError::Status(Response {
+            status: response.status().as_u16(),
+            headers: Map::new(),
+            body: String::new(),
+            redirect: None,
+        }));
+    }
+    let whole = response.content_length();
+    let mut body = Vec::with_capacity(whole.unwrap_or(0).min(most).min(64 << 20) as usize);
+    while let Some(part) = tokio::time::timeout(SILENCE, response.chunk())
+        .await
+        .map_err(|_| silence())?
+        .map_err(|error| classify(&error))?
+    {
+        body.extend_from_slice(&part);
+        if body.len() as u64 > most {
+            return Err(HttpError::TooLarge(most));
+        }
+        seen(body.len() as u64, whole);
+    }
+    Ok(body)
+}
+
 /// Longest `Retry-After` waited out inside one request.
 const MAX_RETRY_AFTER_MS: u64 = 30_000;
 

@@ -130,6 +130,20 @@ legend { margin-bottom: 0.75rem; padding: 0; color: var(--paper); font-weight: 6
   content: counter(step); position: absolute; left: 0; top: -0.1875rem; width: 2rem; height: 2rem; border-radius: 50%;
   display: grid; place-items: center; border: 2px solid #5a5a5a; color: var(--paper); font-weight: 650; font-size: 1rem;
 }
+/* What is done of something that takes a while. */
+.work li.ok::before { content: "✓"; border-color: var(--go); color: var(--go); }
+.work li.now::before { border-color: var(--paper); }
+.work li.now { font-weight: 600; }
+.work li.later { color: var(--quiet); }
+.work li.later::before { color: var(--quiet); font-weight: 400; }
+.pick { position: relative; padding-right: 3.5rem; }
+.pick[aria-pressed="true"] { background: var(--key-on); }
+.pick[aria-pressed="true"]::after { content: "✓"; position: absolute; right: 1.25rem; top: 50%; translate: 0 -50%; font-weight: 700; }
+details { margin: 0 0 1rem; }
+summary { padding: 0.5rem 0; color: var(--quiet); cursor: pointer; }
+pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.875rem; }
+pre { margin: 0 0 1rem; padding: 1rem; border-radius: var(--round); background: var(--key); overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+code { overflow-wrap: anywhere; }
 .picks { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 1rem; }
 .found { margin: 0 0 1.5rem; padding: 0; list-style: none; display: grid; gap: 0.75rem; }
 .found span { display: block; color: var(--quiet); font-size: 0.9375rem; }

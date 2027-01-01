@@ -7,6 +7,8 @@
 //! `XFEEDER_DASHBOARD_LAYOUT=classic`: none of it, the pages of `ui.rs` as
 //! they were.
 
+mod update_page;
+
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::path::Path;
@@ -28,6 +30,8 @@ use crate::feed_store::Keep;
 use crate::js;
 use crate::sent::Listed;
 use crate::words::form;
+
+pub(super) use update_page::Cache as News;
 
 /// The cookie that shows the Developer section.
 const DEVELOPER: &str = "xf_developer";
@@ -175,7 +179,7 @@ pub(super) fn places(req: &Req) -> String {
         "/channels" | "/hello" => "/channels",
         _ if within("/c") => "/channels",
         "/posts" => "/posts",
-        "/settings" | "/settings/quiet" => "/settings",
+        _ if within("/settings") => "/settings",
         _ => "/developer",
     };
     let mut all = vec![
@@ -587,6 +591,10 @@ pub(super) async fn handle(server: &Server, req: &Req<'_>) -> Option<Response> {
         (true, "/settings/switch") => settings_switch(server, req),
         (_, "/settings/quiet") => quiet_hours(server, req),
         (true, "/settings/language") => posts_language(server, req),
+        (false, "/settings/update") => update_page::show(server, req).await,
+        (true, path) if path.starts_with("/settings/update/") => {
+            update_page::press(server, req).await
+        }
         (false, "/developer") => developer(req),
         (false, "/add") => add(server, req, ""),
         (true, "/add") => look(server, req).await,
@@ -2562,8 +2570,13 @@ fn settings(server: &Server, req: &Req) -> Response {
     );
     let other = say.s("pl", "en");
     let mut panel = format!(
-        "<h2>{}</h2><ul class=\"rows\">{}{}</ul>",
+        "<h2>{}</h2><ul class=\"rows\">{}{}{}</ul>",
         say.s("This panel", "Ten panel"),
+        row(
+            "/settings/update",
+            say.s("Update", "Aktualizacja"),
+            &update_page::line(server, say, root)
+        ),
         row(
             &format!("/lang?to={other}&back=/settings"),
             say.s("Language", "Język"),
@@ -2587,7 +2600,6 @@ fn settings(server: &Server, req: &Req) -> Response {
             say.s("Log out", "Wyloguj")
         );
     }
-    let _ = write!(panel, "<p class=\"quiet\">XFeeder {VERSION}</p>");
     let body = format!("<h1>{title}</h1>{}", halves(&body, &panel));
     page(req, StatusCode::OK, title, &body)
 }
@@ -2644,6 +2656,17 @@ fn with_settings(
     done: &str,
     how: impl FnOnce(&mut Map<String, Value>),
 ) -> Response {
+    with_settings_at(server, req, done, "/settings", how)
+}
+
+/// As [`with_settings`], and goes on at `to`.
+fn with_settings_at(
+    server: &Server,
+    req: &Req,
+    done: &str,
+    to: &str,
+    how: impl FnOnce(&mut Map<String, Value>),
+) -> Response {
     let loaded = Loaded::of(server);
     let mut next = loaded.value.clone();
     let settings = next
@@ -2651,10 +2674,10 @@ fn with_settings(
         .filter(|_| !loaded.broken)
         .map(|root| root.entry("Settings").or_insert_with(|| json!({})));
     let Some(settings) = settings.and_then(Value::as_object_mut) else {
-        return changed_meanwhile("/settings", Say::of(req));
+        return changed_meanwhile(to, Say::of(req));
     };
     how(settings);
-    save(server, &loaded, &next, "/settings", done)
+    save(server, &loaded, &next, to, done)
 }
 
 // -------------------------------------------------------------- developer --
@@ -3559,12 +3582,12 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    const ORIGIN: (&str, &str) = ("origin", "http://127.0.0.1:3000");
-    const POLISH: (&str, &str) = ("accept-language", "pl-PL,pl;q=0.9,en;q=0.8");
+    pub(super) const ORIGIN: (&str, &str) = ("origin", "http://127.0.0.1:3000");
+    pub(super) const POLISH: (&str, &str) = ("accept-language", "pl-PL,pl;q=0.9,en;q=0.8");
     const HOOK: &str = "https://discord.com/api/webhooks/123456789012345678/Secret_1";
 
     /// A folder of its own with the simple pages over it.
-    fn folder(name: &str, config: &Value) -> (PathBuf, Arc<Server>) {
+    pub(super) fn folder(name: &str, config: &Value) -> (PathBuf, Arc<Server>) {
         let dir = std::env::temp_dir().join(format!("xf-simple-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -3584,13 +3607,17 @@ mod tests {
         file
     }
 
-    fn saved(dir: &std::path::Path) -> Value {
+    pub(super) fn saved(dir: &std::path::Path) -> Value {
         let text = std::fs::read_to_string(dir.join("config.json")).unwrap();
         serde_json::from_str(&text).unwrap()
     }
 
     /// Where a form led and what the page there says to it.
-    async fn press(server: &Arc<Server>, path: &str, form: &[(&str, &str)]) -> (String, String) {
+    pub(super) async fn press(
+        server: &Arc<Server>,
+        path: &str,
+        form: &[(&str, &str)],
+    ) -> (String, String) {
         let mut body = url::form_urlencoded::Serializer::new(String::new());
         body.extend_pairs(form);
         let body = body.finish();

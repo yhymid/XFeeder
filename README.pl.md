@@ -57,6 +57,9 @@ i zapamiętuje je na dysku, więc po restarcie nic nie przychodzi drugi raz. Zmi
 - **Panel WWW** na telefon i komputer: łączysz Discorda, wklejasz adres strony i gotowe. Czarny,
   lekki, bez JavaScriptu; logi, wykresy, diagnostyka i wszystkie ustawienia są za jednym
   przełącznikiem.
+- **Aktualizuje się sam**, gdy naciśniesz przycisk: do najnowszego wydania albo do najnowszego kodu,
+  kompilowanego na twoim serwerze. Wersja, która tam nie działa, sama się cofa
+  ([docs/deployment.pl.md](docs/deployment.pl.md#aktualizacja)).
 
 <p align="center">
   <img src="docs/showcase/dashboard-computer.png" width="600" height="375" alt="Panel na komputerze: kanały obok otwartego kanału">
@@ -106,7 +109,8 @@ Najmniejszy działający `config.json`:
 ```
 
 Aktualizacja z 2.x: zostaw `config.json`, `.env` i `cache.json` i uruchom `xfeeder` w tym
-samym folderze; nic nie zostanie wysłane ponownie.
+samym folderze; nic nie zostanie wysłane ponownie. Z 3.2 i starszych: raz wrzuć nowy program na
+miejsce starego; potem robi to **Ustawienia → Aktualizacja** w dashboardzie.
 
 ## Instalacja w Dockerze
 

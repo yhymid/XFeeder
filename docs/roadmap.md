@@ -78,6 +78,16 @@ in `RSS`.
 | Tools | A channel can be paused, `--check-config` finds slips, `xfeeder preview` names the switches that help a feed (`--pages`) and says what a channel's filters leave out (`--channel`), feeds broken at random as a test, [notes on Rust](rust-notes/README.md) | – |
 | Less work | 668 feeds and pages checked every minute for seven minutes, a tenth with news: 288 -> 61 MB of memory, 51 -> 15 s of CPU; 100 feeds: 9.3 -> 1.9 MB written a minute; the texts of feeds: half the work | on |
 
+## After 3.2, on Beta
+
+| Feature | Source of the idea | Notes |
+|---|---|---|
+| Updates from the dashboard: **Main** (releases) or **Beta** (the newest tested commit, compiled on the server) | the user | `Settings.UpdateBranch`, the page **Update**, `xfeeder update`. Nothing happens without the button. The new program is tried before, runs as the same process, and goes back by itself if it ends three times in its first two minutes. |
+| Rules for pings (`Ping` as a list: roles, words, prices for each) and the question "Who to ping" on a channel's page | the user, MonitoRSS | One message mentions by each rule once. |
+| A limit of login tries for each browser that has logged in before | [source audit](#beta-source-audit-2026-12-31) | Strangers who guess do not keep the owner out. |
+| A tighter fence for the systemd services (`hardening.conf.example`) | source audit | Optional. |
+| A short list of Python packages for Scrapling, with checksums | source audit | 23 instead of 75. |
+
 ## Candidates
 
 | Feature | Source | Why / cost |

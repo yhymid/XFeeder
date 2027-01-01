@@ -78,6 +78,16 @@ w `RSS`.
 | Narzędzia | Kanał można wstrzymać, `--check-config` znajduje pomyłki, `xfeeder preview` podpowiada przełączniki dla feedu (`--pages`) i mówi, co pomijają filtry kanału (`--channel`), test na losowo zepsutych feedach, [notatki o Ruście](rust-notes/README.pl.md) | – |
 | Mniej pracy | 668 feedów i stron sprawdzanych co minutę przez siedem minut, co dziesiąty z nowościami: 288 -> 61 MB pamięci, 51 -> 15 s CPU; 100 feedów: 9,3 -> 1,9 MB zapisu na minutę; teksty feedów: połowa pracy | włączone |
 
+## Po 3.2, na Becie
+
+| Funkcja | Skąd pomysł | Uwagi |
+|---|---|---|
+| Aktualizacje z dashboardu: **Main** (wydania) albo **Beta** (najnowsza sprawdzona testami zmiana, kompilowana na serwerze) | użytkownik | `Settings.UpdateBranch`, strona **Aktualizacja**, `xfeeder update`. Bez przycisku nic się nie dzieje. Nowy program jest przedtem sprawdzany, działa dalej jako ten sam proces, a jeśli w pierwszych dwóch minutach trzy razy się wyłączy, sam się cofa. |
+| Reguły oznaczeń (`Ping` jako lista: role, słowa, ceny dla każdej) i pytanie „Kogo pingować” na stronie kanału | użytkownik, MonitoRSS | W jednej wiadomości każda reguła oznacza raz. |
+| Limit prób logowania osobno dla przeglądarki, która już się logowała | [audyt kodu](#audyt-kodu-beta-2026-12-31) | Obcy, którzy zgadują, nie blokują właściciela. |
+| Ciaśniejsze ogrodzenie usług systemd (`hardening.conf.example`) | audyt kodu | Opcjonalne. |
+| Krótka lista pakietów Pythona dla Scraplinga, z sumami kontrolnymi | audyt kodu | 23 zamiast 75. |
+
 ## Kandydaci
 
 | Funkcja | Źródło | Dlaczego / koszt |

@@ -57,9 +57,10 @@ itself and never writes the worker's history files (`cache.json`, `sent.json`): 
 | `XFEEDER_DASHBOARD_SESSION_TTL_HOURS` | `12` | How long a login lasts. |
 | `XFEEDER_DASHBOARD_LAYOUT` | – | `classic`: only the pages of the [Developer section](#developer-section), at the addresses and with the menu that they had before there were others. |
 | `XFEEDER_SERVICE_UNIT` | `xfeeder` | systemd unit whose journal the **Logs** page reads. |
+| `XFEEDER_UPDATES` | – | `off`: no [updates](deployment.md#updating) from the dashboard. `docker`, as in the images: the page says how a new image is got. |
 
 These can be set in the environment, in the systemd unit or in `.env`. The `.env` editor
-in the dashboard hides and protects the `XFEEDER_DASHBOARD_*` lines.
+in the dashboard hides and protects the `XFEEDER_DASHBOARD_*` and `XFEEDER_UPDATE*` lines.
 
 ### Below a path of a site
 
@@ -155,6 +156,14 @@ reminder three hours before a free game ends (`Settings.GiveawayEnds`); the lang
 posts (`Settings.Language`). For this browser: its language, and **Developer mode**, which puts
 the section below into the menu (the `xf_developer` cookie; it hides pages, it does not lock
 them).
+
+**Update** says which version runs, what is new, and has one button for it. New versions come from
+**Main**, the finished releases, or from **Beta**, the newest code, which is compiled on the server
+(`Settings.UpdateBranch`). While it works the page shows how far it is; it may be closed meanwhile.
+The worker and the dashboard go on as the new version by themselves, and a version that does not run
+here goes back by itself; **Back to …** does it by hand. Who opens the page asks GitHub what there
+is, and who opens the settings at most once a day. All of it, and what Beta needs:
+[deployment.md](deployment.md#updating).
 
 ## Developer section
 

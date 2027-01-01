@@ -13,6 +13,9 @@ Restart=on-failure
 RestartSec=5
 KillSignal=SIGTERM
 TimeoutStopSec=45
+# Updates from Beta are compiled below the dashboard. If memory runs out for
+# that, only the compiler ends.
+OOMPolicy=continue
 StateDirectory=xfeeder
 UMask=0077
 User=xfeeder

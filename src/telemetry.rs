@@ -413,6 +413,7 @@ impl Publisher {
             "schemaVersion": 1,
             "workerId": self.worker_id,
             "pid": std::process::id(),
+            "build": crate::update::Build::own(),
             "updatedAt": null,
             "configSignature": network_signature(&config),
             "workerReady": ready,

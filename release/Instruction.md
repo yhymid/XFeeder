@@ -144,6 +144,9 @@ and set `"Telegram": { "Enabled": true, ... }` in `config.json`.
 
 ## 6. Upgrading
 
+**From this version on:** the dashboard does it, **Settings → Update**. Or `./XFeeder update` in the
+folder with `config.json`, and `./XFeeder update back` for the way back.
+
 **From 2.x (Node.js):** stop the old version, put `XFeeder` in the same folder and start
 it. `config.json`, `.env` and `cache.json` are read as they are; nothing is posted again.
 `node_modules`, `package.json` and the `.js` files are no longer needed.

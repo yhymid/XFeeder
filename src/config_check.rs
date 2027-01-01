@@ -219,6 +219,7 @@ const SETTINGS: &[&str] = &[
     "FirstRunSend",
     "Language",
     "SteamLanguage",
+    "UpdateBranch",
     "AdaptivePolling",
     "PostText",
     "ImageProxy",
@@ -581,6 +582,13 @@ pub fn problems(shape: &Value, channels: &[Channel], env: &Env) -> Vec<String> {
         let names = crate::words::STEAM.join(", ");
         out.push(format!("Settings.SteamLanguage: Steam knows {names}."));
     }
+    let branch = js::get(js::get(shape, "Settings"), "UpdateBranch");
+    let known = branch.as_str().and_then(crate::update::Branch::named);
+    if !branch.is_null() && known.is_none() {
+        out.push(
+            "Settings.UpdateBranch: updates come from \"Main\" (releases) or \"Beta\".".into(),
+        );
+    }
     names(js::get(shape, "Telegram"), "Telegram", TELEGRAM, &mut out);
     api_url(js::get(shape, "Telegram"), "Telegram", &mut out);
     names(js::get(shape, "Proxy"), "Proxy", PROXY, &mut out);
@@ -707,6 +715,20 @@ mod tests {
         }
         for wrong in [json!("3"), json!(0), json!(-1), json!(200), json!(true)] {
             assert_eq!(said(wrong.clone()).len(), 1, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_branch_for_updates() {
+        for (branch, wrong) in [
+            (json!("Main"), 0),
+            (json!("beta"), 0),
+            (Value::Null, 0),
+            (json!("nightly"), 1),
+            (json!(true), 1),
+        ] {
+            let shape = json!({ "Settings": { "UpdateBranch": branch } });
+            assert_eq!(problems(&shape, &[], &Env::new()).len(), wrong, "{branch}");
         }
     }
 

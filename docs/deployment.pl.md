@@ -36,6 +36,7 @@ usługi (`chmod 600`). Wszystko inne XFeeder tworzy tam sam:
 | `clearance.json` | worker | Zapisane ciasteczka Cloudflare (`Scrapling.ReuseClearance`). Usuń, żeby zapomnieć wszystkie. |
 | `config.json.*-runtime.json` | worker | Telemetria dla dashboardu: ostatnie zdarzenia, zapisywane raz na minutę, i mały plik z nowymi zdarzeniami i metrykami, co 2 s, gdy się zmieniają, i co 4 s, gdy nie (`Settings.SkipUnchangedTelemetry`). |
 | `requests/` | dashboard | Prośby czekające na workera (Sprawdź teraz, Zapomnij, nowa strona); opróżniany co 30 s. |
+| `updates/` | dashboard, `xfeeder update` | Programy z [aktualizacji](#aktualizacja), poprzedni na drogę powrotną, a dla Bety kompilator i to, co skompilował. Usunięcie tego folderu wraca przy następnym starcie do zainstalowanego programu. |
 | `diagnostics/` | worker | Pliki zdarzeń i raporty (`Settings.Diagnostics`). |
 | `scrapling/` | worker, Ty | Skrypt przeglądarki i jego `.venv` ([Scrapling](../scrapling/README.pl.md)). |
 | `config.json.bak`, `.env.bak` | dashboard | Poprzednia wersja po zapisie z dashboardu. |
@@ -84,6 +85,8 @@ W tych przypadkach część linii trzeba usunąć, plik je oznacza:
   jego przeglądarka nie wystartuje;
 - działa SteamCMD: wypada `SystemCallArchitectures`, bo to program 32-bitowy. (Niewypróbowane.)
 
+[Aktualizacje](#aktualizacja) działają w środku, te z Bety też.
+
 ### Dashboard
 
 ```sh
@@ -123,6 +126,52 @@ Próba wypisuje każdy wpis, który zostałby wysłany; przy istniejącym cache 
 pokazać tylko naprawdę nowe wpisy.
 
 ## Aktualizacja
+
+### Z dashboardu
+
+**Ustawienia → Aktualizacja** mówi, co jest nowe, i ma do tego jeden przycisk. Na tej samej stronie
+wybiera się, skąd brać nowe wersje (`Settings.UpdateBranch`):
+
+| Gałąź | Co pobiera | Czas | Czego potrzebuje |
+|---|---|---|---|
+| **Main** | program z najnowszego [wydania](https://github.com/yhymid/XFeeder/releases), sprawdzony z sumą kontrolną GitHuba | sekundy | Linux na x86-64 |
+| **Beta** | kod najnowszej zmiany, która przeszła testy, kompilowany na twoim serwerze | około czterech minut na dwóch rdzeniach, następnym razem trzech | kompilator C (`sudo apt install build-essential`), 1,6 GB wolnej pamięci razem ze swapem i 2 GB dysku |
+
+Kompilator Rusta jest dla Bety pobierany, gdy go nie ma (potrzebny 1.88 albo nowszy), do `updates/`,
+tylko dla XFeedera. Kompilacja ma najniższy priorytet, a gdy zabraknie pamięci, system kończy
+kompilator, nie workera. (Z plikiem usługi dashboardu z 3.2 albo starszej dashboard skończyłby się
+razem z nim i wystartował od nowa; zapobiega temu `OOMPolicy=continue` w tym pliku.) Powrót do Main
+usuwa to wszystko z dysku.
+
+Co się dzieje po naciśnięciu przycisku:
+
+1. Nowy program trafia do `updates/` obok `config.json`. Musi się tu uruchomić i przyjąć twój
+   `config.json`; jeśli nie, nic się nie zmienia, a strona mówi dlaczego.
+2. Worker kończy posty, które są w drodze, zapisuje stan i idzie dalej jako nowy program. Dashboard
+   robi to samo: nikt nie musi logować się od nowa i żadne zapytanie nie przepada. Oba zostają tym
+   samym procesem, więc systemd nie widzi restartu i nie trzeba `sudo`.
+3. Nowy program, który trzy razy wyłączy się w ciągu dwóch minut od startu, jest odrzucany. Wraca to,
+   co działało wcześniej, i strona o tym mówi.
+4. Po dwóch minutach nowy program zajmuje miejsce zainstalowanego (`/usr/local/bin/xfeeder`), jeśli
+   XFeeder może tam pisać. Jeśli nie, jak w większości usług, zostaje w `updates/`, a zainstalowany
+   program oddaje mu miejsce przy każdym starcie.
+
+**Wróć do …** na tej stronie cofa ostatnią aktualizację. Program zainstalowany ręcznie, jak niżej, ma
+pierwszeństwo przed tym, co jest w `updates/`.
+
+To samo bez dashboardu, jako użytkownik usługi (`sudo -u xfeeder`):
+
+```sh
+xfeeder update --check --data-dir /var/lib/xfeeder   # co jest nowe?
+xfeeder update --data-dir /var/lib/xfeeder           # jak w ustawieniach; albo: update main, update beta
+xfeeder update back --data-dir /var/lib/xfeeder      # to, co działało wcześniej
+```
+
+`XFEEDER_UPDATES=off` w środowisku albo w `.env` wyłącza to wszystko. W Dockerze nowa wersja to nowy
+obraz ([docker.pl.md](docker.pl.md#nowa-wersja)). XFeeder 3.2 i starsze jeszcze tego nie umieją: raz
+trzeba je zaktualizować ręcznie.
+
+### Ręcznie
 
 ```sh
 cp cache.json cache.json.before-update           # w folderze z danymi

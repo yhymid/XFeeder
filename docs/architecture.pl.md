@@ -75,6 +75,11 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `words.rs` | Własne słowa XFeedera w postach, po angielsku i po polsku (`Settings.Language`), i język, w którym pytany jest Steam (`Settings.SteamLanguage`). |
 | `telemetry.rs` | Ograniczone, pseudonimizowane zdarzenia aktywności i metryki dla dashboardu: wszystkie raz na minutę, nowe co 2 s (co 4 s, gdy ich nie ma). |
 | `dashboard.rs` | API JSON, sesje z hasłem, sprawdzanie Host/Origin, rewizje `If-Match`, sterowanie workerem. |
+| `update.rs` | XFeeder aktualizuje się sam: programy w `updates/` obok `config.json` i ten zainstalowany, który przy każdym starcie oddaje proces najnowszemu z nich, a zabiera go temu, który nie przetrwa pierwszych dwóch minut. |
+| `update/news.rs` | Na co można się zaktualizować: najnowsze wydanie albo najnowsza zmiana na Becie, której testy przeszły, i ile zmian jest pomiędzy (API GitHuba). |
+| `update/make.rs` | `xfeeder update`, osobny proces: pobiera wydanie albo kompiluje kod (kompilatorem, który w razie braku sam pobiera), sprawdza nowy program, przełącza; jak daleko zaszedł, stoi w `updates/job.json`. |
+| `unzip.rs` | Czyta pliki ZIP takie, jakie robi GitHub: program z wydania, kod zmiany; sprawdza sumy, nie zapisuje niczego poza swoim folderem. |
+| `dashboard/simple/update_page.rs` | Strona **Aktualizacja**: gałęzie, co jest nowe, postęp, co poszło nie tak zwykłymi słowami, droga powrotna. |
 | `dashboard/base_path.rs` | Dashboard pod ścieżką innej strony (`XFEEDER_DASHBOARD_BASE_PATH`): zdejmowana z zapytania, dodawana do linków, formularzy, przekierowań i ciasteczek odpowiedzi. |
 | `dashboard/simple.rs` | Strony, które widzi każdy: Start, Kanały, Posty, Ustawienia, dodawanie strony; jedno pytanie na stronie, zwykłe słowa w dwóch językach, cofanie ([dlaczego](dashboard-design.pl.md)). |
 | `dashboard/ui.rs` | Sekcja Developer: strony HTML renderowane po stronie serwera i formularze (bez JavaScriptu; CSP `default-src 'none'`), zapis ze sprawdzaniem rewizji, wykresy SVG, odczyt dziennika, sprawdzanie webhooków Discorda tylko do odczytu. |

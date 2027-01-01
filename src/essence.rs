@@ -164,6 +164,21 @@ mod tests {
     }
 
     #[test]
+    fn a_count_in_a_text_is_text() {
+        // FEED-001 of the audit of 31.12.2026: in JSON a quotation mark within
+        // a text has a backslash before it, so a text is never taken for a count.
+        let url = "https://store.steampowered.com/events/ajaxgetpartnereventspageable/?appid=730";
+        let event = |said: u32, votes: u32| {
+            serde_json::json!({ "events": [{
+                "event_name": format!("He wrote \"votes_up\":{said}"), "votes_up": votes,
+            }] })
+            .to_string()
+        };
+        assert_eq!(kept(url, &event(1, 10)), kept(url, &event(1, 999)));
+        assert_ne!(kept(url, &event(1, 10)), kept(url, &event(2, 10)));
+    }
+
+    #[test]
     fn counts_and_build_dates_do_not_matter() {
         let rss = |built: &str, comments: &str, link: &str| {
             format!(

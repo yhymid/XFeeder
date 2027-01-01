@@ -169,9 +169,6 @@ według ich numerów:
 
 **Otwarte**
 
-- IDENTITY-001: linki, które różnią się tylko za `#` (`/#/article/a`), są jednym wpisem, gdy feed pokazuje
-  po jednym naraz i nie ma guid. Takiego feedu nie znamy. Zmiana tego, czym jest wpis, wymaga
-  przeniesienia wszystkich historii.
 - SSRF-002, NET-003: przy `Proxy.Content` proxy samo jeszcze raz szuka adresu strony. Podawaj tam tylko
   proxy, które nie wpuszcza do swojej sieci.
 - SUPPLY-001, BUILD-001, DEPLOY-001: sumy kontrolne pakietów Pythona w obrazie z przeglądarką, stałe obrazy
@@ -179,18 +176,38 @@ według ich numerów:
 - STEAMPICS-003, -004, DIAG-001: stan Steam trzyma gry, których nikt już nie śledzi, jego log może jednym
   zapisem przekroczyć 20 MB, a dzienna diagnostyka liczy każdy host.
 
-**Zostaje jak jest: tak ma być albo zdarza się zbyt rzadko**
+**Błędne**
 
-- SCHED-001, RUNONCE-001: panika w kanale kończy program (`panic = "abort"` w wydaniu), systemd uruchamia
-  go znowu, a `SkipCrashingFeeds` pomija ten feed.
+Wypróbowane 1 stycznia 2027: na programie, który celowo wywraca się na jednym feedzie, testami oraz na
+26 342 wpisach z 1024 feedów i stron, które zapisał przebieg testowy.
+
+- SCHED-001, RUNONCE-001: awaria na jednym feedzie miałaby zostawiać program półżywy, a `--once` zgłaszać
+  sukces. Audyt przeoczył `panic = "abort"` w `Cargo.toml`: kończy się cały program, `--once` z kodem 134,
+  a po następnym starcie `SkipCrashingFeeds` pomija ten feed i pozostałe są czytane.
+- MOVED-002: wpis miałby uchodzić za stary, przeniesiony, gdy zgadza się tytuł *albo* data i początek tekstu.
+  Musi się zgadzać tytuł *i* godzina, po jednym takim na każdej liście, a stary musi zniknąć. Z 54 wpisów
+  uznanych za przeniesione wszystkie były przeniesione.
+- ONCE-002: wpisy z różnym guid miałyby być różne. Z 1290 par tego samego artykułu w dwóch feedach 386 ma
+  dwa różne guid: każda z nich poszłaby podwójnie.
+- Połowa FEED-001 o JSON-ie: tekst, w którym stoi `"votes_up":1`, nie jest brany za licznik, bo JSON stawia
+  przed cudzysłowami ukośnik. A `5f00::/16` z NET-002 było odrzucane już wcześniej.
+- STATE-002: audyt sam to wycofał.
+
+**Prawdziwe na papierze**
+
+- IDENTITY-001: linki, które różnią się tylko za `#` (`/#/article/a`), są jednym wpisem, gdy feed pokazuje
+  po jednym naraz i nie ma guid. Żaden z 1024 feedów taki nie jest. Zmiana tego, czym jest wpis, wymagałaby
+  przeniesienia wszystkich historii.
 - DELIVERY-005, -007: dysk odmawia zapisu, a program ginie przed następnym. DELIVERY-008: jeden zapis trwa
   dłużej niż cały czas, jaki program ma na zatrzymanie (5 s).
 - REQUEST-001, -002: sto kliknięć „Zapomnij”, które wszystkie czekają na jeden zajęty kanał.
-- MOVED-001, -002, ONCE-001, -002, -003: wpis jest uznany za znany, gdy zgadza się kilka rzeczy: adres albo
-  tytuł oraz data albo treść. Dwa, które różnią się dopiero za 160. znakiem tytułu, to jedna historia.
+- MOVED-001, ONCE-001, -003: wpis jest uznany za znany, gdy zgadza się kilka rzeczy: adres albo tytuł oraz
+  data albo treść. Dwa z jednym adresem, których tytuły różnią się dopiero za 160. znakiem, to jedna
+  historia. Żadnego takiego nie było wśród 26 342 wpisów.
 - STOP-001: bez listy feedów, które wywracają program, próbowane są wszystkie, a to jest bezpieczna strona.
 - STEAMNET-001 do -004: wymagają, żeby same serwery Steam wysyłały zepsute odpowiedzi, przez TLS.
 - STEAM-001, -002: hasło SteamCMD leży w `.env` z takimi samymi prawami jak w jego skrypcie.
 - DASHBOARD-005: cofnięcie nowego webhooka zostawia jego adres w `.env`, gdzie nic go nie używa.
-- MARKUP-001, RESOURCE-001: nie znaleźliśmy sposobu, żeby z nich zrobić szkodę; limit każdej odpowiedzi to
-  16 MiB.
+- MARKUP-001: nikt nie znalazł sposobu, żeby zrobić z tego szkodę, audyt też nie.
+- RESOURCE-001: 44 GB to 176 odpowiedzi po 256 MiB naraz, przy każdym ustawieniu na maksimum. Bez zmian w
+  ustawieniach jest ich najwyżej 16 po 16 MiB; 668 feedów i stron zajęło 61 MB.

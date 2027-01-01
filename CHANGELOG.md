@@ -8,28 +8,28 @@ above the first `###` heading.
 
 ### Added
 
-- **Different people for different things in one channel**: `Ping` takes a list of rules, each with its
-  own roles, words, feeds and text, so one role hears of Epic and another of GOG. New in a rule are
-  `Exclude`, `MinDiscount` ("only from 90% off") and `MaxPrice`; an entry that names no discount or
-  price does not ping for one. A digest mentions by each rule once. What was written before means what
-  it meant.
+- **Different people for different things in one channel**: `Ping` takes a list of rules, each with
+  its own roles, words, feeds and text, so one role hears of Epic and another of GOG. New in a rule
+  are `Exclude`, `MinDiscount` ("only from 90% off") and `MaxPrice`; an entry that names no discount
+  or price does not ping for one. A digest mentions by each rule once. What was written before means
+  what it meant.
 
 ### Fixed
 
-- **A stranger who guesses passwords does not keep you out of the dashboard**: ten tries a minute were for
-  everybody together, so ten wrong ones from anywhere were enough for "Too many tries. Wait a minute." on
-  a dashboard that the internet can reach. A browser that has logged in before has ten of its own now; a
-  cookie of half a year tells it, which holds after a restart and ends with the password. For all others
-  nothing changes.
+- **A stranger who guesses passwords does not keep you out of the dashboard**: ten tries a minute
+  were for everybody together, so ten wrong ones from anywhere were enough for "Too many tries. Wait
+  a minute." on a dashboard that the internet can reach. A browser that has logged in before has ten
+  of its own now; a cookie of half a year tells it, which holds after a restart and ends with the
+  password. For all others nothing changes.
 
-- A `Ping` whose only pattern could not be read pinged for every post. It pings for none, and the start
-  and `--check-config` say why, as before.
+- A `Ping` whose only pattern could not be read pinged for every post. It pings for none, and the
+  start and `--check-config` say why, as before.
 
 - Two channels with the same feed that are checked at the same moment ask for it once. The second one
   waits for the answer to the first, also when that is an error: 30 feeds in two channels were 60
   requests and are 30, and a feed that never answers was asked six times in such a round and is asked
-  three times. Before, when a site gave two states of a feed at once, the older one could be saved last.
-  (`ShareFeeds: false` = each channel for itself.)
+  three times. Before, when a site gave two states of a feed at once, the older one could be saved
+  last. (`ShareFeeds: false` = each channel for itself.)
 
 ## 3.2 - Midnight Update (2026-12-31)
 

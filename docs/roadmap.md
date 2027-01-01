@@ -168,9 +168,6 @@ their numbers:
 
 **Open**
 
-- IDENTITY-001: links that differ only behind the `#` (`/#/article/a`) are one entry when the feed shows a
-  single one at a time and has no guid. No such feed is known. A change of what an entry is needs a way to
-  carry over all histories.
 - SSRF-002, NET-003: with `Proxy.Content` the proxy looks up the name of a page again. Give it only a proxy
   that keeps you out of its own network.
 - SUPPLY-001, BUILD-001, DEPLOY-001: checksums for the Python packages of the browser image, fixed base
@@ -178,18 +175,38 @@ their numbers:
 - STEAMPICS-003, -004, DIAG-001: Steam's state keeps the games that nobody follows any more, its log may
   grow past 20 MB for one write, and the daily diagnostics count every host.
 
-**Left as it is: as intended, or too rare to mind**
+**Wrong**
 
-- SCHED-001, RUNONCE-001: a panic in a channel ends the program (`panic = "abort"` in the release build),
-  systemd starts it again, and `SkipCrashingFeeds` leaves the feed out.
+These were tried on 1 January 2027: with a program that is made to crash on one feed, with tests, and with
+26,342 entries of 1,024 feeds and pages that the test run had saved.
+
+- SCHED-001, RUNONCE-001: a crash on one feed is said to leave the worker half alive, and `--once` to report
+  success. The audit missed `panic = "abort"` in `Cargo.toml`: the whole program ends, `--once` with the
+  exit code 134, and after the next start `SkipCrashingFeeds` leaves that feed out while the others are read.
+- MOVED-002: an entry is said to be taken for an old one that moved when its title *or* its date is the same,
+  and the beginning of its text. It has to be the same title *and* time, once in each list, and the old one
+  has to be gone. Of 54 entries that were taken for moved, all had moved.
+- ONCE-002: that entries with different guids should be different ones. Of 1,290 pairs of one article in two
+  feeds, 386 have two guids: each of them would be posted twice.
+- The half of FEED-001 about JSON: a text that says `"votes_up":1` is not taken for a count, since JSON puts
+  a backslash before the quotation marks. And `5f00::/16` of NET-002 was refused before, too.
+- STATE-002: the audit took it back itself.
+
+**True on paper**
+
+- IDENTITY-001: links that differ only behind the `#` (`/#/article/a`) are one entry when the feed shows a
+  single one at a time and has no guid. None of the 1,024 feeds is like that. A change of what an entry is
+  would need a way to carry over all histories.
 - DELIVERY-005, -007: the disk refuses a write, and the program dies before the next one. DELIVERY-008:
   one write takes longer than all the time that the worker has for stopping (5 s).
 - REQUEST-001, -002: a hundred presses of "Forget" that all wait for one busy channel.
-- MOVED-001, -002, ONCE-001, -002, -003: an entry counts as known when several things agree, its address
-  or its title and its date or its text. Two that differ only behind the 160th character of the title are
-  one story.
+- MOVED-001, ONCE-001, -003: an entry counts as known when several things agree, its address or its title
+  and its date or its text. Two with one address whose titles differ only behind the 160th character are one
+  story. Neither was among the 26,342 entries.
 - STOP-001: without its list of crashed feeds the worker tries them all again, which is the safe side.
 - STEAMNET-001 to -004: they need Steam's own servers to send broken answers, over TLS.
 - STEAM-001, -002: the password of SteamCMD stands in `.env` with the same rights as in its script.
 - DASHBOARD-005: the undo of a new webhook leaves its address in `.env`, where nothing uses it.
-- MARKUP-001, RESOURCE-001: no way was found to turn them into harm; 16 MiB is the limit of each answer.
+- MARKUP-001: no way was found to turn it into harm, by the audit either.
+- RESOURCE-001: 44 GB are 176 answers of 256 MiB at once, with every setting at its largest. As it comes
+  there are at most 16 of 16 MiB; 668 feeds and pages took 61 MB.

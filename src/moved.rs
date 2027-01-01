@@ -539,6 +539,29 @@ mod tests {
             0,
             "the date is another"
         );
+        // MOVED-002 of the audit of 31.12.2026: one introduction for all, longer
+        // than what is compared. Title and time have to be the same as well.
+        let always = "We are pleased to share the latest update. This release includes many \
+                      improvements and fixes for everybody who uses it, above all in ";
+        let notes = |day: u32, title: &str, part: &str| {
+            entry(
+                &format!("{site}/{part}"),
+                title,
+                day,
+                &format!("{always}{part}"),
+            )
+        };
+        let others = || [notes(3, "C", "c"), notes(2, "B", "b"), notes(1, "A", "a")];
+        for new in [
+            notes(5, "Release notes", "part-5"),
+            notes(4, "Release notes 5", "part-5"),
+        ] {
+            let mut before = vec![notes(4, "Release notes", "part-4")];
+            let mut items = vec![new];
+            before.extend(others());
+            items.extend(others());
+            assert_eq!(mark(FEED, &before, &mut items), 0);
+        }
         let same_day = |ids: [u32; 3]| -> Vec<Value> {
             ids.iter()
                 .map(|id| {

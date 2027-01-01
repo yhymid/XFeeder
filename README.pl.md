@@ -156,6 +156,7 @@ najnowsze `FirstRunSend`. Przykłady i ograniczenia:
 | [Listy JSON](docs/json-lists.pl.md) | Dowolne API jako feed, z przykładami do skopiowania: starty rakiet, ceny na GOG, anti-cheaty na Linuksie, kursy walut, powietrze |
 | [Strony bez feedu](docs/pages.pl.md) | Aktualności, blogi i opisy zmian serwisów, które nie mają feedu: wystarczy adres strony |
 | [Ceny, ogłoszenia, mieszkania, wydarzenia](docs/prices.pl.md) | Strony bez feedu: post, gdy produkt stanieje albo znów jest, i o każdym nowym ogłoszeniu, z adresami do skopiowania |
+| [Kalendarze](docs/calendars.pl.md) | Mecze, wyścigi, koncerty, spotkania, dni wolne z dowolnego `.ics`: post, gdy wydarzenie się zaczyna, godzinę wcześniej albo gdy je ogłoszą |
 | [Dashboard](docs/dashboard.pl.md) | Każda strona panelu WWW, dostęp przez SSH, bezpieczeństwo; [dlaczego wygląda tak, a nie inaczej](docs/dashboard-design.pl.md) |
 | [Docker](docs/docker.pl.md) | Trzy obrazy, folder danych, panel i buildy Steama w Dockerze |
 | [Wdrożenie](docs/deployment.pl.md) | Budowanie na serwerze i uruchamianie przez systemd ([pliki unit](deploy/systemd)) |

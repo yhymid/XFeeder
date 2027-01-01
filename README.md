@@ -154,6 +154,7 @@ its old entries, or only the newest `FirstRunSend`. Examples and limits:
 | [JSON lists](docs/json-lists.md) | Any API as a feed, with examples to copy: launches into space, prices on GOG, anti-cheats on Linux, exchange rates, the air |
 | [Pages without a feed](docs/pages.md) | News, blogs and patch notes of sites that have no feed: the address of the page is enough |
 | [Prices, ads, flats, events](docs/prices.md) | Pages without a feed: a post when a product gets cheaper or is there again, and for each new ad, with addresses to copy |
+| [Calendars](docs/calendars.md) | Matches, races, concerts, meetings, days off from any `.ics`: a post when an event begins, an hour before, or when it is announced |
 | [Dashboard](docs/dashboard.md) | Every page of the web dashboard, access over SSH, security; [why it looks as it does](docs/dashboard-design.md) |
 | [Docker](docs/docker.md) | The three images, data folder, dashboard and Steam builds in Docker |
 | [Deployment](docs/deployment.md) | Building on a server and running under systemd ([unit files](deploy/systemd)) |

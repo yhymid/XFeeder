@@ -317,6 +317,14 @@ fn hints(url: &str, items: &[Value]) -> Vec<String> {
         }
         None => {}
     }
+    if let Some(events) = crate::calendar::coming(url) {
+        out.push("a calendar: an event is an entry when it begins (#before=1h, #new)".into());
+        out.extend(events.iter().map(|event| {
+            let when = crate::calendar::local(event.at);
+            format!("next: {when} {}", event.title)
+        }));
+        return out;
+    }
     if n == 0 {
         out.push("no entries".into());
         out.extend(crate::pages::no_feed(url));
@@ -700,6 +708,11 @@ fn print_json(
             item
         })
         .collect();
+    let events = crate::calendar::coming(url).map(|events| -> Vec<Value> {
+        let events = events.into_iter();
+        let event = |event: crate::calendar::Next| json!({ "title": event.title, "at": event.at });
+        events.map(event).collect()
+    });
     let col = |f: fn(&Timing) -> u64| stats(&runs.iter().map(|r| f(&r.timing)).collect::<Vec<_>>());
     let out = json!({
         "url": crate::diag::sanitize_url(url),
@@ -719,6 +732,7 @@ fn print_json(
             "imageCheck": col(|t| t.image_ms),
         },
         "hints": hints,
+        "calendar": events,
         "adaptiveMinutes": first.interval.0,
         "adaptiveReason": first.interval.1,
         "items": items,

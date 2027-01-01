@@ -34,6 +34,18 @@ Worker and dashboard go on as the new version by themselves, without a console a
   - `XFEEDER_UPDATES=off` turns it off; the Docker images say how a new image is got instead.
   - XFeeder 3.2 and older have to be replaced by hand once.
 
+- **Calendars** (`.ics`, `webcal://`, the page of a public Google calendar): matches, races, a league's
+  schedule, concerts, meetings, days off. Put the address in `RSS`, and every event is a post when it
+  begins; with `#before=1h` at the end an hour before (`30m`, `1d`, several with commas), with `#new`
+  when it comes into the calendar. The worker wakes up for it, so the post comes within a second or two
+  of the time and not at the next check.
+  - Series with all their rules ("the last Friday of every second month"), days that are left out or
+    moved, times in any zone by its name or by the file's own rules. 4,470 random rules give the same
+    days as another implementation, and so do the 2,896 events that six real calendars have in 2027.
+  - An event whose name changes (a match that gets its score) is not posted again.
+  - [docs/calendars.md](docs/calendars.md) says where to find the address in Google Calendar, Outlook,
+    iCloud, Meetup and elsewhere.
+
 - **Different people for different things in one channel**: `Ping` takes a list of rules, each with
   its own roles, words, feeds and text, so one role hears of Epic and another of GOG. New in a rule
   are `Exclude`, `MinDiscount` ("only from 90% off") and `MaxPrice`; an entry that names no discount

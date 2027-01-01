@@ -24,6 +24,7 @@ mod breaks;
 mod broken_tests;
 mod buttons;
 mod byline;
+mod calendar;
 mod clearance;
 mod config;
 mod config_check;
@@ -147,6 +148,7 @@ mod workshop;
 mod wrapped;
 mod xmltree;
 mod youtube;
+mod zones;
 
 use std::path::PathBuf;
 use std::process::ExitCode;

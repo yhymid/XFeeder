@@ -1332,6 +1332,10 @@ fn decode_body(bytes: Vec<u8>, charset: Option<&str>) -> String {
         Ok(text) => return text,
         Err(error) => error.into_bytes(),
     };
+    let bytes = match crate::calendar::unfolded(&bytes).map(String::from_utf8) {
+        Some(Ok(text)) => return text,
+        _ => bytes,
+    };
     let bytes = bytes.as_slice();
     let usable = |e: &&'static Encoding| *e != UTF_8 && e.is_ascii_compatible();
     let encoding = charset

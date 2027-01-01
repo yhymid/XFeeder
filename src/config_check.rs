@@ -510,7 +510,8 @@ fn addresses(root: &Value, channel: &Channel, out: &mut Vec<String>) {
     for feed in feeds.filter(|feed| !channel.borrowed.contains_key(*feed)) {
         let own = feed.starts_with("steampics://")
             || crate::rsshub::is_url(feed)
-            || crate::trouble::is_url(feed);
+            || crate::trouble::is_url(feed)
+            || crate::calendar::over_https(feed).is_some();
         if own || is_address(feed) {
             // Unless its pages are read as lists (`HtmlLists`).
             if let Some(said) = crate::pages::no_feed(feed)
@@ -519,6 +520,9 @@ fn addresses(root: &Value, channel: &Channel, out: &mut Vec<String>) {
                 out.push(format!("{label}: {said}."));
             }
             if let Some(said) = crate::alarms::problem(feed) {
+                out.push(format!("{label}: {said}."));
+            }
+            if let Some(said) = crate::calendar::problem(feed) {
                 out.push(format!("{label}: {said}."));
             }
             continue;

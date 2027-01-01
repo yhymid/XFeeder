@@ -91,7 +91,7 @@ fn both_ends<T>(url: &str, mut entries: Vec<T>) -> Vec<T> {
 /// Parsers that read only their own source's URLs (each checks its URL
 /// first and gives nothing for any other). The feed pipeline routes those
 /// URLs to them by name and skips them for every other feed.
-pub const OWN_ONLY: [&str; 29] = [
+pub const OWN_ONLY: [&str; 30] = [
     "parseFreeGames",
     "parseRiot",
     "parseBlizzard",
@@ -121,9 +121,10 @@ pub const OWN_ONLY: [&str; 29] = [
     "parseSteamLists",
     "parseSteamNew",
     "parseServiceStatus",
+    "parseCalendar",
 ];
 
-pub const PARSERS: [(&str, Parser); 41] = [
+pub const PARSERS: [(&str, Parser); 42] = [
     ("parseYouTube", parse_youtube),
     ("parseGitHubAPI", crate::github_api::parse),
     ("parseSteamEvents", crate::steam_events::parse),
@@ -158,6 +159,7 @@ pub const PARSERS: [(&str, Parser); 41] = [
     ("parseSteamNew", crate::steam_new::parse),
     ("parseServiceStatus", crate::service_status::parse),
     ("parseWarnings", crate::alarms::parse),
+    ("parseCalendar", crate::calendar::parse),
     ("parseAtom", parse_atom),
     ("parseXML", parse_xml),
     ("parseJSON", parse_json),

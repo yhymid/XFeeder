@@ -3063,12 +3063,18 @@ impl App {
                 } else {
                     steady
                 };
+                // The next event of a calendar waits for no interval.
+                let event = crate::calendar::due(url, fetched_at);
+                if let Some(event) = event {
+                    next_due.fetch_min(event, Ordering::Relaxed);
+                }
                 if let Some((interval, reason)) = interval {
                     let round = self.round_times.lock().expect("lock").get(url).copied();
                     let round = round.filter(|_| outcome.failure.is_none() && follows.is_none());
                     let whose = &channel.cache_key;
                     let due = crate::adaptive::due(fetched_at, interval, round, whose);
                     let due = due.min(until.unwrap_or(u64::MAX));
+                    let due = due.min(event.unwrap_or(u64::MAX));
                     let due_key = format!("{}|{url}", channel.cache_key);
                     self.feed_due.lock().expect("lock").insert(due_key, due);
                     wake_at(due);

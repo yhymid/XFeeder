@@ -35,6 +35,7 @@ pub fn is_log(url: &str) -> bool {
         || crate::steam_new::is_api(url)
         || crate::steam_new::api_address(url).is_some()
         || crate::steam_calendar::is_page(url)
+        || crate::calendar::is_known(url)
         || crate::steam_pics::is_url(url)
         || crate::steam_free::country(url).is_some()
         || crate::alarms::is_warnings(url)

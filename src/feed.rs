@@ -1637,6 +1637,7 @@ impl Pipeline<'_> {
         let numbered = crate::alarms::is_warnings(url)
             || crate::service_status::is_status(url)
             || crate::twitch::channel(url).is_some()
+            || crate::calendar::is_known(url)
             || crate::json_list::has_ids(&self.config.root, url)
             || crate::page_list::are_read(&items)
             || crate::page_links::are(&items);
@@ -1650,6 +1651,8 @@ impl Pipeline<'_> {
             Some(crate::service_status::since)
         } else if crate::twitch::channel(url).is_some() {
             Some(crate::twitch::since)
+        } else if crate::calendar::is_known(url) {
+            Some(crate::calendar::since)
         } else if crate::page_links::are(&items) {
             Some(crate::page_links::since)
         } else if crate::json_list::options(&self.config.root, url).is_some()
@@ -1717,8 +1720,10 @@ impl Pipeline<'_> {
         }
         if dl.ok && dl.status != Some(304) && self.state.persist {
             // A price that waits (`price::told`) has to be read again when the
-            // page is the same: what is said of it depends on the time.
-            let waits = items.iter().any(|item| item.get("held").is_some());
+            // page is the same: what is said of it depends on the time. So do
+            // the events of a calendar.
+            let waits = items.iter().any(|item| item.get("held").is_some())
+                || crate::calendar::is_known(url);
             let kept = |name: &str| match waits {
                 true => String::new(),
                 false => header(&dl.headers, name),
@@ -1749,13 +1754,13 @@ impl Pipeline<'_> {
     /// the one the saved snapshot was parsed from, but for what no entry is
     /// made of (`essence`), replays that snapshot like a 304 instead of
     /// parsing again. Not in dry runs (no snapshots) and not
-    /// for the free-game APIs and Steam's calendar, whose entries also depend on
-    /// the time (an upcoming Epic offer becomes a current one with the same
-    /// answer).
+    /// for the free-game APIs and calendars, whose entries also depend on the
+    /// time (an upcoming Epic offer becomes a current one with the same answer).
     fn skip_unchanged(&self, url: &str) -> bool {
         self.state.persist
             && !crate::free_games::is_api(url)
             && !crate::steam_calendar::is_page(url)
+            && !crate::calendar::is_known(url)
             && crate::js::get(
                 crate::js::get(&self.config.root, "Settings"),
                 "SkipUnchangedBody",
@@ -1868,6 +1873,7 @@ impl Pipeline<'_> {
                 .or_else(|| crate::registries::in_language(url))
                 .or_else(|| crate::words::steam_news(url))
                 .or_else(|| crate::github_api::count_comments(url))
+                .or_else(|| crate::calendar::address(url))
                 .unwrap_or_else(|| url.to_string()),
         };
         // The page itself is asked for (`#links`, `#prices`), whatever feed
@@ -2355,7 +2361,9 @@ impl Pipeline<'_> {
                 || crate::steam_new::is_api(read)
                 || crate::poe2::is_api(read)
         });
-        let own = if crate::free_games::is_api(url) {
+        let own = if crate::calendar::answered(&body) {
+            Some("parseCalendar")
+        } else if crate::free_games::is_api(url) {
             Some("parseFreeGames")
         } else if crate::steam_lists::is_api(url) {
             Some("parseSteamLists")
@@ -2472,6 +2480,9 @@ impl Pipeline<'_> {
                 crate::steam_calendar::answered(b)
             })),
             Some("parseTwitch") => Some((crate::twitch::parse, crate::twitch::answered)),
+            Some("parseCalendar") => {
+                Some((crate::calendar::parse, |_, b| crate::calendar::answered(b)))
+            }
             Some("parsePathOfExile2") => {
                 Some((crate::poe2::parse, |_, b| crate::poe2::answered(b)))
             }
@@ -2532,7 +2543,8 @@ impl Pipeline<'_> {
                 return Ok((
                     Outcome {
                         items,
-                        body: dl.body_key,
+                        // (Tomorrow the same calendar has other entries.)
+                        body: dl.body_key.filter(|_| *name != "parseCalendar"),
                         saved: true,
                         ..Default::default()
                     },
@@ -2570,6 +2582,14 @@ impl Pipeline<'_> {
             crate::info!(
                 "Feed pipeline",
                 "GitHub answered with nothing to post (only drafts, or an endpoint XFeeder does not read): {}",
+                sanitize_url(url)
+            );
+        } else if let Some(next) = crate::calendar::next(url) {
+            crate::info!(
+                "Feed pipeline",
+                "Calendar: the next post is due {} ({}): {}",
+                crate::calendar::local(next.at),
+                next.title,
                 sanitize_url(url)
             );
         } else if empty {

@@ -43,6 +43,8 @@ Worker and dashboard go on as the new version by themselves, without a console a
     moved, times in any zone by its name or by the file's own rules. 4,470 random rules give the same
     days as another implementation, and so do the 2,896 events that six real calendars have in 2027.
   - An event whose name changes (a match that gets its score) is not posted again.
+  - In the dashboard the address goes into **Add a site**: the page shows the next events and asks when the
+    post should come: when an event begins, an hour or a day before, or when somebody adds one.
   - [docs/calendars.md](docs/calendars.md) says where to find the address in Google Calendar, Outlook,
     iCloud, Meetup and elsewhere.
 

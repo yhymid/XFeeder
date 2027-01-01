@@ -122,6 +122,10 @@ sprawdzeniu jej kanału, a **Wyślij od razu najnowszy wpis** wysyła ten jeden,
 że działa, niezależnie od `FirstRunSend` (w czasie ciszy i przy `DigestAt` razem z następną
 wiadomością; strona mówi, kiedy to będzie).
 
+Kalendarz (`.ics`, `webcal://`, strona publicznego kalendarza Google) pokazuje najbliższe wydarzenia
+i pyta, kiedy ma przyjść post: gdy wydarzenie się zaczyna, godzinę albo dzień wcześniej, albo gdy
+ktoś doda nowe. [Inne pory](calendars.pl.md#kiedy-przychodzi-post) dopisuje się do adresu.
+
 **Nie masz adresu? Wybierz** ma kilka takich, które działają od ręki: darmowe gry, Minecraft,
 Fortnite, wyprzedaże na Steamie, zdjęcie dnia i inne, po polsku częściowo inne niż po angielsku.
 

@@ -120,6 +120,10 @@ check of its channel, and **Send the newest entry at once** posts that one, to s
 works, whatever `FirstRunSend` is (in quiet hours, and with `DigestAt`, with the next message; the
 page says when that is).
 
+A calendar (`.ics`, `webcal://`, the page of a public Google calendar) shows what comes next in it
+and asks when the post should come: when an event begins, an hour or a day before, or when a new one
+is added. [Other times](calendars.md#when-the-post-comes) go behind the address.
+
 **No address? Choose** has a few that work as they are: free games, Minecraft, Fortnite, sales on
 Steam, a picture of the day and others, some of them different in Polish.
 

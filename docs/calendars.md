@@ -22,7 +22,8 @@ begins:
 > 🗓️ **When** · February 5, 2027 20:30 (in an hour) – 22:15
 > 👤 Ekstraklasa
 
-Everybody sees the times in his own zone. `xfeeder preview ADDRESS` lists the next three events.
+Everybody sees the times in his own zone. In the dashboard the address goes into **Add a site**, which
+shows the next three events and asks when the post should come. `xfeeder preview ADDRESS` lists them too.
 
 ## When the post comes
 

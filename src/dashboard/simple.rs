@@ -2786,6 +2786,8 @@ fn developer(req: &Req) -> Response {
 /// " https://… ".
 fn address(said: &str) -> Option<String> {
     let said = said.trim().trim_matches(['<', '>', '"', '\'']);
+    let calendar = crate::calendar::over_https(said);
+    let said = calendar.as_deref().unwrap_or(said);
     let own = ["xfeeder://", "steampics://", "rsshub://"];
     if own.iter().any(|scheme| said.starts_with(scheme)) {
         return Some(said.to_string());
@@ -3229,7 +3231,7 @@ async fn look(server: &Server, req: &Req<'_>) -> Response {
             esc(pick.about)
         );
         let sites: Vec<String> = pick.sites.iter().map(|site| site.to_string()).collect();
-        let to = where_to(say, &loaded, &sites, (req.f("group"), req.f("key")));
+        let to = where_to(say, &loaded, &sites, (req.f("group"), req.f("key")), None);
         return page(req, StatusCode::OK, pick.name, &halves(&about, &to));
     }
     let Some(url) = address(req.f("site")) else {
@@ -3257,6 +3259,9 @@ async fn look(server: &Server, req: &Req<'_>) -> Response {
         }
     };
     let entries = found["items"].as_array().map_or(&[][..], Vec::as_slice);
+    if found["calendar"].is_object() {
+        return calendar(server, req, &url, &found["calendar"]);
+    }
     if entries.is_empty() {
         let why = found["failure"].as_str().unwrap_or("");
         let why = self::why(say, why);
@@ -3292,12 +3297,87 @@ async fn look(server: &Server, req: &Req<'_>) -> Response {
     }
     body.push_str("</ul>");
     let chosen = (req.f("group"), req.f("key"));
-    let to = where_to(say, &loaded, &[url], chosen);
+    let to = where_to(say, &loaded, &[url], chosen, None);
     page(req, StatusCode::OK, &name, &halves(&body, &to))
 }
 
-/// The channel is a radio button; of more than eight a list to open.
-fn where_to(say: Say, loaded: &Loaded, urls: &[String], chosen: (&str, &str)) -> String {
+/// When the post of an event can come: what stands after the `#` of a
+/// calendar's address.
+const WHEN: [(&str, &str, &str); 4] = [
+    ("", "When an event begins", "Gdy wydarzenie się zaczyna"),
+    ("before=1h", "An hour before", "Godzinę wcześniej"),
+    ("before=1d", "A day before", "Dzień wcześniej"),
+    (
+        "new",
+        "When a new event is added to the calendar",
+        "Gdy w kalendarzu pojawi się nowe wydarzenie",
+    ),
+];
+
+/// A calendar was found: what comes next in it, and when to tell of it.
+fn calendar(server: &Server, req: &Req<'_>, url: &str, found: &Value) -> Response {
+    let say = Say::of(req);
+    let loaded = Loaded::of(server);
+    let name = js::trimmed_str(&found["name"]).map(str::to_string);
+    let name = name.or_else(|| host(url)).unwrap_or_default();
+    let events = found["events"].as_array().map_or(&[][..], Vec::as_slice);
+    let mut body = format!(
+        "{}<h1>{}</h1><p class=\"quiet\">{}</p><ul class=\"found\">",
+        back("/add", say.s("Another address", "Inny adres")),
+        esc(&name),
+        match events.is_empty() {
+            true => say.s(
+                "A calendar. Nothing is ahead in it now.",
+                "Kalendarz. Na razie nic w nim nie ma.",
+            ),
+            false => say.s(
+                "A calendar. What comes next in it:",
+                "Kalendarz. Najbliższe wydarzenia:",
+            ),
+        }
+    );
+    for event in events {
+        let title = js::trimmed_str(&event["title"]).unwrap_or("");
+        let _ = write!(
+            body,
+            "<li>{}<span>{}</span></li>",
+            esc(js::prefix16(title, 160)),
+            esc(&event["at"]
+                .as_i64()
+                .map_or_else(String::new, |at| say.clock(at)))
+        );
+    }
+    body.push_str("</ul>");
+    // (Who wrote a wish of his own into the address has said it.)
+    let mut ask = String::new();
+    if !url.contains('#') {
+        let question = say.s("When should the post come?", "Kiedy ma przyjść post?");
+        let _ = write!(ask, "<fieldset><legend>{question}</legend>");
+        for (wish, english, polish) in WHEN {
+            let _ = write!(
+                ask,
+                "<label class=\"choice\"><input type=\"radio\" name=\"when\" value=\"{wish}\"{}>{}</label>",
+                if wish.is_empty() { " checked" } else { "" },
+                say.s(english, polish)
+            );
+        }
+        ask.push_str("</fieldset>");
+    }
+    let chosen = (req.f("group"), req.f("key"));
+    let to = where_to(say, &loaded, &[url.to_string()], chosen, Some(&ask));
+    page(req, StatusCode::OK, &name, &halves(&body, &to))
+}
+
+/// The channel is a radio button; of more than eight a list to open. `ask`:
+/// what else a calendar asks, in the place of the newest entry, which it may
+/// not have.
+fn where_to(
+    say: Say,
+    loaded: &Loaded,
+    urls: &[String],
+    chosen: (&str, &str),
+    ask: Option<&str>,
+) -> String {
     let places = loaded.places();
     let known = places
         .iter()
@@ -3348,16 +3428,22 @@ fn where_to(say: Say, loaded: &Loaded, urls: &[String], chosen: (&str, &str)) ->
             "<option value=\"new\">{another}</option></select></label>"
         );
     }
+    let more = match ask {
+        Some(_) => String::new(),
+        None => format!(
+            "<label class=\"choice\"><input type=\"checkbox\" name=\"first\" value=\"1\" checked><span>{}</span></label>",
+            say.s(
+                "Send the newest entry at once, to see that it works",
+                "Wyślij od razu najnowszy wpis, żeby było widać, że działa"
+            )
+        ),
+    };
     format!(
-        "<form class=\"ask\" method=\"post\" action=\"/add/save\">{}{}{choice}\
-         <label class=\"choice\"><input type=\"checkbox\" name=\"first\" value=\"1\" checked><span>{}</span></label>\
+        "<form class=\"ask\" method=\"post\" action=\"/add/save\">{}{}{}{choice}{more}\
          <button class=\"button main\">{}</button></form>",
         hidden("sites", &urls.join("\n")),
         hidden("rev", &loaded.rev()),
-        say.s(
-            "Send the newest entry at once, to see that it works",
-            "Wyślij od razu najnowszy wpis, żeby było widać, że działa"
-        ),
+        ask.unwrap_or(""),
         say.s("Add", "Dodaj")
     )
 }
@@ -3430,6 +3516,14 @@ fn next_message(channel: &Channel) -> Option<i64> {
 fn add_save(server: &Server, req: &Req) -> Response {
     let say = Say::of(req);
     let urls: Vec<String> = req.f("sites").lines().filter_map(address).collect();
+    let when = WHEN.iter().find(|(wish, ..)| *wish == req.f("when"));
+    let when = when.map_or("", |(wish, ..)| wish);
+    let with_when = |url: String| match when {
+        "" => url,
+        wish if url.contains('#') => format!("{url}&{wish}"),
+        wish => format!("{url}#{wish}"),
+    };
+    let urls: Vec<String> = urls.into_iter().map(with_when).collect();
     let first = req.f("first") == "1";
     if urls.is_empty() {
         return redirect("/add", "", true);
@@ -4833,6 +4927,46 @@ mod tests {
                 .len(),
             4
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// When the posts of a calendar come is a wish behind its address.
+    #[tokio::test]
+    async fn a_calendar_is_asked_when_to_tell() {
+        let (dir, server) = folder("calendar", &games());
+        let place = "group=channels&key=News";
+        for (site, when, added) in [
+            ("https://c.example/a.ics", "", "https://c.example/a.ics"),
+            (
+                "webcal://c.example/b.ics",
+                "before=1h",
+                "https://c.example/b.ics#before=1h",
+            ),
+            (
+                "https://c.example/c.ics",
+                "new",
+                "https://c.example/c.ics#new",
+            ),
+            (
+                "https://c.example/d.ics",
+                "anything",
+                "https://c.example/d.ics",
+            ),
+        ] {
+            let form = [("sites", site), ("to", place), ("when", when)];
+            let (_, page) = press(&server, "/add/save", &form).await;
+            assert!(
+                page.contains("From now on what is new goes to Discord")
+                    || page.contains("It begins as soon as"),
+                "{page}"
+            );
+            let sites = saved(&dir)["channels"]["News"]["RSS"].clone();
+            assert_eq!(sites.as_array().unwrap().last().unwrap(), added);
+        }
+        for (wish, ..) in WHEN {
+            let url = format!("https://c.example/a.ics#{wish}");
+            assert_eq!(crate::calendar::problem(&url), None, "{wish}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

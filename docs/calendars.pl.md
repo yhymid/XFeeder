@@ -21,7 +21,8 @@ trzymają takie daty w kalendarzu, który umieją czytać programy (adres kończ
 > 🗓️ **Kiedy** · 5 lutego 2027 20:30 (za godzinę) – 22:15
 > 👤 Ekstraklasa
 
-Każdy widzi godziny w swojej strefie. `xfeeder preview ADRES` pokazuje trzy najbliższe wydarzenia.
+Każdy widzi godziny w swojej strefie. W panelu adres wkleja się w **Dodaj stronę**: pokazuje trzy
+najbliższe wydarzenia i pyta, kiedy ma przyjść post. To samo wypisuje `xfeeder preview ADRES`.
 
 ## Kiedy przychodzi post
 

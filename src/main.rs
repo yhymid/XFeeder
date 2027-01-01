@@ -19,6 +19,7 @@ mod bargain;
 mod beginning;
 mod blizzard;
 mod bluesky;
+mod breaks;
 #[cfg(test)]
 mod broken_tests;
 mod buttons;

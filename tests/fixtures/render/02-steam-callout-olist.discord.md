@@ -9,7 +9,7 @@ This is not just good news for Steam Deck users either, the work the team has pu
 **Find your best Steam Deck settings**
 When launching the game on Steam Deck after Hotfix #34, you will be on the native Steam Deck graphics settings by default. You can always give these settings a tweak, whether you decide to go native or play with Proton.
 Our wonderful Support Team have put together a comprehensive guide on the Steam Deck Native transition with all the information you may need:
-https://larian.com/support/faqs/steam-deck-native-version_121
+[larian.com/…/steam-deck-native-version\_121](https://larian.com/support/faqs/steam-deck-native-version_121)
 Want the TL;DR version? Read on below!
 
 **What’s the difference between the Steam Deck Native and Proton version?**

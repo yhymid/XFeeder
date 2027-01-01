@@ -3164,6 +3164,12 @@ fn rich_line_body(line: &str, tidy: bool) -> Option<String> {
 fn short_page(part: &str) -> Option<String> {
     const LONG: usize = 40;
     let scripts = [".php", ".html", ".htm", ".aspx", ".cgi"];
+    // "nine-backdoored-releases.html"
+    let title = part.trim_end_matches(".html").trim_end_matches(".htm");
+    let part = match title.contains('-') && !title.contains('%') {
+        true => title,
+        false => part,
+    };
     if !part.is_ascii() || part.contains('%') || scripts.iter().any(|end| part.ends_with(end)) {
         return None;
     }
@@ -3178,9 +3184,11 @@ fn short_page(part: &str) -> Option<String> {
 }
 
 /// A long bare address (a shop's tracking link of 500 characters) shows its
-/// site and its last part; the link stays whole.
+/// site and its last part; the link stays whole. Over 50 characters it takes
+/// two lines on a phone, and Discord on a computer has one on a line of its
+/// own, with a gap before it.
 fn short_addresses(line: &str) -> Option<String> {
-    const LONG: usize = 80;
+    const LONG: usize = 50;
     static ADDRESS: OnceLock<Regex> = OnceLock::new();
     if line.len() <= LONG && !line.contains("utm_") || !line.contains("://") {
         return None;
@@ -3221,12 +3229,13 @@ fn short_addresses(line: &str) -> Option<String> {
             .and_then(short_page)
             .map(|part| format!("/{}", escape_markdown(&part)))
             .unwrap_or_default();
+        let site = host.trim_start_matches("www.");
+        // (Only when it is much shorter.)
+        if url.len() <= 80 && site.len() + page.len() + 2 + 12 > url.len() {
+            continue;
+        }
         out.push_str(&line[last..found.start()]);
-        out.push_str(&format!(
-            "[{}/…{page}]({})",
-            host.trim_start_matches("www."),
-            markdown_url(url)
-        ));
+        out.push_str(&format!("[{site}/…{page}]({})", markdown_url(url)));
         last = end;
     }
     (last > 0).then(|| out + &line[last..])

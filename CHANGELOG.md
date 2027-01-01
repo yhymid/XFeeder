@@ -110,6 +110,10 @@ Worker and dashboard go on as the new version by themselves, without a console a
 
 ### Fixed
 
+- **Lines that broke where they should not.** Discord on a computer begins a new line for a link with
+  many words, so a sentence with one fell into three pieces: such a link is on its first words, and
+  the others follow as text. Addresses over 50 characters show their site and last part, a price does
+  not break after its thousands, and an address in a title is left out.
 - The line with a beginning and an end ("In force", "Sale", "Maintenance") says "in 3 days" for the
   one that comes next only. With both it broke in the middle of a bracket.
 - Deals of the Pepper sites without what their authors copied along: "Customer Reviews" at the end (9%

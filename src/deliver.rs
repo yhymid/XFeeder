@@ -283,7 +283,12 @@ fn one_author(value: &Value) -> String {
 pub fn as_posted(text: &str, length: usize) -> String {
     let text = crate::text::without_icons(text);
     let text = crate::text::compact_lists(&text);
-    crate::text::cut_shown(&crate::gaps::spaced(&text), length, 3500)
+    if !crate::text::tidy() {
+        return crate::text::cut_shown(&crate::gaps::spaced(&text), length, 3500);
+    }
+    let text = crate::breaks::links(&text);
+    let text = crate::text::cut_shown(&crate::gaps::spaced(&text), length, 3500);
+    crate::breaks::numbers(&text).into_owned()
 }
 
 fn post_body(entry: &Value) -> String {
@@ -314,9 +319,32 @@ fn one_line_title(title: &Value) -> String {
         false => text,
     };
     let text = crate::text::clean_invisible(&text);
-    js::collapse_ws(&crate::text::without_icons(&text))
-        .trim()
-        .replace('\n', " ")
+    let text = js::collapse_ws(&crate::text::without_icons(&text));
+    let text = text.trim().replace('\n', " ");
+    match crate::text::tidy() {
+        true => crate::breaks::numbers(&without_address(&text)).into_owned(),
+        false => text,
+    }
+}
+
+/// A title without the address in it, which the post leads to anyway:
+/// "ISC Stormcast For Tuesday https://isc.sans.edu/podcastdetail/10232, (Tue,
+/// Dec 29th)".
+fn without_address(title: &str) -> std::borrow::Cow<'_, str> {
+    static ADDRESS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"\s*[(\[]?https?://[^\s,()\[\]]+[)\]]?").expect("static")
+    });
+    if !title.contains("://") {
+        return title.into();
+    }
+    let without = ADDRESS.replace_all(title, "");
+    let words = without
+        .split(' ')
+        .filter(|word| word.contains(char::is_alphabetic));
+    match words.count() >= 3 {
+        true => without.trim_start().to_string().into(),
+        false => title.into(),
+    }
 }
 
 /// Whether the body of a post starts with all of its title, which is cut off

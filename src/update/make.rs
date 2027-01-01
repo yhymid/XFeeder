@@ -281,7 +281,7 @@ fn try_out(program: &Path, version: &str, data: &Path) -> Result<(), Problem> {
     match fine(program) {
         Some((true, _)) => Ok(()),
         // A config that is wrong now as well says nothing about the update.
-        said => match std::env::current_exe().ok().and_then(|own| fine(&own)) {
+        said => match super::running().ok().and_then(|own| fine(&own)) {
             Some((true, _)) => {
                 let said = said.map_or(String::new(), |(_, said)| said);
                 let detail: String = said.trim().chars().take(600).collect();

@@ -1613,7 +1613,7 @@ pub(super) async fn try_feed(server: &Server, url: &str) -> Result<Value, Trial>
         return Err(Trial::Busy);
     }
     let result = async {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let exe = crate::update::running().map_err(|e| e.to_string())?;
         let child = tokio::process::Command::new(exe)
             .args(["preview", url, "--items", "5", "--json", "--config"])
             .arg(&server.paths.config)
@@ -4893,9 +4893,9 @@ fn system_html(server: &Server) -> String {
         .and_then(|p| std::fs::metadata(format!("/proc/{p}")).ok())
         .and_then(|m| m.modified().ok())
         .map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339());
-    let installed = std::env::current_exe()
+    let installed = crate::update::running()
+        .and_then(std::fs::metadata)
         .ok()
-        .and_then(|e| std::fs::metadata(e).ok())
         .and_then(|m| m.modified().ok())
         .map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339());
     let github = &runtime["github"];

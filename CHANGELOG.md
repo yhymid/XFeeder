@@ -110,6 +110,10 @@ Worker and dashboard go on as the new version by themselves, without a console a
 
 ### Fixed
 
+- **The dashboard after its program was replaced by hand.** When a new program was moved over the old
+  one while the dashboard ran, **Test** on a feed did nothing until the next restart, and the page with
+  the diagnostics said "installed –": the system calls such a program "xfeeder (deleted)", and a path of
+  that name leads nowhere. Both find the running program now.
 - `FullText` leaves out a page's list of facts about itself (length, date, views: media.ccc.de).
 - Deals of the Pepper sites whose authors pasted the description twice have it once.
 - `FullText` reads articles in lines of a `<div>` also where the page has a list beside them

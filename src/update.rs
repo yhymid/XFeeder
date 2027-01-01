@@ -233,13 +233,19 @@ pub fn sha256(path: &Path) -> std::io::Result<String> {
     }
 }
 
-/// The program that runs; also when its file is another one by now.
-fn own_sha256() -> std::io::Result<String> {
-    let running = Path::new("/proc/self/exe");
-    match running.exists() {
-        true => sha256(running),
-        false => sha256(&std::env::current_exe()?),
+/// The program that runs, to read it or to start it once more; also when its
+/// file is another one by now. (`current_exe` is "/opt/xfeeder/xfeeder
+/// (deleted)" then, which leads nowhere.)
+pub fn running() -> std::io::Result<PathBuf> {
+    let own = Path::new("/proc/self/exe");
+    match own.exists() {
+        true => Ok(own.to_path_buf()),
+        false => std::env::current_exe(),
     }
+}
+
+fn own_sha256() -> std::io::Result<String> {
+    sha256(&running()?)
 }
 
 /// Whether nobody but this user (and root) can have put the file there.

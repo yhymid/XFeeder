@@ -899,13 +899,7 @@ async fn wait_until(so: impl Fn() -> bool) {
 /// wait for.
 fn begin(data: &Path, order: &str) -> std::io::Result<()> {
     use std::process::Stdio;
-    // This program, also when its file is another one by now.
-    let running = Path::new("/proc/self/exe");
-    let own = match running.exists() {
-        true => running.to_path_buf(),
-        false => std::env::current_exe()?,
-    };
-    let mut child = tokio::process::Command::new(own)
+    let mut child = tokio::process::Command::new(update::running()?)
         .args(["update", order, "--for-dashboard", "--data-dir"])
         .arg(data)
         .current_dir(data)

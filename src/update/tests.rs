@@ -183,6 +183,39 @@ fn only_what_nobody_else_could_write_is_run() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+/// Asked in a process of its own: this program once more, from a file that it
+/// takes away while it runs.
+#[test]
+fn a_program_without_its_file_finds_itself() {
+    const ASKED: &str = "XFEEDER_TEST_WITHOUT_FILE";
+    let here = std::env::current_exe().unwrap();
+    if std::env::var_os(ASKED).is_some() {
+        std::fs::remove_file(&here).unwrap();
+        assert!(!std::env::current_exe().unwrap().exists());
+        let again = std::process::Command::new(running().unwrap())
+            .arg("--list")
+            .output();
+        assert!(again.unwrap().status.success());
+        return;
+    }
+    let (root, updates) = installation("without-file");
+    std::fs::remove_file(&updates.installed).unwrap();
+    std::fs::hard_link(&here, &updates.installed)
+        .or_else(|_| std::fs::copy(&here, &updates.installed).map(drop))
+        .unwrap();
+    let asked = std::process::Command::new(&updates.installed)
+        .env(ASKED, "1")
+        .args([
+            "--exact",
+            "update::tests::a_program_without_its_file_finds_itself",
+        ])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&asked.stdout);
+    assert!(said.contains("1 passed"), "{said}");
+    let _ = std::fs::remove_dir_all(root);
+}
+
 #[test]
 fn old_programs_go() {
     let (root, updates) = installation("clean");

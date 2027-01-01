@@ -52,7 +52,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `stopper.rs` | A feed at which XFeeder itself stopped (a panic): its address goes to `cache.stopped.json`, the next start leaves it alone for some hours (`Settings.SkipCrashingFeeds`). |
 | `trouble.rs` | `xfeeder://problems`: what is wrong with the worker and its feeds, as entries of a channel. The feeds' health from the state, a config that cannot be read, destinations that are gone; the list of the last check says what was told. |
 | `in_flight.rs` | The post on its way (`Settings.SendJournal`): noted in `cache.sending.json` before its request, settled at the next start when XFeeder ended in between. |
-| `find_feed.rs` | Where the feed of a web page may be (`Settings.FindFeeds`): feeds it names, links that look like one, the site's blog, the usual addresses. Only reads the page; `feed.rs` asks for the addresses. |
+| `find_feed.rs` | Where the feed of a web page may be (`Settings.FindFeeds`): feeds it names, links that look like one, the site's blog, the usual addresses; and the calendar of a page of events. Only reads the page; `feed.rs` asks for the addresses. |
 | `pages.rs` | Pages whose feed follows from their own address (a package, a Steam game, a tag), and those that have it in their data. |
 | `html_list.rs`, `json_list.rs` | What the config describes: a page as a list of cards (`Settings.HtmlLists`), the JSON of any API (`Settings.JsonLists`), with values in it that are watched. |
 | `page_list.rs`, `price.rs` | Pages without a feed that say for search engines what they show (`ld.rs`): lists of ads, flats, goods and events, and the price of one product, watched from check to check. |

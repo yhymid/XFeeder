@@ -487,6 +487,70 @@ pub fn plan(page: &str, html: &str) -> Plan {
     plan
 }
 
+/// The calendar of a page that shows one: the events of a club or a museum,
+/// not its blog, whose feed the page names as well. Such a page
+///
+/// - is made by The Events Calendar for WordPress and names its calendar in
+///   the head,
+/// - offers one to subscribe (`webcal://`, `text/calendar`) whose address
+///   lies under its own, or
+/// - shows one of Google's in a frame.
+///
+/// A front page has all of that only beside its news. Several calendars are
+/// a list: which of them is wanted only the reader knows.
+pub fn calendar_of(page: &str, html: &str) -> Option<String> {
+    if !["text/calendar", "webcal", "calendar.google.com"]
+        .iter()
+        .any(|word| html.contains(word))
+    {
+        return None;
+    }
+    let (own, base) = (Url::parse(page).ok()?, base_of(page, html)?);
+    let folder = folder(&own);
+    if is_front(&folder) {
+        return None;
+    }
+    let html = HIDDEN.replace_all(html, " ");
+    let (mut named, mut offered, mut framed) = (Vec::new(), Vec::new(), Vec::new());
+    let mut of_events = false;
+    for tag in tags(&html, &["a", "body", "iframe", "link"]) {
+        match tag.name.to_ascii_lowercase().as_str() {
+            "body" => of_events = tag.get("class").contains("post-type-archive-tribe_events"),
+            "iframe" => {
+                let shown = base.join(&tag.get("src")).ok();
+                let shown = shown.filter(|url| url.path().starts_with("/calendar/embed"));
+                let file = shown.and_then(|url| crate::calendar::address(url.as_str()));
+                framed.extend(file.and_then(|file| Url::parse(&file).ok()));
+            }
+            "link" => {
+                let is = |name: &str, value: &str| tag.get(name).eq_ignore_ascii_case(value);
+                if is("rel", "alternate") && is("type", "text/calendar") {
+                    named.extend(base.join(&tag.get("href")).ok());
+                }
+            }
+            _ => {
+                let over_https = crate::calendar::over_https(&tag.get("href"));
+                offered.extend(over_https.and_then(|url| Url::parse(&url).ok()));
+            }
+        }
+    }
+    let one = |mut all: Vec<Url>| {
+        all.retain(|url| matches!(url.scheme(), "http" | "https") && *url != own);
+        all.sort();
+        all.dedup();
+        (all.len() == 1).then(|| all.remove(0))
+    };
+    let below = |url: &Url| host(url) == host(&own) && url.path().starts_with(folder.path());
+    let named = one(named);
+    let found = named
+        .clone()
+        .filter(|_| of_events)
+        .or_else(|| named.filter(below))
+        .or_else(|| one(offered).filter(below))
+        .or_else(|| one(framed));
+    found.map(String::from)
+}
+
 fn push(list: &mut Vec<String>, url: &Url) {
     if !list.iter().any(|other| other == url.as_str()) {
         list.push(url.to_string());
@@ -507,6 +571,54 @@ pub fn holds_entries(address: &str, body: &crate::parsers::Body) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_calendar_of_a_page_of_events() {
+        let of = |page: &str, html: &str| calendar_of(page, html);
+        // The Events Calendar for WordPress, in the site's own language.
+        let head = r#"<html><head>
+            <link rel="alternate" type="application/rss+xml" href="https://a.example/pl/feed/">
+            <link rel="alternate" type="text/calendar" href="https://a.example/pl/events/?ical=1">
+            </head><body class="BODY"><a href="webcal://a.example/pl/?post_type=tribe_events&#038;ical=1">iCalendar</a>"#;
+        let events = head.replace("BODY", "archive post-type-archive-tribe_events tribe-no-js");
+        let calendar = Some("https://a.example/pl/events/?ical=1".to_string());
+        assert_eq!(of("https://a.example/pl/wydarzenia/", &events), calendar);
+        // The same link stands on all pages of the site.
+        let article = head.replace("BODY", "single");
+        assert_eq!(of("https://a.example/pl/wydarzenia/", &article), None);
+        assert_eq!(of("https://a.example/pl/events/", &article), calendar);
+        assert_eq!(of("https://a.example/pl/", &events), None);
+
+        // One to subscribe, below the page (GNOME); not one of another site.
+        let page = r#"<a href="webcal://release.example/calendar/schedule.ics">Subscribe</a>
+            <a href="/calendar/schedule.ics">Download</a>"#;
+        let calendar = Some("https://release.example/calendar/schedule.ics".to_string());
+        for (at, found) in [
+            ("https://release.example/calendar/", &calendar),
+            ("https://release.example/calendar", &calendar),
+            ("https://release.example/calendar/index.html", &calendar),
+            ("https://release.example/", &None),
+            ("https://release.example/news/", &None),
+            ("https://other.example/calendar/", &None),
+        ] {
+            assert_eq!(&of(at, page), found, "{at}");
+        }
+        // A list of calendars.
+        let more = format!("{page}<a href=\"webcal://release.example/calendar/team.ics\">Team</a>");
+        assert_eq!(of("https://release.example/calendar/", &more), None);
+
+        // One of Google's in a frame.
+        let frame = r#"<iframe src="https://calendar.google.com/calendar/embed?src=club%40group.calendar.google.com&amp;ctz=Europe%2FWarsaw"></iframe>"#;
+        let file = "https://calendar.google.com/calendar/ical/club%40group.calendar.google.com/public/basic.ics";
+        assert_eq!(
+            of("https://club.example/kalendarz", frame).as_deref(),
+            Some(file)
+        );
+        assert_eq!(of("https://club.example/", frame), None);
+        // (Nor one that is only written about.)
+        let hidden = format!("<!-- {page} -->");
+        assert_eq!(of("https://release.example/calendar/", &hidden), None);
+    }
 
     /// A theme of Ghost: the address is filled in by a script (selfh.st).
     #[test]

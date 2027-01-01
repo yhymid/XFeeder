@@ -48,22 +48,22 @@ tylko o jednym klubie, weź ligę i `"Filters": { "Include": ["Legia"] }`.
 
 ## Skąd wziąć adres
 
+- **Strona z wydarzeniami** często wystarczy: XFeeder sam znajduje kalendarz strony, która działa na The Events
+  Calendar dla WordPressa, podaje link do swojego kalendarza (`webcal://`) albo ma w ramce kalendarz Google.
 - **Kalendarz Google**: wystarczy adres strony publicznego kalendarza (`calendar.google.com/calendar/embed?src=…`
   albo link spod „Udostępnij”). Do własnego: Ustawienia → kalendarz → „Tajny adres w formacie iCal”.
 - **Outlook**: Ustawienia → Udostępnione kalendarze → Publikuj kalendarz. Działają oba linki, `.html` i `.ics`.
 - **iCloud**: udostępnij kalendarz jako publiczny; link zaczyna się od `webcal://`.
 - **Meetup**: `https://www.meetup.com/NAZWA-GRUPY/events/ical/`
-- **Strony na WordPressie z The Events Calendar**: adres listy wydarzeń i `?ical=1`.
 - Gdzie indziej szukaj „Subskrybuj”, „Dodaj do kalendarza”, „iCal” albo „webcal”.
 
 Tajny adres otwiera Twój kalendarz każdemu, kto go ma. XFeeder nie wstawia go do żadnego posta ani
 wiadomości dla innego programu; Ty też nie zostawiaj go tam, gdzie czytają inni, na przykład w publicznym
 repozytorium z `config.json`.
 
-Sprawdzone 2027-01-01: terminarze lig i klubów, Formuła 1 i MotoGP (`fixtur.es`), League of Legends
-(`zlypher.github.io/lol-events`), fazy księżyca i meteory (`cantonbecker.com`), wydania Pythona, koniec wsparcia
-programów (`endoflife.date/calendar/ubuntu.ics`), wykłady FOSDEM, wydarzenia CCC, dni wolne w Polsce i
-Wielkiej Brytanii, spotkania projektu Rust.
+Trzydzieści wypróbowanych adresów jest na stronie w [gałęzi `URL`](https://github.com/yhymid/XFeeder/blob/URL/calendars.pl.md):
+ligi i kluby, Formuła 1, narty, UFC, League of Legends, starty rakiet, nocne niebo, dni wolne, wydania programów.
+Kalendarzy Google nie dało się tam sprawdzić.
 
 ## Co jest czytane
 

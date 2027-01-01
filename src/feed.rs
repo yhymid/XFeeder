@@ -84,7 +84,11 @@ impl Download {
     /// The answer to a request for a feed is one: the feed, or that nothing
     /// changed.
     fn is_feed(&self) -> bool {
-        self.ok && (self.not_modified || self.unchanged || looks_like_feed(&self.data))
+        self.ok
+            && (self.not_modified
+                || self.unchanged
+                || looks_like_feed(&self.data)
+                || crate::calendar::is_calendar(&self.data))
     }
 
     /// There is no feed at this address: it is gone, or a page stands there.
@@ -1995,6 +1999,16 @@ impl Pipeline<'_> {
                 named.retain(|feed| feed != own);
                 named.insert(0, own.clone());
             }
+            // (A page that led to another feed before stays with it.)
+            let calendar = finds
+                .then(|| crate::find_feed::calendar_of(ended, &dl.data))
+                .flatten();
+            let before = earlier.as_ref().map(|found| &found.url);
+            if let Some(calendar) = calendar
+                && before.is_none_or(|before| *before == calendar)
+            {
+                named.insert(0, calendar);
+            }
             if named.is_empty() {
                 let known = || crate::pages::feed_in_page(&fetch_url, &dl.data);
                 named.extend(
@@ -2578,6 +2592,12 @@ impl Pipeline<'_> {
             ));
         }
         let empty = github || empty_api || parsers::is_feed_document(&body);
+        // (A calendar behind a page has nothing now on most days.)
+        if crate::calendar::is_known(url)
+            && let Some(found) = via.as_ref().filter(|found| found.at > 0)
+        {
+            self.state.set_found_feed(url, found);
+        }
         if github && !empty_api {
             crate::info!(
                 "Feed pipeline",

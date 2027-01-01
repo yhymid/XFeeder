@@ -49,22 +49,22 @@ the league and `"Filters": { "Include": ["Legia"] }`.
 
 ## Where to find the address
 
+- **The page of events of a site** is often enough: XFeeder finds the calendar of one that is made with The Events
+  Calendar for WordPress, links a calendar of its own (`webcal://`) or has one of Google's in a frame.
 - **Google Calendar**: the address of a public calendar's page is enough (`calendar.google.com/calendar/embed?src=…`
   or the link of the button "Share"). Of your own one: Settings → the calendar → "Secret address in iCal format".
 - **Outlook**: Settings → Shared calendars → Publish a calendar. Both links work, `.html` and `.ics`.
 - **iCloud**: share the calendar as a public one; the link begins with `webcal://`.
 - **Meetup**: `https://www.meetup.com/NAME-OF-THE-GROUP/events/ical/`
-- **Sites on WordPress with The Events Calendar**: the address of the list of events and `?ical=1`.
 - Elsewhere look for "Subscribe", "Add to calendar", "iCal" or "webcal".
 
 A secret address opens your calendar for everybody who has it. XFeeder puts it into no post and no message to
 another program; do not put it where others can read it either, such as a public repository with your
 `config.json`.
 
-Tried on 2027-01-01: schedules of leagues and clubs, Formula 1 and MotoGP (`fixtur.es`), League of Legends
-(`zlypher.github.io/lol-events`), phases of the moon and meteors (`cantonbecker.com`), Python's releases, the end
-of support of programs (`endoflife.date/calendar/ubuntu.ics`), talks of FOSDEM, events of the CCC, days off of
-Poland and the United Kingdom, meetings of the Rust project.
+Thirty addresses that were tried are on a page of [the branch `URL`](https://github.com/yhymid/XFeeder/blob/URL/calendars.md):
+leagues and clubs, Formula 1, skiing, UFC, League of Legends, rocket launches, the night sky, days off, releases of
+programs. Google's calendars could not be tried there.
 
 ## What is read
 

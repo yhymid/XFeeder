@@ -110,6 +110,7 @@ Worker and dashboard go on as the new version by themselves, without a console a
 
 ### Fixed
 
+- Deals do not end with headings of pictures that the post does not have ("Preisverlauf", mydealz).
 - `FullText` leaves out the things to buy under an article on something else ("Worth checking out on
   Amazon"), notes on affiliate links, readers' comments in the middle of an article and "Header image
   by …" (9to5Mac, 9to5Google, Electrek, Bikepacking).

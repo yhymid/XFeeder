@@ -126,8 +126,9 @@ pub fn of(html: &str, address: &str) -> Option<Deal> {
 
 /// A text without what its author copied along: the title once more as its
 /// first line, the headings of Amazon's page around the description ("About
-/// this item"; "Customer Reviews" was the last line of every eleventh deal),
-/// and the description a second time.
+/// this item"; "Customer Reviews" was the last line of every eleventh deal)
+/// or over his pictures, which a post does not have ("Preisverlauf"), and the
+/// description a second time.
 fn without_copies(html: String, title: &str) -> String {
     const ABOUT: [&str; 7] = [
         "about this item",
@@ -138,7 +139,7 @@ fn without_copies(html: String, title: &str) -> String {
         "informationen zu diesem artikel",
         "informacje o tym produkcie",
     ];
-    const REVIEWS: [&str; 9] = [
+    const REVIEWS: [&str; 17] = [
         "customer reviews",
         "commentaires client",
         "commentaires clients",
@@ -148,6 +149,14 @@ fn without_copies(html: String, title: &str) -> String {
         "opiniones de clientes",
         "recensioni clienti",
         "klantenrecensies",
+        "bewertungen",
+        "reviews",
+        "opinie",
+        "preisverlauf",
+        "price history",
+        "historique des prix",
+        "historia cen",
+        "weitere infos",
     ];
     static BLOCK: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)</?(?:p|br|div|[uo]l|li|h[1-6]|blockquote|t[rdh])(?-u:\b)[^>]*>")
@@ -487,6 +496,12 @@ mod tests {
                 "Echo Dot (5th Gen), Glacier White",
                 "<p><strong>Echo Dot (5th Gen) – Glacier White</strong><br>About this item</p><ul><li>One</li></ul><h2>Commentaires client </h2><p> </p>",
                 "• One",
+            ),
+            // Over pictures of the two.
+            (
+                "Xbox Elite Controller Series 2",
+                "<p>Bis zu 40 Stunden<br><br><strong>Preisverlauf</strong><br><img src=\"1.png\"><br><strong>Bewertungen</strong><br><img src=\"2.png\"></p>",
+                "Bis zu 40 Stunden",
             ),
             (
                 "Haier H55S80GUF 55 inch QLED 4K TV - w/Code",

@@ -1331,7 +1331,11 @@ pub fn article(
         return Some(body);
     }
     if out.chars().count() < MIN_TEXT {
-        return None;
+        // What was found is not the article. One in lines of a `<div>`
+        // (MyAnimeList) has no paragraphs to be found by.
+        let block = lines_in_a_block(&page, false).filter(|_| tidy)?;
+        let html = format!("<p>{}</p>", inner_html(block, &place.base));
+        return Some(crate::text::absolute_hrefs(&html, &place.base).into_owned());
     }
     let first = excerpt.and_then(|excerpt| {
         crate::excerpt::first_paragraph(&page, excerpt, &crate::text::strip_html(&out))
@@ -2287,6 +2291,30 @@ mod tests {
             assert!(again.contains("two two") && again.contains("/v2"), "{url}");
         }
         assert_eq!(others.len(), LAST_PAGES);
+    }
+
+    /// MyAnimeList: lines in a `<div>`, and a list of other news beside them
+    /// that has the page's only paragraphs.
+    #[test]
+    fn an_article_in_lines_beside_something_with_paragraphs() {
+        let line = "Lynn announced her <a href=\"/news/2\">marriage</a> on her official account on Friday, in a message. ".repeat(5);
+        let others: String = (3..12)
+            .map(|n| format!("<li><a href=\"/news/{n}\">Another piece of news with a long title, number {n}</a></li>"))
+            .collect();
+        let page = format!(
+            "<html><head><title>Voice Actress Announces Marriage - Site</title></head><body>\
+             <div class=\"news-container\"><h2><span>Voice Actress Announces Marriage</span></h2>\
+             <div class=\"content clearfix\"><img src=\"/a.jpg\">{line}<br><br>{line}</div></div>\
+             <div class=\"related\"><p>Interview with another one</p><p>Ten seasons</p><ul>{others}</ul></div></body></html>"
+        );
+        let text = extract(&page, "https://anime.example/news/75120016").unwrap();
+        let text = crate::parsers::rich(&text);
+        assert!(
+            text.starts_with("Lynn announced her [marriage](https://anime.example/news/2) on"),
+            "{text}"
+        );
+        assert_eq!(text.lines().count(), 2, "{text}");
+        assert!(!text.contains("Interview"), "{text}");
     }
 
     /// The page that isap.sejm.gov.pl answered with on 1 January 2027, with 200.

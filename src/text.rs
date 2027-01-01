@@ -3662,7 +3662,7 @@ pub fn without_addresses(line: &str) -> std::borrow::Cow<'_, str> {
 
 /// A line of a list: its indent with the marker, and its text. A hyphen
 /// before a number is a minus.
-fn list_item(line: &str) -> Option<(&str, &str)> {
+pub(crate) fn list_item(line: &str) -> Option<(&str, &str)> {
     let body = line.trim_start_matches([' ', '\u{2003}']);
     let marker = body.chars().next().filter(|c| "•◦▪■-–".contains(*c))?;
     let at = line.len() - body.len() + marker.len_utf8();

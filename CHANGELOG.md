@@ -77,6 +77,11 @@ Worker and dashboard go on as the new version by themselves, without a console a
 
 ### Changed
 
+- **Paragraphs of an article have an empty line between them** (`Settings.ParagraphGaps`, on). One right
+  under the other they were a wall of text on a phone, as a look at the posts of 400 sites showed.
+  Lists, headings with their text, the notes of a patch, quotes and code stay together. The posts get 3%
+  higher by it; with the new `FoldText` they are a fifth lower than before. (`false` = as before.)
+
 - **Feeds of one site that does not answer no longer hold up their own channel.** They are asked one
   after the other, and while they waited for their turn they took the four places that a channel
   has. Behind five feeds of a server that takes requests and never answers, the other eight were

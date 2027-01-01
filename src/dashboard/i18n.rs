@@ -338,6 +338,10 @@ const EXACT: &[(&str, &str)] = &[
         "Pomijaj wiersze i linki, które tylko prowadzą z powrotem do artykułu",
     ),
     (
+        "An empty line between the paragraphs of an article",
+        "Pusta linia między akapitami artykułu",
+    ),
+    (
         "Name the game or the repository a post is about",
         "Podawaj grę albo repozytorium, których dotyczy post",
     ),

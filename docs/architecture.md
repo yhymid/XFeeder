@@ -45,6 +45,7 @@ config.json + .env ──► config ──► app (scheduler) ──► feed pip
 | `subject.rs` | What a post is about where its title does not say it (`Settings.PostSubject`): a Steam game's name, asked for once; a repository or a package from the link, the branch of a commit from its feed's address. |
 | `things.rs` | What the entries of one message with many of them are: commits, games, videos, … |
 | `video.rs` | The video that plays in an entry's Discord post (`Settings.PostVideos`): from the text, the entry's elements or Bluesky, and its still. |
+| `gaps.rs` | The empty line between the paragraphs of a post (`Settings.ParagraphGaps`). |
 | `fold.rs` | Where a long text is parted into what stays in view and what "Read more" unfolds (`FoldText` of a channel), and that part of a Discord message. |
 | `adult.rs` | Pictures that a feed marks as not for everybody (`Settings.HideAdultPictures`): read from the entry's elements; the layouts blur them or leave them out. |
 | `stopper.rs` | A feed at which XFeeder itself stopped (a panic): its address goes to `cache.stopped.json`, the next start leaves it alone for some hours (`Settings.SkipCrashingFeeds`). |

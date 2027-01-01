@@ -51,6 +51,7 @@ mod forum;
 mod free_games;
 mod full_text;
 mod gamepass;
+mod gaps;
 mod github_api;
 mod gog;
 mod held;

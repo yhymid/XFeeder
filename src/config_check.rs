@@ -238,6 +238,7 @@ const SETTINGS: &[&str] = &[
     "PostVideos",
     "HideAdultPictures",
     "TidyPosts",
+    "ParagraphGaps",
     "PostSubject",
     "ForumPosts",
     "DiscordPacing",

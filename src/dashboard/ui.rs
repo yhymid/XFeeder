@@ -68,12 +68,18 @@ const SWITCHES: [(&str, &str, &str); 6] = [
 
 /// Switches of the whole installation the settings page shows: key, field,
 /// default, label.
-const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 18] = [
+const GLOBAL_SWITCHES: [(&str, &str, bool, &str); 19] = [
     (
         "TidyPosts",
         "tidy_posts",
         true,
         "Leave out lines and links that only lead back to the article",
+    ),
+    (
+        "ParagraphGaps",
+        "paragraph_gaps",
+        true,
+        "An empty line between the paragraphs of an article",
     ),
     (
         "PostSubject",

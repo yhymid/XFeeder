@@ -282,7 +282,8 @@ fn one_author(value: &Value) -> String {
 /// seen. Its links may make it as long as `PostText.Length` can be.
 pub fn as_posted(text: &str, length: usize) -> String {
     let text = crate::text::without_icons(text);
-    crate::text::cut_shown(&crate::text::compact_lists(&text), length, 3500)
+    let text = crate::text::compact_lists(&text);
+    crate::text::cut_shown(&crate::gaps::spaced(&text), length, 3500)
 }
 
 fn post_body(entry: &Value) -> String {
@@ -2460,7 +2461,7 @@ fn telegram_long(entry: &Value) -> Option<Vec<String>> {
     const SLACK: usize = 50;
     let text = js::trimmed_str(get(entry, "contentText"))?;
     let text = talk_of(entry).map_or(text, |talk| talk.text);
-    let blocks = rich_to_telegram(&crate::text::compact_lists(text));
+    let blocks = rich_to_telegram(&crate::gaps::spaced(&crate::text::compact_lists(text)));
     let plain = blocks.iter().map(|b| shown_text(b)).collect::<Vec<_>>();
     let plain = plain.join("\n");
     let mut shown = len16(&telegram_snippet(entry)).min(TELEGRAM_SNIPPET_MAX);

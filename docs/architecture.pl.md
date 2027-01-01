@@ -45,6 +45,7 @@ config.json + .env ──► config ──► app (harmonogram) ──► potok 
 | `subject.rs` | Czego dotyczy post, gdy nie mówi tego tytuł (`Settings.PostSubject`): nazwa gry ze Steama, o którą XFeeder pyta raz; repozytorium albo pakiet z linku, gałąź commita z adresu jego feedu. |
 | `things.rs` | Czym są wpisy jednej wiadomości, która zbiera wiele: commity, gry, filmy, … |
 | `video.rs` | Film, który odtwarza się w poście wpisu na Discordzie (`Settings.PostVideos`): z tekstu, z elementów wpisu albo z Bluesky, i jego klatka. |
+| `gaps.rs` | Pusta linia między akapitami posta (`Settings.ParagraphGaps`). |
 | `fold.rs` | W którym miejscu długi tekst dzieli się na to, co widać, i to, co rozwija „Czytaj dalej” (`FoldText` kanału), oraz ta część wiadomości na Discordzie. |
 | `adult.rs` | Obrazki, które feed oznacza jako nie dla każdego (`Settings.HideAdultPictures`): odczytane z elementów wpisu; układy postów je rozmywają albo pomijają. |
 | `stopper.rs` | Feed, przy którym zatrzymał się sam XFeeder (panic): jego adres trafia do `cache.stopped.json`, a następny start omija go przez kilka godzin (`Settings.SkipCrashingFeeds`). |

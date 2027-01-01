@@ -45,6 +45,7 @@ Worker and dashboard go on as the new version by themselves, without a console a
   - An event whose name changes (a match that gets its score) is not posted again.
   - In the dashboard the address goes into **Add a site**: the page shows the next events and asks when the
     post should come: when an event begins, an hour or a day before, or when somebody adds one.
+  - Ready choices there: matches of a league, ski jumping, rocket launches, full moons and eclipses.
   - [docs/calendars.md](docs/calendars.md) says where to find the address in Google Calendar, Outlook,
     iCloud, Meetup and elsewhere.
 

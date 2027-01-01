@@ -3013,11 +3013,23 @@ const PICKS_EN: Picks = &[
     ),
     (
         "Sport",
-        &[pick(
-            "Formula 1",
-            "Races and what happens between them, from The Race.",
-            &["https://www.the-race.com/rss/"],
-        )],
+        &[
+            pick(
+                "Formula 1",
+                "Races and what happens between them, from The Race.",
+                &["https://www.the-race.com/rss/"],
+            ),
+            pick(
+                "Premier League",
+                "An hour before each match.",
+                &["https://ics.fixtur.es/v2/league/premier-league.ics#before=1h"],
+            ),
+            pick(
+                "UFC",
+                "An hour before each fight night.",
+                &["https://raw.githubusercontent.com/clarencechaan/ufc-cal/ics/UFC.ics#before=1h"],
+            ),
+        ],
     ),
     (
         "Curiosities",
@@ -3026,6 +3038,18 @@ const PICKS_EN: Picks = &[
                 "Northern lights",
                 "When a magnetic storm makes the aurora visible far from the pole.",
                 &["https://services.swpc.noaa.gov/products/alerts.json#kp=6"],
+            ),
+            pick(
+                "Rocket launches",
+                "An hour before the big ones. Starlink's are left out.",
+                &["https://space-calendar.lukekorth.com/feed.ics?c=launches#before=1h"],
+            ),
+            pick(
+                "Night sky",
+                "Full moons, meteor showers and eclipses, on the day.",
+                &[
+                    "https://space-calendar.lukekorth.com/feed.ics?c=moon-phases,meteor-showers,eclipses-solar,eclipses-lunar",
+                ],
             ),
             pick(
                 "Picture of the day",
@@ -3179,6 +3203,18 @@ const PICKS_PL: Picks = &[
                 &["https://weszlo.com/feed/"],
             ),
             pick(
+                "Ekstraklasa",
+                "Godzinę przed każdym meczem.",
+                &["https://ics.fixtur.es/v2/league/ekstraklasa.ics#before=1h"],
+            ),
+            pick(
+                "Skoki narciarskie",
+                "Godzinę przed każdym konkursem Pucharu Świata, po angielsku.",
+                &[
+                    "https://data.fis-ski.com/services/public/icalendar-feed-fis-events.html?sectorcode=JP&categorycode=WC#before=1h",
+                ],
+            ),
+            pick(
                 "Formuła 1",
                 "Wyścigi i to, co między nimi, po angielsku.",
                 &["https://www.the-race.com/rss/"],
@@ -3192,6 +3228,18 @@ const PICKS_PL: Picks = &[
                 "Zorza polarna",
                 "Kiedy w Polsce jest szansa ją zobaczyć.",
                 &["https://services.swpc.noaa.gov/products/alerts.json#kp=6"],
+            ),
+            pick(
+                "Starty rakiet",
+                "Godzinę przed każdym dużym startem, po angielsku. Bez Starlinków.",
+                &["https://space-calendar.lukekorth.com/feed.ics?c=launches#before=1h"],
+            ),
+            pick(
+                "Nocne niebo",
+                "Pełnie, roje meteorów i zaćmienia, w ich dniu, po angielsku.",
+                &[
+                    "https://space-calendar.lukekorth.com/feed.ics?c=moon-phases,meteor-showers,eclipses-solar,eclipses-lunar&tz=Europe/Warsaw",
+                ],
             ),
             pick(
                 "Zdjęcie dnia NASA",
@@ -3231,7 +3279,10 @@ async fn look(server: &Server, req: &Req<'_>) -> Response {
             esc(pick.about)
         );
         let sites: Vec<String> = pick.sites.iter().map(|site| site.to_string()).collect();
-        let to = where_to(say, &loaded, &sites, (req.f("group"), req.f("key")), None);
+        // (A calendar mostly has nothing that could be sent at once.)
+        let calendars = pick.sites.iter().all(|site| is_calendar(site));
+        let chosen = (req.f("group"), req.f("key"));
+        let to = where_to(say, &loaded, &sites, chosen, calendars.then_some(""));
         return page(req, StatusCode::OK, pick.name, &halves(&about, &to));
     }
     let Some(url) = address(req.f("site")) else {
@@ -3299,6 +3350,11 @@ async fn look(server: &Server, req: &Req<'_>) -> Response {
     let chosen = (req.f("group"), req.f("key"));
     let to = where_to(say, &loaded, &[url], chosen, None);
     page(req, StatusCode::OK, &name, &halves(&body, &to))
+}
+
+/// One of the ready choices that is a calendar.
+fn is_calendar(site: &str) -> bool {
+    site.contains(".ics") || site.contains("icalendar")
 }
 
 /// When the post of an event can come: what stands after the `#` of a

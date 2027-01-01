@@ -110,6 +110,8 @@ Worker and dashboard go on as the new version by themselves, without a console a
 
 ### Fixed
 
+- A list or some commands in a post at Hacker News were one paragraph: its authors type them with line
+  breaks, which the site and XFeeder took for spaces. They are lines, and "> " is a quote.
 - `OgImage` does not give every post of a site the same picture. What two other pages of a site have
   named already is the sign of the site (the eye of seclists.org, 43 posts), and entries that are
   places in one page (OpenAI's changelog, 30 posts) have none of their own. (`TidyPosts: false` = as

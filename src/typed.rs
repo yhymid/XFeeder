@@ -161,7 +161,8 @@ pub fn lists(lines: &mut [String]) {
 }
 
 /// Two lines in a row, and more, that begin with the same sign are a list as
-/// well: "· Added", "・Fixed", "● New", "+ More", "\\* Moved", "-[Link](…)".
+/// well: "· Added", "・Fixed", "● New", "+ More", "\\* Moved", "-[Link](…)",
+/// "o Uncommon Weapon" (the second bullet of Word, copied with a text).
 /// One alone is a footnote or a heading.
 fn signed(lines: &mut [String]) {
     /// The sign and how long it is with the space after it.
@@ -170,6 +171,12 @@ fn signed(lines: &mut [String]) {
         let (after, spaced) = match first {
             '·' | '・' | '●' | '‣' | '∙' => (first.len_utf8(), false),
             '+' => (1, true),
+            'o' if line[1..]
+                .trim_start()
+                .starts_with(|c: char| c.is_uppercase() || c.is_ascii_digit()) =>
+            {
+                (1, true)
+            }
             '\\' if line.starts_with("\\*") => (2, true),
             // (A number under zero is none.)
             '-' if line[1..].starts_with(|c: char| c.is_alphabetic() || c == '[') => (1, false),
@@ -321,22 +328,63 @@ pub fn smileys(text: &str) -> Option<String> {
     emoji(plain.as_deref().unwrap_or(text)).or(plain)
 }
 
+/// The text of a post at Hacker News. There is no button for a list, so its
+/// authors type one, a line for each item, and "> " in front of a quote. The
+/// site shows all lines of a paragraph as one, and so did a post.
+pub fn at_hacker_news(html: &str) -> String {
+    let said = |html: &str| -> String {
+        // (Its paragraphs have no end tag.)
+        let paragraphs = html.split("<p>").map(|paragraph| {
+            let quote = paragraph.trim_start().strip_prefix("&gt;");
+            let lines = quote.unwrap_or(paragraph).trim_end().split('\n');
+            let lines: Vec<&str> = lines
+                .map(|line| match quote {
+                    Some(_) => line.trim_start_matches("&gt;").trim_start(),
+                    None => line,
+                })
+                .collect();
+            let lines = lines.join("<br>");
+            match quote {
+                Some(_) => format!("<blockquote>{lines}</blockquote>"),
+                None => lines,
+            }
+        });
+        paragraphs.collect::<Vec<_>>().join("<p>")
+    };
+    let mut out = String::with_capacity(html.len() + 64);
+    let mut rest = html;
+    // Code has its lines in any case.
+    while let Some((before, code)) = rest.split_once("<pre") {
+        let end = code.find("</pre>").map_or(code.len(), |end| end + 6);
+        out.push_str(&said(before));
+        out.push_str("<pre");
+        out.push_str(&code[..end]);
+        rest = &code[end..];
+    }
+    out.push_str(&said(rest));
+    out
+}
+
 /// The feeds have the smileys as they are typed. Those that have no emoji
-/// ("(nutella)", "(cryflame)") stay.
+/// ("(nutella)", "(jayvee)") stay.
 fn emoji(text: &str) -> Option<String> {
-    const KNOWN: [(&str, &str); 25] = [
+    const KNOWN: [(&str, &str); 30] = [
         ("angel", "😇"),
         ("angry", "😠"),
+        ("babyflame", "🔥"),
         ("birthday", "🎂"),
         ("blush", "😊"),
         ("confused", "😕"),
         ("cool", "😎"),
         ("cry", "😢"),
+        ("cryflame", "😭"),
         ("devil", "😈"),
         ("embarrassed", "😳"),
         ("excited", "🤩"),
         ("fierce", "😤"),
+        ("happyflame", "🔥"),
         ("heart", "❤️"),
+        ("heartflame", "❤️‍🔥"),
         ("highfive", "🙌"),
         ("lol", "😂"),
         ("love", "😍"),
@@ -345,6 +393,7 @@ fn emoji(text: &str) -> Option<String> {
         ("party", "🥳"),
         ("poo", "💩"),
         ("popcorn", "🍿"),
+        ("rainbow", "🌈"),
         ("shock", "😱"),
         ("skeptical", "🤨"),
         ("sleeping", "😴"),
@@ -547,6 +596,8 @@ mod tests {
                 "-[One](https://a.example/1)\n-[Two](https://a.example/2)",
                 "• [One](https://a.example/1)\n• [Two](https://a.example/2)",
             ),
+            // Copied from Word.
+            ("o Rare Weapon\no 100% XP", "• Rare Weapon\n• 100% XP"),
         ] {
             assert_eq!(after(typed), shown);
             assert_eq!(after(shown), shown);
@@ -560,6 +611,8 @@ mod tests {
             "● Event\n· One",
             "+1\n+2",
             "·\n·",
+            "o Warsaw\nof Poland",
+            "o czym\no tym",
         ] {
             assert_eq!(after(stays), stays);
         }
@@ -607,6 +660,10 @@ mod tests {
                 Some("• Aspiration de 20 000 Pa"),
             ),
             ("[Image] (y)", Some(" 👍")),
+            (
+                "(heartflame) Heiße Deals. (happyflame)",
+                Some("❤️‍🔥 Heiße Deals. 🔥"),
+            ),
             ("Den lap... (nutella) Fand ich", None),
             ("deal(y) [a](y) (prime) (yes", None),
         ] {

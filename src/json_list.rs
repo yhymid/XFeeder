@@ -413,8 +413,27 @@ fn text(item: Item<'_>, how: &str) -> String {
     lines.join("<br>")
 }
 
+/// The answer of Hacker News' search with the lines that its authors typed.
+fn typed(data: &Value) -> Value {
+    let mut data = data.clone();
+    let hits = data.get_mut("hits").and_then(Value::as_array_mut);
+    for hit in hits.into_iter().flatten() {
+        for key in ["story_text", "comment_text"] {
+            if let Some(said) = hit.get_mut(key)
+                && let Some(html) = said.as_str()
+            {
+                *said = Value::String(crate::typed::at_hacker_news(html));
+            }
+        }
+    }
+    data
+}
+
 /// The entries, or `None` when there is no list where one should be.
 pub fn parse(url: &str, data: &Value, options: &Map<String, Value>) -> Option<Vec<Value>> {
+    let lines =
+        (url.starts_with("https://hn.algolia.com/") && crate::text::tidy()).then(|| typed(data));
+    let data = lines.as_ref().unwrap_or(data);
     let ways = |key: &str| -> Vec<&str> {
         match options.get(key) {
             Some(Value::Array(ways)) => ways.iter().filter_map(Value::as_str).collect(),
@@ -679,6 +698,23 @@ mod tests {
         // An address with one list: the rule is meant for it.
         let gamerpower = "https://www.gamerpower.com/api/giveaways";
         assert!(has(gamerpower, &format!("{gamerpower}?type=game")));
+    }
+
+    /// As the answer of 1 January 2027 has it.
+    #[test]
+    fn the_lines_of_a_post_at_hacker_news() {
+        let data = json!({ "hits": [{ "objectID": "1", "title": "Show HN: Apt", "num_comments": 2,
+            "story_text": "Hi HN,<p>How it works:<p>1. A table (~27,200 entries).\n2. Overrides.\n3. A guess.<p>- Pure Rust.\n- Also a flag.<p>&gt; It&#x27;s not\n&gt; possible.<p><pre><code>  a\n  b\n</code></pre>\nRepo: <a href=\"https:&#x2F;&#x2F;a.example&#x2F;\" rel=\"nofollow\">https:&#x2F;&#x2F;a.example&#x2F;</a>\nWeb: none" }] });
+        let url = "https://hn.algolia.com/?query=rust";
+        let config = json!({});
+        let how = options(&config, url).unwrap();
+        let items = parse(url, &data, &how).unwrap();
+        let text = items[0]["contentText"].as_str().unwrap();
+        assert_eq!(
+            text.split("\n[").next().unwrap(),
+            "Hi HN,\nHow it works:\n1\\. A table (\\~27,200 entries).\n2\\. Overrides.\n3\\. A guess.\n\
+             • Pure Rust.\n• Also a flag.\n> It's not\n> possible.\n```\n  a\n  b\n```\nRepo: https://a.example/\nWeb: none"
+        );
     }
 
     #[test]
